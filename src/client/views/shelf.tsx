@@ -446,7 +446,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
           </div>
           <div style={hint}>{t('shelfBrokenHint')}</div>
           {broken.map((item) => (
-            <div key={item.dir} style={brokenRow}>
+            <div key={item.dir} className="motai-broken-row" style={brokenRow}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: '1 1 auto' }}>
                 <span style={{ color: 'var(--mt-text)', fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {item.title?.trim() || item.dir}
@@ -468,7 +468,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
       ) : null}
 
       {books.length === 0 ? (
-        <div style={onboard}>
+        <div className="motai-onboard" style={onboard}>
           <span style={{ ...heroTag, padding: 0 }}>{t('shelfEmptyTag')}</span>
           <div style={{ fontFamily: 'var(--mt-serif)', fontSize: 20, lineHeight: 1.5, color: 'var(--mt-text)' }}>
             {t('shelfEmptyTitle')}

@@ -1,6 +1,6 @@
 {
   "name": "dsh-motai",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "license": "MIT",
   "type": "module",
   "description": "MoTai — a novel-writing workbench for DeepSeek Harness",
@@ -54,6 +54,7 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "smoke": "node scripts/smoke.mjs",
+    "ui-smoke": "node scripts/ui-smoke/run.mjs",
     "check": "npm run typecheck && npm run build && npm run smoke",
     "check:schemas": "node scripts/schema-check.mjs"
   },

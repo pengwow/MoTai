@@ -3,7 +3,7 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.23.0**（M0–M4 完成；M5：卷管理、拖拽排序、EPUB（含图片）、资料批量导入、细纲总览、改写建议卡片、投递回执与面板记忆、选区改写评审、AI 封面、模型选择、目录接回）。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **0.23.1**（M0–M4 完成；M5：卷管理、拖拽排序、EPUB（含图片）、资料批量导入、细纲总览、改写建议卡片、投递回执与面板记忆、选区改写评审、AI 封面、模型选择、目录接回）。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 现在能做什么
 
@@ -227,8 +227,11 @@ src/client/i18n.ts     # zh/en 词典（locale/*.json 只放 meta）
 locale/{en,zh}.json    # meta.title / meta.description / meta.detail
 docs/DETAIL{,.zh}.md   # 详情页
 icon.svg               # 36×36 插件图标
-scripts/build.mjs      # esbuild：宿主 ESM + 客户端 ModuleLoader factory
+scripts/build.mjs      # esbuild：宿主 ESM + 客户端 ModuleLoader factory（客户端已 minify）
 scripts/smoke.mjs      # 免安装自检：路由、服务端到端、客户端注册、i18n、locale
+scripts/bench-library.mjs # 规模自测：往临时书库直接写 N 本 × M 章，量 state/tree/保存
+scripts/ui-smoke/      # 界面回归：真组件 + 假传输，在无头 Chrome 里点完整流程
+scripts/design-shots/  # 真机截图（同一套假传输，产物进 docs/styles-demo/png）
 ```
 
 ## 开发
@@ -238,6 +241,8 @@ npm install        # 构建期依赖（esbuild / typescript / @types/*）+ CodeM
 npm run check      # typecheck + build + smoke（推荐提交前跑一遍）
 npm run build      # 只重建 index.js / preset.js / client.js
 npm run smoke      # 只跑自检（会临时用 .tmp/ 与系统临时目录，跑完清理）
+npm run ui-smoke   # 界面回归：7 个流程 / 45 条断言，需要本机有 Chrome
+node scripts/bench-library.mjs 10 100   # 规模：1000 章时书架与保存的耗时
 
 # 改过工具定义后额外跑一次：用装着的 DSH 自己的 schema 校验器验证 parameters/output
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/schema-check.mjs
@@ -251,14 +256,21 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/schema-check.mjs
 factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 external，由页面模块表提供；第三方依赖
 （CodeMirror、markdown-it）内联进产物。宿主半打包为无运行时依赖的 ESM。
 
-`client.js` 目前约 1.2 MB（CodeMirror 6 + markdown-it 内联）。本机加载无感，但如果后续再引入重依赖，应改为
-按需 `require` 或拆第二个客户端入口。
+`client.js` 打包后约 **748 KB（766,109 字节），gzip 257 KB**——CodeMirror 6 + markdown-it 全量内联，
+构建时已 minify（未 minify 是 1.4 MB）。再往上加重的依赖前先看这个数：如果要拆，做成第二个客户端入口，
+不要按需 `require`（客户端的模块表只有 react 那几个）。
+
+`npm run ui-smoke` 不在 `npm run check` 里：它要本机 Chrome，而 `check` 必须在没有浏览器的机器上也能过。
+发布前两个都跑。真机（真模型）那一段见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
 
 ## 已知限制 / 未验证项
 
-- **浏览器侧 POST 端点**由面板通过 `fetch` 调用（owner cookie），脚本没有绕过鉴权去验证；书架/保存的最终确认是
-  人眼操作一遍。
-- 变更卡片与按轮版本（S5 后半）依赖 M2 的 Agent 写入，尚未验证。
+- **浏览器侧 POST 端点**由面板通过 `fetch` 调用（owner cookie）：`scripts/smoke.mjs` 直接调宿主路由，
+  `scripts/ui-smoke/` 在真浏览器里点界面（传输层是假的）。两段合起来覆盖了「界面 → 端点」的形状，但没有
+  绕过鉴权去验证 cookie 本身；发布前按 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 用真模型走一遍。
+- 变更卡片与按轮版本（S5 后半）依赖 M2 的 Agent 写入，真机验收清单第 1–4 条覆盖。
+- **规模**：本机 1000 章（10 本 × 100 章）冷启动 `state()` 84–94 ms、热 14–15 ms；5000 章冷约 360 ms；
+  书架不做全量正文扫描，所以章数上去后仍然是书架一次 `book.json` 读盘。数字变大先怀疑网络盘/同步盘。
 - 「墨台写作」预设的**作用域**（工具与提示段只出现在该预设的会话）需要在重启后实测：如果预设作用域没生效，
   退化为在 `agent/created` 时把注册挂到 `agent.ctx`（设计稿附录 C 已记回退方案）。
 - 建议卡片依赖 DSH 的 `actionCards` 服务：profile 里没有启用它时卡片不会出现（Agent 仍会按提示改写，只是直接落盘）。

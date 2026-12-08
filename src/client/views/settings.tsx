@@ -96,7 +96,9 @@ export function SettingsView({
     setBudgetKb(String(Math.round(settings.contextBudgetBytes / 1024)))
     setFormat(settings.defaultExportFormat)
     setPerTurn(settings.snapshotPerTurn)
-    setSaved(false)
+    // Do not clear `saved` here: `onSaved` feeds the freshly written settings back
+    // in, and resetting on that prop change erased the confirmation the instant it
+    // appeared. Every editable field clears it on change instead.
   }, [settings])
 
   const save = async (): Promise<void> => {

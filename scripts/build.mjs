@@ -48,6 +48,10 @@ await build({
   platform: 'browser',
   target: ['es2020'],
   jsx: 'automatic',
+  // The client is the only file a browser downloads: CodeMirror + markdown-it come
+  // to 1.4 MB unminified. The banner sits outside the minified body, so the
+  // registration line stays greppable.
+  minify: true,
   // Exactly what the frozen client module table provides (the web runtime's map
   // lists these five). Anything else must be bundled or it would resolve to nothing.
   external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
