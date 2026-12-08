@@ -36,12 +36,10 @@ const section: React.CSSProperties = {
   border: '1px solid var(--dsw-alias-border-l1)',
   background: 'var(--dsw-alias-bg-layer-1)',
 }
-const field: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: '190px 1fr',
-  gap: 12,
-  alignItems: 'start',
-}
+const SETTINGS_CSS = `
+.motai-set-field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
+@media (max-width: 640px) { .motai-set-field { grid-template-columns: 1fr; gap: 6px; } }
+`
 const label: React.CSSProperties = { fontSize: 12.5, fontWeight: 600, paddingTop: 6 }
 const hint: React.CSSProperties = {
   fontSize: 11.5,
@@ -127,10 +125,11 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
 
   return (
     <div style={page}>
+      <style>{SETTINGS_CSS}</style>
       <h1 style={h1}>{t('settingsTitle')}</h1>
 
       <div style={section}>
-        <div style={field}>
+        <div className="motai-set-field">
           <span style={label}>{t('settingsAutosave')}</span>
           <div style={control}>
             <input
@@ -146,7 +145,7 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
           </div>
         </div>
 
-        <div style={field}>
+        <div className="motai-set-field">
           <span style={label}>{t('settingsBudget')}</span>
           <div style={control}>
             <input
@@ -162,7 +161,7 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
           </div>
         </div>
 
-        <div style={field}>
+        <div className="motai-set-field">
           <span style={label}>{t('settingsExportFormat')}</span>
           <div style={control}>
             <select
@@ -180,7 +179,7 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
           </div>
         </div>
 
-        <div style={field}>
+        <div className="motai-set-field">
           <span style={label}>{t('settingsSnapshotPerTurn')}</span>
           <div style={control}>
             <label style={row}>
@@ -207,14 +206,14 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
       </div>
 
       <div style={section}>
-        <div style={field}>
+        <div className="motai-set-field">
           <span style={label}>{t('settingsLibraryRoot')}</span>
           <div style={control}>
             <span style={mono}>{health?.libraryRoot ?? '—'}</span>
             <span style={hint}>{t('settingsLibraryHint')}</span>
           </div>
         </div>
-        <div style={field}>
+        <div className="motai-set-field">
           <span style={label}>{t('settingsVersion')}</span>
           <div style={control}>
             <span style={mono}>{health ? `v${health.version}` : '—'}</span>

@@ -1,1 +1,55 @@
-![The MoTai panel with its sidebar entry, bookshelf and chapter editor](preview.svg)
+![MoTai panel: sidebar entry, bookshelf and the chapter editor](preview.svg)
+
+# MoTai — a novel-writing workbench inside DSH
+
+One book = one directory = one DSH workspace. Chapters are real Markdown files on disk; the plugin keeps no
+hidden database. The agent edits prose with the **native file tools**, so DSH's per-turn change cards, diffs and
+version guards all apply.
+
+## What it does
+
+- **Bookshelf**: the whole card opens a book, hover `⋯` renames or deletes, a dashed card creates one, and
+  "↥ Import" brings in an existing manuscript (`.txt`/`.md`, up to 64 MB) with a chunked upload and a
+  split preview before anything is written.
+- **Writing desk**: volume/chapter tree on the left, CodeMirror Markdown editor and live preview in the middle,
+  a composer at the bottom, and a right rail (lore / outline / progress / cast / versions). Autosave is guarded
+  by an `etag`, so an external change surfaces an inline conflict bar instead of losing words.
+- **Agent writing**: `continue` / `review` / `plan beats` / `rewrite selection` are delivered to a per-book
+  "墨台写作" session (files, search, terminal, skills, subagents) with the current chapter, the previous two,
+  the outline, progress and the lore index in the prompt.
+- **Beats**: each chapter has a beat sheet under `setting/beats/`, mirrored by path so renaming or moving the
+  chapter moves it too; continuation prompts read it when present.
+- **Lore**: grouped entries with aliases and a display level (`name` / `brief` / `full`), injected on a byte budget.
+- **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version
+  can be restored (with an automatic snapshot first).
+- **Export**: whole book / one volume / one chapter, as Markdown or plain text.
+- **Settings**: autosave delay, lore budget, default export format, per-turn snapshots.
+
+## Three steps
+
+1. Sidebar entry "墨台" → create a book (or import one).
+2. "Open writing session": the book folder becomes a DSH workspace and a writer-preset session is created.
+3. Write a while, then hit continue/review — or just tell the session "write chapter 3".
+
+## Where the data lives
+
+Default library root is `~/Documents/MoTai` (`MOTAI_LIBRARY` overrides it; restart DSH):
+
+```
+<library>/b_xxxxxxxx/
+├── book.json               # title / author / cover colour
+├── chapters/vol-01/        # ch-0001-chapter-one.md (the prose, editable elsewhere)
+├── setting/                # outline.md, progress.md, character-states.md, style.md
+│   ├── lore/               # lore entries, grouped in subdirectories
+│   └── beats/              # per-chapter beats, mirrored by path
+└── .motai/                 # stats.json (words/status), state.json (last book, settings)
+```
+
+## Limits
+
+- 2 MiB per chapter, 4 MiB per request; import up to 64 MB and 5000 chapters.
+- Volumes can only be created, with ASCII ids like `vol-02`; chapter order is "move up/down + renumber", not drag.
+- Version history needs `git` on the machine; without it writing still works, just without history.
+- Settings are library-wide; the library root is only changeable through the environment variable.
+
+Full design and implementation notes: `docs/specs/2026-12-08-motai-design-v0.3.md` and `README.md`.
