@@ -48,7 +48,9 @@ await build({
   platform: 'browser',
   target: ['es2020'],
   jsx: 'automatic',
-  external: ['react', 'react/jsx-runtime'],
+  // Exactly what the frozen client module table provides (the web runtime's map
+  // lists these five). Anything else must be bundled or it would resolve to nothing.
+  external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
   banner: {
     js: [
       'window.__ModuleLoader__.load({',

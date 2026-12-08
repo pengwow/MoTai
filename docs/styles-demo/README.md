@@ -6,6 +6,9 @@
 - 单图（1440×900 @2x）：
   [浅色书架](./png/light-shelf.png) · [浅色编辑](./png/light-project.png) · [浅色预览](./png/light-preview.png)
   · [深色书架](./png/dark-shelf.png) · [深色编辑](./png/dark-project.png) · [深色预览](./png/dark-preview.png)
+- 封面与表单：[编辑书籍](./png/light-book.png) · [AI 画封面（等待）](./png/light-book-ai.png)
+  · [AI 画封面（已取回）](./png/light-book-ai-done.png)
+- 选中文字：[浅色](./png/light-select.png) · [深色](./png/dark-select.png)
 
 ## 两套色板，同一套排版
 
@@ -48,6 +51,10 @@
 | `views/book-editor.tsx` | 新建 / 编辑共用的书籍表单 |
 | `core/service.ts` | `normalizeTags` / `normalizeCover`（宿主侧夹取与体积上限） |
 | `dismiss.ts` | 点外部关闭菜单（书卡 / 导出 / 章节 / 卷） |
+| `core/palette.ts` | 六组封面色板的单一来源：客户端生成封面与给 Agent 的封面提示读同一份 |
+| `theme.ts` | 选中文字底色：只留一层（原生 `::selection` 钉到 `--mt-sel`，关掉 CodeMirror 自绘的那层——两层叠加会出现深浅两条边） |
+| `views/book-editor.tsx` | AI 封面：投递 `mode:'cover'` → 每 1.5s 轮询 `/book/cover-draft` → 取回入预览（超时/失败各有说明，可「取回」补一次） |
+| `core/service.ts` + `host/index.ts` | `readCoverDraft` 读 `.motai/covers/` 里最新一张可用文件；`buildCoverPrompt` 只给书信息 + SVG 硬性契约 |
 
 深色跟着宿主走：DSH 用 `body[data-ds-dark-theme]` 切暗色，`theme.ts` 同时写了 `:root[...]` 与
 `body[...]` 两个前缀，所以**不需要新设置项**，主题跟着「设置」里的明暗切换。
@@ -55,9 +62,12 @@
 ## 复现
 
 ```bash
-node scripts/design-shots/build.mjs   # 6 张 png（需先 npm i --no-save react react-dom）
+node scripts/design-shots/build.mjs   # 全部截图（需先 npm i --no-save react react-dom）
 python3 docs/styles-demo/sheet.py     # overview.png 拼版，需要 Pillow
 ```
+
+回归用的状态图（菜单展开、点外部关闭、设置页、深链跳章、新建/编辑书、AI 封面两种状态）落在
+`.tmp/design-shots/`，只有需要长期留档的那几张才拷进 `png/`。
 
 `scripts/design-shots/` 是一个渲染夹具：把真实的 `MotaiPanel` 挂进浏览器，只把 HTTP 传输换成
 `api-stub.ts` 的假数据，然后用 headless Chrome 截图。`build.mjs` 里三种视图（shelf / project /

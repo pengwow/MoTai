@@ -20,11 +20,14 @@ import type {
   ExportResult,
   ExportScope,
   BookCover,
+  CoverDraft,
   LoreContent,
   LoreEntry,
   LoreImportFormat,
   LoreImportResult,
   LoreLevel,
+  ModelCatalogView,
+  MotaiModelSelection,
   MotaiSettings,
   SaveChapterResult,
   SessionReceipt,
@@ -87,6 +90,14 @@ export const api = {
 
   tree: (bookId: string): Promise<BookTree> =>
     call(`/book/tree?bookId=${encodeURIComponent(bookId)}`),
+  /**
+   * Whatever cover the writing agent last left in `<book>/.motai/covers/`.
+   *
+   * `exists: false` is the normal answer while a request is still running, which
+   * is why the AI flow polls instead of waiting on the write request itself.
+   */
+  coverDraft: (bookId: string): Promise<CoverDraft> =>
+    call(`/book/cover-draft?bookId=${encodeURIComponent(bookId)}`),
   openBook: (bookId: string): Promise<BookTree> => post('/book/open', { bookId }),
   createBook: (input: {
     title: string
@@ -173,6 +184,20 @@ export const api = {
     chapterId?: string
     format?: 'md' | 'txt' | 'epub'
   }): Promise<ExportResult> => post('/export', input),
+  /**
+   * Models this profile can route, plus what the default and this book use.
+   *
+   * One read for both pickers: the Host already resolves `effective`, so the
+   * client never has to decide whether the book or the default wins.
+   */
+  models: (bookId?: string): Promise<ModelCatalogView> =>
+    call(bookId ? `/models?bookId=${encodeURIComponent(bookId)}` : '/models'),
+  /** Pin this book's writing session to a model; `null` releases it to the default. */
+  pinModel: (input: {
+    bookId: string
+    pin: MotaiModelSelection | null
+  }): Promise<ModelCatalogView> =>
+    post('/models', { bookId: input.bookId, ...(input.pin ?? {}), ...(input.pin ? {} : { pin: false }) }),
   /** Library-wide preferences; the Host clamps out-of-range numbers. */
   saveSettings: (patch: Partial<MotaiSettings>): Promise<MotaiSettings> =>
     post('/settings/save', patch),

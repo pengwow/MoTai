@@ -51,9 +51,12 @@ const theme = EditorView.theme({
     color: 'var(--mt-text-2)',
   },
   '.cm-cursor': { borderLeftColor: 'var(--mt-accent)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-    backgroundColor: 'var(--mt-sel)',
-  },
+  // CodeMirror's own selection layer (only drawn when `drawSelection` is on).
+  // The native highlight is styled in `theme.ts` — a `::selection` key inside a
+  // `EditorView.theme` object did not survive scoping, which is why dark mode was
+  // left showing the browser's pale lavender behind cream type.
+  '&.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--mt-sel)' },
+  '.cm-selectionBackground': { backgroundColor: 'var(--mt-sel)' },
   '.cm-placeholder': { color: 'var(--mt-text-3)' },
 })
 

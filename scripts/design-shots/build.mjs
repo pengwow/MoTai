@@ -72,6 +72,12 @@ const variants = [
   { id: 'light-continue-jump', query: 'view=shelf&continue=1', width: 1180, height: 720 },
   { id: 'light-book-new', query: 'view=shelf&dialog=new', width: 1180, height: 800 },
   { id: 'light-book-edit', query: 'view=shelf&dialog=edit', width: 1180, height: 800 },
+  // Selected text, both palettes: the dark one has to stay readable.
+  { id: 'light-select', query: 'view=project&select=1', width: 1180, height: 720 },
+  { id: 'dark-select', query: 'view=project&select=1&dark=1', width: 1180, height: 720 },
+  // AI cover: the wait, and the draft arriving.
+  { id: 'light-book-ai', query: 'view=shelf&dialog=edit&ai=wait', width: 1180, height: 880 },
+  { id: 'light-book-ai-done', query: 'view=shelf&dialog=edit&ai=done', width: 1180, height: 880 },
 ]
 
 for (const v of variants) {

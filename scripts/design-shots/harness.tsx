@@ -93,6 +93,17 @@ if (host) {
     }, 600)
   }
 
+  // AI cover: open the editor on the first book, then press the AI button. The
+  // stub decides whether a draft ever shows up (`ai=done`).
+  if (params.get('view') === 'shelf' && params.get('dialog') === 'edit' && params.get('ai')) {
+    window.setTimeout(() => {
+      const press = Array.from(document.querySelectorAll('button')).find((node) =>
+        node.textContent?.trim() === '让 AI 画封面',
+      )
+      ;(press as HTMLElement | undefined)?.click()
+    }, 1500)
+  }
+
   // Proves the dismiss hook: open the menu, then click the page body. If the menu
   // is still in the DOM the screenshot shows it — that is the assertion.
   if (params.get('dismiss') === '1') {
@@ -100,6 +111,32 @@ if (host) {
       const target = document.querySelector('.motai-page') as HTMLElement | null
       target?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     }, 1200)
+  }
+
+  // Selection check: what selected text looks like in each palette.
+  //
+  // Driven through the keyboard on purpose. CodeMirror redraws its own selection
+  // layer from its internal state, so a `window.getSelection()` range would paint
+  // only the browser's native highlight — i.e. exactly the state a writer never
+  // sees, and the one that hid this bug. Arrow keys update the real state, so the
+  // screenshot shows the same two layers the app composites.
+  if (params.get('select') === '1') {
+    window.setTimeout(() => {
+      const content = document.querySelector('.cm-content') as HTMLElement | null
+      const lines = document.querySelectorAll('.cm-line')
+      const target = lines[2] as HTMLElement | undefined
+      if (!content || !target) return
+      content.focus()
+      const press = (key: string, shift = false): void => {
+        content.dispatchEvent(
+          new KeyboardEvent('keydown', { key, shiftKey: shift, bubbles: true, cancelable: true }),
+        )
+      }
+      // Put the caret at the start of that paragraph, then select 16 characters.
+      press('Home')
+      press('Home', true)
+      for (let index = 0; index < 16; index += 1) press('ArrowRight', true)
+    }, 1400)
   }
 
   if (params.get('view') === 'project') {

@@ -208,6 +208,7 @@
       index.md                    # 由 items.json 渲染的注入索引（可重建，勿手改）
     style.md                      # 文风参考（可选）
   .motai/
+    covers/                       # Agent 画的封面草稿（取回后存进 book.json，可整目录删）
     structure.json                # 仅存"显式排序/重命名意图"（路径仍是主序）
     chapter-status.json           # 章节状态：{ "<relative path>": "draft"|"done" }
     snapshots/                    # 无 git 时的兜底快照（有 git 时不存在）
@@ -418,13 +419,16 @@ const motaiSpec = defineDomain({
 | GET | `/api/motai/state` | 书架 + 上次打开的书 + 设置（首屏一次请求） |
 | POST | `/api/motai/book/create` · `/book/update` · `/book/delete` · `/book/relink` | 书增改删 |
 | GET | `/api/motai/book/tree?bookId=` | 卷/章树（不含正文，轻量；带字数与状态） |
+| GET | `/api/motai/book/cover-draft?bookId=` | 取回 Agent 画好的封面草稿（`.motai/covers/` 里最新一张，客户端轮询） |
 | POST | `/api/motai/chapter/create` · `/rename` · `/move` · `/reorder` · `/delete` · `/renumber` · `/status` | 结构操作（先快照） |
 | POST | `/api/motai/chapter/save` | 保存正文（`etag` 乐观锁） |
 | POST | `/api/motai/lore/list` · `/search` · `/save` · `/delete` · `/reindex` | 资料 |
 | POST | `/api/motai/snapshot/create` · `/list` · `/diff` · `/restore` | 版本（`diff` 也可 GET with query） |
 | POST | `/api/motai/export` | 导出 Markdown/TXT，支持整书/卷/章区间；返回文件流或 `{ path }` |
 | POST | `/api/motai/import/preview` · `/import/commit` | 导入 |
-| POST | `/api/motai/settings/save` | 保存书库级设置（夹取非法区间） |
+| POST | `/api/motai/settings/save` | 保存书库级设置（夹取非法区间，含默认模型） |
+| GET | `/api/motai/models` | 可选模型（按 provider 分组）+ 默认 + 本册的模型（`bookId` 可选，设置页不带） |
+| POST | `/api/motai/models` | 把这本书钉到某个模型（`pin:false` 解除），只写 `book.json` |
 | POST | `/api/motai/write-request` | 触发写作（§12.5） |
 | POST | `/api/motai/index/rebuild` | 重建 domain 索引 |
 | POST | `/api/motai/session/open` | 确保该书 workspace/session 存在并返回 `workspaceId`/`sessionId` |
@@ -557,6 +561,25 @@ esbuild src/client/index.tsx \
 > 能关，误点就卡住）；`styles.ts` 的按钮补 `white-space: nowrap` + `flex: 0 0 auto`，否则窄工具条会把「预览」
 > 挤成两行、溢出色块。
 >
+> **M5 收尾（0.22.0）：模型选择**。原先 AI 调用没有可选项——`agentDefaultModel` 是宿主的全局默认，多本书共用一个值。
+> 现在按书存（`book.json.model`），默认只做种子；两条新路由 + 一个客户端胶囊（`src/client/model.tsx`），
+> 菜单用 portal 挂到 `<body>`（composer 有 `overflow:auto`，绝对定位的弹层会被裁掉），并带上 `.motai-root`
+> 才能取到 `--mt-*` token。
+
+> **M5 收尾（0.21.0）：AI 封面**。封面多出第三个来源：写作 Agent。限制很具体——它没法把图片塞回聊天答案，
+> 所以只能**写成文件**：`WriteMode` 增 `'cover'`，提示不注入章节/细纲（`buildWritePrompt` 一开始就分叉到
+> `buildCoverPrompt`），只给它书名、作者、标签、简介和一份硬性契约（480×640 的 viewBox、只许哪些元素、禁
+> `<image>`/外链字体、书名必须是 ≥36px 的真实 `<text>`、底色只能从六组里挑——这六组从 `src/core/palette.ts`
+> 来，和客户端生成封面共用，免得 AI 版和本地版的配色各走一路），落点固定为 `.motai/covers/cover.svg`（建书时
+> 就把目录建好，省得它自己找地方）。
+> 客户端不等待那次 `/write-request`（它只代表提示已入队），而是每 1.5 秒问 `/book/cover-draft`，拿
+> `updatedAt` 与按下按钮的时刻比对，只认**自己这次之后**写出的文件——否则会把上一次的旧图当新图换上去；
+> 两分钟没等到就停下并写明原因，留一个「取回 AI 封面」补一次。取回后 SVG 原样保留（几 KB、缩放不糊），
+> 位图走 `uploadedCover` 同一条 canvas 管线压到 480×640 JPEG 再采纳；只有点「保存」才写进 `book.json`，
+> 所以试错不留痕。顺带修掉一个既有缺陷：编辑书名时会按「封面是 SVG」自动重画，而 AI 封面也是 SVG，
+> 会被静默覆盖——现在按来源（自动生成 / 固定）区分。
+> 服务端 `readCoverDraft` 按 mtime 倒序试读，坏文件（`.svg` 里其实不是 SVG）跳过而不是报「没有草稿」。
+>
 > **M5 三件收尾**：① EPUB **内嵌图片**——`BookRepo` 增 `readBytes`，导出前按「章节目录 + 相对路径」收集图片
 > （拒绝越界路径与远程 URL，单张 ≤8 MB / 整本 ≤64 MB / ≤200 张），ZIP 里加 `OEBPS/images/img-NNNN.<ext>`、
 > manifest 补 `item`、正文 `![](x)` 重写成 `<img>`，独立成块的图片包 `<div class="figure">`；打包不了的写进
@@ -636,7 +659,12 @@ esbuild src/client/index.tsx \
 
 ### 11.6 外观、i18n、无障碍
 
-- 只用 `--dsw-alias-*` token（`Theme` inspect 可列出全部名字）；暗色由宿主 `body[data-ds-dark-theme]` 切换，插件不做覆盖；字面色只用于图标/封面等 artwork。
+- 只用自己那层 `--mt-*` token（`src/client/theme.ts`，浅/深两套值；不再引用 `--dsw-alias-*`）；暗色由宿主 `body[data-ds-dark-theme]` 切换，插件不做覆盖；字面色只用于图标/封面等 artwork。
+- **选中文字**：底色统一走 `--mt-sel`，**只留一层颜**。这里原本有两层在画：CodeMirror 自绘的选中层（`.cm-selectionBackground`）取它 base theme
+  的颜色，而编辑器从未声明 dark，于是深色界面里画出来的是浅色 `#d7d4f0` 淡紫；浏览器原生 `::selection` 在深色下又用系统 `highlight` 色。
+  两层叠加的结果是米色正文几乎看不见，还出现深浅两条边（0.21.0 修的就是这个）。做法：`theme.ts` 里用 `!important` 把原生那层钉到 `--mt-sel`，
+  并把自绘层置为 `transparent` —— 一层底色、一种颜色，也不依赖 CodeMirror 内部什么时候重绘。选中文字色同时强制为 `--mt-text`，
+  否则朱砂色的章节标题落在朱砂底上一样读不清。
 - **文案不入 `locale/*.json`**：那两个文件只放 `meta.title` / `meta.description`（可选 `meta.detail`）。UI 文案走 `ctx.locale.register('motai', { zh, en })` + `bind('motai')`，`zh` 与 `en` 都是必需基线；单语展示（无双语切换）。
 - 焦点环、`role`/`aria-label`、Esc 关弹层、树与列表键盘可达；窄屏（<900px）切"树 → 正文"两级抽屉。
 
@@ -746,6 +774,10 @@ esbuild src/client/index.tsx \
 
 **禁止静默截断**：任何降级都要在注入文本里写明"已降级/未注入多少"，这也是参考实现的资料索引做法。
 
+**例外：`mode: 'cover'`**（0.21.0）。画封面与正文无关，所以它**不**按上表组装——`buildWritePrompt` 第一句就分叉到
+`buildCoverPrompt`，只取 `book.json` 的书名/作者/标签/简介，加上落点路径与一份 SVG 硬性契约；章节树、大纲、
+细纲、资料索引一条都不注入。省下的是预算，更重要的是别让 Agent 因为看见"当前章"而去改正文。
+
 ### 12.5 审阅与卡片
 
 - 原生改动卡片：Agent 每轮改完，会话末尾出现改动文件卡片；点文件开右侧 diff。
@@ -755,6 +787,16 @@ esbuild src/client/index.tsx \
 ### 12.6 执行器边界
 
 `AgentBridge` 的接口只有三个方法：`ensureSession(bookId)`、`prompt(request)`、`onTurnEnd(bookId, ref)`。换执行器（未来）只换这一个文件；工具定义、上下文组装、技能都在宿主无关层。
+
+### 12.7 模型选择
+
+两处入口，职责分开——写作的人常常在写某一章时才发现「这段想要更会推理的模型」，而换模型又绝不该顺手把下一本书的默认改掉：
+
+- **设置页「默认模型」**：写进 `MotaiSettings.defaultModel`，并镜像给宿主的 `agentDefaultModel.saveSelection()`，让 DSH 自己的新会话跟墨台一致。它只在书**第一次开写**时作为种子写进 `book.json`；之后改默认不影响已经开写的书。
+- **composer 模型胶囊**：只写这本书的 `book.json.model`（`provider` / `model` / `reasoningEffort?`），从不碰默认。旧值与会话当前值一致时什么都不做——不一致才 `sessionController.selectModel()` 一次，避免每轮都往会话日志里塞一条 `model/selection`。
+- **种子时机**：`ensureSession()` 解析出书写会话后补种（不是建书时），这样一个在默认启用之前就建好的书也能落上模型。
+- **能力降级**：没有 `sessionController` 的 profile 里 `/models` 返回 `unavailable:true`，面板显示「未配置模型 · 去设置」，写作请求照旧走宿主默认。`modelCatalog()` 抛错时把失败 provider 列在 `failures` 里，不让它从下拉里无声消失。
+- **一致性**：两边读取的是同一份 `ModelCatalogView`（`default` / `book` / `effective` 已由宿主合并好），客户端不自己判断「书优先还是默认优先」。
 
 ---
 

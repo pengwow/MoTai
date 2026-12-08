@@ -10,12 +10,18 @@ import type {
   BeatsContent,
   BookTree,
   ChapterContent,
+  CoverDraft,
   LoreContent,
   LoreEntry,
   MotaiState,
   MotaiSettings,
   SnapshotEntry,
 } from '../../src/core/types'
+
+/** `ai=done` in the shot's query: the agent has already saved a cover. */
+const params = new URLSearchParams(
+  (window as unknown as { __HARNESS_QUERY__?: string }).__HARNESS_QUERY__ ?? '',
+)
 
 export class ApiError extends Error {
   status = 500
@@ -228,8 +234,13 @@ const versions: SnapshotEntry[] = [
   },
 ]
 
+/** Set once the editor asks for a cover — until then there is nothing to fetch. */
+let coverAsked = false
+/** Stands in for the SVG the agent would write; same shape, same size class. */
+const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
+
 const base = {
-  health: async () => ({ version: '0.20.0', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  health: async () => ({ version: '0.22.0', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   state: async () => state,
   tree: async () => tree,
   openBook: async () => tree,
@@ -248,7 +259,26 @@ const base = {
     exists: false,
   }),
   listVersions: async () => versions,
-  writeRequest: async () => ({ ok: true }),
+  writeRequest: async () => {
+    coverAsked = true
+    return { ok: true }
+  },
+  /**
+   * Mirrors the real seam: the agent leaves a file, the editor polls for it.
+   * Without `ai=done` the answer stays "nothing yet", which is what the waiting
+   * screenshot has to show.
+   */
+  coverDraft: async (): Promise<CoverDraft> => {
+    if (!coverAsked || params.get('ai') !== 'done') return { exists: false }
+    return {
+      exists: true,
+      path: '.motai/covers/cover.svg',
+      kind: 'svg',
+      url: aiCover,
+      bytes: 2600,
+      updatedAt: new Date().toISOString(),
+    }
+  },
   openSession: async () => ({ sessionId: 's1' }),
   createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),
 }

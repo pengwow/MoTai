@@ -50,7 +50,7 @@ const LIGHT = `
   --mt-accent: #a8452f;
   --mt-on-accent: #fff8f3;
   --mt-accent-line: #d9b3a7;
-  --mt-sel: rgba(168, 69, 47, 0.16);
+  --mt-sel: rgba(168, 69, 47, 0.2);
 
   --mt-error: #b0342a;
   --mt-warn: #96681d;
@@ -82,7 +82,7 @@ const DARK = `
   --mt-accent: #c75b41;
   --mt-on-accent: #fff3ed;
   --mt-accent-line: rgba(199, 91, 65, 0.42);
-  --mt-sel: rgba(199, 91, 65, 0.22);
+  --mt-sel: rgba(199, 91, 65, 0.3);
 
   --mt-error: #d2685c;
   --mt-warn: #c99a4e;
@@ -122,6 +122,57 @@ ${DARK}
 .motai-root a:focus-visible {
   outline: 2px solid var(--mt-accent);
   outline-offset: 1px;
+}
+
+/*
+ * Selected text: one colour, one paint, everywhere - editor, preview, inputs.
+ *
+ * Two things used to paint a selection here and neither matched the palette: the
+ * browser used the system highlight colour (a pale lavender in dark mode), and
+ * CodeMirror drew its own layer from its base theme - the light one, because the
+ * editor never declared itself dark - also a lavender. Cream type was unreadable
+ * on either, and where the two washes overlapped they read as two bands of
+ * different strength, which is the "double selection" that made the text hard to
+ * look at.
+ *
+ * So this rule is the only paint left (the layer is switched off below), and the
+ * text colour is forced: markdown headings are vermilion, and vermilion on a
+ * vermilion wash is as unreadable as cream on lavender.
+ */
+.motai-root ::selection {
+  background-color: var(--mt-sel);
+  color: var(--mt-text) !important;
+}
+
+/*
+ * The same paint again inside the editor, and with more weight.
+ *
+ * CodeMirror hides the native highlight while it draws its own layer, but puts the
+ * system highlight colour back as soon as the content is focused. These selectors
+ * exist to outrank that rule, which is important and three selectors deep. The
+ * class is doubled on purpose: on equal specificity the winner would be decided by
+ * stylesheet order, and that order belongs to whichever module mounts last.
+ */
+.motai-root .cm-content.cm-content :focus::selection,
+.motai-root .cm-content.cm-content :focus ::selection,
+.motai-root .cm-content.cm-content::selection,
+.motai-root .cm-line::selection,
+.motai-root .cm-line ::selection {
+  background-color: var(--mt-sel) !important;
+  color: var(--mt-text) !important;
+}
+
+/*
+ * CodeMirror also draws the highlight itself, in pale rectangles, and those take
+ * their colour from its base theme - the light one, because the editor never
+ * declared itself dark (#d7d4f0 lavender). Two paints of two slightly different
+ * washes is how the selection ended up looking like two overlapping bands, so the
+ * layer is switched off and the native highlight above is the only one left.
+ */
+.motai-root .cm-editor .cm-selectionLayer .cm-selectionBackground,
+.motai-root .cm-editor.cm-focused .cm-selectionLayer .cm-selectionBackground,
+.motai-root .cm-editor .cm-selectionBackground {
+  background-color: transparent !important;
 }
 
 /* Native controls should not be the browser's blue inside a warm artist's room. */

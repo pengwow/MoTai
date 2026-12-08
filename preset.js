@@ -1,6 +1,6 @@
 // src/core/service.ts
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -440,6 +440,7 @@ var PRIVATE_DIR = ".motai";
 var LORE_DIR = `${SETTING_DIR}/lore`;
 var BEATS_DIR = `${SETTING_DIR}/beats`;
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
+var COVERS_DIR = `${PRIVATE_DIR}/covers`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
 var DEFAULT_VOLUME = "vol-01";
 var CHAPTER_EXT = ".md";
@@ -772,10 +773,30 @@ var DEFAULT_SETTINGS = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
   defaultExportFormat: "md",
-  snapshotPerTurn: true
+  snapshotPerTurn: true,
+  defaultModel: null
 };
 var AUTOSAVE_RANGE = [200, 5e3];
 var BUDGET_RANGE = [4 * 1024, 64 * 1024];
+var MODEL_ID_MAX_CHARS = 120;
+function normalizeModelSelection(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const provider = typeof input.provider === "string" ? input.provider.trim() : "";
+  const model = typeof input.model === "string" ? input.model.trim() : "";
+  if (provider.length === 0 || model.length === 0) return null;
+  if (provider.length > MODEL_ID_MAX_CHARS || model.length > MODEL_ID_MAX_CHARS) return null;
+  const effort = typeof input.reasoningEffort === "string" ? input.reasoningEffort.trim() : "";
+  return {
+    provider,
+    model,
+    ...effort.length > 0 ? { reasoningEffort: effort.slice(0, MODEL_ID_MAX_CHARS) } : {}
+  };
+}
+function sameModelSelection(a, b) {
+  if (a === null || b === null) return a === b;
+  return a.provider === b.provider && a.model === b.model && (a.reasoningEffort ?? "") === (b.reasoningEffort ?? "");
+}
 function clampInt(value, min, max, fallback) {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed)) return fallback;
@@ -792,7 +813,8 @@ function normalizeSettings(raw) {
       DEFAULT_SETTINGS.contextBudgetBytes
     ),
     defaultExportFormat: input.defaultExportFormat === "txt" ? "txt" : "md",
-    snapshotPerTurn: typeof input.snapshotPerTurn === "boolean" ? input.snapshotPerTurn : DEFAULT_SETTINGS.snapshotPerTurn
+    snapshotPerTurn: typeof input.snapshotPerTurn === "boolean" ? input.snapshotPerTurn : DEFAULT_SETTINGS.snapshotPerTurn,
+    defaultModel: normalizeModelSelection(input.defaultModel)
   };
 }
 var STATE_SCHEMA = "motai/1";
@@ -801,6 +823,19 @@ var TAG_MAX_COUNT = 8;
 var TAG_MAX_CHARS = 24;
 var COVER_MAX_CHARS = 22e4;
 var COVER_PREFIXES = ["data:image/svg+xml", "data:image/jpeg", "data:image/png", "data:image/webp"];
+var MIME_BY_EXT = {
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp"
+};
+var COVER_SOURCE_MAX_BYTES = 4 * 1024 * 1024;
+function coverKindOf(name2) {
+  const mime = MIME_BY_EXT[extname(name2).toLowerCase()];
+  if (!mime) return null;
+  return mime === "image/svg+xml" ? "svg" : "image";
+}
 function normalizeTags(input) {
   if (!Array.isArray(input)) return [];
   const seen = /* @__PURE__ */ new Set();
@@ -1554,6 +1589,64 @@ ${content.content.trim()}`);
     };
   }
   /**
+   * The cover the writing agent last left in `<book>/.motai/covers/`.
+   *
+   * The agent cannot hand bytes back through a chat answer, so the draft is a file
+   * and this is the pickup point: newest `.svg` (source text, a few KB) or raster
+   * (base64, downscaled by the browser before it is adopted). The directory is
+   * derived data, so an empty or missing one is not an error — it just means "no
+   * draft yet", which is what the client polls for.
+   */
+  async readCoverDraft(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const dir = this.absolute(bookId, COVERS_DIR);
+    const entries = await this.repo.listDir(dir).catch(() => []);
+    const candidates = [];
+    for (const entry of entries) {
+      if (entry.type !== "file") continue;
+      const kind = coverKindOf(entry.name);
+      if (!kind) continue;
+      const info = await this.repo.stat(join(dir, entry.name));
+      if (!info || info.size === 0 || info.size > COVER_SOURCE_MAX_BYTES) continue;
+      candidates.push({ name: entry.name, kind, mtimeMs: info.mtimeMs, size: info.size });
+    }
+    candidates.sort((left, right) => right.mtimeMs - left.mtimeMs);
+    for (const candidate of candidates) {
+      const absolute = join(dir, candidate.name);
+      const url = candidate.kind === "svg" ? await this.coverSvgUrl(absolute) : await this.coverImageUrl(absolute, candidate.name);
+      if (!url) continue;
+      return {
+        exists: true,
+        path: `${COVERS_DIR}/${candidate.name}`,
+        kind: candidate.kind,
+        url,
+        bytes: candidate.size,
+        updatedAt: new Date(candidate.mtimeMs).toISOString()
+      };
+    }
+    return { exists: false };
+  }
+  /** SVG travel as their source: no base64 bloat, and still readable in git. */
+  async coverSvgUrl(absolute) {
+    const text2 = await this.repo.readText(absolute);
+    if (!text2) return null;
+    const body = text2.replace(/^\uFEFF/, "").trim();
+    if (!body.startsWith("<svg")) return null;
+    if (/<script|foreignObject|\son[a-z]+\s*=/i.test(body)) return null;
+    const url = `data:image/svg+xml;utf8,${encodeURIComponent(body)}`;
+    if (url.length > COVER_MAX_CHARS) return null;
+    return url;
+  }
+  /** Raster drafts go over as base64; the client resizes before adopting. */
+  async coverImageUrl(absolute, name2) {
+    const mime = MIME_BY_EXT[extname(name2).toLowerCase()];
+    if (!mime) return null;
+    const bytes = await this.repo.readBytes(absolute);
+    if (!bytes || bytes.byteLength === 0) return null;
+    return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+  }
+  /**
    * Whole-book beats overview: which chapters are planned and what the plan starts
    * with. Beats files are small (≤32 KiB) so reading them all beats a stale index.
    */
@@ -1644,6 +1737,7 @@ ${content.content.trim()}`);
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
     await this.repo.ensureDir(join(dir, SETTING_DIR, "lore"));
     await this.repo.ensureDir(join(dir, PRIVATE_DIR));
+    await this.repo.ensureDir(join(dir, COVERS_DIR));
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
     await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
@@ -1708,6 +1802,7 @@ ${content.content.trim()}`);
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
     await this.repo.ensureDir(join(dir, SETTING_DIR, "lore"));
     await this.repo.ensureDir(join(dir, PRIVATE_DIR));
+    await this.repo.ensureDir(join(dir, COVERS_DIR));
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
     await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
@@ -1778,6 +1873,23 @@ ${content.content.trim()}`);
     else if (cover) next.cover = cover;
     if (!next.title) throw invalid("title is required");
     await this.writeMeta(input.bookId, next);
+    return next;
+  }
+  /**
+   * Pin (or release) the model this book writes with.
+   *
+   * `null` puts the book back on the default. Never touches the profile default:
+   * that one belongs to the settings page, so a book can be switched for one
+   * difficult chapter without silently changing what the next book starts with.
+   */
+  async setBookModel(bookId, selection) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (sameModelSelection(meta.model ?? null, selection)) return meta;
+    const next = { ...meta, updatedAt: iso() };
+    if (selection === null) delete next.model;
+    else next.model = selection;
+    await this.writeMeta(bookId, next);
     return next;
   }
   async deleteBook(bookId) {
@@ -2125,7 +2237,8 @@ ${content.content.trim()}`);
         order: typeof parsed.order === "number" ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : iso(),
         updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : iso(),
-        ...parsed.volumeTitles && typeof parsed.volumeTitles === "object" ? { volumeTitles: normalizeVolumeTitles(parsed.volumeTitles) } : {}
+        ...parsed.volumeTitles && typeof parsed.volumeTitles === "object" ? { volumeTitles: normalizeVolumeTitles(parsed.volumeTitles) } : {},
+        ...normalizeModelSelection(parsed.model) ? { model: normalizeModelSelection(parsed.model) } : {}
       };
     } catch {
       return null;

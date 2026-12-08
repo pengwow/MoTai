@@ -212,6 +212,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             settings={state?.settings ?? null}
             onBack={backToShelf}
             onError={(message) => setError(message)}
+            onOpenSettings={() => show({ kind: 'settings' })}
           />
         ) : (
           <Shelf
