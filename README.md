@@ -3,7 +3,7 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.9.0**（v0.3 设计，M0 + M1 + M2 + M3 + M4 的导入）。
+当前版本 **0.10.0**（v0.3 设计，M0 + M1 + M2 + M3 + M4 的导入与细纲）。
 
 ## 现在能做什么
 
@@ -18,7 +18,11 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
 - 保存用 `etag` 做乐观并发：别处改过会出内联提示条，可选「重新加载」或「用我的覆盖」，不会静默丢字。
 - 「打开写作会话」把书目录注册成 DSH 工作区，并建/复用这本书专属的**写作会话**（绑定关系存在书库的
   `.motai/state.json` 里，会话被删会自动重建）。
-- 编辑器底部一条 composer：**续写**（接着往下写）、**审稿**（只出问题清单）、**改写选区**（选中一段才可用），
+- **细纲（按章 beat 表）**：右栏「大纲」标签下面就是**本章细纲**——章节的 beat 清单（目标 / 冲突 / 转折 /
+  结尾钩子）。可以自己写，也可以点 composer 的「拟细纲」让 Agent 先规划再动笔；细纲存在
+  `setting/beats/<卷>/<章文件名>.md`，**章改名、换卷、重排章号时会一起走**，不会失联。有细纲时续写会把它
+  一起注入上下文。
+- 编辑器底部一条 composer：**续写**（接着往下写）、**审稿**（只出问题清单）、**拟细纲**、**改写选区**（选中一段才可用），
   还能在输入框里补一句具体要求一起投递；`⌘J` 续写、`⌘S` 保存。
 - 右侧书签栏拉开就是**资料 / 大纲 / 进度 / 角色 / 版本**：资料按人物、地点、设定的分组维护（带别名与
   显示级别 `name|brief|full`），大纲可整篇编辑，进度与角色状态只追加，版本可看每轮提交与恢复。
@@ -56,7 +60,7 @@ Agent 能用的 `motai_*` 工具：
 | **M0** | bundle 骨架、客户端产物、`sidebar.panellist` ↔ `main` 联动、`/api/motai/*` 通道 | ✅ 已装到本机并人眼确认渲染 |
 | **M1** | 书库磁盘布局、`MotaiService`、14 个端点、书架 + 卷章树 + 编辑器 + 自动保存/冲突 | ✅ 代码完成，`npm run check` 通过 |
 | **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、按轮版本 | ◐ 预设 + 3 个工具 + 2 个技能 + 触发链路 + 按轮版本已落地；建议卡片留到 M4 |
-| **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ◐ 资料库 + 索引注入 + 大纲/进度/角色编辑 + 移动/排序/重排章号 + 分级导出已落地；细纲（按章 beat）待做 |
+| **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ✅ 资料库 + 索引注入 + 大纲/进度/角色 + 细纲（按章 beat）+ 移动/排序/重排章号 + 分级导出 |
 | **M4** | 导入、设置页、i18n 全量、窄屏、详情页与 UX 评审 | ◐ 导入（编码探测 + 4 条分章规则 + 预览 + 提交）已落地；设置页、i18n 全量、窄屏、详情页与 UX 评审待做 |
 
 M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文件链路前半通过，S4/S6 归入 M2）。
@@ -84,7 +88,9 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 <library>/b_xxxxxxxx/
 ├── book.json          # id / title / author / summary / locale
 ├── .gitignore         # 预留：快照用（M2+）
-├── setting/           # outline.md、progress.md、character-states.md 等模板
+├── setting/           # outline.md、progress.md、character-states.md、style.md
+│   ├── lore/          # 资料条目（按分组分子目录）
+│   └── beats/         # 每章细纲，路径与章节镜像（vol-01/ch-0001-…​.md）
 ├── chapters/vol-01/   # ch-0001-第一章.md ……（文件名带序号与标题）
 └── .motai/            # stats.json（字数）、state.json（上次打开的书）
 ```
@@ -111,6 +117,7 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 | GET | `/api/motai/lore/list` · `/lore` · `/lore/search` · `/lore/index` | 资料列表 / 单条 / 搜索 / 上下文索引 |
 | POST | `/api/motai/lore/save` · `/lore/delete` | 资料增改 / 删除 |
 | GET | `/api/motai/doc?doc=` · POST `/doc/save` · `/doc/append` | 设定文档读写 / 追加 |
+| GET | `/api/motai/beats?bookId=&chapterId=` · POST `/beats/save` | 本章细纲读 / 写（空内容等于删掉） |
 | POST | `/api/motai/chapter/move` · `/chapter/renumber` | 换卷 / 重排章号 |
 | POST | `/api/motai/export` | 导出整书（或单卷 / 单章）Markdown |
 | POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片）/ 丢弃暂存（关掉弹窗时调用） |
@@ -193,7 +200,7 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
 - 建议卡片（`motai/write-proposal`，大段改写的二次确认）还没做：现在 Agent 改完直接落盘、按轮自动提交，
   不满意在「版本」面板里恢复即可。设计稿把它列在 M2，实施时判断"后悔药"优先于"事前审批"，卡片推到 M4。
 - 资料编辑是"标题 + 分组 + 级别 + 别名 + 正文"的表单，分组用 datalist 选已有分组或直接输入新分组；还没有独立的
-  分组管理视图。细纲（按章的 beat 表）还没做。
+  分组管理视图。细纲只作用于当前章，没有"批量看全书细纲"的视图。
 - 导入只**新建**一本书，不会并进已有书的某个卷；单文件上限 **64 MB**、单次最多 **5000 章**（分片暂存在
   `<书库>/.motai/uploads/`，一小时没动静会被清掉）。编码是自动探测（BOM → 严格 UTF-8 → GB18030），
   没有手动指定编码的开关；分章规则只有内置四条，自定义正则留给后面。导入是同步请求：几千章的书要等

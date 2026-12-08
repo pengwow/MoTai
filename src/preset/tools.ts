@@ -192,7 +192,7 @@ export function registerMotaiTools(
   register({
     name: 'motai_structure',
     description:
-      'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls, "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done, "move" moves a chapter into another volume and renumbers both volumes, "renumber" compacts chapter numbers (whole book or one volume). Never write chapter text through this tool — edit the .md file instead.',
+      'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls (and whether it already has beats), "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done, "move" moves a chapter into another volume and renumbers both volumes, "renumber" compacts chapter numbers (whole book or one volume). Never write chapter text through this tool — edit the .md file instead.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -251,7 +251,11 @@ export function registerMotaiTools(
         const bookId = await bookOf(input, exec)
         const chapter = stringArg(input, 'chapter').trim()
         if (action === 'tree') {
-          const tree = await service.readTree(bookId)
+          const [tree, withBeats] = await Promise.all([
+            service.readTree(bookId),
+            service.listBeats(bookId),
+          ])
+          const beatSet = new Set(withBeats)
           return {
             bookId,
             title: tree.book.title,
@@ -265,6 +269,7 @@ export function registerMotaiTools(
                 number: node.number,
                 words: node.words,
                 status: node.status,
+                beats: beatSet.has(node.id),
               })),
             })),
           }

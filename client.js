@@ -137,6 +137,12 @@ var zh = {
   docAppendPlaceholder: "\u53EA\u8FFD\u52A0\uFF0C\u4E0D\u6539\u65E7\u884C\uFF1A\u4F8B\u5982\u4E00\u884C\u8FDB\u5C55\uFF0C\u6216\u4E00\u6761\u89D2\u8272\u53D8\u5316",
   docAppendHint: "\u8FDB\u5EA6\u4E0E\u89D2\u8272\u72B6\u6001\u662F\u53EA\u8FFD\u52A0\u7684\u6587\u6863\uFF0CAgent \u4E5F\u5F80\u8FD9\u91CC\u5199\u3002",
   docEditHint: "\u5927\u7EB2\u662F\u4F5C\u8005\u6587\u6863\uFF0C\u4FDD\u5B58\u4F1A\u6574\u7BC7\u8986\u76D6\u3002",
+  beatsTitle: "\u672C\u7AE0\u7EC6\u7EB2",
+  beatsHint: "\u7EC6\u7EB2\u662F\u8FD9\u4E00\u7AE0\u7684 beat \u6E05\u5355\uFF08\u76EE\u6807 / \u51B2\u7A81 / \u8F6C\u6298 / \u7ED3\u5C3E\u94A9\u5B50\uFF09\uFF0C\u5B58\u5728 setting/beats/ \u4E0B\uFF1B\u7AE0\u8282\u6539\u540D\u3001\u6362\u5377\u65F6\u4F1A\u4E00\u8D77\u8D70\u3002",
+  beatsPlaceholder: "- beat 1\uFF1A\u2026\u2026\n- beat 2\uFF1A\u2026\u2026",
+  beatsEmpty: "\u8FD8\u6CA1\u6709\u7EC6\u7EB2\uFF1A\u70B9\u4E0B\u9762\u7684\u300C\u62DF\u7EC6\u7EB2\u300D\uFF0C\u6216\u81EA\u5DF1\u5199\u3002",
+  beatsNoChapter: "\u5148\u9009\u4E00\u7AE0\uFF0C\u518D\u770B\u5B83\u7684\u7EC6\u7EB2\u3002",
+  aiBeats: "\u62DF\u7EC6\u7EB2",
   save: "\u4FDD\u5B58",
   untitledChapter: "\u672A\u547D\u540D\u7AE0\u8282",
   renamePrompt: "\u65B0\u7684\u7AE0\u8282\u6807\u9898",
@@ -254,6 +260,12 @@ var en = {
   docAppendPlaceholder: "Append only: a progress line, or one character change",
   docAppendHint: "Progress and cast sheets are append-only; the agent writes here too.",
   docEditHint: "The outline is your document; saving replaces it entirely.",
+  beatsTitle: "Chapter beats",
+  beatsHint: "Beats plan this chapter (goal / conflict / turn / hook); they live under setting/beats/ and move with the chapter.",
+  beatsPlaceholder: "- beat 1: \u2026\n- beat 2: \u2026",
+  beatsEmpty: 'No beats yet: hit "Plan beats", or write them yourself.',
+  beatsNoChapter: "Pick a chapter to see its beats.",
+  aiBeats: "Plan beats",
   save: "Save",
   untitledChapter: "Untitled chapter",
   renamePrompt: "New chapter title",
@@ -394,6 +406,11 @@ var api = {
   moveChapter: (input4) => post("/chapter/move", input4),
   renumberChapters: (input4) => post("/chapter/renumber", input4),
   reorderChapter: (input4) => post("/chapter/reorder", input4),
+  /** Beats (细纲) of one chapter; `exists: false` means "not planned yet". */
+  readBeats: (bookId, chapterId) => call(
+    `/beats?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`
+  ),
+  saveBeats: (input4) => post("/beats/save", input4),
   /** Stage one slice of a manuscript; base64 keeps the transport JSON-only. */
   uploadChunk: (input4) => post("/import/upload", input4),
   /** Drop staged bytes the user walked away from. */
@@ -31697,6 +31714,7 @@ var row = {
   alignItems: "center",
   gap: 6
 };
+var column = { display: "flex", flexDirection: "column", gap: 8 };
 var input = {
   flex: "1 1 auto",
   minWidth: 0,
@@ -31775,6 +31793,7 @@ function MotaiRail({
   t: t2,
   locale,
   bookId,
+  chapterId,
   tab,
   onTab,
   onError,
@@ -31803,7 +31822,17 @@ function MotaiRail({
         onError,
         onChanged
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(DocTab, { bookId, doc: tab, t: t2, onError, onChanged }) })
+    ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      DocTab,
+      {
+        bookId,
+        doc: tab,
+        chapterId,
+        t: t2,
+        onError,
+        onChanged
+      }
+    ) })
   ] });
 }
 function LoreTab({
@@ -31987,6 +32016,7 @@ function LoreTab({
 function DocTab({
   bookId,
   doc: doc2,
+  chapterId,
   t: t2,
   onError,
   onChanged
@@ -32069,8 +32099,80 @@ function DocTab({
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: primary, disabled: busy, onClick: () => void saveFull(), children: t2("save") }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: hint, children: t2("docEditHint") })
-    ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(BeatsPane, { bookId, chapterId, t: t2, onError })
   ] }) });
+}
+function BeatsPane({
+  bookId,
+  chapterId,
+  t: t2,
+  onError
+}) {
+  const [beats, setBeats] = React3.useState(null);
+  const [draft, setDraft] = React3.useState("");
+  const [busy, setBusy] = React3.useState(false);
+  const [dirty, setDirty] = React3.useState(false);
+  const load = React3.useCallback(async () => {
+    if (!chapterId) {
+      setBeats(null);
+      setDraft("");
+      return;
+    }
+    try {
+      const result = await api.readBeats(bookId, chapterId);
+      setBeats(result);
+      setDraft(result.content);
+      setDirty(false);
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  }, [bookId, chapterId, onError]);
+  React3.useEffect(() => {
+    void load();
+  }, [load]);
+  if (!chapterId) return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("beatsNoChapter") });
+  const save = async () => {
+    setBusy(true);
+    try {
+      const result = await api.saveBeats({ bookId, chapterId, content: draft });
+      setBeats(result);
+      setDirty(false);
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { ...column, borderTop: "1px solid var(--dsw-alias-border-l1)", paddingTop: 10 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 12.5, fontWeight: 600 }, children: t2("beatsTitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: hint, children: beats?.exists ? beats.path : t2("beatsEmpty") }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { flex: "1 1 auto" } }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "button",
+        {
+          style: primary,
+          disabled: busy || !dirty,
+          onClick: () => void save(),
+          children: busy ? t2("loading") : t2("save")
+        }
+      )
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      "textarea",
+      {
+        style: { ...textarea, minHeight: 160 },
+        value: draft,
+        placeholder: t2("beatsPlaceholder"),
+        onChange: (event) => {
+          setDraft(event.target.value);
+          setDirty(true);
+        }
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: hint, children: t2("beatsHint") })
+  ] });
 }
 function VersionsTab({
   bookId,
@@ -32511,7 +32613,7 @@ function Project({ ctx, bookId, onBack, onError }) {
       setAiBusy(mode);
       try {
         await save(false);
-        const base3 = mode === "continue" ? "\u63A5\u7740\u8FD9\u4E00\u7AE0\u7684\u7ED3\u5C3E\u5F80\u4E0B\u5199\uFF0C\u4FDD\u6301\u4EBA\u79F0\u4E0E\u89C6\u89D2\u3002" : mode === "review" ? "\u6309 motai-workflow \u7B2C 4 \u6B65\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u8F93\u51FA\u95EE\u9898\u6E05\u5355\uFF0C\u4E0D\u8981\u6539\u6587\u4EF6\u3002" : "\u6309\u5BA1\u7A3F\u610F\u89C1\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5\uFF0C\u53EA\u6539\u8FD9\u4E00\u6BB5\u3002";
+        const base3 = mode === "continue" ? "\u63A5\u7740\u8FD9\u4E00\u7AE0\u7684\u7ED3\u5C3E\u5F80\u4E0B\u5199\uFF0C\u4FDD\u6301\u4EBA\u79F0\u4E0E\u89C6\u89D2\u3002" : mode === "review" ? "\u6309 motai-workflow \u7B2C 4 \u6B65\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u8F93\u51FA\u95EE\u9898\u6E05\u5355\uFF0C\u4E0D\u8981\u6539\u6587\u4EF6\u3002" : mode === "beats" ? "\u5148\u7ED9\u8FD9\u4E00\u7AE0\u62DF\u7EC6\u7EB2\uFF1A5\u20138 \u4E2A beat\uFF0C\u5199\u8FDB\u672C\u7AE0\u7684\u7EC6\u7EB2\u6587\u4EF6\uFF0C\u4E0D\u8981\u52A8\u6B63\u6587\u3002" : "\u6309\u5BA1\u7A3F\u610F\u89C1\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5\uFF0C\u53EA\u6539\u8FD9\u4E00\u6BB5\u3002";
         const extra = instruction.trim();
         const result = await api.writeRequest({
           bookId,
@@ -32930,6 +33032,15 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
             "button",
             {
               style: pill,
+              disabled: aiBusy !== null,
+              onClick: () => void requestWriting("beats"),
+              children: aiBusy === "beats" ? t2("aiSending") : t2("aiBeats")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "button",
+            {
+              style: pill,
               disabled: aiBusy !== null || selection.trim().length === 0,
               title: selection.trim().length === 0 ? t2("aiRewriteHint") : void 0,
               onClick: () => void requestWriting("rewrite"),
@@ -32952,6 +33063,7 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
         t: t2,
         locale,
         bookId,
+        chapterId,
         tab: railTab,
         onTab: setRailTab,
         onError,

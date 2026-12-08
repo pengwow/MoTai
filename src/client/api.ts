@@ -7,6 +7,7 @@
  */
 import type {
   ApiResult,
+  BeatsContent,
   BookMeta,
   BookTree,
   ChapterContent,
@@ -171,6 +172,17 @@ export const api = {
     chapterId: string
     delta: -1 | 1
   }): Promise<ChapterNode> => post('/chapter/reorder', input),
+
+  /** Beats (细纲) of one chapter; `exists: false` means "not planned yet". */
+  readBeats: (bookId: string, chapterId: string): Promise<BeatsContent> =>
+    call(
+      `/beats?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`,
+    ),
+  saveBeats: (input: {
+    bookId: string
+    chapterId: string
+    content: string
+  }): Promise<BeatsContent> => post('/beats/save', input),
 
   /** Stage one slice of a manuscript; base64 keeps the transport JSON-only. */
   uploadChunk: (input: {

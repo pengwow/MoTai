@@ -232,6 +232,7 @@ var CHAPTERS_DIR = "chapters";
 var SETTING_DIR = "setting";
 var PRIVATE_DIR = ".motai";
 var LORE_DIR = `${SETTING_DIR}/lore`;
+var BEATS_DIR = `${SETTING_DIR}/beats`;
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
 var DEFAULT_VOLUME = "vol-01";
@@ -315,6 +316,10 @@ function lorePath(group, name) {
   const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
   return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
 }
+function beatsPath(chapterId) {
+  const rel = assertChapterPath(chapterId);
+  return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
+}
 function newBookId(now = Date.now()) {
   const rand = Math.random().toString(36).slice(2, 8);
   return `b_${now.toString(36)}${rand}`;
@@ -376,6 +381,7 @@ var STATE_DOC_FILES = {
   characterStates: "character-states.md",
   style: "style.md"
 };
+var BEATS_MAX_BYTES = 32 * 1024;
 var LORE_MAX_BYTES = 128 * 1024;
 var STATE_DOC_MAX_BYTES = 256 * 1024;
 var DEFAULT_SETTINGS = {
@@ -850,6 +856,57 @@ ${content.content.trim()}`);
       words
     };
   }
+  /* --------------------------------- beats --------------------------------- */
+  /** Read the beats (细纲) of one chapter; `exists: false` is a normal empty state. */
+  async readBeats(bookId, chapterId) {
+    await this.ready();
+    const rel = assertChapterPath(chapterId);
+    if (await this.repo.stat(this.absolute(bookId, rel)) === null) {
+      throw notFound(`chapter not found: ${rel}`);
+    }
+    const path = beatsPath(rel);
+    const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
+    return {
+      chapterId: rel,
+      path,
+      content,
+      words: countWords(content),
+      exists: content.length > 0
+    };
+  }
+  /** Chapter ids (paths) that already have beats, for the tree's `beats` flag. */
+  async listBeats(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const root = join(this.bookDir(bookId), BEATS_DIR);
+    const relative = await this.walkLore(root, "");
+    return relative.map((path) => `${CHAPTERS_DIR}/${path}`);
+  }
+  async saveBeats(input) {
+    await this.ready();
+    const rel = assertChapterPath(input.chapterId);
+    if (await this.repo.stat(this.absolute(input.bookId, rel)) === null) {
+      throw notFound(`chapter not found: ${rel}`);
+    }
+    if (byteLength(input.content) > BEATS_MAX_BYTES) {
+      throw limitExceeded(`beats exceed ${BEATS_MAX_BYTES} bytes`);
+    }
+    const path = beatsPath(rel);
+    const absolute = this.absolute(input.bookId, path);
+    if (input.content.trim().length === 0) {
+      await this.repo.remove(absolute);
+      return { chapterId: rel, path, content: "", words: 0, exists: false };
+    }
+    await this.repo.ensureDir(join(this.bookDir(input.bookId), BEATS_DIR, ...path.split("/").slice(2, -1)));
+    await this.repo.writeText(absolute, input.content);
+    return {
+      chapterId: rel,
+      path,
+      content: input.content,
+      words: countWords(input.content),
+      exists: true
+    };
+  }
   /* ------------------------------- write side ------------------------------ */
   async createBook(input) {
     await this.ready();
@@ -1088,6 +1145,7 @@ ${content.content.trim()}`);
       const target = this.absolute(input.bookId, nextRel);
       if (await this.repo.stat(target)) throw conflict(`chapter already exists: ${nextRel}`);
       await this.repo.rename(absolute, target);
+      await this.moveBeats(input.bookId, rel, nextRel);
       await this.moveStats(input.bookId, rel, nextRel);
     }
     const meta = await this.requireMeta(input.bookId);
@@ -1123,6 +1181,7 @@ ${content.content.trim()}`);
     }
     await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
     await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel));
+    await this.moveBeats(input.bookId, rel, nextRel);
     await this.moveStats(input.bookId, rel, nextRel);
     await this.renumberVolume(input.bookId, target);
     if (source.volumeId.length > 0) await this.renumberVolume(input.bookId, source.volumeId);
@@ -1203,10 +1262,12 @@ ${content.content.trim()}`);
     }));
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.from), this.absolute(bookId, plan.temp));
+      await this.moveBeats(bookId, plan.from, plan.temp);
       await this.moveStats(bookId, plan.from, plan.temp);
     }
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.temp), this.absolute(bookId, plan.to));
+      await this.moveBeats(bookId, plan.temp, plan.to);
       await this.moveStats(bookId, plan.temp, plan.to);
     }
     return plans.length;
@@ -1217,6 +1278,7 @@ ${content.content.trim()}`);
     const absolute = this.absolute(input.bookId, rel);
     if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`);
     await this.repo.remove(absolute);
+    await this.repo.remove(this.absolute(input.bookId, beatsPath(rel))).catch(() => void 0);
     const stats = await this.readStats(input.bookId);
     delete stats[rel];
     await this.writeStats(input.bookId, stats);
@@ -1386,6 +1448,27 @@ ${content.content.trim()}`);
       status: patch.status ?? stats[chapterId]?.status ?? "draft"
     };
     await this.writeStats(bookId, stats);
+  }
+  /**
+   * Beats follow their chapter. Best-effort: a missing beats file is normal, and a
+   * failed move must never fail the chapter move (the beats are a plan, the chapter
+   * is the manuscript).
+   */
+  /** Mirror path without validating the file name: two-phase renumber uses temp names. */
+  beatsFileOf(chapterRel) {
+    return `${BEATS_DIR}/${chapterRel.slice(CHAPTERS_DIR.length + 1)}`;
+  }
+  async moveBeats(bookId, fromChapter, toChapter) {
+    const fromRel = this.beatsFileOf(fromChapter);
+    const toRel = this.beatsFileOf(toChapter);
+    const from = this.absolute(bookId, fromRel);
+    const to = this.absolute(bookId, toRel);
+    if (await this.repo.stat(from) === null) return;
+    try {
+      await this.repo.ensureDir(join(this.bookDir(bookId), BEATS_DIR, ...toRel.split("/").slice(2, -1)));
+      await this.repo.rename(from, to);
+    } catch {
+    }
   }
   async moveStats(bookId, from, to) {
     const stats = await this.readStats(bookId);
@@ -1653,7 +1736,7 @@ async function sweepStaged(libraryRoot2) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.9.0";
+var VERSION = "0.10.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -1886,12 +1969,16 @@ function apply(ctx) {
     return typeof code === "string" ? code : "";
   };
   const modeOf = (body) => {
-    return body.mode === "review" ? "review" : body.mode === "rewrite" ? "rewrite" : "continue";
+    if (body.mode === "review") return "review";
+    if (body.mode === "rewrite") return "rewrite";
+    if (body.mode === "beats") return "beats";
+    return "continue";
   };
   const MODE_LABEL = {
     continue: "\u63A5\u7740\u5F80\u4E0B\u5199\u8FD9\u4E00\u7AE0",
     review: "\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u7ED9\u95EE\u9898\u6E05\u5355",
-    rewrite: "\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5"
+    rewrite: "\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5",
+    beats: "\u5148\u628A\u8FD9\u4E00\u7AE0\u7684\u7EC6\u7EB2\u5199\u51FA\u6765"
   };
   const buildWritePrompt = async (input) => {
     const [meta, tree] = await Promise.all([
@@ -1912,6 +1999,7 @@ function apply(ctx) {
       const body = text.trim();
       return body.length > maxChars ? `\u2026${body.slice(-maxChars)}` : body;
     };
+    const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const lines = [
       `\u3010\u5199\u4F5C\u4EFB\u52A1\u3011${MODE_LABEL[input.mode]}`,
       "",
@@ -1926,13 +2014,15 @@ ${input.selection.trim()}
 >>>` : "",
       outline?.content.trim() ? `\u5927\u7EB2\uFF08\u524D 4000 \u5B57\uFF09\uFF1A
 ${outline.content.trim().slice(0, 4e3)}` : "",
+      beats?.exists ? `\u672C\u7AE0\u7EC6\u7EB2\uFF08${beats.path}\uFF0C\u5148\u6309\u5B83\u5199\uFF09\uFF1A
+${beats.content.trim().slice(0, 4e3)}` : beats ? `\u672C\u7AE0\u7EC6\u7EB2\uFF1A\u8FD8\u6CA1\u6709\uFF0C\u9700\u8981\u65F6\u5199\u5230 ${beats.path}\uFF085\u20138 \u4E2A beat\uFF0C\u4E00\u4E2A beat \u4E00\u884C\uFF09` : "",
       progress?.content.trim() ? `\u6700\u8FD1\u8FDB\u5EA6\uFF1A
 ${trimTail(progress.content, 1200)}` : "",
       lore.trim().length > 0 ? `\u8D44\u6599\u7D22\u5F15\uFF08\u6309\u5206\u7EC4\uFF0C\u663E\u793A\u7EA7\u522B\u51B3\u5B9A\u8BE6\u7EC6\u5EA6\uFF1B\u9700\u8981\u7EC6\u8282\u8BF7 motai_lore read\uFF09\uFF1A
 ${lore}` : "",
       "",
-      "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
-      "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
+      input.mode === "beats" ? `\u53EA\u505A\u7EC6\u7EB2\uFF1A\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${beats?.path ?? "setting/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md"}\uFF08\u6BCF\u884C \`- beat\uFF1A\u76EE\u6807 / \u51B2\u7A81 / \u8F6C\u6298 / \u7ED3\u5C3E\u94A9\u5B50\`\uFF09\uFF0C\u4E0D\u8981\u52A8\u6B63\u6587\uFF0C\u5199\u5B8C\u505C\u624B\u7B49\u4F5C\u8005\u786E\u8BA4\u3002` : "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
+      input.mode === "beats" ? "" : "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
     ];
     return lines.filter((line) => line !== "").join("\n");
   };
@@ -2164,6 +2254,21 @@ ${lore}` : "",
       const doc = docOf(url, "doc");
       const found = await service.readDoc(bookId, doc);
       return found ? { doc, path: found.path, found: true, content: found.content, words: found.words } : { doc, path: `setting/${STATE_DOC_FILES[doc]}`, found: false, content: "", words: 0 };
+    }),
+    route("GET", "/beats", async (_request, url) => {
+      const beats = await service.readBeats(
+        query(url, "bookId"),
+        query(url, "chapterId")
+      );
+      return beats;
+    }),
+    route("POST", "/beats/save", async (request) => {
+      const body = await readJson(request);
+      return service.saveBeats({
+        bookId: requiredString(body, "bookId", 80),
+        chapterId: requiredString(body, "chapterId", 400),
+        content: typeof body.content === "string" ? body.content : ""
+      });
     }),
     route("POST", "/doc/save", async (request) => {
       const body = await readJson(request);

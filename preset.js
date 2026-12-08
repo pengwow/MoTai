@@ -193,6 +193,7 @@ var CHAPTERS_DIR = "chapters";
 var SETTING_DIR = "setting";
 var PRIVATE_DIR = ".motai";
 var LORE_DIR = `${SETTING_DIR}/lore`;
+var BEATS_DIR = `${SETTING_DIR}/beats`;
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
 var DEFAULT_VOLUME = "vol-01";
@@ -276,6 +277,10 @@ function lorePath(group, name2) {
   const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
   return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
 }
+function beatsPath(chapterId) {
+  const rel = assertChapterPath(chapterId);
+  return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
+}
 function newBookId(now = Date.now()) {
   const rand = Math.random().toString(36).slice(2, 8);
   return `b_${now.toString(36)}${rand}`;
@@ -337,6 +342,7 @@ var STATE_DOC_FILES = {
   characterStates: "character-states.md",
   style: "style.md"
 };
+var BEATS_MAX_BYTES = 32 * 1024;
 var LORE_MAX_BYTES = 128 * 1024;
 var STATE_DOC_MAX_BYTES = 256 * 1024;
 var DEFAULT_SETTINGS = {
@@ -811,6 +817,57 @@ ${content.content.trim()}`);
       words
     };
   }
+  /* --------------------------------- beats --------------------------------- */
+  /** Read the beats (细纲) of one chapter; `exists: false` is a normal empty state. */
+  async readBeats(bookId, chapterId) {
+    await this.ready();
+    const rel = assertChapterPath(chapterId);
+    if (await this.repo.stat(this.absolute(bookId, rel)) === null) {
+      throw notFound(`chapter not found: ${rel}`);
+    }
+    const path = beatsPath(rel);
+    const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
+    return {
+      chapterId: rel,
+      path,
+      content,
+      words: countWords(content),
+      exists: content.length > 0
+    };
+  }
+  /** Chapter ids (paths) that already have beats, for the tree's `beats` flag. */
+  async listBeats(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const root = join(this.bookDir(bookId), BEATS_DIR);
+    const relative = await this.walkLore(root, "");
+    return relative.map((path) => `${CHAPTERS_DIR}/${path}`);
+  }
+  async saveBeats(input) {
+    await this.ready();
+    const rel = assertChapterPath(input.chapterId);
+    if (await this.repo.stat(this.absolute(input.bookId, rel)) === null) {
+      throw notFound(`chapter not found: ${rel}`);
+    }
+    if (byteLength(input.content) > BEATS_MAX_BYTES) {
+      throw limitExceeded(`beats exceed ${BEATS_MAX_BYTES} bytes`);
+    }
+    const path = beatsPath(rel);
+    const absolute = this.absolute(input.bookId, path);
+    if (input.content.trim().length === 0) {
+      await this.repo.remove(absolute);
+      return { chapterId: rel, path, content: "", words: 0, exists: false };
+    }
+    await this.repo.ensureDir(join(this.bookDir(input.bookId), BEATS_DIR, ...path.split("/").slice(2, -1)));
+    await this.repo.writeText(absolute, input.content);
+    return {
+      chapterId: rel,
+      path,
+      content: input.content,
+      words: countWords(input.content),
+      exists: true
+    };
+  }
   /* ------------------------------- write side ------------------------------ */
   async createBook(input) {
     await this.ready();
@@ -1049,6 +1106,7 @@ ${content.content.trim()}`);
       const target = this.absolute(input.bookId, nextRel);
       if (await this.repo.stat(target)) throw conflict(`chapter already exists: ${nextRel}`);
       await this.repo.rename(absolute, target);
+      await this.moveBeats(input.bookId, rel, nextRel);
       await this.moveStats(input.bookId, rel, nextRel);
     }
     const meta = await this.requireMeta(input.bookId);
@@ -1084,6 +1142,7 @@ ${content.content.trim()}`);
     }
     await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
     await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel));
+    await this.moveBeats(input.bookId, rel, nextRel);
     await this.moveStats(input.bookId, rel, nextRel);
     await this.renumberVolume(input.bookId, target);
     if (source.volumeId.length > 0) await this.renumberVolume(input.bookId, source.volumeId);
@@ -1164,10 +1223,12 @@ ${content.content.trim()}`);
     }));
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.from), this.absolute(bookId, plan.temp));
+      await this.moveBeats(bookId, plan.from, plan.temp);
       await this.moveStats(bookId, plan.from, plan.temp);
     }
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.temp), this.absolute(bookId, plan.to));
+      await this.moveBeats(bookId, plan.temp, plan.to);
       await this.moveStats(bookId, plan.temp, plan.to);
     }
     return plans.length;
@@ -1178,6 +1239,7 @@ ${content.content.trim()}`);
     const absolute = this.absolute(input.bookId, rel);
     if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`);
     await this.repo.remove(absolute);
+    await this.repo.remove(this.absolute(input.bookId, beatsPath(rel))).catch(() => void 0);
     const stats = await this.readStats(input.bookId);
     delete stats[rel];
     await this.writeStats(input.bookId, stats);
@@ -1347,6 +1409,27 @@ ${content.content.trim()}`);
       status: patch.status ?? stats[chapterId]?.status ?? "draft"
     };
     await this.writeStats(bookId, stats);
+  }
+  /**
+   * Beats follow their chapter. Best-effort: a missing beats file is normal, and a
+   * failed move must never fail the chapter move (the beats are a plan, the chapter
+   * is the manuscript).
+   */
+  /** Mirror path without validating the file name: two-phase renumber uses temp names. */
+  beatsFileOf(chapterRel) {
+    return `${BEATS_DIR}/${chapterRel.slice(CHAPTERS_DIR.length + 1)}`;
+  }
+  async moveBeats(bookId, fromChapter, toChapter) {
+    const fromRel = this.beatsFileOf(fromChapter);
+    const toRel = this.beatsFileOf(toChapter);
+    const from = this.absolute(bookId, fromRel);
+    const to = this.absolute(bookId, toRel);
+    if (await this.repo.stat(from) === null) return;
+    try {
+      await this.repo.ensureDir(join(this.bookDir(bookId), BEATS_DIR, ...toRel.split("/").slice(2, -1)));
+      await this.repo.rename(from, to);
+    } catch {
+    }
   }
   async moveStats(bookId, from, to) {
     const stats = await this.readStats(bookId);
@@ -1604,7 +1687,7 @@ function registerMotaiTools(register, service) {
   });
   register({
     name: "motai_structure",
-    description: 'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls, "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done, "move" moves a chapter into another volume and renumbers both volumes, "renumber" compacts chapter numbers (whole book or one volume). Never write chapter text through this tool \u2014 edit the .md file instead.',
+    description: 'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls (and whether it already has beats), "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done, "move" moves a chapter into another volume and renumbers both volumes, "renumber" compacts chapter numbers (whole book or one volume). Never write chapter text through this tool \u2014 edit the .md file instead.',
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -1662,7 +1745,11 @@ function registerMotaiTools(register, service) {
         const bookId = await bookOf(input, exec);
         const chapter = stringArg(input, "chapter").trim();
         if (action === "tree") {
-          const tree = await service.readTree(bookId);
+          const [tree, withBeats] = await Promise.all([
+            service.readTree(bookId),
+            service.listBeats(bookId)
+          ]);
+          const beatSet = new Set(withBeats);
           return {
             bookId,
             title: tree.book.title,
@@ -1675,7 +1762,8 @@ function registerMotaiTools(register, service) {
                 title: node2.title,
                 number: node2.number,
                 words: node2.words,
-                status: node2.status
+                status: node2.status,
+                beats: beatSet.has(node2.id)
               }))
             }))
           };
