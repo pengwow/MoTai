@@ -182,7 +182,7 @@ export interface LoreContent extends LoreEntry {
 }
 
 export type ExportScope = 'book' | 'volume' | 'chapter'
-export type ExportFormat = 'md' | 'txt'
+export type ExportFormat = 'md' | 'txt' | 'epub'
 
 /** Per-chapter beats (细纲): a small Markdown plan stored beside the chapter. */
 export interface BeatsContent {
@@ -196,7 +196,9 @@ export interface BeatsContent {
 
 export interface ExportResult {
   filename: string
+  /** Markdown/plain text as-is; base64 when `encoding` is `base64` (EPUB). */
   content: string
+  encoding: 'text' | 'base64'
   chapters: number
   words: number
 }

@@ -22,7 +22,7 @@ version guards all apply.
 - **Lore**: grouped entries with aliases and a display level (`name` / `brief` / `full`), injected on a byte budget.
 - **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version
   can be restored (with an automatic snapshot first).
-- **Export**: whole book / one volume / one chapter, as Markdown or plain text.
+- **Export**: whole book / one volume / one chapter, as Markdown or plain text, plus EPUB for the whole book.
 - **Settings**: autosave delay, lore budget, default export format, per-turn snapshots.
 
 ## Three steps

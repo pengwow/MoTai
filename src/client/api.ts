@@ -160,7 +160,7 @@ export const api = {
     scope?: ExportScope
     volume?: string
     chapterId?: string
-    format?: 'md' | 'txt'
+    format?: 'md' | 'txt' | 'epub'
   }): Promise<ExportResult> => post('/export', input),
   /** Library-wide preferences; the Host clamps out-of-range numbers. */
   saveSettings: (patch: Partial<MotaiSettings>): Promise<MotaiSettings> =>

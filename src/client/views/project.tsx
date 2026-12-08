@@ -788,6 +788,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
 
   const exportBook = async (
     scope: 'book' | 'volume' | 'chapter' = 'book',
+    format?: 'md' | 'txt' | 'epub',
   ): Promise<void> => {
     setExportMenu(false)
     try {
@@ -798,11 +799,20 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
       const result = await api.exportBook({
         bookId,
         scope,
-        format: settings?.defaultExportFormat ?? 'md',
+        format: format ?? settings?.defaultExportFormat ?? 'md',
         ...(scope === 'volume' && volume ? { volume } : {}),
         ...(scope === 'chapter' && chapterRef.current ? { chapterId: chapterRef.current } : {}),
       })
-      const blob = new Blob([result.content], { type: 'text/markdown;charset=utf-8' })
+      // EPUB is binary: the Host hands it back base64 so the whole export stays JSON.
+      const payload =
+        result.encoding === 'base64'
+          ? Uint8Array.from(atob(result.content), (char) => char.charCodeAt(0))
+          : result.content
+      const type =
+        result.encoding === 'base64'
+          ? 'application/epub+zip'
+          : 'text/markdown;charset=utf-8'
+      const blob = new Blob([payload], { type })
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
@@ -1143,6 +1153,9 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                 </button>
                 <button style={button} onClick={() => void exportBook('chapter')}>
                   {t('exportChapter')}
+                </button>
+                <button style={button} onClick={() => void exportBook('book', 'epub')}>
+                  {t('exportEpub')}
                 </button>
               </div>
             ) : null}
