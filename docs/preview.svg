@@ -1,31 +1,94 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
-  <rect width="640" height="300" rx="20" fill="#eef2f7"/>
-  <rect x="32" y="32" width="576" height="236" rx="14" fill="#ffffff" stroke="#d5dde8" stroke-width="2"/>
-  <rect x="32" y="32" width="64" height="236" rx="14" fill="#f7f9fc"/>
-  <path d="M96 32v236" stroke="#e3e9f2" stroke-width="2"/>
-  <rect x="50" y="58" width="28" height="28" rx="8" fill="#247bbf"/>
-  <rect x="50" y="98" width="28" height="28" rx="8" fill="#e3e9f2"/>
-  <rect x="50" y="138" width="28" height="28" rx="8" fill="#e3e9f2"/>
-  <rect x="120" y="52" width="120" height="12" rx="6" fill="#dfe6ef"/>
-  <rect x="120" y="76" width="200" height="70" rx="10" fill="#ffffff" stroke="#dbe3ee" stroke-width="2"/>
-  <rect x="120" y="76" width="8" height="70" fill="#247bbf"/>
-  <rect x="142" y="96" width="120" height="10" rx="5" fill="#dfe6ef"/>
-  <rect x="142" y="114" width="86" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="120" y="158" width="200" height="70" rx="10" fill="#ffffff" stroke="#dbe3ee" stroke-width="2"/>
-  <rect x="120" y="158" width="8" height="70" fill="#8fa3bd"/>
-  <rect x="142" y="178" width="104" height="10" rx="5" fill="#dfe6ef"/>
-  <rect x="142" y="196" width="72" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="340" y="48" width="248" height="204" rx="10" fill="#ffffff" stroke="#dbe3ee" stroke-width="2"/>
-  <rect x="356" y="68" width="120" height="12" rx="6" fill="#dfe6ef"/>
-  <rect x="356" y="88" width="80" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="356" y="112" width="200" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="356" y="128" width="212" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="356" y="144" width="168" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="356" y="160" width="196" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="356" y="176" width="120" height="8" rx="4" fill="#e8eef6"/>
-  <rect x="356" y="198" width="196" height="12" rx="6" fill="#d7e6f7"/>
-  <rect x="500" y="212" width="72" height="26" rx="13" fill="#247bbf"/>
-  <circle cx="516" cy="225" r="2" fill="#ffffff"/>
-  <circle cx="528" cy="225" r="2" fill="#ffffff"/>
-  <circle cx="540" cy="225" r="2" fill="#ffffff"/>
+  <!--
+    MoTai's feature image — the writing desk and the one thing an editor does not do:
+    a rewrite is reviewed before/after, and only a decision writes it to disk.
+
+    Text-free by design (DSH's detail image allows no fonts, text elements or remote
+    resources): the manuscript is bars, the tree is rows, the composer is a pill row
+    with the model capsule at its right, and the close-up carries the review. One
+    colour family (warm paper, ink, one vermilion accent) keeps it readable in both
+    themes.
+  -->
+  <rect x="24" y="18" width="592" height="264" rx="16" fill="#f4eede" stroke="#e2d8c2" stroke-width="1.5"/>
+  <rect x="40" y="34" width="560" height="232" rx="12" fill="#fffdf8" stroke="#eae3d4" stroke-width="1.5"/>
+
+  <!-- top bar -->
+  <rect x="56" y="45" width="13" height="13" rx="3.5" fill="#b4472f"/>
+  <rect x="77" y="48" width="50" height="7" rx="3.5" fill="#262119" opacity="0.8"/>
+  <rect x="487" y="48" width="24" height="7" rx="3.5" fill="#9a9182" opacity="0.45"/>
+  <rect x="523" y="46" width="37" height="11" rx="5.5" fill="none" stroke="#dcd3bf" stroke-width="1.5"/>
+  <path d="M40 64h560" stroke="#eae3d4" stroke-width="1.5"/>
+
+  <!-- left column: volumes and chapters, one chapter selected -->
+  <rect x="41" y="65" width="147" height="200" fill="#f8f4ea"/>
+  <path d="M188 64v201" stroke="#eae3d4" stroke-width="1.5"/>
+  <path d="M56 82h72" stroke="#6b6355" stroke-width="7" stroke-linecap="round"/>
+  <path d="M56 98h32" stroke="#9a9182" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+
+  <rect x="50" y="112" width="130" height="22" rx="6" fill="#b4472f" opacity="0.09"/>
+  <rect x="50" y="112" width="2.5" height="22" rx="1.25" fill="#b4472f"/>
+  <path d="M62 120h56" stroke="#262119" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="166" cy="123" r="3" fill="#4b7a5e"/>
+
+  <path d="M62 150h42" stroke="#6b6355" stroke-width="6" stroke-linecap="round" opacity="0.72"/>
+  <path d="M62 172h34" stroke="#6b6355" stroke-width="6" stroke-linecap="round" opacity="0.72"/>
+  <path d="M56 194h28" stroke="#9a9182" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+  <path d="M62 214h48" stroke="#6b6355" stroke-width="6" stroke-linecap="round" opacity="0.5"/>
+
+  <rect x="52" y="238" width="25" height="9" rx="4.5" fill="none" stroke="#dcd3bf" stroke-width="1.5"/>
+  <rect x="85" y="238" width="25" height="9" rx="4.5" fill="none" stroke="#dcd3bf" stroke-width="1.5"/>
+  <rect x="118" y="238" width="25" height="9" rx="4.5" fill="none" stroke="#dcd3bf" stroke-width="1.5"/>
+
+  <!-- manuscript: heading, two paragraphs, one selected passage -->
+  <path d="M206 84h150" stroke="#b4472f" stroke-width="8" stroke-linecap="round"/>
+  <path d="M206 108h174" stroke="#262119" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
+  <path d="M206 124h152" stroke="#262119" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
+  <path d="M206 148h160" stroke="#262119" stroke-width="6" stroke-linecap="round" opacity="0.3"/>
+  <rect x="200" y="162" width="146" height="17" rx="4" fill="#b4472f" opacity="0.13"/>
+  <path d="M206 168h134" stroke="#262119" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
+  <path d="M206 186h116" stroke="#262119" stroke-width="6" stroke-linecap="round" opacity="0.3"/>
+
+  <!-- composer: three action pills, then the model capsule -->
+  <rect x="200" y="204" width="352" height="42" rx="11" fill="#fffdf8" stroke="#dcd3bf" stroke-width="1.5"/>
+  <rect x="212" y="217" width="34" height="16" rx="6" fill="none" stroke="#dcd3bf" stroke-width="1.5"/>
+  <path d="M219 225h20" stroke="#6b6355" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+  <rect x="252" y="217" width="30" height="16" rx="6" fill="none" stroke="#dcd3bf" stroke-width="1.5"/>
+  <path d="M259 225h16" stroke="#6b6355" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+  <rect x="288" y="217" width="38" height="16" rx="6" fill="none" stroke="#dcd3bf" stroke-width="1.5"/>
+  <path d="M295 225h24" stroke="#6b6355" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+  <rect x="470" y="217" width="70" height="16" rx="8" fill="none" stroke="#d9b3a7" stroke-width="1.5"/>
+  <circle cx="480" cy="225" r="3.5" fill="#b4472f"/>
+  <path d="M488 225h34" stroke="#b4472f" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+
+  <!-- right rail: the five tabs -->
+  <rect x="565" y="65" width="34" height="200" fill="#f8f4ea"/>
+  <path d="M564 64v201" stroke="#eae3d4" stroke-width="1.5"/>
+  <rect x="575" y="78" width="13" height="13" rx="3" fill="#b4472f" opacity="0.14"/>
+  <path d="M580 82v5" stroke="#b4472f" stroke-width="2" stroke-linecap="round"/>
+  <rect x="577" y="102" width="8" height="8" rx="2" fill="#9a9182" opacity="0.38"/>
+  <rect x="577" y="122" width="8" height="8" rx="2" fill="#9a9182" opacity="0.38"/>
+  <rect x="577" y="142" width="8" height="8" rx="2" fill="#9a9182" opacity="0.38"/>
+  <rect x="577" y="162" width="8" height="8" rx="2" fill="#9a9182" opacity="0.38"/>
+
+  <!-- close-up: a rewrite waiting for a decision, before / after -->
+  <rect x="392" y="94" width="164" height="98" rx="11" fill="#fffdf8" stroke="#d9b3a7" stroke-width="1.8"/>
+  <path d="M404 108h44" stroke="#6b6355" stroke-width="6" stroke-linecap="round"/>
+  <path d="M448 108h14" stroke="#b4472f" stroke-width="5" stroke-linecap="round" opacity="0.85"/>
+
+  <path d="M404 126h62" stroke="#262119" stroke-width="4.5" stroke-linecap="round" opacity="0.32"/>
+  <path d="M404 138h54" stroke="#262119" stroke-width="4.5" stroke-linecap="round" opacity="0.32"/>
+  <path d="M404 150h44" stroke="#262119" stroke-width="4.5" stroke-linecap="round" opacity="0.32"/>
+  <path d="M404 132h58" stroke="#b0342a" stroke-width="1.4" opacity="0.55"/>
+  <path d="M404 144h50" stroke="#b0342a" stroke-width="1.4" opacity="0.55"/>
+
+  <path d="M474 118v56" stroke="#eae3d4" stroke-width="1.5"/>
+
+  <path d="M484 126h58" stroke="#262119" stroke-width="4.5" stroke-linecap="round" opacity="0.55"/>
+  <rect x="480" y="132" width="62" height="11" rx="3" fill="#b4472f" opacity="0.16"/>
+  <path d="M484 137h50" stroke="#262119" stroke-width="4.5" stroke-linecap="round" opacity="0.55"/>
+  <path d="M484 150h40" stroke="#262119" stroke-width="4.5" stroke-linecap="round" opacity="0.35"/>
+
+  <rect x="404" y="164" width="34" height="13" rx="6.5" fill="none" stroke="#dcd3bf" stroke-width="1.4"/>
+  <rect x="444" y="164" width="34" height="13" rx="6.5" fill="#b4472f"/>
+  <path d="M454 170.5h14" stroke="#fff8f3" stroke-width="3.4" stroke-linecap="round" opacity="0.9"/>
 </svg>
