@@ -90,6 +90,11 @@ var zh = {
   openSession: "\u6253\u5F00\u5199\u4F5C\u4F1A\u8BDD",
   sessionOpening: "\u6253\u5F00\u4E2D\u2026",
   sessionUnavailable: "\u5F53\u524D profile \u4E0D\u652F\u6301\u6253\u5F00\u5DE5\u4F5C\u533A",
+  aiContinue: "\u7EED\u5199",
+  aiReview: "\u5BA1\u7A3F",
+  aiRewrite: "\u6539\u5199\u9009\u533A",
+  aiRewriteHint: "\u5148\u5728\u6B63\u6587\u91CC\u9009\u4E2D\u4E00\u6BB5",
+  aiSending: "\u6295\u9012\u4E2D\u2026",
   backToConsole: "\u56DE\u5230\u4F1A\u8BDD",
   hostOffline: "\u5BBF\u4E3B\u8DEF\u7531\u4E0D\u53EF\u7528",
   untitledChapter: "\u672A\u547D\u540D\u7AE0\u8282",
@@ -144,6 +149,11 @@ var en = {
   openSession: "Open writing session",
   sessionOpening: "Opening\u2026",
   sessionUnavailable: "This profile cannot open a workspace",
+  aiContinue: "Continue",
+  aiReview: "Review",
+  aiRewrite: "Rewrite selection",
+  aiRewriteHint: "Select text in the chapter first",
+  aiSending: "Sending\u2026",
   backToConsole: "Back to conversation",
   hostOffline: "Host routes unavailable",
   untitledChapter: "Untitled chapter",
@@ -256,7 +266,9 @@ var api = {
   renameChapter: (input2) => post("/chapter/rename", input2),
   deleteChapter: (input2) => post("/chapter/delete", input2),
   setChapterStatus: (input2) => post("/chapter/status", input2),
-  openSession: (bookId) => post("/session/open", { bookId })
+  openSession: (bookId) => post("/session/open", { bookId }),
+  /** Hand a writing request to the book's `motai-writer` session. */
+  writeRequest: (input2) => post("/write-request", input2)
 };
 function messageOf(cause) {
   if (cause instanceof ApiError) return `[${cause.code}] ${cause.message}`;
@@ -31428,13 +31440,14 @@ function MarkdownEditor({
   value,
   placeholderText,
   onChange,
-  onCompositionChange
+  onCompositionChange,
+  onSelectionChange
 }) {
   const host = React2.useRef(null);
   const view = React2.useRef(null);
   const initialValue = React2.useRef(value);
-  const handlers2 = React2.useRef({ onChange, onCompositionChange });
-  handlers2.current = { onChange, onCompositionChange };
+  const handlers2 = React2.useRef({ onChange, onCompositionChange, onSelectionChange });
+  handlers2.current = { onChange, onCompositionChange, onSelectionChange };
   React2.useEffect(() => {
     const parent = host.current;
     if (!parent) return;
@@ -31456,6 +31469,12 @@ function MarkdownEditor({
         ...extensions,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) handlers2.current.onChange(update.state.doc.toString());
+          if (update.selectionSet || update.docChanged) {
+            const range = update.state.selection.main;
+            handlers2.current.onSelectionChange?.(
+              range.empty ? "" : update.state.sliceDoc(range.from, range.to)
+            );
+          }
         })
       ]
     });
@@ -31662,6 +31681,8 @@ function Project({ ctx, bookId, onBack, onError }) {
   const [preview, setPreview] = React3.useState(false);
   const [confirmDelete, setConfirmDelete] = React3.useState(false);
   const [sessionBusy, setSessionBusy] = React3.useState(false);
+  const [aiBusy, setAiBusy] = React3.useState(null);
+  const [selection, setSelection] = React3.useState("");
   const dirty = React3.useRef(false);
   const composing = React3.useRef(false);
   const contentRef = React3.useRef(content2);
@@ -31711,6 +31732,7 @@ function Project({ ctx, bookId, onBack, onError }) {
         setContent(data2.content);
         setEtag(data2.etag);
         setSaveState("idle");
+        setSelection("");
       } catch (cause) {
         if (!cancelled) onError(messageOf(cause));
       }
@@ -31842,23 +31864,44 @@ function Project({ ctx, bookId, onBack, onError }) {
       onError(messageOf(cause));
     }
   };
+  const revealSession = (sessionId) => {
+    const uiWorkspace = ctx.get("uiWorkspace");
+    if (!uiWorkspace) {
+      onError(t2("sessionUnavailable"));
+      return;
+    }
+    uiWorkspace.openSession(sessionId);
+    ctx.layout.selectPanel(null);
+  };
   const openSession = async () => {
     setSessionBusy(true);
     try {
       const result = await api.openSession(bookId);
-      const uiWorkspace = ctx.get("uiWorkspace");
-      if (!uiWorkspace) {
-        onError(t2("sessionUnavailable"));
-        return;
-      }
-      await uiWorkspace.openWorkspace(result.workspaceId, void 0, {
-        agentPreset: "motai-writer"
-      });
-      ctx.layout.selectPanel(null);
+      revealSession(result.sessionId);
     } catch (cause) {
       onError(messageOf(cause));
     } finally {
       setSessionBusy(false);
+    }
+  };
+  const requestWriting = async (mode) => {
+    if (!chapterId) return;
+    setAiBusy(mode);
+    try {
+      await save(false);
+      const instruction = mode === "continue" ? "\u63A5\u7740\u8FD9\u4E00\u7AE0\u7684\u7ED3\u5C3E\u5F80\u4E0B\u5199\uFF0C\u4FDD\u6301\u4EBA\u79F0\u4E0E\u89C6\u89D2\u3002" : mode === "review" ? "\u6309 motai-workflow \u7B2C 4 \u6B65\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u8F93\u51FA\u95EE\u9898\u6E05\u5355\uFF0C\u4E0D\u8981\u6539\u6587\u4EF6\u3002" : "\u6309\u5BA1\u7A3F\u610F\u89C1\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5\uFF0C\u53EA\u6539\u8FD9\u4E00\u6BB5\u3002";
+      const result = await api.writeRequest({
+        bookId,
+        chapterId,
+        mode,
+        instruction,
+        ...mode === "rewrite" && selection.trim().length > 0 ? { selection } : {}
+      });
+      revealSession(result.sessionId);
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setAiBusy(null);
     }
   };
   const reloadChapter = async () => {
@@ -31940,6 +31983,36 @@ function Project({ ctx, bookId, onBack, onError }) {
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void renameChapter(), children: t2("renameChapter") }),
           confirmDelete ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void deleteChapter(), children: t2("deleteChapterConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => setConfirmDelete(true), children: t2("deleteChapter") })
         ] }) : null,
+        current ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "button",
+            {
+              style: button,
+              disabled: aiBusy !== null,
+              onClick: () => void requestWriting("continue"),
+              children: aiBusy === "continue" ? t2("aiSending") : t2("aiContinue")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "button",
+            {
+              style: button,
+              disabled: aiBusy !== null,
+              onClick: () => void requestWriting("review"),
+              children: aiBusy === "review" ? t2("aiSending") : t2("aiReview")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "button",
+            {
+              style: button,
+              disabled: aiBusy !== null || selection.trim().length === 0,
+              title: selection.trim().length === 0 ? t2("aiRewriteHint") : void 0,
+              onClick: () => void requestWriting("rewrite"),
+              children: aiBusy === "rewrite" ? t2("aiSending") : t2("aiRewrite")
+            }
+          )
+        ] }) : null,
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
           "button",
           {
@@ -31974,6 +32047,7 @@ function Project({ ctx, bookId, onBack, onError }) {
           value: content2,
           placeholderText: t2("untitledChapter"),
           onChange: handleChange,
+          onSelectionChange: setSelection,
           onCompositionChange: (composingNow) => {
             composing.current = composingNow;
           }

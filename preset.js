@@ -211,7 +211,7 @@ var MotaiService = class {
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId) {
     await this.requireMeta(bookId);
-    await this.writeState({ lastBookId: bookId });
+    await this.writeState({ ...await this.readState(), lastBookId: bookId });
   }
   async readBook(bookId) {
     await this.ready();
@@ -265,6 +265,28 @@ var MotaiService = class {
       etag: hash(content),
       words: countWords(content)
     };
+  }
+  /** The writing session already bound to this book, if any. */
+  async sessionFor(bookId) {
+    const state = await this.readState();
+    return state.sessions?.[bookId] ?? null;
+  }
+  /** Remember which session writes in this book; the mapping is derived state. */
+  async bindSession(bookId, sessionId) {
+    const state = await this.readState();
+    if (state.sessions?.[bookId] === sessionId) return;
+    await this.writeState({
+      ...state,
+      sessions: { ...state.sessions ?? {}, [bookId]: sessionId }
+    });
+  }
+  /** Drop a mapping whose Session no longer exists (archived or deleted). */
+  async clearSession(bookId) {
+    const state = await this.readState();
+    const sessions = { ...state.sessions ?? {} };
+    if (sessions[bookId] === void 0) return;
+    delete sessions[bookId];
+    await this.writeState({ ...state, sessions });
   }
   /** Match a session working directory back to its book (the agent works in the book dir). */
   async bookFromDir(dir) {
@@ -350,7 +372,7 @@ var MotaiService = class {
       title: template.firstChapter,
       locale
     });
-    await this.writeState({ lastBookId: id });
+    await this.writeState({ ...await this.readState(), lastBookId: id });
     const tree = await this.readTree(id);
     return { book: meta, tree };
   }
@@ -373,7 +395,11 @@ var MotaiService = class {
     await this.requireMeta(bookId);
     await this.repo.remove(this.bookDir(bookId));
     const state = await this.readState();
-    if (state.lastBookId === bookId) await this.writeState({ lastBookId: null });
+    if (state.lastBookId === bookId) {
+      const sessions = { ...state.sessions ?? {} };
+      delete sessions[bookId];
+      await this.writeState({ lastBookId: null, sessions });
+    }
   }
   async createChapter(input) {
     await this.ready();
@@ -729,24 +755,36 @@ var nodeBookRepo = {
 
 // src/host/state.ts
 import { dirname, join as join2 } from "node:path";
+function normalize(parsed) {
+  const sessions = {};
+  const raw = parsed.sessions;
+  if (raw && typeof raw === "object") {
+    for (const [bookId, sessionId] of Object.entries(raw)) {
+      if (typeof sessionId === "string" && sessionId.length > 0) sessions[bookId] = sessionId;
+    }
+  }
+  return {
+    lastBookId: typeof parsed.lastBookId === "string" ? parsed.lastBookId : null,
+    sessions
+  };
+}
 function createStatePort(repo, libraryRoot2) {
   const file = join2(libraryRoot2, PLUGIN_STATE_FILE);
   return {
     async read() {
       const raw = await repo.readText(file);
-      if (raw === null) return { lastBookId: null };
+      if (raw === null) return { lastBookId: null, sessions: {} };
       try {
-        const parsed = JSON.parse(raw);
-        return { lastBookId: typeof parsed.lastBookId === "string" ? parsed.lastBookId : null };
+        return normalize(JSON.parse(raw));
       } catch {
-        return { lastBookId: null };
+        return { lastBookId: null, sessions: {} };
       }
     },
     async write(state) {
       await repo.ensureDir(dirname(file));
       await repo.writeText(
         file,
-        `${JSON.stringify({ lastBookId: state.lastBookId }, null, 2)}
+        `${JSON.stringify({ lastBookId: state.lastBookId, sessions: state.sessions ?? {} }, null, 2)}
 `
       );
     }

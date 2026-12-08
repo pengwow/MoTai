@@ -214,7 +214,7 @@ var MotaiService = class {
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId) {
     await this.requireMeta(bookId);
-    await this.writeState({ lastBookId: bookId });
+    await this.writeState({ ...await this.readState(), lastBookId: bookId });
   }
   async readBook(bookId) {
     await this.ready();
@@ -268,6 +268,28 @@ var MotaiService = class {
       etag: hash(content),
       words: countWords(content)
     };
+  }
+  /** The writing session already bound to this book, if any. */
+  async sessionFor(bookId) {
+    const state = await this.readState();
+    return state.sessions?.[bookId] ?? null;
+  }
+  /** Remember which session writes in this book; the mapping is derived state. */
+  async bindSession(bookId, sessionId) {
+    const state = await this.readState();
+    if (state.sessions?.[bookId] === sessionId) return;
+    await this.writeState({
+      ...state,
+      sessions: { ...state.sessions ?? {}, [bookId]: sessionId }
+    });
+  }
+  /** Drop a mapping whose Session no longer exists (archived or deleted). */
+  async clearSession(bookId) {
+    const state = await this.readState();
+    const sessions = { ...state.sessions ?? {} };
+    if (sessions[bookId] === void 0) return;
+    delete sessions[bookId];
+    await this.writeState({ ...state, sessions });
   }
   /** Match a session working directory back to its book (the agent works in the book dir). */
   async bookFromDir(dir) {
@@ -353,7 +375,7 @@ var MotaiService = class {
       title: template.firstChapter,
       locale
     });
-    await this.writeState({ lastBookId: id });
+    await this.writeState({ ...await this.readState(), lastBookId: id });
     const tree = await this.readTree(id);
     return { book: meta, tree };
   }
@@ -376,7 +398,11 @@ var MotaiService = class {
     await this.requireMeta(bookId);
     await this.repo.remove(this.bookDir(bookId));
     const state = await this.readState();
-    if (state.lastBookId === bookId) await this.writeState({ lastBookId: null });
+    if (state.lastBookId === bookId) {
+      const sessions = { ...state.sessions ?? {} };
+      delete sessions[bookId];
+      await this.writeState({ lastBookId: null, sessions });
+    }
   }
   async createChapter(input) {
     await this.ready();
@@ -732,24 +758,36 @@ var nodeBookRepo = {
 
 // src/host/state.ts
 import { dirname, join as join2 } from "node:path";
+function normalize(parsed) {
+  const sessions = {};
+  const raw = parsed.sessions;
+  if (raw && typeof raw === "object") {
+    for (const [bookId, sessionId] of Object.entries(raw)) {
+      if (typeof sessionId === "string" && sessionId.length > 0) sessions[bookId] = sessionId;
+    }
+  }
+  return {
+    lastBookId: typeof parsed.lastBookId === "string" ? parsed.lastBookId : null,
+    sessions
+  };
+}
 function createStatePort(repo, libraryRoot2) {
   const file = join2(libraryRoot2, PLUGIN_STATE_FILE);
   return {
     async read() {
       const raw = await repo.readText(file);
-      if (raw === null) return { lastBookId: null };
+      if (raw === null) return { lastBookId: null, sessions: {} };
       try {
-        const parsed = JSON.parse(raw);
-        return { lastBookId: typeof parsed.lastBookId === "string" ? parsed.lastBookId : null };
+        return normalize(JSON.parse(raw));
       } catch {
-        return { lastBookId: null };
+        return { lastBookId: null, sessions: {} };
       }
     },
     async write(state) {
       await repo.ensureDir(dirname(file));
       await repo.writeText(
         file,
-        `${JSON.stringify({ lastBookId: state.lastBookId }, null, 2)}
+        `${JSON.stringify({ lastBookId: state.lastBookId, sessions: state.sessions ?? {} }, null, 2)}
 `
       );
     }
@@ -765,8 +803,9 @@ function libraryRoot() {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.2.0";
+var VERSION = "0.4.0";
 var API_PREFIX = "/api/motai";
+var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
 var CAPABILITIES = [
   "storageDomain",
@@ -897,21 +936,106 @@ function apply(ctx) {
       S6: "pending"
     }
   });
+  const serviceOf = (name) => typeof ctx.get === "function" ? ctx.get(name) : void 0;
   const ensureWorkspace = async (bookId) => {
-    const registry = typeof ctx.get === "function" ? ctx.get("workspaceRegistry") : void 0;
+    const registry = serviceOf("workspaceRegistry");
     if (!registry) {
-      throw new MotaiError(
-        "unavailable",
-        "workspaceRegistry is unavailable in this profile",
-        503
-      );
+      throw new MotaiError("unavailable", "workspaceRegistry is unavailable in this profile", 503);
     }
     const meta = await service.readBook(bookId);
     const dir = join4(library, bookId);
     const existing = await registry.resolveByPath(dir);
-    if (existing) return { workspaceId: existing.id, created: false };
-    const workspace = await registry.create(dir, meta.title);
-    return { workspaceId: workspace.id, created: true };
+    const workspace = existing ?? await registry.create(dir, meta.title);
+    const workspaceCreated = !existing;
+    const session = await ensureSession(bookId);
+    return { workspaceId: workspace.id, workspaceCreated, ...session };
+  };
+  const ensureSession = async (bookId) => {
+    const controller = serviceOf("sessionController");
+    if (!controller) {
+      throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
+    }
+    await service.readBook(bookId);
+    const stored = await service.sessionFor(bookId);
+    if (stored) return { sessionId: stored, sessionCreated: false };
+    const created = await controller.create({
+      cwd: join4(library, bookId),
+      agentPreset: WRITER_PRESET
+    });
+    await service.bindSession(bookId, created.sessionId);
+    return { sessionId: created.sessionId, sessionCreated: true };
+  };
+  const codeOf = (cause) => {
+    const code = cause?.code;
+    return typeof code === "string" ? code : "";
+  };
+  const modeOf = (body) => {
+    return body.mode === "review" ? "review" : body.mode === "rewrite" ? "rewrite" : "continue";
+  };
+  const MODE_LABEL = {
+    continue: "\u63A5\u7740\u5F80\u4E0B\u5199\u8FD9\u4E00\u7AE0",
+    review: "\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u7ED9\u95EE\u9898\u6E05\u5355",
+    rewrite: "\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5"
+  };
+  const buildWritePrompt = async (input) => {
+    const [meta, tree] = await Promise.all([
+      service.readBook(input.bookId),
+      service.readTree(input.bookId)
+    ]);
+    const chapters = tree.volumes.flatMap((volume) => volume.chapters);
+    const current = input.chapterId ? chapters.find((chapter) => chapter.id === input.chapterId) : void 0;
+    const index = current ? chapters.indexOf(current) : chapters.length - 1;
+    const recent = chapters.slice(Math.max(0, index - 2), Math.max(1, index)).map((chapter) => `- ${chapter.id}\uFF08${chapter.title}\uFF0C${chapter.words} \u5B57\uFF09`);
+    const lines = [
+      `\u3010\u5199\u4F5C\u4EFB\u52A1\u3011${MODE_LABEL[input.mode]}`,
+      "",
+      `\u4E66\uFF1A\u300A${meta.title}\u300B`,
+      current ? `\u5F53\u524D\u7AE0\uFF1A${current.id}\uFF08${current.title}\uFF0C${current.words} \u5B57\uFF0C${current.status === "done" ? "\u5DF2\u5B8C\u6210" : "\u8349\u7A3F"}\uFF09` : "\u5F53\u524D\u7AE0\uFF1A\u672A\u6307\u5B9A\uFF0C\u8BF7\u5148\u7528 motai_structure \u7684 tree \u786E\u8BA4\u8981\u5199\u54EA\u4E00\u7AE0",
+      recent.length > 0 ? `\u524D\u6587\u7AE0\u8282\uFF1A
+${recent.join("\n")}` : "",
+      input.instruction?.trim() ? `\u4F5C\u8005\u8981\u6C42\uFF1A${input.instruction.trim()}` : "",
+      input.selection?.trim() ? `\u9009\u4E2D\u7247\u6BB5\uFF08\u5C5E\u4E8E\u5F53\u524D\u7AE0\uFF09\uFF1A
+<<<
+${input.selection.trim()}
+>>>` : "",
+      "",
+      "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
+      "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
+    ];
+    return lines.filter((line) => line !== "").join("\n");
+  };
+  const promptWriter = async (input) => {
+    const controller = serviceOf("sessionController");
+    if (!controller) {
+      throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
+    }
+    const content = await buildWritePrompt(input);
+    const explicit = input.sessionId?.trim();
+    let sessionId = explicit ?? (await ensureSession(input.bookId)).sessionId;
+    const requestId = `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const send = async (target) => {
+      await controller.prompt(
+        {
+          requestId,
+          sessionId: target,
+          mode: "queue",
+          content: [{ type: "text", text: content }]
+        },
+        AbortSignal.timeout(15e3)
+      );
+    };
+    try {
+      await send(sessionId);
+    } catch (cause) {
+      if (codeOf(cause) !== "session/not-found") {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        throw new MotaiError("unavailable", `writing session refused the request: ${reason}`, 503);
+      }
+      await service.clearSession(input.bookId);
+      sessionId = (await ensureSession(input.bookId)).sessionId;
+      await send(sessionId);
+    }
+    return { sessionId, requestId, mode: input.mode };
   };
   const routes = [
     route("GET", "/health", async () => health()),
@@ -1006,6 +1130,17 @@ function apply(ctx) {
     route("POST", "/session/open", async (request) => {
       const body = await readJson(request);
       return ensureWorkspace(requiredString(body, "bookId", 80));
+    }),
+    route("POST", "/write-request", async (request) => {
+      const body = await readJson(request);
+      return promptWriter({
+        bookId: requiredString(body, "bookId", 80),
+        chapterId: optionalString(body, "chapterId", 400),
+        mode: modeOf(body),
+        instruction: optionalString(body, "instruction", 2e3),
+        selection: optionalString(body, "selection", 4e3),
+        sessionId: optionalString(body, "sessionId", 120)
+      });
     })
   ];
   ctx.effect(() => {

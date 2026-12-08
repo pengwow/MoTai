@@ -113,7 +113,31 @@ export interface SaveChapterResult {
 
 export interface OpenSessionResult {
   workspaceId: string
-  created: boolean
+  /** The writing session bound to this book (created on first use). */
+  sessionId: string
+  workspaceCreated: boolean
+  sessionCreated: boolean
+}
+
+/** Which writing action the panel asks the agent to perform (v0.3 §12.3). */
+export type WriteMode = 'continue' | 'review' | 'rewrite'
+
+export interface WriteRequestInput {
+  bookId: string
+  chapterId?: string
+  mode: WriteMode
+  /** Free-form extra instruction from the user. */
+  instruction?: string
+  /** Selected text, for `rewrite`. */
+  selection?: string
+  /** Explicit session; omitted means "the book's bound writing session". */
+  sessionId?: string
+}
+
+export interface WriteRequestResult {
+  sessionId: string
+  requestId: string
+  mode: WriteMode
 }
 
 export interface MotaiSettings {

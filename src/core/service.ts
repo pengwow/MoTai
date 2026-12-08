@@ -39,6 +39,8 @@ import type { BookRepo } from './repo'
 
 export interface PluginState {
   lastBookId: string | null
+  /** bookId → the Session that writes in that book (v0.3 §9.3 `bookSessions`). */
+  sessions: Record<string, string>
 }
 
 /** Persisted by the Host under `<libraryRoot>/.motai/state.json`. */
@@ -221,7 +223,7 @@ export class MotaiService {
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId: string): Promise<void> {
     await this.requireMeta(bookId)
-    await this.writeState({ lastBookId: bookId })
+    await this.writeState({ ...(await this.readState()), lastBookId: bookId })
   }
 
   async readBook(bookId: string): Promise<BookMeta> {
@@ -278,6 +280,31 @@ export class MotaiService {
       etag: hash(content),
       words: countWords(content),
     }
+  }
+
+  /** The writing session already bound to this book, if any. */
+  async sessionFor(bookId: string): Promise<string | null> {
+    const state = await this.readState()
+    return state.sessions?.[bookId] ?? null
+  }
+
+  /** Remember which session writes in this book; the mapping is derived state. */
+  async bindSession(bookId: string, sessionId: string): Promise<void> {
+    const state = await this.readState()
+    if (state.sessions?.[bookId] === sessionId) return
+    await this.writeState({
+      ...state,
+      sessions: { ...(state.sessions ?? {}), [bookId]: sessionId },
+    })
+  }
+
+  /** Drop a mapping whose Session no longer exists (archived or deleted). */
+  async clearSession(bookId: string): Promise<void> {
+    const state = await this.readState()
+    const sessions = { ...(state.sessions ?? {}) }
+    if (sessions[bookId] === undefined) return
+    delete sessions[bookId]
+    await this.writeState({ ...state, sessions })
   }
 
   /** Match a session working directory back to its book (the agent works in the book dir). */
@@ -367,7 +394,7 @@ export class MotaiService {
       title: template.firstChapter,
       locale,
     })
-    await this.writeState({ lastBookId: id })
+    await this.writeState({ ...(await this.readState()), lastBookId: id })
     const tree = await this.readTree(id)
     return { book: meta, tree }
   }
@@ -392,7 +419,11 @@ export class MotaiService {
     await this.requireMeta(bookId)
     await this.repo.remove(this.bookDir(bookId))
     const state = await this.readState()
-    if (state.lastBookId === bookId) await this.writeState({ lastBookId: null })
+    if (state.lastBookId === bookId) {
+      const sessions = { ...(state.sessions ?? {}) }
+      delete sessions[bookId]
+      await this.writeState({ lastBookId: null, sessions })
+    }
   }
 
   async createChapter(input: CreateChapterInput): Promise<ChapterNode> {

@@ -1,9 +1,9 @@
 /**
  * Host half entry: wires the book service to the gated `/api/motai/*` routes.
  *
- * Scope (M1): bookshelf, volume/chapter tree, chapter read/save with an optimistic
- * `etag`, optional workspace creation for the writing session. Agent integration,
- * snapshots and exports follow in M2/M3.
+ * Scope (M2): bookshelf, volume/chapter tree, chapter read/save with an optimistic
+ * `etag`, the writing workspace/session binding, and the trigger that hands a
+ * writing request to the `motai-writer` agent. Snapshots and exports follow in M3.
  */
 import { join } from 'node:path'
 import type {
@@ -12,6 +12,8 @@ import type {
   ChapterStatus,
   HealthReport,
   OpenSessionResult,
+  WriteMode,
+  WriteRequestResult,
 } from '../core/types'
 import { REQUEST_MAX_BYTES } from '../core/types'
 import { MotaiError } from '../core/errors'
@@ -23,8 +25,10 @@ import { libraryRoot } from './paths'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.2.0'
+const VERSION = '0.4.0'
 const API_PREFIX = '/api/motai'
+/** The agent preset that writes in a book (declared by this bundle's patch). */
+const WRITER_PRESET = 'motai-writer'
 const VERBS: ApiVerb[] = ['GET', 'POST']
 
 const CAPABILITIES = [
@@ -48,6 +52,19 @@ interface FetchRoute {
 interface WorkspaceRegistryLike {
   resolveByPath(path: string): Promise<{ id: string } | undefined>
   create(path: string, title?: string): Promise<{ id: string }>
+}
+
+interface SessionControllerLike {
+  create(input: { cwd?: string; agentPreset?: string }): Promise<{ sessionId: string }>
+  prompt(
+    request: {
+      requestId: string
+      sessionId: string
+      mode: 'queue' | 'steer'
+      content: Array<{ type: 'text'; text: string }>
+    },
+    signal: AbortSignal,
+  ): Promise<unknown>
 }
 
 interface HostContext {
@@ -198,23 +215,143 @@ export function apply(ctx: HostContext) {
     },
   })
 
+  const serviceOf = <T>(name: string): T | undefined =>
+    (typeof ctx.get === 'function' ? ctx.get(name) : undefined) as T | undefined
+
   const ensureWorkspace = async (bookId: string): Promise<OpenSessionResult> => {
-    const registry = (typeof ctx.get === 'function'
-      ? ctx.get('workspaceRegistry')
-      : undefined) as WorkspaceRegistryLike | undefined
+    const registry = serviceOf<WorkspaceRegistryLike>('workspaceRegistry')
     if (!registry) {
-      throw new MotaiError(
-        'unavailable',
-        'workspaceRegistry is unavailable in this profile',
-        503,
-      )
+      throw new MotaiError('unavailable', 'workspaceRegistry is unavailable in this profile', 503)
     }
     const meta = await service.readBook(bookId)
     const dir = join(library, bookId)
     const existing = await registry.resolveByPath(dir)
-    if (existing) return { workspaceId: existing.id, created: false }
-    const workspace = await registry.create(dir, meta.title)
-    return { workspaceId: workspace.id, created: true }
+    const workspace = existing ?? (await registry.create(dir, meta.title))
+    const workspaceCreated = !existing
+    const session = await ensureSession(bookId)
+    return { workspaceId: workspace.id, workspaceCreated, ...session }
+  }
+
+  /**
+   * The writing session bound to this book. The mapping is the plugin's own
+   * bookkeeping (§9.3 `bookSessions`) because a linked bundle cannot use the
+   * domain tables; the Session itself stays authoritative.
+   */
+  const ensureSession = async (
+    bookId: string,
+  ): Promise<{ sessionId: string; sessionCreated: boolean }> => {
+    const controller = serviceOf<SessionControllerLike>('sessionController')
+    if (!controller) {
+      throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
+    }
+    await service.readBook(bookId)
+    const stored = await service.sessionFor(bookId)
+    if (stored) return { sessionId: stored, sessionCreated: false }
+    const created = await controller.create({
+      cwd: join(library, bookId),
+      agentPreset: WRITER_PRESET,
+    })
+    await service.bindSession(bookId, created.sessionId)
+    return { sessionId: created.sessionId, sessionCreated: true }
+  }
+
+  /** Stable machine code of a Remote failure, without importing the error class. */
+  const codeOf = (cause: unknown): string => {
+    const code = (cause as { code?: unknown } | undefined)?.code
+    return typeof code === 'string' ? code : ''
+  }
+
+  const modeOf = (body: Record<string, unknown>): WriteMode => {
+    return body.mode === 'review' ? 'review' : body.mode === 'rewrite' ? 'rewrite' : 'continue'
+  }
+
+  const MODE_LABEL: Record<WriteMode, string> = {
+    continue: '接着往下写这一章',
+    review: '严格审这一章，只给问题清单',
+    rewrite: '改写选中的片段',
+  }
+
+  /** Assemble the instruction the writing agent receives (§12.4 budgets, trimmed for M2). */
+  const buildWritePrompt = async (input: {
+    bookId: string
+    chapterId?: string
+    mode: WriteMode
+    instruction?: string
+    selection?: string
+  }): Promise<string> => {
+    const [meta, tree] = await Promise.all([
+      service.readBook(input.bookId),
+      service.readTree(input.bookId),
+    ])
+    const chapters = tree.volumes.flatMap((volume) => volume.chapters)
+    const current = input.chapterId
+      ? chapters.find((chapter) => chapter.id === input.chapterId)
+      : undefined
+    const index = current ? chapters.indexOf(current) : chapters.length - 1
+    const recent = chapters
+      .slice(Math.max(0, index - 2), Math.max(1, index))
+      .map((chapter) => `- ${chapter.id}（${chapter.title}，${chapter.words} 字）`)
+    const lines = [
+      `【写作任务】${MODE_LABEL[input.mode]}`,
+      '',
+      `书：《${meta.title}》`,
+      current
+        ? `当前章：${current.id}（${current.title}，${current.words} 字，${current.status === 'done' ? '已完成' : '草稿'}）`
+        : '当前章：未指定，请先用 motai_structure 的 tree 确认要写哪一章',
+      recent.length > 0 ? `前文章节：\n${recent.join('\n')}` : '',
+      input.instruction?.trim() ? `作者要求：${input.instruction.trim()}` : '',
+      input.selection?.trim()
+        ? `选中片段（属于当前章）：\n<<<\n${input.selection.trim()}\n>>>`
+        : '',
+      '',
+      '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
+      '改完用 motai_context append 往 progress 追加一行进展（人物有变化时也追加 characterStates）；只动当前章。',
+    ]
+    return lines.filter((line) => line !== '').join('\n')
+  }
+
+  const promptWriter = async (
+    input: {
+      bookId: string
+      chapterId?: string
+      mode: WriteMode
+      instruction?: string
+      selection?: string
+      sessionId?: string
+    },
+  ): Promise<WriteRequestResult> => {
+    const controller = serviceOf<SessionControllerLike>('sessionController')
+    if (!controller) {
+      throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
+    }
+    const content = await buildWritePrompt(input)
+    const explicit = input.sessionId?.trim()
+    let sessionId = explicit ?? (await ensureSession(input.bookId)).sessionId
+    const requestId = `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const send = async (target: string): Promise<void> => {
+      await controller.prompt(
+        {
+          requestId,
+          sessionId: target,
+          mode: 'queue',
+          content: [{ type: 'text', text: content }],
+        },
+        AbortSignal.timeout(15_000),
+      )
+    }
+    try {
+      await send(sessionId)
+    } catch (cause) {
+      if (codeOf(cause) !== 'session/not-found') {
+        const reason = cause instanceof Error ? cause.message : String(cause)
+        throw new MotaiError('unavailable', `writing session refused the request: ${reason}`, 503)
+      }
+      // The bound Session was archived or deleted: forget it and open a fresh one.
+      await service.clearSession(input.bookId)
+      sessionId = (await ensureSession(input.bookId)).sessionId
+      await send(sessionId)
+    }
+    return { sessionId, requestId, mode: input.mode }
   }
 
   const routes: FetchRoute[] = [
@@ -319,6 +456,18 @@ export function apply(ctx: HostContext) {
     route('POST', '/session/open', async (request) => {
       const body = await readJson(request)
       return ensureWorkspace(requiredString(body, 'bookId', 80))
+    }),
+
+    route('POST', '/write-request', async (request) => {
+      const body = await readJson(request)
+      return promptWriter({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterId: optionalString(body, 'chapterId', 400),
+        mode: modeOf(body),
+        instruction: optionalString(body, 'instruction', 2000),
+        selection: optionalString(body, 'selection', 4000),
+        sessionId: optionalString(body, 'sessionId', 120),
+      })
     }),
   ]
 
