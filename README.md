@@ -281,6 +281,7 @@ locale/{en,zh}.json    # meta.title / meta.description / meta.detail
 docs/DETAIL{,.zh}.md   # 详情页
 icon.svg               # 36×36 插件图标
 scripts/build.mjs      # esbuild：宿主 ESM + 客户端 ModuleLoader factory（客户端已 minify）
+scripts/check-artifacts.mjs # 护栏：用当前 src/ 重建一遍，和仓库里的产物逐字节比对
 scripts/smoke.mjs      # 免安装自检：路由、服务端到端、客户端注册、i18n、locale
 scripts/bench-library.mjs # 规模自测：往临时书库直接写 N 本 × M 章，量 state/tree/保存
 scripts/ui-smoke/      # 界面回归：真组件 + 假传输，在无头 Chrome 里点完整流程
@@ -291,7 +292,7 @@ scripts/design-shots/  # 真机截图（同一套假传输，产物进 docs/styl
 
 ```sh
 npm install        # 构建期依赖（esbuild / typescript / @types/*）+ CodeMirror / markdown-it
-npm run check      # typecheck + build + smoke（推荐提交前跑一遍）
+npm run check      # typecheck + build + smoke + check:artifacts（推荐提交前跑一遍）
 npm run build      # 只重建 index.js / preset.js / client.js
 npm run smoke      # 只跑自检（会临时用 .tmp/ 与系统临时目录，跑完清理）
 npm run ui-smoke   # 界面回归：7 个流程 / 45 条断言，需要本机有 Chrome
@@ -304,6 +305,11 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/schema-check.mjs
 工具定义是**手写的 raw JSON Schema**（因为 bundle 解析不到 `@deepseek-ai/dsh-tools`，用不了 `defineTool` 的编译）。
 写错 schema 的代价是模型侧 400，所以 `scripts/schema-check.mjs` 用宿主的 `assertSupportedJsonSchema`
 与 `validateJsonSchemaValue` 在本地先验一遍——它依赖已安装的 DSH，因此不在 `npm run check` 里。
+
+`index.js` / `preset.js` / `client.js` 是**签进仓库的构建产物**：git 安装只拷贝仓库、不跑任何构建脚本，
+所以源码动了而产物没跟着提交，别人装到的就是上一版。`npm run check:artifacts` 把当前 `src/` 在临时目录里
+重建一遍（不动工作区），和仓库里的三个产物逐字节比对，不一致就失败并提示先 `npm run build`——忘了重建的提交
+在这一步就被拦下，不会等到用户装完才发现。
 
 构建约定（设计稿 §11.1）：客户端产物是 `window.__ModuleLoader__.load({ id, factory })` 的**经典脚本**，
 factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 external，由页面模块表提供；第三方依赖
