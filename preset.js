@@ -348,8 +348,30 @@ var STATE_DOC_MAX_BYTES = 256 * 1024;
 var DEFAULT_SETTINGS = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
-  defaultExportFormat: "md"
+  defaultExportFormat: "md",
+  snapshotPerTurn: true
 };
+var AUTOSAVE_RANGE = [200, 5e3];
+var BUDGET_RANGE = [4 * 1024, 64 * 1024];
+function clampInt(value, min, max, fallback) {
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(parsed)));
+}
+function normalizeSettings(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  return {
+    autosaveMs: clampInt(input.autosaveMs, AUTOSAVE_RANGE[0], AUTOSAVE_RANGE[1], DEFAULT_SETTINGS.autosaveMs),
+    contextBudgetBytes: clampInt(
+      input.contextBudgetBytes,
+      BUDGET_RANGE[0],
+      BUDGET_RANGE[1],
+      DEFAULT_SETTINGS.contextBudgetBytes
+    ),
+    defaultExportFormat: input.defaultExportFormat === "txt" ? "txt" : "md",
+    snapshotPerTurn: typeof input.snapshotPerTurn === "boolean" ? input.snapshotPerTurn : DEFAULT_SETTINGS.snapshotPerTurn
+  };
+}
 var STATE_SCHEMA = "motai/1";
 var COVER_COLORS = ["#3b5b8c", "#7a5a8f", "#2f6f63", "#8c5a3b", "#4d5f8a", "#7a6a3b"];
 var TEMPLATES = {
@@ -371,6 +393,9 @@ function hash(content) {
 }
 function byteLength(content) {
   return new TextEncoder().encode(content).length;
+}
+function toPlainText(markdown) {
+  return markdown.replace(/^#{1,6}[ \t]+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1$2").replace(/`([^`\n]+)`/g, "$1");
 }
 function iso(now = Date.now()) {
   return new Date(now).toISOString();
@@ -423,8 +448,19 @@ var MotaiService = class {
       schemaVersion: STATE_SCHEMA,
       books,
       lastBookId: pluginState.lastBookId,
-      settings: DEFAULT_SETTINGS
+      settings: normalizeSettings(pluginState.settings)
     };
+  }
+  async readSettings() {
+    await this.ready();
+    return normalizeSettings((await this.readState()).settings);
+  }
+  async saveSettings(patch) {
+    await this.ready();
+    const state = await this.readState();
+    const next = normalizeSettings({ ...normalizeSettings(state.settings), ...patch });
+    await this.writeState({ ...state, settings: next });
+    return next;
   }
   async listBooks() {
     await this.ready();
@@ -809,10 +845,12 @@ ${content.content.trim()}`);
 
 `;
     const name2 = scope === "book" ? title : scope === "chapter" ? "\u5355\u7AE0\u5BFC\u51FA" : "\u5355\u5377\u5BFC\u51FA";
+    const markdown = `${heading}${blocks.join("\n\n")}
+`;
+    const format = input.format === "txt" ? "txt" : "md";
     return {
-      filename: `${sanitizeTitle(name2)}.md`,
-      content: `${heading}${blocks.join("\n\n")}
-`,
+      filename: `${sanitizeTitle(name2)}.${format}`,
+      content: format === "txt" ? toPlainText(markdown) : markdown,
       chapters,
       words
     };
@@ -1535,7 +1573,8 @@ function normalize(parsed) {
   }
   return {
     lastBookId: typeof parsed.lastBookId === "string" ? parsed.lastBookId : null,
-    sessions
+    sessions,
+    settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0
   };
 }
 function createStatePort(repo, libraryRoot2) {
@@ -1554,7 +1593,15 @@ function createStatePort(repo, libraryRoot2) {
       await repo.ensureDir(dirname(file));
       await repo.writeText(
         file,
-        `${JSON.stringify({ lastBookId: state.lastBookId, sessions: state.sessions ?? {} }, null, 2)}
+        `${JSON.stringify(
+          {
+            lastBookId: state.lastBookId,
+            sessions: state.sessions ?? {},
+            ...state.settings ? { settings: state.settings } : {}
+          },
+          null,
+          2
+        )}
 `
       );
     }

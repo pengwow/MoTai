@@ -21,6 +21,7 @@ import type {
   LoreContent,
   LoreEntry,
   LoreLevel,
+  MotaiSettings,
   SaveChapterResult,
   ImportPatternId,
   ImportPreview,
@@ -159,7 +160,11 @@ export const api = {
     scope?: ExportScope
     volume?: string
     chapterId?: string
+    format?: 'md' | 'txt'
   }): Promise<ExportResult> => post('/export', input),
+  /** Library-wide preferences; the Host clamps out-of-range numbers. */
+  saveSettings: (patch: Partial<MotaiSettings>): Promise<MotaiSettings> =>
+    post('/settings/save', patch),
   moveChapter: (input: {
     bookId: string
     chapterId: string

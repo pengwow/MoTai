@@ -424,6 +424,7 @@ const motaiSpec = defineDomain({
 | POST | `/api/motai/snapshot/create` · `/list` · `/diff` · `/restore` | 版本（`diff` 也可 GET with query） |
 | POST | `/api/motai/export` | 导出 Markdown/TXT，支持整书/卷/章区间；返回文件流或 `{ path }` |
 | POST | `/api/motai/import/preview` · `/import/commit` | 导入 |
+| POST | `/api/motai/settings/save` | 保存书库级设置（夹取非法区间） |
 | POST | `/api/motai/write-request` | 触发写作（§12.5） |
 | POST | `/api/motai/index/rebuild` | 重建 domain 索引 |
 | POST | `/api/motai/session/open` | 确保该书 workspace/session 存在并返回 `workspaceId`/`sessionId` |
@@ -504,6 +505,12 @@ esbuild src/client/index.tsx \
 > （卷 id 走 `sanitizeVolume`，只接受 `vol-02` 这类 ascii id）；导出改成菜单：整书 / 本卷 / 本章；
 > 资料条目可指定分组（已有分组做 datalist，也能直接输入新分组）。细纲（按章的 beat 表）留到 M4。
 >
+> **M4 设置**：顶栏「⚙ 设置」把四个真能影响行为的旋钮做出来：自动保存间隔（200–5000ms，
+> 编辑器的防抖用它）、资料索引注入预算（4–64 KiB，写请求的 `loreIndex` 用它）、导出默认格式（`.md`/`.txt`，
+> txt 只去掉标题井号与强调符号）、「Agent 每轮自动快照」开关（关掉后 `agent/turn-stopping` 不再提交）。
+> 值由核心的 `normalizeSettings` 夹取并在保存后回显，非法输入不会写坏状态文件。设置的持久化放在
+> `.motai/state.json`（书库级，所有书共用）：本 bundle 没有 `Config` 导出，profile 级 schema 用不上。
+>
 > **M4 细纲**：细纲改成"路径与章节镜像"（`setting/beats/<卷>/<章文件名>.md`）而不是章节组编号文件——这样
 > 章改名/换卷/重排章号时由服务把镜像一起搬（`moveBeats`，两阶段重命名用临时名也兼容），取用只需一次路径推导。
 > 右栏「大纲」标签下加了「本章细纲」编辑区，composer 加了「拟细纲」（`mode: beats`：只写 beat 不许动正文），
@@ -522,7 +529,7 @@ esbuild src/client/index.tsx \
 | 项目 | 左：卷/章树（折叠、拖拽、右键：重命名/新建/删除/标记状态）；中：CodeMirror；右：预览或资料 | 自动保存 800ms、`⌘S` 立即保存、字数与保存状态、章内查找、切章记忆滚动 |
 | 资料 | 分组列表 + 详情编辑（类型/名称/别名/关键词/正文）；显示级别下拉 | 选中正文片段 → "存为资料"（带来源章与行号） |
 | 版本 | 快照列表（原因：手动/删除前/Agent 写入前/恢复前）、每快照改动文件、行级 diff | 恢复前提示并自动再快照；"回滚本轮"入口 |
-| 设置 | 自动保存间隔、快照策略、上下文预算、导出默认格式、书库根目录、字数口径 | 立即生效，存 global |
+| 设置 | 自动保存间隔、上下文预算、导出默认格式、每轮自动快照开关、书库根目录（只读） | 立即生效，存 `<库根>/.motai/state.json`（本 bundle 没有 `Config` 导出，见 §8.2 的偏差记录） |
 
 ### 11.5 编辑与保存
 

@@ -10,8 +10,10 @@ import { join } from 'node:path'
 import type {
   BeatsContent,
   BookListEntry,
+  ExportFormat,
   ExportResult,
   ExportScope,
+  MotaiSettings,
   LoreContent,
   LoreEntry,
   LoreLevel,
@@ -21,7 +23,6 @@ import type {
   ChapterContent,
   ChapterNode,
   ChapterStatus,
-  MotaiSettings,
   MotaiState,
   SaveChapterResult,
   VolumeNode,
@@ -63,6 +64,8 @@ export interface PluginState {
   lastBookId: string | null
   /** bookId → the Session that writes in that book (v0.3 §9.3 `bookSessions`). */
   sessions: Record<string, string>
+  /** Library-wide preferences; absent in state files written before M4. */
+  settings?: MotaiSettings
 }
 
 /** Persisted by the Host under `<libraryRoot>/.motai/state.json`. */
@@ -120,6 +123,35 @@ export const DEFAULT_SETTINGS: MotaiSettings = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
   defaultExportFormat: 'md',
+  snapshotPerTurn: true,
+}
+
+const AUTOSAVE_RANGE = [200, 5000] as const
+const BUDGET_RANGE = [4 * 1024, 64 * 1024] as const
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, Math.round(parsed)))
+}
+
+/** Unknown or out-of-range values fall back to the default rather than error out. */
+export function normalizeSettings(raw: unknown): MotaiSettings {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Partial<MotaiSettings>
+  return {
+    autosaveMs: clampInt(input.autosaveMs, AUTOSAVE_RANGE[0], AUTOSAVE_RANGE[1], DEFAULT_SETTINGS.autosaveMs),
+    contextBudgetBytes: clampInt(
+      input.contextBudgetBytes,
+      BUDGET_RANGE[0],
+      BUDGET_RANGE[1],
+      DEFAULT_SETTINGS.contextBudgetBytes,
+    ),
+    defaultExportFormat: input.defaultExportFormat === 'txt' ? 'txt' : 'md',
+    snapshotPerTurn:
+      typeof input.snapshotPerTurn === 'boolean'
+        ? input.snapshotPerTurn
+        : DEFAULT_SETTINGS.snapshotPerTurn,
+  }
 }
 
 const STATE_SCHEMA = 'motai/1'
@@ -146,6 +178,19 @@ function hash(content: string): string {
 
 function byteLength(content: string): number {
   return new TextEncoder().encode(content).length
+}
+
+/**
+ * Text export: keep the prose, drop the Markdown scaffolding a `.txt` reader would
+ * show as noise. Only heading marks and emphasis are removed — anything more clever
+ * would start editing the author's words.
+ */
+function toPlainText(markdown: string): string {
+  return markdown
+    .replace(/^#{1,6}[ \t]+/gm, '')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1$2')
+    .replace(/`([^`\n]+)`/g, '$1')
 }
 
 function iso(now: number = Date.now()): string {
@@ -250,8 +295,21 @@ export class MotaiService {
       schemaVersion: STATE_SCHEMA,
       books,
       lastBookId: pluginState.lastBookId,
-      settings: DEFAULT_SETTINGS,
+      settings: normalizeSettings(pluginState.settings),
     }
+  }
+
+  async readSettings(): Promise<MotaiSettings> {
+    await this.ready()
+    return normalizeSettings((await this.readState()).settings)
+  }
+
+  async saveSettings(patch: Partial<MotaiSettings>): Promise<MotaiSettings> {
+    await this.ready()
+    const state = await this.readState()
+    const next = normalizeSettings({ ...normalizeSettings(state.settings), ...patch })
+    await this.writeState({ ...state, settings: next })
+    return next
   }
 
   async listBooks(): Promise<BookListEntry[]> {
@@ -645,6 +703,7 @@ export class MotaiService {
     scope?: ExportScope
     volume?: string
     chapterId?: string
+    format?: ExportFormat
   }): Promise<ExportResult> {
     await this.ready()
     const tree = await this.readTree(input.bookId)
@@ -676,9 +735,11 @@ export class MotaiService {
     }
     const heading = scope === 'book' ? `# ${title}\n\n` : `# ${title}\n\n`
     const name = scope === 'book' ? title : scope === 'chapter' ? '单章导出' : '单卷导出'
+    const markdown = `${heading}${blocks.join('\n\n')}\n`
+    const format: ExportFormat = input.format === 'txt' ? 'txt' : 'md'
     return {
-      filename: `${sanitizeTitle(name)}.md`,
-      content: `${heading}${blocks.join('\n\n')}\n`,
+      filename: `${sanitizeTitle(name)}.${format}`,
+      content: format === 'txt' ? toPlainText(markdown) : markdown,
       chapters,
       words,
     }
