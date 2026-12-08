@@ -1,4 +1,4 @@
-![MoTai panel: sidebar entry, bookshelf and the chapter editor](preview.svg)
+![The MoTai writing desk: volume/chapter tree with the current chapter selected, the manuscript with a highlighted passage, the composer with the model capsule at its right, the rail tabs, and a before/after rewrite review](preview.svg)
 
 # MoTai — a novel-writing workbench inside DSH
 
@@ -40,6 +40,16 @@ version guards all apply.
 - **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version
   can be restored (with an automatic snapshot first).
 - **Export**: whole book / one volume / one chapter, as Markdown or plain text, plus EPUB for the whole book.
+- **AI cover**: "Draw cover with AI" in the book form hands the job to that book's writing agent. It reads the
+  title, author and blurb (plus an optional one-line note), draws `<book>/.motai/covers/cover.svg`, and the panel
+  picks the file up within 1.5s, showing it in the preview; nothing is written into `book.json` until you press
+  Save. When nothing arrives it says so instead of guessing: it stops after two minutes and offers "Fetch again".
+  The cover travels as a file because an agent cannot hand image bytes back through a chat answer.
+- **Unreadable book folders**: the shelf is a scan of the library root, so a `book.json` that broke — or a folder
+  renamed after the book was created — used to make the whole book disappear from the shelf. Such folders are now
+  listed at the top of the shelf (folder, reason, how many chapters are inside) with an "Add to shelf" button that
+  only rewrites `book.json` to match the folder. Prose, beats, lore and artwork stay where they are, and a renamed
+  book keeps its writing session.
 - **Model choice**: the capsule at the composer's right switches the model for *this book* — the choice lives in
   `book.json` (`model`), is synced into the session on the next request (and skipped when it already matches), and
   turns accent-coloured when it differs from the default. The settings page's "default model" only seeds a book the
@@ -70,9 +80,14 @@ Default library root is `~/Documents/MoTai` (`MOTAI_LIBRARY` overrides it; resta
 
 ## Limits
 
-- 2 MiB per chapter, 4 MiB per request; import up to 64 MB and 5000 chapters.
-- Volumes can only be created, with ASCII ids like `vol-02`; chapter order is "move up/down + renumber", not drag.
+- 2 MiB per chapter, 4 MiB per request; import up to 64 MB and 5000 chapters, with automatic encoding detection
+  (no manual override) and four built-in split rules.
+- Volumes keep ASCII ids like `vol-02` with a separate display name; chapters can be dragged or moved up/down, and
+  numbering is rewritten for you.
 - Version history needs `git` on the machine; without it writing still works, just without history.
 - Settings are library-wide; the library root is only changeable through the environment variable.
+- Import only creates a new book (it never merges into an existing volume); lore has no separate group manager; the
+  blurb has no AI polish yet (the cover does).
+- The client is one ~1.4 MB bundle (CodeMirror 6 + markdown-it), cached after the first load.
 
 Full design and implementation notes: `docs/specs/2026-12-08-motai-design-v0.3.md` and `README.md`.
