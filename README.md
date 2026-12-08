@@ -141,6 +141,36 @@ Plugin Manager 会在安装阶段就拒绝，而不是装上一个激活即炸�
 plugin_manager install_bundle { "target": "dsh-motai" }
 ```
 
+从 GitHub 装（不发布也能装，`#` 后面钉到 commit）：
+
+```text
+plugin_manager install_bundle { "target": "github:pengwow/MoTai#56cdfb9" }
+```
+
+- **钉 commit，别钉分支**：分支会漂，同一条命令下次装出来的就不是同一份东西。
+- GitHub 安装**不跑构建**：仓库里提交了 `index.js` / `preset.js` / `client.js` 三个产物，所以装完即可用；
+  反过来，改完源码要先 `npm run build` 再提交，否则别人装到的是旧构建。
+- 装之前 DSH 会用 `git ls-remote` 探一次仓库（`githubConnectionTimeoutMs`，默认 5000ms）。网络到
+  github.com 慢时这次探测就超时，报 `failedAt: "spec-host"`（`connection to github.com timed out after
+  5000ms`）——包本身没问题，是探测期限太短：在 profile 的 `cordis.patch.yml` 里给
+  `@deepseek-ai/dsh-plugin-manager` 加 `config.githubConnectionTimeoutMs`（比如 `60000`），或者改走下面的
+  本地 tarball。
+- 装完 profile 的 `package.json` 记的是 `github:pengwow/MoTai#<sha>`，`pnpm-lock.yaml` 记的是 codeload
+  tarball 的 integrity；两行一起提交，换机器能装回同一份。
+
+不想连 GitHub 时，本地打包再装（等价，只是不走网络）：
+
+```bash
+npm pack    # 产出 dsh-motai-0.1.0-rc.1.tgz，只含 files 里列的运行时产物
+```
+
+```text
+plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.1.0-rc.1.tgz" }
+```
+
+从 GitHub / tarball 装的是**拷贝**，不是目录链接：之后改这份源码不会影响已装的那份，要更新就按同一条
+命令重装一次（改了 commit 才会装到新东西）。
+
 改造后生效方式不同，注意区分：
 
 - **宿主半**（`index.js`、路由、文件层）改动 → **重启 DSH**。
