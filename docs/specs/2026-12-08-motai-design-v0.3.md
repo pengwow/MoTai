@@ -505,6 +505,12 @@ esbuild src/client/index.tsx \
 > （卷 id 走 `sanitizeVolume`，只接受 `vol-02` 这类 ascii id）；导出改成菜单：整书 / 本卷 / 本章；
 > 资料条目可指定分组（已有分组做 datalist，也能直接输入新分组）。细纲（按章的 beat 表）留到 M4。
 >
+> **M5 EPUB 导出**：`src/core/epub.ts` 自己写 ZIP（stored/不压缩、CRC32、本地头 + 中央目录 + EOCD），
+> 因为 Host 半是无依赖 ESM，不能引 zip 库；产物是标准 EPUB 2：`mimetype`（必须第一项且不压缩）→
+> `META-INF/container.xml` → `OEBPS/{content.opf,toc.ncx,style.css,chNNNN.xhtml}`。Markdown 只做段落/标题/
+> 粗斜体/行内代码/列表的 XHTML 转换，不做图片与表格。`ExportResult` 增 `encoding: 'text' | 'base64'`，
+> EPUB 以 base64 走同一条 JSON 通道，客户端解码成 Blob 下载。
+>
 > **M5 结构收尾**：卷的**显示名**与目录名解耦——`book.json` 增 `volumeTitles: { "vol-01": "第一卷 风起" }`，
 > 目录保持 ascii 主键，导出标题用显示名（`01 · 风起`；没有显示名则 `第01卷`）。新增
 > `POST /volume/rename`、`POST /volume/delete`（非空卷必须给 `mergeInto`，否则 `conflict`——删卷绝不静默丢稿）、

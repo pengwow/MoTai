@@ -127,6 +127,7 @@ var zh = {
   exportWhole: "\u5BFC\u51FA\u6574\u4E66",
   exportVolume: "\u5BFC\u51FA\u672C\u5377",
   exportChapter: "\u5BFC\u51FA\u672C\u7AE0",
+  exportEpub: "\u6574\u4E66 EPUB",
   newVolume: "\u65B0\u5EFA\u5377",
   loreBody: "\u6B63\u6587\uFF08Markdown\uFF09",
   loreEmpty: "\u8FD8\u6CA1\u6709\u8D44\u6599\uFF1A\u4EBA\u7269\u3001\u5730\u70B9\u3001\u8BBE\u5B9A\u90FD\u53EF\u4EE5\u5EFA\u6761\u76EE\u3002",
@@ -286,6 +287,7 @@ var en = {
   exportWhole: "Export book",
   exportVolume: "Export volume",
   exportChapter: "Export chapter",
+  exportEpub: "Whole book as EPUB",
   newVolume: "New volume",
   loreBody: "Body (Markdown)",
   loreEmpty: "No lore yet: add entries for people, places, and rules.",
@@ -33168,7 +33170,7 @@ ${extra}` : base3,
     const index = from >= 0 ? volume.chapters.length - 1 : volume.chapters.length;
     await placeChapter(moved, volume.id, index);
   };
-  const exportBook = async (scope = "book") => {
+  const exportBook = async (scope = "book", format2) => {
     setExportMenu(false);
     try {
       await save(false);
@@ -33178,11 +33180,13 @@ ${extra}` : base3,
       const result = await api.exportBook({
         bookId,
         scope,
-        format: settings?.defaultExportFormat ?? "md",
+        format: format2 ?? settings?.defaultExportFormat ?? "md",
         ...scope === "volume" && volume ? { volume } : {},
         ...scope === "chapter" && chapterRef.current ? { chapterId: chapterRef.current } : {}
       });
-      const blob = new Blob([result.content], { type: "text/markdown;charset=utf-8" });
+      const payload = result.encoding === "base64" ? Uint8Array.from(atob(result.content), (char) => char.charCodeAt(0)) : result.content;
+      const type = result.encoding === "base64" ? "application/epub+zip" : "text/markdown;charset=utf-8";
+      const blob = new Blob([payload], { type });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -33469,7 +33473,8 @@ ${extra}` : base3,
               children: [
                 /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("book"), children: t2("exportWhole") }),
                 /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("volume"), children: t2("exportVolume") }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("chapter"), children: t2("exportChapter") })
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("chapter"), children: t2("exportChapter") }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("book", "epub"), children: t2("exportEpub") })
               ]
             }
           ) : null

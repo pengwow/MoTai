@@ -34,7 +34,7 @@ import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.15.0'
+const VERSION = '0.16.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -777,7 +777,7 @@ export function apply(ctx: HostContext) {
         volume: optionalString(body, 'volume', 60),
         chapterId: optionalString(body, 'chapterId', 400),
         format:
-          body.format === 'md' || body.format === 'txt'
+          body.format === 'md' || body.format === 'txt' || body.format === 'epub'
             ? body.format
             : settings.defaultExportFormat,
       })

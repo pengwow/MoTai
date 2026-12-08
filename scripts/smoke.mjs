@@ -16,6 +16,43 @@ import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { build, transform } from 'esbuild'
 
+/** Minimal ZIP reader: enough to prove the EPUB we wrote is a well-formed archive. */
+function readZipEntries(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let eocd = -1
+  for (let index = bytes.length - 22; index >= 0; index -= 1) {
+    if (view.getUint32(index, true) === 0x06054b50) {
+      eocd = index
+      break
+    }
+  }
+  assert.notEqual(eocd, -1, 'zip: end-of-central-directory found')
+  const count = view.getUint16(eocd + 10, true)
+  const offset = view.getUint32(eocd + 16, true)
+  const entries = []
+  let cursor = offset
+  for (let index = 0; index < count; index += 1) {
+    assert.equal(view.getUint32(cursor, true), 0x02014b50, 'zip: central header signature')
+    const method = view.getUint16(cursor + 10, true)
+    const compressed = view.getUint32(cursor + 20, true)
+    const nameLength = view.getUint16(cursor + 28, true)
+    const extraLength = view.getUint16(cursor + 30, true)
+    const commentLength = view.getUint16(cursor + 32, true)
+    const localOffset = view.getUint32(cursor + 42, true)
+    const name = new TextDecoder().decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength))
+    const localNameLength = view.getUint16(localOffset + 26, true)
+    const localExtraLength = view.getUint16(localOffset + 28, true)
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength
+    entries.push({
+      name,
+      method,
+      text: new TextDecoder().decode(bytes.subarray(dataStart, dataStart + compressed)),
+    })
+    cursor += 46 + nameLength + extraLength + commentLength
+  }
+  return entries
+}
+
 const here = new URL('..', import.meta.url)
 const repoRoot = new URL('.', here).pathname.replace(/\/$/, '')
 
@@ -303,6 +340,7 @@ await build({
   entryPoints: {
     service: join(repoRoot, 'src/core/service.ts'),
     import: join(repoRoot, 'src/core/import.ts'),
+    epub: join(repoRoot, 'src/core/epub.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -763,6 +801,110 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   await service.saveBeats({ bookId, chapterId: moved.id, content: '- beat 1：再写' })
   await service.deleteChapter({ bookId, chapterId: moved.id })
   assert.deepEqual(await service.listBeats(bookId), [], 'beats: removed with the chapter')
+}
+
+/* ---------------------------------- EPUB ---------------------------------- */
+
+{
+  const { markdownToXhtml, buildEpub } = await import(
+    pathToFileURL(join(bundleDir, 'epub.js')).href + stamp
+  )
+
+  assert.equal(
+    markdownToXhtml('**粗** 与 *斜* 与 `代码` 与 <tag>').includes('<strong>粗</strong>'),
+    true,
+    'epub: bold survives conversion',
+  )
+  assert.equal(
+    markdownToXhtml('**粗** <tag>').includes('&lt;tag&gt;'),
+    true,
+    'epub: markup in prose is escaped',
+  )
+  assert.equal(
+    markdownToXhtml('## 小标题\n\n正文').includes('<h3>小标题</h3>'),
+    true,
+    'epub: headings map to XHTML headings',
+  )
+  assert.equal(
+    markdownToXhtml('- 一\n- 二').includes('<ul><li>一</li><li>二</li></ul>'),
+    true,
+    'epub: list blocks stay lists',
+  )
+
+  const built = buildEpub({
+    title: '试读',
+    author: '墨客',
+    locale: 'zh',
+    chapters: [
+      { title: '第一章 甲', markdown: '第一段。\n\n第二段。', volume: '第一卷' },
+      { title: '第二章 乙', markdown: '**加粗** 的句子。', volume: '第一卷' },
+    ],
+  })
+  const entries = readZipEntries(built.bytes)
+  assert.equal(entries[0].name, 'mimetype', 'epub: mimetype is the first entry')
+  assert.equal(entries[0].method, 0, 'epub: mimetype is stored, not deflated')
+  assert.equal(entries[0].text, 'application/epub+zip', 'epub: mimetype content')
+  const names = entries.map((entry) => entry.name)
+  for (const required of [
+    'META-INF/container.xml',
+    'OEBPS/content.opf',
+    'OEBPS/toc.ncx',
+    'OEBPS/style.css',
+    'OEBPS/ch0001.xhtml',
+    'OEBPS/ch0002.xhtml',
+  ]) {
+    assert.ok(names.includes(required), `epub: ${required} present`)
+  }
+  const first = entries.find((entry) => entry.name === 'OEBPS/ch0001.xhtml')
+  assert.ok(first.text.includes('第一章 甲'), 'epub: chapter title in the document')
+  assert.ok(first.text.includes('<p>第一段。</p>'), 'epub: paragraphs converted')
+  assert.ok(
+    entries.find((entry) => entry.name === 'OEBPS/ch0002.xhtml').text.includes('<strong>加粗</strong>'),
+    'epub: emphasis converted inside a chapter',
+  )
+  assert.ok(
+    entries.find((entry) => entry.name === 'OEBPS/content.opf').text.includes('<dc:title>试读</dc:title>'),
+    'epub: OPF carries the title',
+  )
+
+  // End to end through the service: base64 over the wire, valid ZIP on arrival.
+  const root = join(library, 'epub-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  const created = await service.createBook({ title: '导出 epub', author: '墨客', locale: 'zh' })
+  const chapterId = created.tree.volumes[0].chapters[0].id
+  await service.saveChapter({
+    bookId: created.book.id,
+    chapterId,
+    content: '正文第一段。\n\n正文第二段。',
+    force: true,
+  })
+  const exported = await service.exportBook({
+    bookId: created.book.id,
+    scope: 'book',
+    format: 'epub',
+  })
+  assert.ok(exported.filename.endsWith('.epub'), 'epub: export filename')
+  assert.equal(exported.encoding, 'base64', 'epub: travels as base64')
+  assert.equal(exported.chapters, 1, 'epub: one chapter collected')
+  const bytes = Buffer.from(exported.content, 'base64')
+  assert.equal(bytes.subarray(0, 4).toString('hex'), '504b0304', 'epub: decoded bytes are a ZIP')
+  const archive = readZipEntries(bytes)
+  assert.ok(
+    archive.some((entry) => entry.name === 'OEBPS/ch0001.xhtml'),
+    'epub: service export has the chapter document',
+  )
+
+  const text = await service.exportBook({ bookId: created.book.id, scope: 'book' })
+  assert.equal(text.encoding, 'text', 'epub: markdown export still reports text')
 }
 
 /* ------------------------------ Writer preset ----------------------------- */

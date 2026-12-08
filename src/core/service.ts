@@ -31,6 +31,7 @@ import { CHAPTER_MAX_BYTES, IMPORT_MAX_CHAPTERS } from './types'
 import { conflict, invalid, limitExceeded, notFound } from './errors'
 import { countWords } from './words'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
+import { buildEpub, type EpubChapter } from './epub'
 import {
   BEATS_DIR,
   BOOK_META_FILE,
@@ -235,6 +236,10 @@ export interface UpdateBookInput {
   title?: string
   author?: string
   summary?: string
+}
+
+function localeOfTree(tree: BookTree): 'zh' | 'en' {
+  return /[\u4e00-\u9fff]/.test(tree.book.title) ? 'zh' : 'en'
 }
 
 /** `book.json` may carry volume display titles; drop junk entries instead of trusting it. */
@@ -750,11 +755,38 @@ export class MotaiService {
     }
     const heading = scope === 'book' ? `# ${title}\n\n` : `# ${title}\n\n`
     const name = scope === 'book' ? title : scope === 'chapter' ? '单章导出' : '单卷导出'
+    const format: ExportFormat =
+      input.format === 'txt' || input.format === 'epub' ? input.format : 'md'
+    if (format === 'epub') {
+      // EPUB is a ZIP: the bytes are binary, so they travel base64-encoded.
+      const collected: EpubChapter[] = []
+      for (const volume of tree.volumes) {
+        if (scope === 'volume' && input.volume && volume.id !== input.volume) continue
+        for (const node of volume.chapters) {
+          if (scope === 'chapter' && input.chapterId && node.id !== input.chapterId) continue
+          const content = await this.readChapter(input.bookId, node.id)
+          collected.push({ title: node.title, markdown: content.content, volume: volume.title })
+        }
+      }
+      const epub = buildEpub({
+        title: scope === 'book' ? title : `${title} · ${name}`,
+        author: tree.book.author,
+        locale: localeOfTree(tree),
+        chapters: collected,
+      })
+      return {
+        filename: `${sanitizeTitle(name)}.epub`,
+        content: Buffer.from(epub.bytes).toString('base64'),
+        encoding: 'base64',
+        chapters: collected.length,
+        words: epub.words,
+      }
+    }
     const markdown = `${heading}${blocks.join('\n\n')}\n`
-    const format: ExportFormat = input.format === 'txt' ? 'txt' : 'md'
     return {
       filename: `${sanitizeTitle(name)}.${format}`,
       content: format === 'txt' ? toPlainText(markdown) : markdown,
+      encoding: 'text',
       chapters,
       words,
     }
