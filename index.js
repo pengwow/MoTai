@@ -3926,7 +3926,7 @@ function actionCardsOf(get) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.23.1";
+var VERSION = "0.1.0-rc.1";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];

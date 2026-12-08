@@ -48,7 +48,7 @@ import { actionCardsOf, registerWriteProposal } from './proposal'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.23.1'
+const VERSION = '0.1.0-rc.1'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'

@@ -358,7 +358,7 @@ const docContent: Record<string, string> = {
 }
 
 const base = {
-  health: async () => ({ version: '0.23.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  health: async () => ({ version: '0.1.0-rc.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   // `empty=1`: a library nobody has written in yet — the first screen a new user
   // sees, which the shelf's layout has to survive without any content at all.
   state: async () =>
