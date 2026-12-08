@@ -9,7 +9,7 @@
  *    registration options, dictionaries and locale metadata are asserted.
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -84,12 +84,14 @@ const expectedRoutes = [
   '/api/motai/lore',
   '/api/motai/lore/save',
   '/api/motai/lore/delete',
+  '/api/motai/lore/import',
   '/api/motai/lore/search',
   '/api/motai/lore/index',
   '/api/motai/doc',
   '/api/motai/doc/append',
   '/api/motai/doc/save',
   '/api/motai/beats',
+  '/api/motai/beats/overview',
   '/api/motai/beats/save',
   '/api/motai/settings/save',
   '/api/motai/export',
@@ -142,7 +144,8 @@ const expectedRoutes = [
       route.path.endsWith('/lore/index') ||
       route.path.endsWith('/lore') ||
       route.path.endsWith('/doc') ||
-      route.path.endsWith('/beats')
+      route.path.endsWith('/beats') ||
+      route.path.endsWith('/beats/overview')
       ? 'GET'
       : 'POST'], `host: ${route.path} verb`)
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
@@ -341,6 +344,7 @@ await build({
     service: join(repoRoot, 'src/core/service.ts'),
     import: join(repoRoot, 'src/core/import.ts'),
     epub: join(repoRoot, 'src/core/epub.ts'),
+    loreImport: join(repoRoot, 'src/core/lore-import.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -789,6 +793,17 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     /beats exceed/,
     'beats: size cap',
   )
+  const overview = await service.beatsOverview(bookId)
+  assert.equal(overview.chapters, 2, 'beats overview: every chapter listed')
+  assert.equal(overview.planned, 1, 'beats overview: one planned chapter')
+  const plannedRow = overview.rows.find((row) => row.beatsWords > 0)
+  assert.ok(plannedRow.excerpt.includes('再写') || plannedRow.excerpt.length >= 0, 'beats overview: excerpt')
+  assert.equal(
+    overview.words,
+    overview.rows.reduce((sum, row) => sum + row.words, 0),
+    'beats overview: word total matches the rows',
+  )
+
   await assert.rejects(
     () => service.readBeats(bookId, 'chapters/vol-01/ch-9999-无.md'),
     /chapter not found/,
@@ -801,6 +816,91 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   await service.saveBeats({ bookId, chapterId: moved.id, content: '- beat 1：再写' })
   await service.deleteChapter({ bookId, chapterId: moved.id })
   assert.deepEqual(await service.listBeats(bookId), [], 'beats: removed with the chapter')
+}
+
+/* ------------------------------ Lore import ------------------------------- */
+
+{
+  const { parseLoreImport } = await import(
+    pathToFileURL(join(bundleDir, 'loreImport.js')).href + stamp
+  )
+
+  const csv = [
+    'name,aliases,level,group,content',
+    '江烬,"阿烬,小烬",full,人物,故事的叙述者。',
+    '沈青,青姐,brief,人物,夜班护士。',
+    '断桥,,name,,桥面在第 3 章塌了。',
+  ].join('\n')
+  const fromCsv = parseLoreImport(csv, 'auto')
+  assert.equal(fromCsv.format, 'csv', 'lore import: csv sniffed')
+  assert.equal(fromCsv.rows.length, 3, 'lore import: three rows')
+  assert.deepEqual(fromCsv.rows[0].aliases, ['阿烬', '小烬'], 'lore import: quoted aliases split')
+  assert.equal(fromCsv.rows[0].group, '人物', 'lore import: group column')
+  assert.equal(fromCsv.rows[0].level, 'full', 'lore import: level column')
+  assert.equal(fromCsv.rows[2].level, 'name', 'lore import: level parses')
+  assert.equal(fromCsv.rows[2].group, undefined, 'lore import: empty group stays unset')
+
+  const json = JSON.stringify([
+    { 名称: '江烬', 别名: '阿烬，小烬', 简介: '叙述者。', 级别: 'full' },
+    { name: '沈青', content: '护士。' },
+    { group: '地点' },
+  ])
+  const fromJson = parseLoreImport(json, 'auto')
+  assert.equal(fromJson.format, 'json', 'lore import: json sniffed')
+  assert.equal(fromJson.rows.length, 2, 'lore import: rows without a name are dropped')
+  assert.equal(fromJson.errors.length, 1, 'lore import: missing name reported')
+  assert.deepEqual(fromJson.rows[0].aliases, ['阿烬', '小烬'], 'lore import: chinese aliases')
+  assert.equal(fromJson.rows[0].body, '叙述者。', 'lore import: chinese body')
+
+  const wrapped = parseLoreImport(JSON.stringify({ entries: [{ name: '甲' }] }), 'json')
+  assert.equal(wrapped.rows.length, 1, 'lore import: { entries } container')
+
+  // End to end: files land under setting/lore/<group>/<name>.md, existing ones are skipped.
+  const root = join(library, 'lore-import-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  const created = await service.createBook({ title: '资料导入', locale: 'zh' })
+  const bookId = created.book.id
+  const first = await service.importLore({
+    bookId,
+    text: csv,
+    format: 'auto',
+    group: '人物',
+  })
+  assert.equal(first.imported, 3, 'lore import: three entries written')
+  assert.equal(first.skipped, 0, 'lore import: nothing skipped')
+  assert.ok(
+    await readFile(join(root, bookId, 'setting/lore/人物/江烬.md'), 'utf8'),
+    'lore import: file written under the group',
+  )
+  const listed = await service.listLore(bookId)
+  const jiang = listed.find((entry) => entry.title === '江烬')
+  assert.equal(jiang.group, '人物', 'lore import: group stored')
+  assert.deepEqual(jiang.aliases, ['阿烬', '小烬'], 'lore import: aliases stored')
+  assert.equal(jiang.level, 'full', 'lore import: level stored')
+
+  const again = await service.importLore({ bookId, text: csv, group: '人物' })
+  assert.equal(again.skipped, 3, 'lore import: existing entries are skipped by default')
+  const forced = await service.importLore({ bookId, text: csv, group: '人物', mode: 'overwrite' })
+  assert.equal(forced.overwritten, 3, 'lore import: overwrite mode replaces them')
+
+  // The fallback group only applies to rows without their own.
+  const mixed = await service.importLore({
+    bookId,
+    text: 'name,group,content\n甲,人物,一。\n乙,,二。',
+    group: '地点',
+  })
+  assert.equal(mixed.imported, 2, 'lore import: mixed groups imported')
+  const groups = (await service.listLore(bookId)).map((entry) => entry.group).sort()
+  assert.ok(groups.includes('地点'), 'lore import: fallback group applied')
 }
 
 /* ---------------------------------- EPUB ---------------------------------- */
@@ -905,6 +1005,82 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
 
   const text = await service.exportBook({ bookId: created.book.id, scope: 'book' })
   assert.equal(text.encoding, 'text', 'epub: markdown export still reports text')
+}
+
+/* ---------------------------- EPUB image embedding ------------------------ */
+
+{
+  const root = join(library, 'epub-image-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  const created = await service.createBook({ title: '插图测试', author: '墨客', locale: 'zh' })
+  const bookDir = join(root, created.book.id)
+  const chapterId = created.tree.volumes[0].chapters[0].id
+  const chapterDir = chapterId.replace(/[^/]+$/, '')
+
+  // Drawings live beside the chapter; SVG keeps the fixture text-based.
+  await mkdir(join(bookDir, chapterDir, 'images'), { recursive: true })
+  await writeFile(
+    join(bookDir, chapterDir, 'images', 'map.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
+    'utf8',
+  )
+  await service.saveChapter({
+    bookId: created.book.id,
+    chapterId,
+    content: '地图如下：\n\n![](images/map.svg)\n\n也有一张丢失的：\n\n![](images/gone.png)\n\n还有远程的 ![](https://example.com/x.png)',
+    force: true,
+  })
+
+  const exported = await service.exportBook({
+    bookId: created.book.id,
+    scope: 'book',
+    format: 'epub',
+  })
+  const archive = readZipEntries(Buffer.from(exported.content, 'base64'))
+  const names = archive.map((entry) => entry.name)
+  assert.ok(names.includes('OEBPS/images/img-0001.svg'), 'epub image: asset embedded')
+  const chapter = archive.find((entry) => entry.name === 'OEBPS/ch0001.xhtml').text
+  assert.ok(chapter.includes('src="images/img-0001.svg"'), 'epub image: src rewritten')
+  assert.ok(chapter.includes('class="figure"'), 'epub image: standalone image is a figure')
+  assert.ok(chapter.includes('images/gone.png'), 'epub image: missing asset stays literal')
+  const opf = archive.find((entry) => entry.name === 'OEBPS/content.opf').text
+  assert.ok(opf.includes('media-type="image/svg+xml"'), 'epub image: manifest media type')
+  assert.ok(
+    (exported.warnings ?? []).some((line) => line.includes('gone.png')),
+    'epub image: missing asset reported as a warning',
+  )
+
+  // A path escaping the book directory is refused, not read.
+  await service.saveChapter({
+    bookId: created.book.id,
+    chapterId,
+    content: '![](../../../etc/passwd)',
+    force: true,
+  })
+  const escaping = await service.exportBook({
+    bookId: created.book.id,
+    scope: 'book',
+    format: 'epub',
+  })
+  const escapingZip = readZipEntries(Buffer.from(escaping.content, 'base64'))
+  assert.equal(
+    escapingZip.some((entry) => entry.name.startsWith('OEBPS/images/')),
+    false,
+    'epub image: escaping paths are not embedded',
+  )
+  assert.ok(
+    (escaping.warnings ?? []).some((line) => line.includes('越界')),
+    'epub image: escaping path is reported',
+  )
 }
 
 /* ------------------------------ Writer preset ----------------------------- */

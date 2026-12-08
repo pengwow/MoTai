@@ -8,6 +8,7 @@
 import type {
   ApiResult,
   BeatsContent,
+  BeatsOverview,
   BookMeta,
   BookTree,
   ChapterContent,
@@ -20,6 +21,8 @@ import type {
   ExportScope,
   LoreContent,
   LoreEntry,
+  LoreImportFormat,
+  LoreImportResult,
   LoreLevel,
   MotaiSettings,
   SaveChapterResult,
@@ -193,11 +196,23 @@ export const api = {
     delta: -1 | 1
   }): Promise<ChapterNode> => post('/chapter/reorder', input),
 
+  /** Bulk import a cast sheet / setting dump into `setting/lore/`. */
+  importLore: (input: {
+    bookId: string
+    content: string
+    format?: LoreImportFormat
+    group?: string
+    mode?: 'skip' | 'overwrite'
+  }): Promise<LoreImportResult> => post('/lore/import', input),
+
   /** Beats (细纲) of one chapter; `exists: false` means "not planned yet". */
   readBeats: (bookId: string, chapterId: string): Promise<BeatsContent> =>
     call(
       `/beats?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`,
     ),
+  /** Whole-book beats overview for the rail's 全书法 tab. */
+  beatsOverview: (bookId: string): Promise<BeatsOverview> =>
+    call(`/beats/overview?bookId=${encodeURIComponent(bookId)}`),
   saveBeats: (input: {
     bookId: string
     chapterId: string

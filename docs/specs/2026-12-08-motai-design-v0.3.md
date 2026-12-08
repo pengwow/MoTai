@@ -505,6 +505,15 @@ esbuild src/client/index.tsx \
 > （卷 id 走 `sanitizeVolume`，只接受 `vol-02` 这类 ascii id）；导出改成菜单：整书 / 本卷 / 本章；
 > 资料条目可指定分组（已有分组做 datalist，也能直接输入新分组）。细纲（按章的 beat 表）留到 M4。
 >
+> **M5 三件收尾**：① EPUB **内嵌图片**——`BookRepo` 增 `readBytes`，导出前按「章节目录 + 相对路径」收集图片
+> （拒绝越界路径与远程 URL，单张 ≤8 MB / 整本 ≤64 MB / ≤200 张），ZIP 里加 `OEBPS/images/img-NNNN.<ext>`、
+> manifest 补 `item`、正文 `![](x)` 重写成 `<img>`，独立成块的图片包 `<div class="figure">`；打包不了的写进
+> `ExportResult.warnings`。② **资料批量导入**——`src/core/lore-import.ts` 纯函数解析 CSV（含引号/双引号转义/
+> 分号或制表符分隔）与 JSON（数组 / `{entries}` / 单对象），中英文表头都认；`importLore` 逐行校验并复用
+> `saveLore`，默认跳过同名、可 `overwrite`，坏行进 `failed` 不中断整批；路由 `/lore/import`，工具 `motai_lore`
+> 增 `import` 动作。③ **细纲总览**——`beatsOverview` 一次返回每章的细纲字数与首行摘要，右栏新标签「细纲总览」
+> 可搜索、点行跳章。
+>
 > **M5 EPUB 导出**：`src/core/epub.ts` 自己写 ZIP（stored/不压缩、CRC32、本地头 + 中央目录 + EOCD），
 > 因为 Host 半是无依赖 ESM，不能引 zip 库；产物是标准 EPUB 2：`mimetype`（必须第一项且不压缩）→
 > `META-INF/container.xml` → `OEBPS/{content.opf,toc.ncx,style.css,chNNNN.xhtml}`。Markdown 只做段落/标题/

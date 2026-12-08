@@ -9,6 +9,7 @@
 import * as React from 'react'
 import type {
   BeatsContent,
+  BeatsOverview,
   LoreContent,
   LoreEntry,
   LoreLevel,
@@ -16,6 +17,7 @@ import type {
 } from '../../core/types'
 import { api, messageOf } from '../api'
 import type { ClientContext, Translate } from '../ctx'
+import { LoreImportDialog } from './lore-import'
 import {
   button,
   column,
@@ -27,11 +29,18 @@ import {
   textarea,
 } from '../styles'
 
-export type RailTab = 'lore' | 'outline' | 'progress' | 'characterStates' | 'versions'
+export type RailTab =
+  | 'lore'
+  | 'outline'
+  | 'beats'
+  | 'progress'
+  | 'characterStates'
+  | 'versions'
 
 export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
   { id: 'lore', icon: '资' },
   { id: 'outline', icon: '纲' },
+  { id: 'beats', icon: '细' },
   { id: 'progress', icon: '进' },
   { id: 'characterStates', icon: '角' },
   { id: 'versions', icon: '版' },
@@ -113,6 +122,8 @@ export interface RailProps {
   onChanged: () => void
   /** Collapse the rail back to its bookmark strip. */
   onClose: () => void
+  /** Jump the editor to a chapter (beats overview rows). */
+  onOpenChapter: (chapterId: string) => void
 }
 
 export function MotaiRail({
@@ -125,6 +136,7 @@ export function MotaiRail({
   onError,
   onChanged,
   onClose,
+  onOpenChapter,
 }: RailProps) {
   return (
     <div style={panel}>
@@ -145,6 +157,13 @@ export function MotaiRail({
       <div style={body}>
         {tab === 'lore' ? (
           <LoreTab bookId={bookId} t={t} onError={onError} onChanged={onChanged} />
+        ) : tab === 'beats' ? (
+          <BeatsOverviewTab
+            bookId={bookId}
+            t={t}
+            onOpenChapter={onOpenChapter}
+            onError={onError}
+          />
         ) : tab === 'versions' ? (
           <VersionsTab
             bookId={bookId}
@@ -212,6 +231,7 @@ function LoreTab({
   const [draft, setDraft] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [loadError, setLoadError] = React.useState<string | null>(null)
+  const [importing, setImporting] = React.useState(false)
 
   const load = React.useCallback(async () => {
     try {
@@ -316,6 +336,9 @@ function LoreTab({
         <button style={button} title={t('loreNew')} onClick={startCreate}>
           ＋
         </button>
+        <button style={button} title={t('loreImport')} onClick={() => setImporting(true)}>
+          ↥
+        </button>
       </div>
 
       {title.length > 0 || open ? (
@@ -406,6 +429,20 @@ function LoreTab({
           <div style={hint}>{t('loreHint')}</div>
         </>
       )}
+
+      {importing ? (
+        <LoreImportDialog
+          bookId={bookId}
+          t={t}
+          defaultGroup={t('loreGroupDefault')}
+          onClose={() => setImporting(false)}
+          onError={onError}
+          onImported={() => {
+            void load()
+            onChanged()
+          }}
+        />
+      ) : null}
     </>
   )
 }
@@ -520,6 +557,108 @@ function DocTab({
           <BeatsPane bookId={bookId} chapterId={chapterId} t={t} onError={onError} />
         </>
       )}
+    </>
+  )
+}
+
+/* ----------------------------- beats overview ----------------------------- */
+
+/** Whole-book view: which chapters have a beat sheet, and what it starts with. */
+function BeatsOverviewTab({
+  bookId,
+  t,
+  onOpenChapter,
+  onError,
+}: {
+  bookId: string
+  t: Translate
+  onOpenChapter: (chapterId: string) => void
+  onError: (message: string) => void
+}) {
+  const [data, setData] = React.useState<BeatsOverview | null>(null)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
+  const [query, setQuery] = React.useState('')
+
+  const load = React.useCallback(async () => {
+    try {
+      setData(await api.beatsOverview(bookId))
+      setLoadError(null)
+    } catch (cause) {
+      setLoadError(messageOf(cause))
+      onError(messageOf(cause))
+    }
+  }, [bookId, onError])
+
+  React.useEffect(() => {
+    void load()
+  }, [load])
+
+  if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void load()} />
+  if (data === null) return <div style={hint}>{t('loading')}</div>
+  if (data.chapters === 0) return <div style={hint}>{t('beatsOverviewEmpty')}</div>
+
+  const needle = query.trim().toLowerCase()
+  const rows = needle.length
+    ? data.rows.filter(
+        (row) =>
+          row.title.toLowerCase().includes(needle) || row.excerpt.toLowerCase().includes(needle),
+      )
+    : data.rows
+
+  return (
+    <>
+      <div style={row}>
+        <input
+          style={fieldInput}
+          value={query}
+          placeholder={t('loreSearch')}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <button style={button} onClick={() => void load()}>
+          ↻
+        </button>
+      </div>
+      <div style={{ ...hint, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 600, color: 'var(--dsw-alias-label-primary)' }}>
+          {t('beatsOverviewTitle')}
+        </span>
+        <span>
+          {t('beatsOverviewCount')} {data.planned} / {data.chapters}
+        </span>
+      </div>
+      <div style={{ ...column, gap: 2, marginTop: 2 }}>
+        {rows.map((row) => (
+          <button
+            key={row.chapterId}
+            style={{
+              ...entry(false),
+              display: 'flex',
+              alignItems: 'baseline',
+              gap: 8,
+              textAlign: 'left',
+            }}
+            title={t('beatsOverviewJump')}
+            onClick={() => onOpenChapter(row.chapterId)}
+          >
+            <span
+              style={{
+                flex: '1 1 auto',
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {row.title}
+            </span>
+            <span style={row.beatsWords > 0 ? badge : { ...badge, opacity: 0.5 }}>
+              {row.beatsWords > 0 ? row.beatsWords : '—'}
+            </span>
+          </button>
+        ))}
+        {rows.length === 0 ? <div style={hint}>{t('beatsOverviewMissing')}</div> : null}
+      </div>
+      <span style={hint}>{t('beatsHint')}</span>
     </>
   )
 }

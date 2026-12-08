@@ -9,7 +9,11 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type {
   BeatsContent,
+  BeatsOverview,
+  BeatsOverviewRow,
   BookListEntry,
+  LoreImportFormat,
+  LoreImportResult,
   ExportFormat,
   ExportResult,
   ExportScope,
@@ -31,7 +35,7 @@ import { CHAPTER_MAX_BYTES, IMPORT_MAX_CHAPTERS } from './types'
 import { conflict, invalid, limitExceeded, notFound } from './errors'
 import { countWords } from './words'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
-import { buildEpub, type EpubChapter } from './epub'
+import { buildEpub, type EpubChapter, type EpubImage } from './epub'
 import {
   BEATS_DIR,
   BOOK_META_FILE,
@@ -60,6 +64,7 @@ import {
   serializeLoreDocument,
   summarizeLoreBody,
 } from './lore'
+import { parseLoreImport } from './lore-import'
 
 export interface PluginState {
   lastBookId: string | null
@@ -181,6 +186,22 @@ function byteLength(content: string): number {
   return new TextEncoder().encode(content).length
 }
 
+/** Image extensions an EPUB reader is expected to render. */
+const EPUB_IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  avif: 'image/avif',
+}
+/** One image cap and one per-export cap: a photo-heavy chapter must not blow up memory. */
+const EPUB_IMAGE_MAX_BYTES = 8 * 1024 * 1024
+const EPUB_IMAGE_TOTAL_BYTES = 64 * 1024 * 1024
+const EPUB_IMAGE_MAX_COUNT = 200
+const IMAGE_REF = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
+
 /**
  * Text export: keep the prose, drop the Markdown scaffolding a `.txt` reader would
  * show as noise. Only heading marks and emphasis are removed — anything more clever
@@ -236,6 +257,25 @@ export interface UpdateBookInput {
   title?: string
   author?: string
   summary?: string
+}
+
+/** Resolve an image src against the chapter directory, never escaping the book. */
+function normalizeRelative(chapterDir: string, src: string): string | null {
+  const cleaned = src.split('#')[0]!.split('?')[0]!.trim()
+  if (cleaned.length === 0) return null
+  if (cleaned.startsWith('/')) return null
+  const parts = `${chapterDir}${cleaned}`.split('/')
+  const stack: string[] = []
+  for (const part of parts) {
+    if (part === '' || part === '.') continue
+    if (part === '..') {
+      if (stack.length === 0) return null
+      stack.pop()
+      continue
+    }
+    stack.push(part)
+  }
+  return stack.length > 0 ? stack.join('/') : null
 }
 
 function localeOfTree(tree: BookTree): 'zh' | 'en' {
@@ -600,6 +640,70 @@ export class MotaiService {
     })
   }
 
+  /**
+   * Bulk import of lore entries (cast sheets, setting dumps). Rows are validated and
+   * saved one at a time: a bad row lands in `failed`, the rest still import.
+   */
+  async importLore(input: {
+    bookId: string
+    text: string
+    format?: LoreImportFormat
+    /** Fallback group when a row carries none. */
+    group?: string
+    mode?: 'skip' | 'overwrite'
+  }): Promise<LoreImportResult> {
+    await this.ready()
+    await this.requireMeta(input.bookId)
+    const parsed = parseLoreImport(input.text, input.format ?? 'auto')
+    const errors = [...parsed.errors]
+    const result: LoreImportResult = {
+      imported: 0,
+      overwritten: 0,
+      skipped: 0,
+      failed: [],
+      errors,
+      paths: [],
+      format: parsed.format,
+    }
+    if (parsed.rows.length === 0) {
+      errors.push('没有可导入的条目')
+      return result
+    }
+    if (parsed.rows.length > 2000) {
+      throw limitExceeded('import exceeds 2000 lore entries')
+    }
+    const overwrite = input.mode === 'overwrite'
+    const fallbackGroup = (input.group ?? '').trim()
+    for (const row of parsed.rows) {
+      const group = (row.group ?? fallbackGroup).trim()
+      const relative = lorePath(group, row.name)
+      try {
+        const exists = (await this.repo.stat(this.absolute(input.bookId, relative))) !== null
+        if (exists && !overwrite) {
+          result.skipped += 1
+          continue
+        }
+        await this.saveLore({
+          bookId: input.bookId,
+          path: relative,
+          title: row.title?.trim() || row.name,
+          ...(row.level ? { level: row.level } : {}),
+          aliases: row.aliases,
+          content: row.body,
+        })
+        if (exists) result.overwritten += 1
+        else result.imported += 1
+        result.paths.push(relative)
+      } catch (cause) {
+        result.failed.push({
+          name: row.name,
+          reason: cause instanceof Error ? cause.message : String(cause),
+        })
+      }
+    }
+    return result
+  }
+
   async deleteLore(bookId: string, path: string): Promise<void> {
     await this.ready()
     const meta = await this.requireMeta(bookId)
@@ -759,20 +863,82 @@ export class MotaiService {
       input.format === 'txt' || input.format === 'epub' ? input.format : 'md'
     if (format === 'epub') {
       // EPUB is a ZIP: the bytes are binary, so they travel base64-encoded.
-      const collected: EpubChapter[] = []
+      const collected: (EpubChapter & { chapterRel: string })[] = []
       for (const volume of tree.volumes) {
         if (scope === 'volume' && input.volume && volume.id !== input.volume) continue
         for (const node of volume.chapters) {
           if (scope === 'chapter' && input.chapterId && node.id !== input.chapterId) continue
           const content = await this.readChapter(input.bookId, node.id)
-          collected.push({ title: node.title, markdown: content.content, volume: volume.title })
+          collected.push({
+            title: node.title,
+            markdown: content.content,
+            volume: volume.title,
+            chapterRel: node.id,
+          })
         }
       }
+
+      // Images are read from the book directory only: a manuscript cannot make the
+      // exporter read arbitrary paths, and remote URLs stay as literal text.
+      const warnings: string[] = []
+      const entryOf = new Map<string, string>() // `${chapterRel}\u0000${src}` → OEBPS path
+      const images: EpubImage[] = []
+      const readFor = new Map<string, string>() // book-relative path → OEBPS path
+      let imageBytes = 0
+      for (const chapter of collected) {
+        const dir = chapter.chapterRel.replace(/[^/]+$/, '')
+        for (const match of chapter.markdown.matchAll(IMAGE_REF)) {
+          const src = (match[2] ?? '').trim()
+          if (src.length === 0) continue
+          if (/^[a-z]+:/i.test(src) || src.startsWith('//')) {
+            warnings.push(`图片不是本机文件，未打包：${src}`)
+            continue
+          }
+          const relative = normalizeRelative(dir, src)
+          if (!relative) {
+            warnings.push(`图片路径越界，未打包：${src}`)
+            continue
+          }
+          const known = readFor.get(relative)
+          if (known) {
+            entryOf.set(`${chapter.chapterRel}\u0000${src}`, known)
+            continue
+          }
+          const extension = relative.split('.').pop()?.toLowerCase() ?? ''
+          const mediaType = EPUB_IMAGE_TYPES[extension]
+          if (!mediaType) {
+            warnings.push(`不支持的图片格式，未打包：${src}`)
+            continue
+          }
+          if (images.length >= EPUB_IMAGE_MAX_COUNT) {
+            warnings.push(`图片数量超过 ${EPUB_IMAGE_MAX_COUNT} 张，后面的未打包`)
+            break
+          }
+          const bytes = await this.repo.readBytes(this.absolute(input.bookId, relative))
+          if (bytes === null) {
+            warnings.push(`图片不存在，未打包：${src}`)
+            continue
+          }
+          if (bytes.length > EPUB_IMAGE_MAX_BYTES || imageBytes + bytes.length > EPUB_IMAGE_TOTAL_BYTES) {
+            warnings.push(`图片过大，未打包：${src}`)
+            continue
+          }
+          imageBytes += bytes.length
+          const entry = `images/img-${String(images.length + 1).padStart(4, '0')}.${extension}`
+          images.push({ name: entry, mediaType, bytes })
+          readFor.set(relative, entry)
+          entryOf.set(`${chapter.chapterRel}\u0000${src}`, entry)
+        }
+      }
+
       const epub = buildEpub({
         title: scope === 'book' ? title : `${title} · ${name}`,
         author: tree.book.author,
         locale: localeOfTree(tree),
-        chapters: collected,
+        chapters: collected.map(({ chapterRel: _rel, ...rest }) => rest),
+        ...(images.length > 0 ? { images } : {}),
+        resolveImage: (src, _chapter, index) =>
+          entryOf.get(`${collected[index]?.chapterRel ?? ''}\u0000${src}`) ?? null,
       })
       return {
         filename: `${sanitizeTitle(name)}.epub`,
@@ -780,6 +946,7 @@ export class MotaiService {
         encoding: 'base64',
         chapters: collected.length,
         words: epub.words,
+        ...(warnings.length > 0 ? { warnings: [...new Set(warnings)].slice(0, 20) } : {}),
       }
     }
     const markdown = `${heading}${blocks.join('\n\n')}\n`
@@ -810,6 +977,36 @@ export class MotaiService {
       words: countWords(content),
       exists: content.length > 0,
     }
+  }
+
+  /**
+   * Whole-book beats overview: which chapters are planned and what the plan starts
+   * with. Beats files are small (≤32 KiB) so reading them all beats a stale index.
+   */
+  async beatsOverview(bookId: string): Promise<BeatsOverview> {
+    await this.ready()
+    const tree = await this.readTree(bookId)
+    const rows: BeatsOverviewRow[] = []
+    let planned = 0
+    let words = 0
+    for (const volume of tree.volumes) {
+      for (const chapter of volume.chapters) {
+        words += chapter.words
+        const path = beatsPath(chapter.id)
+        const content = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
+        const beatsWords = countWords(content)
+        if (beatsWords > 0) planned += 1
+        rows.push({
+          chapterId: chapter.id,
+          title: chapter.title,
+          volume: volume.title,
+          words: chapter.words,
+          beatsWords,
+          excerpt: summarizeLoreBody(content, 80),
+        })
+      }
+    }
+    return { rows, chapters: rows.length, planned, words }
   }
 
   /** Chapter ids (paths) that already have beats, for the tree's `beats` flag. */

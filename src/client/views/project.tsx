@@ -1078,6 +1078,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
               onError={onError}
               onChanged={() => void reloadChapter()}
               onClose={() => setRailOpen(false)}
+              onOpenChapter={(id) => void switchChapter(id)}
             />
   )
 
