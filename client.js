@@ -145,7 +145,7 @@ var zh = {
   importTitle: "\u5BFC\u5165\u65E2\u6709\u4E66\u7A3F",
   importPick: "\u9009\u62E9\u6587\u4EF6",
   importRepick: "\u6362\u4E00\u4E2A\u6587\u4EF6",
-  importHint: "\u62D6\u5165\u6216\u70B9\u9009 .txt / .md\uFF0C\u5355\u4E2A\u6587\u4EF6\u4E0D\u8D85\u8FC7 2 MB\uFF1B\u5148\u9884\u89C8\u600E\u4E48\u5206\u7AE0\uFF0C\u786E\u8BA4\u540E\u518D\u5199\u5165\u3002",
+  importHint: "\u62D6\u5165\u6216\u70B9\u9009 .txt / .md\uFF08\u5355\u4E2A\u6587\u4EF6\u6700\u5927 64 MB\uFF0C\u5206\u7247\u4E0A\u4F20\uFF0C\u9875\u9762\u4E0D\u5360\u5185\u5B58\uFF09\uFF1B\u5148\u9884\u89C8\u600E\u4E48\u5206\u7AE0\uFF0C\u786E\u8BA4\u540E\u518D\u5199\u5165\u3002",
   importEmpty: "\u8FD8\u6CA1\u6709\u9009\u62E9\u6587\u4EF6\u3002",
   importEncoding: "\u7F16\u7801",
   importPattern: "\u5206\u7AE0\u89C4\u5219",
@@ -155,7 +155,9 @@ var zh = {
   importSubmit: "\u5BFC\u5165",
   importing: "\u5BFC\u5165\u4E2D\u2026",
   importNoChapters: "\u8FD9\u4E2A\u6587\u4EF6\u91CC\u6CA1\u6709\u6587\u5B57\uFF0C\u6362\u4E2A\u6587\u4EF6\u6216\u6362\u4E00\u6761\u5206\u7AE0\u89C4\u5219\u3002",
-  importTooBig: "\u6587\u4EF6\u8D85\u8FC7 2 MB\uFF1A\u5148\u62C6\u5206\uFF0C\u6216\u6539\u7528\u66F4\u5927\u7684\u5206\u7AE0\u89C4\u5219\u5BFC\u5165\u3002"
+  importTooBig: "\u6587\u4EF6\u8D85\u8FC7 64 MB\uFF1A\u5148\u62C6\u5206\u518D\u5BFC\u5165\u3002",
+  importUploading: "\u4E0A\u4F20\u4E2D",
+  importDiscarded: "\u5DF2\u53D6\u6D88\u5BFC\u5165\uFF0C\u4E34\u65F6\u6587\u4EF6\u5DF2\u6E05\u7406\u3002"
 };
 var en = {
   title: "MoTai",
@@ -260,7 +262,7 @@ var en = {
   importTitle: "Import a manuscript",
   importPick: "Choose a file",
   importRepick: "Choose another",
-  importHint: "Drop or pick a .txt / .md up to 2 MB; preview the split before anything is written.",
+  importHint: "Drop or pick a .txt / .md (up to 64 MB, uploaded in chunks); preview the split before anything is written.",
   importEmpty: "No file chosen yet.",
   importEncoding: "Encoding",
   importPattern: "Split rule",
@@ -270,7 +272,9 @@ var en = {
   importSubmit: "Import",
   importing: "Importing\u2026",
   importNoChapters: "No text matched; try another file or another split rule.",
-  importTooBig: "File is larger than 2 MB: split it first, or import a smaller file."
+  importTooBig: "File is larger than 64 MB: split it first.",
+  importUploading: "Uploading",
+  importDiscarded: "Import cancelled; staged bytes removed."
 };
 var dict = { zh, en };
 
@@ -390,6 +394,10 @@ var api = {
   moveChapter: (input4) => post("/chapter/move", input4),
   renumberChapters: (input4) => post("/chapter/renumber", input4),
   reorderChapter: (input4) => post("/chapter/reorder", input4),
+  /** Stage one slice of a manuscript; base64 keeps the transport JSON-only. */
+  uploadChunk: (input4) => post("/import/upload", input4),
+  /** Drop staged bytes the user walked away from. */
+  discardUpload: (uploadId) => post("/import/discard", { uploadId }),
   /** Split a manuscript with a named rule, without writing anything. */
   previewImport: (input4) => post("/import/preview", input4),
   /** Create a book from the previewed manuscript; the server re-splits with the same rule. */
@@ -1289,9 +1297,9 @@ var REBuilder = class {
   escapeRE(str) {
     return str.replace(/[.?*+^$[\]\\(){}|-]/g, "\\$&");
   }
-  nestedPairRE(open, close2, depth = 4) {
+  nestedPairRE(open, close, depth = 4) {
     const openRE = this.escapeRE(open);
-    const closeRE = this.escapeRE(close2);
+    const closeRE = this.escapeRE(close);
     const atom = `(?:(?!${this.src_ZCc}|${openRE}|${closeRE}).)`;
     let pair2 = `${openRE}${atom}{0,1000}${closeRE}`;
     for (let level = 2; level <= depth; level++) pair2 = `${openRE}(?:${atom}|${pair2}){0,1000}${closeRE}`;
@@ -22536,9 +22544,9 @@ function indentStrategy(tree) {
   let strategy = tree.type.prop(indentNodeProp);
   if (strategy)
     return strategy;
-  let first = tree.firstChild, close2;
-  if (first && (close2 = first.type.prop(NodeProp.closedBy))) {
-    let last2 = tree.lastChild, closed = last2 && close2.indexOf(last2.name) > -1;
+  let first = tree.firstChild, close;
+  if (first && (close = first.type.prop(NodeProp.closedBy))) {
+    let last2 = tree.lastChild, closed = last2 && close.indexOf(last2.name) > -1;
     return (cx) => delimitedStrategy(cx, true, 1, void 0, closed && !ignoreClosed(cx) ? last2.from : void 0);
   }
   return tree.parent == null ? topIndent : null;
@@ -23032,12 +23040,12 @@ function getConfig(state, pos) {
   return data2.length ? data2[0] : {};
 }
 var SearchMargin = 50;
-function findBlockComment(state, { open, close: close2 }, from, to) {
+function findBlockComment(state, { open, close }, from, to) {
   let textBefore = state.sliceDoc(from - SearchMargin, from);
   let textAfter = state.sliceDoc(to, to + SearchMargin);
   let spaceBefore = /\s*$/.exec(textBefore)[0].length, spaceAfter = /^\s*/.exec(textAfter)[0].length;
   let beforeOff = textBefore.length - spaceBefore;
-  if (textBefore.slice(beforeOff - open.length, beforeOff) == open && textAfter.slice(spaceAfter, spaceAfter + close2.length) == close2) {
+  if (textBefore.slice(beforeOff - open.length, beforeOff) == open && textAfter.slice(spaceAfter, spaceAfter + close.length) == close) {
     return {
       open: { pos: from - spaceBefore, margin: spaceBefore && 1 },
       close: { pos: to + spaceAfter, margin: spaceAfter && 1 }
@@ -23051,15 +23059,15 @@ function findBlockComment(state, { open, close: close2 }, from, to) {
     endText = state.sliceDoc(to - SearchMargin, to);
   }
   let startSpace = /^\s*/.exec(startText)[0].length, endSpace = /\s*$/.exec(endText)[0].length;
-  let endOff = endText.length - endSpace - close2.length;
-  if (startText.slice(startSpace, startSpace + open.length) == open && endText.slice(endOff, endOff + close2.length) == close2) {
+  let endOff = endText.length - endSpace - close.length;
+  if (startText.slice(startSpace, startSpace + open.length) == open && endText.slice(endOff, endOff + close.length) == close) {
     return {
       open: {
         pos: from + startSpace + open.length,
         margin: /\s/.test(startText.charAt(startSpace + open.length)) ? 1 : 0
       },
       close: {
-        pos: to - endSpace - close2.length,
+        pos: to - endSpace - close.length,
         margin: /\s/.test(endText.charAt(endOff - 1)) ? 1 : 0
       }
     };
@@ -23096,8 +23104,8 @@ function changeBlockComment(option, state, ranges = state.selection.ranges) {
     let changes = [];
     for (let i2 = 0, comment2; i2 < comments.length; i2++)
       if (comment2 = comments[i2]) {
-        let token = tokens[i2], { open, close: close2 } = comment2;
-        changes.push({ from: open.pos - token.open.length, to: open.pos + open.margin }, { from: close2.pos - close2.margin, to: close2.pos + token.close.length });
+        let token = tokens[i2], { open, close } = comment2;
+        changes.push({ from: open.pos - token.open.length, to: open.pos + open.margin }, { from: close.pos - close.margin, to: close.pos + token.close.length });
       }
     return { changes };
   }
@@ -26068,8 +26076,8 @@ var InlineContext = class {
   or both. Returns the end of the delimiter, for convenient
   returning from [parse functions](#InlineParser.parse).
   */
-  addDelimiter(type, from, to, open, close2) {
-    return this.append(new InlineDelimiter(type, from, to, (open ? 1 : 0) | (close2 ? 2 : 0)));
+  addDelimiter(type, from, to, open, close) {
+    return this.append(new InlineDelimiter(type, from, to, (open ? 1 : 0) | (close ? 2 : 0)));
   }
   /**
   Returns true when there is an unmatched link or image opening
@@ -26095,28 +26103,28 @@ var InlineContext = class {
   */
   resolveMarkers(from) {
     for (let i2 = from; i2 < this.parts.length; i2++) {
-      let close2 = this.parts[i2];
-      if (!(close2 instanceof InlineDelimiter && close2.type.resolve && close2.side & 2))
+      let close = this.parts[i2];
+      if (!(close instanceof InlineDelimiter && close.type.resolve && close.side & 2))
         continue;
-      let emp = close2.type == EmphasisUnderscore || close2.type == EmphasisAsterisk;
-      let closeSize = close2.to - close2.from;
+      let emp = close.type == EmphasisUnderscore || close.type == EmphasisAsterisk;
+      let closeSize = close.to - close.from;
       let open, j = i2 - 1;
       for (; j >= from; j--) {
         let part = this.parts[j];
-        if (part instanceof InlineDelimiter && part.side & 1 && part.type == close2.type && // Ignore emphasis delimiters where the character count doesn't match
-        !(emp && (close2.side & 1 || part.side & 2) && (part.size + close2.size) % 3 == 0 && (part.size % 3 || close2.size % 3))) {
+        if (part instanceof InlineDelimiter && part.side & 1 && part.type == close.type && // Ignore emphasis delimiters where the character count doesn't match
+        !(emp && (close.side & 1 || part.side & 2) && (part.size + close.size) % 3 == 0 && (part.size % 3 || close.size % 3))) {
           open = part;
           break;
         }
       }
       if (!open)
         continue;
-      let type = close2.type.resolve, content2 = [];
-      let start = open.from, end = close2.to;
+      let type = close.type.resolve, content2 = [];
+      let start = open.from, end = close.to;
       if (emp) {
         let size = Math.min(2, open.to - open.from, closeSize);
         start = open.to - size;
-        end = close2.from + size;
+        end = close.from + size;
         type = size == 1 ? "Emphasis" : "StrongEmphasis";
       }
       if (open.type.mark)
@@ -26126,11 +26134,11 @@ var InlineContext = class {
           content2.push(this.parts[k]);
         this.parts[k] = null;
       }
-      if (close2.type.mark)
-        content2.push(this.elt(close2.type.mark, close2.from, end));
+      if (close.type.mark)
+        content2.push(this.elt(close.type.mark, close.from, end));
       let element = this.elt(type, start, end, content2);
       this.parts[j] = emp && open.from != start ? new InlineDelimiter(open.type, open.from, start, open.side, open.size) : null;
-      let keep = this.parts[i2] = emp && close2.to != end ? new InlineDelimiter(close2.type, end, close2.to, close2.side, close2.size) : null;
+      let keep = this.parts[i2] = emp && close.to != end ? new InlineDelimiter(close.type, end, close.to, close.side, close.size) : null;
       if (keep)
         this.parts.splice(i2, 0, element);
       else
@@ -28614,13 +28622,13 @@ var tagStart = new ExternalTokenizer((input4, stack) => {
     return;
   }
   input4.advance();
-  let close2 = input4.next == slash;
-  if (close2) input4.advance();
+  let close = input4.next == slash;
+  if (close) input4.advance();
   let name2 = tagNameAfter(input4, 0);
   if (name2 === void 0) return;
-  if (!name2) return input4.acceptToken(close2 ? IncompleteCloseTag : IncompleteTag);
+  if (!name2) return input4.acceptToken(close ? IncompleteCloseTag : IncompleteTag);
   let parent = stack.context ? stack.context.name : null;
-  if (close2) {
+  if (close) {
     if (name2 == parent) return input4.acceptToken(StartCloseTag);
     if (parent && implicitlyClosed[parent]) return input4.acceptToken(missingCloseTag, -2);
     if (stack.dialectEnabled(Dialect_noMatch)) return input4.acceptToken(NoMatchStartCloseTag);
@@ -28768,8 +28776,8 @@ function configureNesting(tags3 = [], attributes = []) {
       let n = node.node, open = n.firstChild, tagName = open && findTagName(open, input4), attrs2;
       if (tagName) for (let tag of other) {
         if (tag.tag == tagName && (!tag.attrs || tag.attrs(attrs2 || (attrs2 = getAttrs2(open, input4))))) {
-          let close2 = n.lastChild;
-          let to = close2.type.id == CloseTag ? close2.from : n.to;
+          let close = n.lastChild;
+          let to = close.type.id == CloseTag ? close.from : n.to;
           if (to > open.to)
             return { parser: tag.parser, overlay: [{ from: open.to, to }] };
         }
@@ -30261,15 +30269,15 @@ var javascriptLanguage = /* @__PURE__ */ LRLanguage.define({
           let open = tree.firstChild;
           if (!open || open.name == "JSXSelfClosingTag")
             return null;
-          let close2 = tree.lastChild;
-          return { from: open.to, to: close2.type.isError ? tree.to : close2.from };
+          let close = tree.lastChild;
+          return { from: open.to, to: close.type.isError ? tree.to : close.from };
         },
         "JSXSelfClosingTag JSXOpenTag"(tree) {
           var _a2;
-          let name2 = (_a2 = tree.firstChild) === null || _a2 === void 0 ? void 0 : _a2.nextSibling, close2 = tree.lastChild;
+          let name2 = (_a2 = tree.firstChild) === null || _a2 === void 0 ? void 0 : _a2.nextSibling, close = tree.lastChild;
           if (!name2 || name2.type.isError)
             return null;
-          return { from: name2.to, to: close2.type.isError ? tree.to : close2.from };
+          return { from: name2.to, to: close.type.isError ? tree.to : close.from };
         }
       })
     ]
@@ -30999,14 +31007,14 @@ var htmlPlain = /* @__PURE__ */ LRLanguage.define({
         Document(context) {
           if (context.pos + /\s*/.exec(context.textAfter)[0].length < context.node.to)
             return context.continue();
-          let endElt = null, close2;
+          let endElt = null, close;
           for (let cur = context.node; ; ) {
             let last2 = cur.lastChild;
             if (!last2 || last2.name != "Element" || last2.to != cur.to)
               break;
             endElt = cur = last2;
           }
-          if (endElt && !((close2 = endElt.lastChild) && (close2.name == "CloseTag" || close2.name == "SelfClosingTag")))
+          if (endElt && !((close = endElt.lastChild) && (close.name == "CloseTag" || close.name == "SelfClosingTag")))
             return context.lineIndent(endElt.from) + context.unit;
           return null;
         }
@@ -32999,7 +33007,8 @@ var React6 = __toESM(require("react"), 1);
 var React5 = __toESM(require("react"), 1);
 
 // src/core/types.ts
-var IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
+var IMPORT_CHUNK_BYTES = 2 * 1024 * 1024;
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
 var REQUEST_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -33031,7 +33040,7 @@ var card = {
 var head = { display: "flex", alignItems: "center", gap: 10 };
 var title = { margin: 0, fontSize: 15.5, fontWeight: 600 };
 var spacer2 = { flex: "1 1 auto" };
-var close = {
+var closeStyle = {
   border: "none",
   background: "transparent",
   color: "var(--dsw-alias-label-tertiary)",
@@ -33131,7 +33140,7 @@ function titleFromFileName(name2) {
   const stripped = base3.replace(/\.(txt|md|markdown|text)$/i, "").trim();
   return stripped.length > 0 ? stripped.slice(0, 60) : "\u5BFC\u5165\u4E66\u7A3F";
 }
-function readBase64(file) {
+function readBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("read failed"));
@@ -33140,13 +33149,26 @@ function readBase64(file) {
       const comma2 = result.indexOf(",");
       resolve(comma2 >= 0 ? result.slice(comma2 + 1) : result);
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
+}
+function newUploadId() {
+  const rand = () => Math.random().toString(36).slice(2, 10);
+  return `${Date.now().toString(36)}${rand()}${rand()}`.replace(/[^a-z0-9]/g, "").slice(0, 40);
+}
+function sizeLabel(bytes, locale) {
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`;
+  const kb = Math.max(1, Math.round(bytes / 1024));
+  return locale === "en" ? `${kb} KB` : `${kb} KB`;
 }
 function ImportDialog({ ctx, onClose, onDone, onError }) {
   const t2 = useTranslate(ctx);
   const locale = useLocaleId(ctx);
   const [file, setFile] = React5.useState(null);
+  const [uploadId, setUploadId] = React5.useState(null);
+  const [progress, setProgress] = React5.useState(null);
+  const committed = React5.useRef(false);
   const [preview, setPreview] = React5.useState(null);
   const [patternId, setPatternId] = React5.useState("cn");
   const [volumes, setVolumes] = React5.useState(true);
@@ -33156,13 +33178,13 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
   const [reading, setReading] = React5.useState(false);
   const [error2, setError] = React5.useState(null);
   React5.useEffect(() => {
-    if (!file) return;
+    if (!file || !uploadId) return;
     let cancelled = false;
     setReading(true);
     setError(null);
     api.previewImport({
       fileName: file.name,
-      contentBase64: file.base64,
+      uploadId,
       patternId,
       volumes
     }).then((result) => {
@@ -33178,38 +33200,63 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
     return () => {
       cancelled = true;
     };
-  }, [file, patternId, volumes]);
+  }, [file, uploadId, patternId, volumes]);
   const take = async (picked) => {
     if (!picked) return;
+    if (picked.size === 0) {
+      setError(t2("importNoChapters"));
+      return;
+    }
     if (picked.size > IMPORT_MAX_BYTES) {
       setError(t2("importTooBig"));
       return;
     }
     setError(null);
+    if (uploadId) void api.discardUpload(uploadId).catch(() => void 0);
+    const id2 = newUploadId();
+    const total = Math.ceil(picked.size / IMPORT_CHUNK_BYTES);
+    setFile({ name: picked.name, size: picked.size });
+    setUploadId(null);
+    setPreview(null);
+    setBookTitle(titleFromFileName(picked.name));
+    setPatternId("cn");
+    setVolumes(true);
+    setProgress({ done: 0, total });
     try {
-      const base64 = await readBase64(picked);
-      setFile({ name: picked.name, base64 });
-      setPreview(null);
-      setBookTitle(titleFromFileName(picked.name));
-      setPatternId("cn");
-      setVolumes(true);
+      for (let index = 0; index < total; index += 1) {
+        const slice = picked.slice(index * IMPORT_CHUNK_BYTES, (index + 1) * IMPORT_CHUNK_BYTES);
+        const base64 = await readBase64(slice);
+        await api.uploadChunk({ uploadId: id2, index, contentBase64: base64 });
+        setProgress({ done: index + 1, total });
+      }
+      setUploadId(id2);
     } catch (cause) {
+      setProgress(null);
+      setFile(null);
+      void api.discardUpload(id2).catch(() => void 0);
       setError(messageOf(cause));
     }
   };
+  const close = () => {
+    if (uploadId && !committed.current) {
+      void api.discardUpload(uploadId).catch(() => void 0);
+    }
+    onClose();
+  };
   const commit = async () => {
-    if (!file || !preview || preview.chapterCount === 0) return;
+    if (!file || !uploadId || !preview || preview.chapterCount === 0) return;
     setBusy(true);
     try {
       const result = await api.importBook({
         title: bookTitle2.trim().length > 0 ? bookTitle2.trim() : preview.fileName,
         author: author.trim() || void 0,
         fileName: file.name,
-        contentBase64: file.base64,
+        uploadId,
         patternId: preview.patternId,
         volumes,
         locale
       });
+      committed.current = true;
       onDone(result.book.id);
     } catch (cause) {
       setError(messageOf(cause));
@@ -33224,13 +33271,13 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
     {
       style: overlay,
       onClick: () => {
-        if (!busy) onClose();
+        if (!busy) close();
       },
       children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: card, onClick: (event) => event.stopPropagation(), children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: head, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { style: title, children: t2("importTitle") }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: close, onClick: onClose, "aria-label": t2("cancel"), disabled: busy, children: "\xD7" })
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: closeStyle, onClick: close, "aria-label": t2("cancel"), disabled: busy, children: "\xD7" })
         ] }),
         file === null ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "label",
@@ -33266,6 +33313,14 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
           }
         ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontSize: 12.5 }, children: file.name }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: metaLine, children: sizeLabel(file.size, locale) }),
+          progress ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: metaLine, children: [
+            t2("importUploading"),
+            " ",
+            progress.done,
+            "/",
+            progress.total
+          ] }) : null,
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { style: { ...button3, display: "inline-flex", alignItems: "center" }, children: [
             t2("importRepick"),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
@@ -33380,12 +33435,12 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
         error2 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: errorLine, children: error2 }) : null,
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: onClose, disabled: busy, children: t2("cancel") }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: close, disabled: busy, children: t2("cancel") }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
             "button",
             {
               style: primary3,
-              disabled: busy || !preview || preview.chapterCount === 0,
+              disabled: busy || !uploadId || !preview || preview.chapterCount === 0,
               onClick: () => void commit(),
               children: busy ? t2("importing") : t2("importSubmit")
             }

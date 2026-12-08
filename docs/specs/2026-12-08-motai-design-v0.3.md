@@ -257,7 +257,8 @@
 
 ### 7.5 导入（M4，已落地）
 
-`POST /api/motai/import/preview`：上传文本（base64，≤ 2 MB）→ 探测编码（BOM → 严格 UTF-8 → GB18030 → 宽容 UTF-8）→ 按选定规则分章 → 返回前 12 章预览（序号 / 标题 / 所属卷 / 字数 / 首 80 字）+ 编码 + 总字数 + 卷数 + 警告。
+`POST /api/motai/import/upload`：分片暂存原文（2 MiB/片，base64 后约 2.7 MiB，刚好在 4 MiB 请求上限之下；片序号由已收字节数推导，重发或乱序会被拒），暂存目录 `<库根>/.motai/uploads/`，一小时未使用即回收；`POST /api/motai/import/discard` 主动丢弃。因此单个文件上限提到 **64 MB**（完结网文 10–30 MB），页面只持有一片，不把整本读进内存。
+`POST /api/motai/import/preview`：用 `uploadId`（小文件也接受内联 base64）→ 探测编码（BOM → 严格 UTF-8 → GB18030 → 宽容 UTF-8）→ 按选定规则分章 → 返回前 12 章预览（序号 / 标题 / 所属卷 / 字数 / 首 80 字）+ 编码 + 总字数 + 卷数 + 警告。
 `POST /api/motai/import/commit`：同参数再传一次，服务端用**同一个分章实现**重切并一次写入（`chapters/vol-NN/ch-NNNN-标题.md`、`setting/outline.md` 镜像结构、`progress`/`character-states` 用模板），然后 `git init` + 一次快照（`导入书稿`）。**导入不猜结构**：客户端改规则或「按第X卷分卷」就重新预览，确认后才写。
 
 - 分章规则四条：`cn`（第X章/回/节/篇 + 第X卷）、`cn-chapter`（只认章/回）、`markdown`（`#`/`##`/`###`）、`chapter-en`（Chapter N + Part/Book/Volume）。自定义正则在 M4 之后。

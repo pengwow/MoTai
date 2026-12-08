@@ -238,6 +238,13 @@ export interface ImportPreview {
   warnings: string[]
 }
 
+/** One staged chunk accepted by `POST /import/upload`. */
+export interface ImportUploadResult {
+  uploadId: string
+  /** Bytes staged so far, so the client can show progress without trusting itself. */
+  size: number
+}
+
 export interface ImportResult {
   book: BookMeta
   chapterCount: number
@@ -247,10 +254,15 @@ export interface ImportResult {
   warnings: string[]
 }
 
-/** Upper bound for one imported manuscript; base64 in the request inflates it 4/3. */
-export const IMPORT_MAX_BYTES = 2 * 1024 * 1024
-/** Upper bound for chapters produced by one import. */
-export const IMPORT_MAX_CHAPTERS = 500
+/**
+ * Upper bound for one imported manuscript. A finished web novel runs 10–30 MB, so
+ * the cap is generous; the file itself travels in `IMPORT_CHUNK_BYTES` slices.
+ */
+export const IMPORT_MAX_BYTES = 64 * 1024 * 1024
+/** Raw bytes per upload chunk: base64 makes this ~2.7 MiB, under the 4 MiB body cap. */
+export const IMPORT_CHUNK_BYTES = 2 * 1024 * 1024
+/** Upper bound for chapters produced by one import (a 2000-chapter serial fits). */
+export const IMPORT_MAX_CHAPTERS = 5000
 /** Rows the preview response carries. */
 export const IMPORT_PREVIEW_CHAPTERS = 12
 

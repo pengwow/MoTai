@@ -24,6 +24,7 @@ import type {
   ImportPatternId,
   ImportPreview,
   ImportResult,
+  ImportUploadResult,
   SnapshotEntry,
   SnapshotListResult,
   WriteRequestInput,
@@ -171,10 +172,20 @@ export const api = {
     delta: -1 | 1
   }): Promise<ChapterNode> => post('/chapter/reorder', input),
 
+  /** Stage one slice of a manuscript; base64 keeps the transport JSON-only. */
+  uploadChunk: (input: {
+    uploadId: string
+    index: number
+    contentBase64: string
+  }): Promise<ImportUploadResult> => post('/import/upload', input),
+  /** Drop staged bytes the user walked away from. */
+  discardUpload: (uploadId: string): Promise<{ discarded: boolean }> =>
+    post('/import/discard', { uploadId }),
   /** Split a manuscript with a named rule, without writing anything. */
   previewImport: (input: {
     fileName: string
-    contentBase64: string
+    uploadId?: string
+    contentBase64?: string
     patternId?: ImportPatternId
     volumes?: boolean
   }): Promise<ImportPreview> => post('/import/preview', input),
@@ -183,7 +194,8 @@ export const api = {
     title: string
     author?: string
     fileName: string
-    contentBase64: string
+    uploadId?: string
+    contentBase64?: string
     patternId?: ImportPatternId
     volumes?: boolean
     locale?: 'zh' | 'en'

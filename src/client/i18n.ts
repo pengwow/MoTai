@@ -116,7 +116,8 @@ export const zh: Dict = {
   importTitle: '导入既有书稿',
   importPick: '选择文件',
   importRepick: '换一个文件',
-  importHint: '拖入或点选 .txt / .md，单个文件不超过 2 MB；先预览怎么分章，确认后再写入。',
+  importHint:
+    '拖入或点选 .txt / .md（单个文件最大 64 MB，分片上传，页面不占内存）；先预览怎么分章，确认后再写入。',
   importEmpty: '还没有选择文件。',
   importEncoding: '编码',
   importPattern: '分章规则',
@@ -126,7 +127,9 @@ export const zh: Dict = {
   importSubmit: '导入',
   importing: '导入中…',
   importNoChapters: '这个文件里没有文字，换个文件或换一条分章规则。',
-  importTooBig: '文件超过 2 MB：先拆分，或改用更大的分章规则导入。',
+  importTooBig: '文件超过 64 MB：先拆分再导入。',
+  importUploading: '上传中',
+  importDiscarded: '已取消导入，临时文件已清理。',
 }
 
 export const en: Dict = {
@@ -238,7 +241,8 @@ export const en: Dict = {
   importTitle: 'Import a manuscript',
   importPick: 'Choose a file',
   importRepick: 'Choose another',
-  importHint: 'Drop or pick a .txt / .md up to 2 MB; preview the split before anything is written.',
+  importHint:
+    'Drop or pick a .txt / .md (up to 64 MB, uploaded in chunks); preview the split before anything is written.',
   importEmpty: 'No file chosen yet.',
   importEncoding: 'Encoding',
   importPattern: 'Split rule',
@@ -248,7 +252,9 @@ export const en: Dict = {
   importSubmit: 'Import',
   importing: 'Importing…',
   importNoChapters: 'No text matched; try another file or another split rule.',
-  importTooBig: 'File is larger than 2 MB: split it first, or import a smaller file.',
+  importTooBig: 'File is larger than 64 MB: split it first.',
+  importUploading: 'Uploading',
+  importDiscarded: 'Import cancelled; staged bytes removed.',
 }
 
 export const dict: Record<string, Dict> = { zh, en }

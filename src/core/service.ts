@@ -787,6 +787,9 @@ export class MotaiService {
     let nextVolume = unfiled ? 2 : 1
     const volumeIds = new Map<string, string>()
     const counters = new Map<string, number>()
+    // Stats are collected and written once: `patchStats` rewrites the whole JSON, so
+    // calling it per chapter turns a 1500-chapter import into quadratic disk writes.
+    const stats: Record<string, StatsEntry> = {}
     for (const chapter of split.chapters) {
       let volumeId = DEFAULT_VOLUME
       if (chapter.volume.length > 0) {
@@ -805,10 +808,12 @@ export class MotaiService {
       const rel = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(number, chapter.title)}`
       const body = chapter.body.length > 0 ? `${chapter.body}\n` : ''
       // Written directly: `saveChapter` would bump `updatedAt` and re-lock per chapter.
-      await this.repo.writeText(this.absolute(id, rel), body)
-      const stat = await this.repo.stat(this.absolute(id, rel))
-      await this.patchStats(id, rel, { words: chapter.words, mtimeMs: stat?.mtimeMs ?? Date.now() })
+      const absolute = this.absolute(id, rel)
+      await this.repo.writeText(absolute, body)
+      const stat = await this.repo.stat(absolute)
+      stats[rel] = { words: chapter.words, mtimeMs: stat?.mtimeMs ?? Date.now(), status: 'draft' }
     }
+    await this.writeStats(id, stats)
 
     await this.writeMeta(id, meta)
     await this.writeState({ ...(await this.readState()), lastBookId: id })

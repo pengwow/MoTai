@@ -3,12 +3,13 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.8.0**（v0.3 设计，M0 + M1 + M2 + M3 + M4 的导入）。
+当前版本 **0.9.0**（v0.3 设计，M0 + M1 + M2 + M3 + M4 的导入）。
 
 ## 现在能做什么
 
 - 左侧一级入口「墨台」，中央面板里是**书架**：新建书、打开书、两步确认删除。
-- **导入既有书稿**：书架右上「↥ 导入」，拖入或点选 `.txt` / `.md`（≤ 2 MB）。先选编码自动探测结果与
+- **导入既有书稿**：书架右上「↥ 导入」，拖入或点选 `.txt` / `.md`（**最大 64 MB**，按 2 MB 分片上传，
+  页面不会把整本书读进内存）。先选编码自动探测结果与
   **分章规则**（中文章节 / 只认第X章回 / Markdown 标题 / Chapter N），预览前 12 章的标题、所属卷、字数与开头
   80 字；规则或「按第X卷分卷」改一下预览立刻重算，确认后一次写入新书并提交首次快照——**不猜结构**。
 - 打开一本书进入**项目视图**：左侧卷/章树，中间 CodeMirror 6 Markdown 编辑器，右侧实时预览。
@@ -112,7 +113,8 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 | GET | `/api/motai/doc?doc=` · POST `/doc/save` · `/doc/append` | 设定文档读写 / 追加 |
 | POST | `/api/motai/chapter/move` · `/chapter/renumber` | 换卷 / 重排章号 |
 | POST | `/api/motai/export` | 导出整书（或单卷 / 单章）Markdown |
-| POST | `/api/motai/import/preview` · `/import/commit` | 导入既有书稿：base64 原文 → 编码探测 + 分章预览 / 一次写入并快照 |
+| POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片）/ 丢弃暂存（关掉弹窗时调用） |
+| POST | `/api/motai/import/preview` · `/import/commit` | 导入既有书稿：用 `uploadId`（或小文件的内联 base64）→ 编码探测 + 分章预览 / 一次写入并快照 |
 
 统一返回 `{ ok: true, data }` / `{ ok: false, code, message, details? }`，错误码：
 `invalid_argument` / `not_found` / `conflict` / `limit_exceeded` / `unavailable` / `internal`。
@@ -192,9 +194,10 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
   不满意在「版本」面板里恢复即可。设计稿把它列在 M2，实施时判断"后悔药"优先于"事前审批"，卡片推到 M4。
 - 资料编辑是"标题 + 分组 + 级别 + 别名 + 正文"的表单，分组用 datalist 选已有分组或直接输入新分组；还没有独立的
   分组管理视图。细纲（按章的 beat 表）还没做。
-- 导入只**新建**一本书，不会并进已有书的某个卷；单文件上限 2 MB（base64 过 HTTP 会涨到 2.7 MB），
-  编码是自动探测（BOM → 严格 UTF-8 → GB18030），没有手动指定编码的开关；分章规则只有内置四条，
-  自定义正则留给后面。
+- 导入只**新建**一本书，不会并进已有书的某个卷；单文件上限 **64 MB**、单次最多 **5000 章**（分片暂存在
+  `<书库>/.motai/uploads/`，一小时没动静会被清掉）。编码是自动探测（BOM → 严格 UTF-8 → GB18030），
+  没有手动指定编码的开关；分章规则只有内置四条，自定义正则留给后面。导入是同步请求：几千章的书要等
+  十几秒，弹窗关掉不会中断写入（暂存文件仍在，可重新导入）。
 - 章节排序是「上移/下移 + 自动重排章号」，不是拖拽；卷只能新建（prompt 输入 `vol-02` 这类 id，中文卷名不支持），
   删卷请用资源管理器或等 M4 补入口。
 - 版本依赖机器上有 `git`：没有 git 时建书、编辑一切正常，只是没有历史（宿主日志会留一行 warning）。
