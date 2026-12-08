@@ -1,6 +1,6 @@
 {
   "name": "@local/motai",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "private": true,
   "type": "module",
   "description": "MoTai — a novel-writing workbench for DeepSeek Harness",

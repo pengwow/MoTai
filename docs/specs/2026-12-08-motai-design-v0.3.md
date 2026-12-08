@@ -514,6 +514,17 @@ esbuild src/client/index.tsx \
 > `phase: applied` 的决策，下一次模型请求会收到这张卡的状态回执。`actionCards` 是可选服务：拿不到就整段跳过，
 > 插件其余功能不受影响。
 >
+> **M5 卡片补正（0.18.1）**：卡片是**两半**的。Host 的 `register(kind)` 只声明「这张卡叫什么、`details` 怎么校验、
+> 有哪些动词、点下去做什么」，它**画不出按钮**；按钮由 Client 侧给同一个 `action` 注册的 body 画，共享卡片框
+> 对没有 body 的 action 只渲染一个「放弃」。所以 0.18.0 里那张 `motai/write-proposal` 卡有标题、有意图、有「放弃」，
+> 却没有「应用」——缺的是 Client body，不是 verbs 配错（verb 只有 `{global?, writes?}`，本来就没有文案字段）。
+> 修法：`src/client/card.tsx` 用 `ctx.inject(['actionCards'], …)` 拿到共享 body registry（`dsh-client-ui-action-cards`
+> 以 `actionCards` 这个名字 `provide` 出来），`register({action: 'motai/write-proposal', locale: 'motai', Body})`；
+> body 只吃框给的 `summary` / `Folded` / `act` / `t`，自绘「正文预览 + 应用 / 放弃」，并按 `decision.phase` 显示
+> 「已应用（本章 N 字）/ 已放弃 / 已被新建议替换」。两点刻意的选择：① 走 `ctx.inject` 而不是 bundle 的硬 `inject`
+> 列表——没装 action-cards 的 profile 里面板照常能用，只是没有卡片；② 不 `require` 任何 `@deepseek-ai/*`，按钮用
+> 面板自己的 `styles.ts` + `.motai-root` token 层重画，所以卡片和面板是同一套纸墨，不依赖宿主的 primitives 版本。
+>
 > **M5 三件收尾**：① EPUB **内嵌图片**——`BookRepo` 增 `readBytes`，导出前按「章节目录 + 相对路径」收集图片
 > （拒绝越界路径与远程 URL，单张 ≤8 MB / 整本 ≤64 MB / ≤200 张），ZIP 里加 `OEBPS/images/img-NNNN.<ext>`、
 > manifest 补 `item`、正文 `![](x)` 重写成 `<img>`，独立成块的图片包 `<div class="figure">`；打包不了的写进

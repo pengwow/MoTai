@@ -193,6 +193,22 @@ export const zh: Dict = {
   importTooBig: '文件超过 64 MB：先拆分再导入。',
   importUploading: '上传中',
   importDiscarded: '已取消导入，临时文件已清理。',
+
+  // 改写建议卡片（motai/write-proposal）：正文写作里「先出卡片，点应用才落盘」。
+  cardChapter: '章节',
+  cardPreviewLabel: '改写后的正文（预览）',
+  cardExpand: '展开全文',
+  cardCollapse: '收起',
+  cardApply: '应用',
+  cardApplying: '应用中…',
+  cardDismiss: '放弃',
+  cardDismissing: '放弃中…',
+  cardApplied: '已应用，正文已保存',
+  cardDismissed: '已放弃，正文一字未改',
+  cardReplaced: '已出现新的改写建议，这张卡片作废',
+  cardTransport: '连接中断，请重试',
+  cardRefused: '现在没能应用',
+  cardUnconfirmed: '结果未知，请稍后重试',
 }
 
 export const en: Dict = {
@@ -381,6 +397,22 @@ export const en: Dict = {
   importTooBig: 'File is larger than 64 MB: split it first.',
   importUploading: 'Uploading',
   importDiscarded: 'Import cancelled; staged bytes removed.',
+
+  // Write-proposal card (motai/write-proposal): review, then apply.
+  cardChapter: 'Chapter',
+  cardPreviewLabel: 'Proposed text (preview)',
+  cardExpand: 'Show all',
+  cardCollapse: 'Collapse',
+  cardApply: 'Apply',
+  cardApplying: 'Applying…',
+  cardDismiss: 'Discard',
+  cardDismissing: 'Discarding…',
+  cardApplied: 'Applied — the chapter is saved',
+  cardDismissed: 'Discarded — the chapter is untouched',
+  cardReplaced: 'A newer proposal replaced this card',
+  cardTransport: 'Connection lost; try again',
+  cardRefused: 'Could not apply now',
+  cardUnconfirmed: 'Outcome unknown; try again later',
 }
 
 export const dict: Record<string, Dict> = { zh, en }

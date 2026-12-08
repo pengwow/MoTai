@@ -1718,6 +1718,8 @@ assert.deepEqual(
 {
   const slots = []
   const locales = []
+  const cards = []
+  const injected = []
   const ctx = {
     slots: {
       inject(_owner, callback) {
@@ -1739,6 +1741,24 @@ assert.deepEqual(
     },
     layout: { selectPanel: () => {} },
     effect: (run) => run(),
+    // Optional service: the registry the shared action-cards Client plugin provides.
+    inject(deps, callback) {
+      injected.push([...deps])
+      callback({
+        ...ctx,
+        get: (name) =>
+          name === 'actionCards'
+            ? {
+                register(descriptor) {
+                  cards.push(descriptor)
+                  return () => {}
+                },
+              }
+            : undefined,
+      })
+      return () => {}
+    },
+    get: () => undefined,
   }
   clientExports.apply(ctx)
 
@@ -1754,6 +1774,44 @@ assert.deepEqual(
   const dicts = locales[0].dicts
   assert.deepEqual(Object.keys(dicts).sort(), ['en', 'zh'], 'client: zh + en baseline')
   assert.deepEqual(Object.keys(dicts.zh).sort(), Object.keys(dicts.en).sort(), 'client: key parity')
+
+  // The write-proposal card needs a *Client* body: the shared frame draws a
+  // dismiss-only fallback for an action no body registered (the 0.18.0 bug).
+  assert.deepEqual(injected, [['actionCards']], 'client: body waits for the action-cards registry')
+  assert.equal(cards.length, 1, 'client: one action-card body registered')
+  assert.equal(cards[0].action, 'motai/write-proposal', 'client: body serves the proposal action')
+  assert.equal(cards[0].locale, 'motai', 'client: body copy uses the panel locale')
+  assert.equal(typeof cards[0].Body, 'function', 'client: body is a component')
+
+  const body = (details, decision) =>
+    cards[0].Body({
+      proposal: {
+        callId: 'call_1',
+        turn: 1,
+        action: 'motai/write-proposal',
+        title: '改写建议',
+        brief: '收束第二章的结尾',
+        details,
+      },
+      decision,
+      sessionId: 'session_1',
+      summary: null,
+      Folded: () => null,
+      act: async () => ({
+        status: 'settled',
+        decision: { callId: 'call_1', action: 'motai/write-proposal', phase: 'applied' },
+      }),
+      t: (key) => key,
+    })
+  body({ chapterId: 'chapters/vol-01/0002-夜奔.md', proposed: '他推门出去。', summary: '收束结尾' }, undefined)
+  body({ chapterId: 'chapters/vol-01/0002-夜奔.md', proposed: '他推门出去。' }, {
+    callId: 'call_1',
+    action: 'motai/write-proposal',
+    phase: 'applied',
+    data: { chapterId: 'chapters/vol-01/0002-夜奔.md', words: 6 },
+  })
+  // Malformed details must still render the frame's summary, never throw.
+  body({ chapterId: '', proposed: '' }, undefined)
 }
 
 /* -------------------------------- Copy keys ------------------------------ */
