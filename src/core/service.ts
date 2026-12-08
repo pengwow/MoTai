@@ -23,12 +23,15 @@ import type {
   LoreLevel,
   ImportResult,
   BookMeta,
+  BookCover,
   BookTree,
   ChapterContent,
   ChapterNode,
   ChapterStatus,
   MotaiState,
+  RecentChapter,
   SaveChapterResult,
+  ShelfActivity,
   VolumeNode,
 } from './types'
 import { CHAPTER_MAX_BYTES, IMPORT_MAX_CHAPTERS } from './types'
@@ -72,6 +75,24 @@ export interface PluginState {
   sessions: Record<string, string>
   /** Library-wide preferences; absent in state files written before M4. */
   settings?: MotaiSettings
+}
+
+/** Local calendar day, `YYYY-MM-DD`. Local, not UTC: "today" must match the wall clock. */
+function localDay(date: Date): string {
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getDate()}`.padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/** The last seven local days, oldest first — the shelf's small bar chart. */
+function lastSevenDays(): string[] {
+  const today = new Date()
+  const days: string[] = []
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset)
+    days.push(localDay(date))
+  }
+  return days
 }
 
 /** Persisted by the Host under `<libraryRoot>/.motai/state.json`. */
@@ -163,6 +184,47 @@ export function normalizeSettings(raw: unknown): MotaiSettings {
 const STATE_SCHEMA = 'motai/1'
 const COVER_COLORS = ['#3b5b8c', '#7a5a8f', '#2f6f63', '#8c5a3b', '#4d5f8a', '#7a6a3b']
 
+/** Tags are a shelf label, not a taxonomy: a few short ones or none. */
+export const TAG_MAX_COUNT = 8
+export const TAG_MAX_CHARS = 24
+/** Covers ride inside `book.json`; keep one book's metadata small. */
+export const COVER_MAX_CHARS = 220_000
+const COVER_PREFIXES = ['data:image/svg+xml', 'data:image/jpeg', 'data:image/png', 'data:image/webp']
+
+/** Trim, drop blanks, de-duplicate, cap. Order is the writer's. */
+export function normalizeTags(input: unknown): string[] {
+  if (!Array.isArray(input)) return []
+  const seen = new Set<string>()
+  const tags: string[] = []
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue
+    const tag = raw.trim().replace(/\s+/g, ' ').slice(0, TAG_MAX_CHARS)
+    if (tag.length === 0) continue
+    const key = tag.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    tags.push(tag)
+    if (tags.length >= TAG_MAX_COUNT) break
+  }
+  return tags
+}
+
+/** `undefined` keeps the current cover; `null` removes it. */
+export function normalizeCover(input: unknown): BookCover | null | undefined {
+  if (input === undefined) return undefined
+  if (input === null) return null
+  if (typeof input !== 'object') throw invalid('cover must be an object or null')
+  const record = input as Record<string, unknown>
+  const url = typeof record.url === 'string' ? record.url.trim() : ''
+  const kind = record.kind === 'image' ? 'image' : 'svg'
+  if (url.length === 0) return null
+  if (url.length > COVER_MAX_CHARS) throw invalid('cover is too large')
+  if (!COVER_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+    throw invalid('cover must be a data URL image')
+  }
+  return { kind, url }
+}
+
 const TEMPLATES: Record<'zh' | 'en', Record<string, string>> = {
   zh: {
     outline: '# 大纲\n\n## 主线\n\n## 支线\n',
@@ -222,6 +284,9 @@ function iso(now: number = Date.now()): string {
 export interface CreateBookInput {
   title: string
   author?: string
+  summary?: string
+  tags?: unknown
+  cover?: unknown
   locale?: 'zh' | 'en'
 }
 
@@ -257,6 +322,9 @@ export interface UpdateBookInput {
   title?: string
   author?: string
   summary?: string
+  tags?: unknown
+  /** `undefined` keeps, `null` removes. */
+  cover?: unknown
 }
 
 /** Resolve an image src against the chapter directory, never escaping the book. */
@@ -348,12 +416,14 @@ export class MotaiService {
   /* ------------------------------- read side ------------------------------- */
 
   async state(): Promise<MotaiState> {
-    const [books, pluginState] = await Promise.all([this.listBooks(), this.readState()])
+    const [shelf, pluginState] = await Promise.all([this.scanShelf(), this.readState()])
     return {
       schemaVersion: STATE_SCHEMA,
-      books,
+      books: shelf.books,
       lastBookId: pluginState.lastBookId,
       settings: normalizeSettings(pluginState.settings),
+      recent: shelf.recent,
+      activity: shelf.activity,
     }
   }
 
@@ -371,9 +441,29 @@ export class MotaiService {
   }
 
   async listBooks(): Promise<BookListEntry[]> {
+    return (await this.scanShelf()).books
+  }
+
+  /**
+   * One pass over the library: the book list plus what the shelf needs to look
+   * like a desk rather than an empty grid — the last chapters touched and a
+   * seven-day count of them.
+   *
+   * The per-chapter write time is already in `stats.json`, so nothing new is
+   * recorded here; a book that was never opened simply contributes nothing.
+   */
+  private async scanShelf(): Promise<{
+    books: BookListEntry[]
+    recent: RecentChapter[]
+    activity: ShelfActivity
+  }> {
     await this.ready()
     const entries = await this.repo.listDir(this.libraryRoot).catch(() => [])
     const books: Array<BookListEntry & { order: number }> = []
+    const touched: RecentChapter[] = []
+    const days = lastSevenDays()
+    const perDay = new Map<string, number>(days.map((day) => [day, 0]))
+
     for (const entry of entries) {
       if (entry.type !== 'directory' || entry.name.startsWith('.')) continue
       const meta = await this.readMeta(entry.name)
@@ -385,25 +475,54 @@ export class MotaiService {
         title: meta.title,
         author: meta.author,
         summary: meta.summary,
+        tags: meta.tags ?? [],
+        ...(meta.cover?.url ? { coverUrl: meta.cover.url } : {}),
         coverColor: meta.coverColor,
         chapterCount: scanned.length,
         words: Object.values(stats).reduce((sum, item) => sum + item.words, 0),
         updatedAt: meta.updatedAt,
         order: meta.order,
       })
+
+      for (const chapter of scanned) {
+        const stat = stats[chapter.id]
+        if (!stat) continue
+        const at = new Date(stat.mtimeMs)
+        touched.push({
+          bookId: meta.id,
+          bookTitle: meta.title,
+          coverColor: meta.coverColor,
+          chapterId: chapter.id,
+          chapterTitle: chapter.title,
+          chapterNumber: chapter.number,
+          volumeTitle: meta.volumeTitles?.[chapter.volumeId]?.trim() || chapter.volumeId,
+          words: stat.words,
+          at: at.toISOString(),
+        })
+        const day = localDay(at)
+        if (perDay.has(day)) perDay.set(day, (perDay.get(day) ?? 0) + 1)
+      }
     }
-    return books
-      .sort((a, b) => b.order - a.order || b.updatedAt.localeCompare(a.updatedAt))
-      .map((book) => ({
-        id: book.id,
-        title: book.title,
-        author: book.author,
-        summary: book.summary,
-        coverColor: book.coverColor,
-        chapterCount: book.chapterCount,
-        words: book.words,
-        updatedAt: book.updatedAt,
-      }))
+
+    touched.sort((a, b) => b.at.localeCompare(a.at))
+    return {
+      books: books
+        .sort((a, b) => b.order - a.order || b.updatedAt.localeCompare(a.updatedAt))
+        .map((book) => ({
+          id: book.id,
+          title: book.title,
+          author: book.author,
+          summary: book.summary,
+          tags: book.tags,
+          ...(book.coverUrl ? { coverUrl: book.coverUrl } : {}),
+          coverColor: book.coverColor,
+          chapterCount: book.chapterCount,
+          words: book.words,
+          updatedAt: book.updatedAt,
+        })),
+      recent: touched.slice(0, 12),
+      activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) },
+    }
   }
 
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
@@ -1065,7 +1184,12 @@ export class MotaiService {
       id,
       title,
       author: (input.author ?? '').trim(),
-      summary: '',
+      summary: (input.summary ?? '').slice(0, 2000),
+      tags: normalizeTags(input.tags),
+      ...(() => {
+        const cover = normalizeCover(input.cover)
+        return cover ? { cover } : {}
+      })(),
       coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0]!,
       order,
       createdAt: now,
@@ -1201,13 +1325,17 @@ export class MotaiService {
   async updateBook(input: UpdateBookInput): Promise<BookMeta> {
     await this.ready()
     const meta = await this.requireMeta(input.bookId)
+    const cover = normalizeCover(input.cover)
     const next: BookMeta = {
       ...meta,
       title: input.title === undefined ? meta.title : input.title.trim() || meta.title,
       author: input.author === undefined ? meta.author : input.author.trim(),
-      summary: input.summary === undefined ? meta.summary : input.summary,
+      summary: input.summary === undefined ? meta.summary : input.summary.slice(0, 2000),
+      tags: input.tags === undefined ? (meta.tags ?? []) : normalizeTags(input.tags),
       updatedAt: iso(),
     }
+    if (cover === null) delete next.cover
+    else if (cover) next.cover = cover
     if (!next.title) throw invalid('title is required')
     await this.writeMeta(input.bookId, next)
     return next

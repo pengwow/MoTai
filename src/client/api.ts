@@ -19,6 +19,7 @@ import type {
   OpenSessionResult,
   ExportResult,
   ExportScope,
+  BookCover,
   LoreContent,
   LoreEntry,
   LoreImportFormat,
@@ -26,6 +27,7 @@ import type {
   LoreLevel,
   MotaiSettings,
   SaveChapterResult,
+  SessionReceipt,
   ImportPatternId,
   ImportPreview,
   ImportResult,
@@ -89,6 +91,9 @@ export const api = {
   createBook: (input: {
     title: string
     author?: string
+    summary?: string
+    tags?: string[]
+    cover?: BookCover | null
     locale: 'zh' | 'en'
   }): Promise<{ book: BookMeta; tree: BookTree }> => post('/book/create', input),
   updateBook: (input: {
@@ -96,6 +101,9 @@ export const api = {
     title?: string
     author?: string
     summary?: string
+    tags?: string[]
+    /** `null` removes the cover; omit to keep it. */
+    cover?: BookCover | null
   }): Promise<BookMeta> => post('/book/update', input),
   deleteBook: (bookId: string): Promise<{ deleted: true }> =>
     post('/book/delete', { bookId }),
@@ -253,6 +261,9 @@ export const api = {
   /** Hand a writing request to the book's `motai-writer` session. */
   writeRequest: (input: WriteRequestInput): Promise<WriteRequestResult> =>
     post('/write-request', input),
+  /** Last answer of that session, shown in place instead of opening the conversation. */
+  sessionReceipt: (bookId: string): Promise<SessionReceipt> =>
+    call(`/session/receipt?bookId=${encodeURIComponent(bookId)}`),
 
   listVersions: (bookId: string, limit = 30): Promise<SnapshotListResult> =>
     call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),

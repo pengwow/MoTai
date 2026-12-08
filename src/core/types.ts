@@ -50,12 +50,33 @@ export interface HealthReport {
 }
 
 /** `book.json` on disk. The file is the source of truth; ids stay stable. */
+/**
+ * A book cover.
+ *
+ * Both variants travel as a data URL inside `book.json` so the whole metadata
+ * stays one plain JSON file (no sidecar assets, no new route, still greppable and
+ * `git`-diffable). That is only affordable because the payload is small: a
+ * generated cover is a ~2 KB SVG, and an uploaded one is downscaled in the browser
+ * to 480×640 JPEG before it is sent. The Host refuses anything over
+ * `COVER_MAX_CHARS`.
+ */
+export interface BookCover {
+  /** `svg` for covers generated here, `image` for the ones the writer uploaded. */
+  kind: 'svg' | 'image'
+  /** `data:image/svg+xml;utf8,…` or `data:image/jpeg;base64,…`. */
+  url: string
+}
+
 export interface BookMeta {
   schemaVersion: 1
   id: string
   title: string
   author: string
   summary: string
+  /** Ordered by the writer; capped at 8, 24 characters each. */
+  tags?: string[]
+  /** Absent means "no artwork yet" — the shelf then draws the `coverColor` gradient. */
+  cover?: BookCover
   coverColor: string
   order: number
   createdAt: string
@@ -69,6 +90,9 @@ export interface BookListEntry {
   title: string
   author: string
   summary: string
+  tags: string[]
+  /** Data URL when the book has artwork; the shelf falls back to `coverColor`. */
+  coverUrl?: string
   coverColor: string
   chapterCount: number
   words: number
@@ -143,6 +167,19 @@ export interface WriteRequestResult {
   mode: WriteMode
 }
 
+/**
+ * Last answer of the book's writing session.
+ *
+ * The conversation is no longer opened for the user, so this is how a review or
+ * a "what I changed" note reaches the panel: `text` is empty until the session
+ * answers, and `truncated` marks an answer cut to the receipt budget.
+ */
+export interface SessionReceipt {
+  sessionId: string | null
+  text: string
+  truncated: boolean
+}
+
 /** Library-wide preferences, persisted in `<libraryRoot>/.motai/state.json`. */
 export interface MotaiSettings {
   /** Editor autosave debounce, clamped to 200–5000 ms. */
@@ -154,11 +191,40 @@ export interface MotaiSettings {
   snapshotPerTurn: boolean
 }
 
+/**
+ * One recently written chapter, across the whole library.
+ *
+ * Derived from the per-chapter `mtimeMs` the Host already keeps in `stats.json`
+ * (`ensureStats`), so the bookshelf can say "you were in chapter 2 twelve minutes
+ * ago" without any new bookkeeping and without inventing activity data.
+ */
+export interface RecentChapter {
+  bookId: string
+  bookTitle: string
+  coverColor: string
+  chapterId: string
+  chapterTitle: string
+  chapterNumber: number
+  volumeTitle: string
+  words: number
+  /** Last write time, ISO 8601. */
+  at: string
+}
+
+/** Chapters touched per day over the last week; `days` are local ISO dates. */
+export interface ShelfActivity {
+  days: string[]
+  counts: number[]
+}
+
 export interface MotaiState {
   schemaVersion: string
   books: BookListEntry[]
   lastBookId: string | null
   settings: MotaiSettings
+  /** Newest first, capped at 12. Empty on a fresh library. */
+  recent: RecentChapter[]
+  activity: ShelfActivity
 }
 
 /** How much of a lore entry the writing context injects (v0.3 §7.4). */

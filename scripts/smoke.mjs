@@ -109,6 +109,7 @@ const expectedRoutes = [
   '/api/motai/version/list',
   '/api/motai/version/restore',
   '/api/motai/write-request',
+  '/api/motai/session/receipt',
 ]
 
 {
@@ -145,7 +146,8 @@ const expectedRoutes = [
       route.path.endsWith('/lore') ||
       route.path.endsWith('/doc') ||
       route.path.endsWith('/beats') ||
-      route.path.endsWith('/beats/overview')
+      route.path.endsWith('/beats/overview') ||
+      route.path.endsWith('/session/receipt')
       ? 'GET'
       : 'POST'], `host: ${route.path} verb`)
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
@@ -458,6 +460,22 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(state.books.length, 1, 'service: one book listed')
   assert.equal(state.books[0].chapterCount, 1, 'service: chapter count')
   assert.equal(state.lastBookId, bookId, 'service: lastBookId in state')
+
+  // Shelf extras: derived from chapter mtimes, no extra bookkeeping.
+  assert.equal(state.activity.days.length, 7, 'shelf: seven day buckets')
+  assert.equal(
+    state.activity.counts.reduce((sum, count) => sum + count, 0) >= 1,
+    true,
+    'shelf: the chapter just written counts as activity',
+  )
+  assert.equal(state.recent.length, 1, 'shelf: one recent chapter')
+  assert.equal(state.recent[0].bookId, bookId, 'shelf: recent chapter carries its book')
+  assert.equal(state.recent[0].chapterTitle, first.title, 'shelf: recent chapter title')
+  assert.equal(
+    /^\d{4}-\d{2}-\d{2}$/.test(state.activity.days[6]),
+    true,
+    'shelf: day keys are local ISO dates',
+  )
 
   const updated = await service.updateBook({ bookId, title: '改名后的书' })
   assert.equal(updated.title, '改名后的书', 'service: book rename')
@@ -1433,6 +1451,8 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const routes = []
   const prompts = []
   const created = []
+  /** A live Session stand-in: the receipt route reads only `deriveMessages()`. */
+  const liveSession = { messages: [], deriveMessages() { return this.messages } }
   const ctx = {
     connection: {
       fetch: {
@@ -1467,6 +1487,9 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
             return { accepted: true }
           },
         }
+      }
+      if (name === 'sessions') {
+        return { get: (id) => (id === 's_1' ? liveSession : undefined) }
       }
       return name === 'tools'
     },
@@ -1532,6 +1555,42 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(reviewed.data.mode, 'review', 'write-request: review mode round-trips')
   assert.ok(prompts[1].content[0].text.includes('问题清单'), 'write-request: review wording')
 
+  /* ---- the session's answer, so a review is visible without leaving the panel ---- */
+  const receiptOf = async (target) =>
+    (
+      await byPath
+        .get('/api/motai/session/receipt')
+        .fetch(new Request(`http://local/api/motai/session/receipt?bookId=${target}`))
+    ).json()
+
+  const noStore = await receiptOf(bookId)
+  assert.equal(noStore.ok, true, 'receipt: no session store still answers')
+  assert.equal(noStore.data.text, '', 'receipt: no answer reads as empty')
+  assert.equal(noStore.data.sessionId, opened.data.sessionId, 'receipt: names the bound session')
+
+  // A live session with a review answer and an older "continue" answer.
+  liveSession.messages = [
+    { role: 'user', content: [{ type: 'text', text: '接着写' }] },
+    { role: 'assistant', content: [{ type: 'thinking', text: 'ignored' }, { type: 'text', text: '写好了。' }] },
+    { role: 'user', content: [{ type: 'text', text: '审稿' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '问题 1：视角跳了。' }] },
+  ]
+  const answered = await receiptOf(bookId)
+  assert.equal(answered.data.text, '问题 1：视角跳了。', 'receipt: last assistant text only')
+  assert.equal(answered.data.truncated, false, 'receipt: a short answer is whole')
+
+  liveSession.messages = [
+    { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(30 * 1024) }] },
+  ]
+  const cut = await receiptOf(bookId)
+  assert.equal(cut.data.truncated, true, 'receipt: a long answer is flagged as cut')
+  assert.ok(cut.data.text.length > 0 && cut.data.text.length < 30 * 1024, 'receipt: long answer is trimmed')
+
+  // No answer yet (only the user's request) must not echo the prompt back.
+  liveSession.messages = [{ role: 'user', content: [{ type: 'text', text: '审稿' }] }]
+  const pending = await receiptOf(bookId)
+  assert.equal(pending.data.text, '', 'receipt: a question with no answer is empty')
+
   // Beats are injected into the prompt once they exist, and the beats task only plans.
   await seed.saveBeats({ bookId, chapterId, content: '- beat 1：夜里下雨' })
   await (await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue' })).json()
@@ -1558,6 +1617,31 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(planned.data.mode, 'beats', 'write-request: beats mode round-trips')
   assert.ok(prompts[3].content[0].text.includes('只做细纲'), 'write-request: beats wording')
   assert.ok(!prompts[3].content[0].text.includes('只动当前章'), 'write-request: beats mode adds no draft rule')
+
+  // A selection rewrite is answered as a fragment, so the panel can review it
+  // before anything reaches the manuscript.
+  const rewriteRequest = await (
+    await post('/api/motai/write-request', {
+      bookId,
+      chapterId,
+      mode: 'rewrite',
+      selection: '他推门出去。',
+    })
+  ).json()
+  assert.equal(rewriteRequest.data.mode, 'rewrite', 'write-request: rewrite mode round-trips')
+  const rewritePrompt = prompts[prompts.length - 1].content[0].text
+  assert.ok(rewritePrompt.includes('<<<改写'), 'write-request: rewrite asks for the fragment opener')
+  assert.ok(rewritePrompt.includes('>>>'), 'write-request: rewrite asks for the fragment closer')
+  assert.ok(rewritePrompt.includes('他推门出去。'), 'write-request: rewrite carries the selection')
+  assert.ok(rewritePrompt.includes('不要动任何文件'), 'write-request: rewrite forbids file edits')
+  assert.ok(
+    !rewritePrompt.includes('正文用文件工具直接改'),
+    'write-request: rewrite drops the edit-the-file rule',
+  )
+  assert.ok(
+    !rewritePrompt.includes('追加一行进展'),
+    'write-request: rewrite does not ask for a progress note',
+  )
 
   /* ---- versions: real git commits inside the book directory ---- */
   const viaRoute = await (
@@ -1813,6 +1897,157 @@ assert.deepEqual(
   // Malformed details must still render the frame's summary, never throw.
   body({ chapterId: '', proposed: '' }, undefined)
 }
+
+/* --------------------------- Selection rewrite --------------------------- */
+
+// The review's two pure pieces: reading the fragment out of an answer, and putting
+// the accepted passage back where the selection was.
+const rewriteSource = await readFile(new URL('src/core/rewrite.ts', here), 'utf8')
+const rewriteJs = (await transform(rewriteSource, { loader: 'ts', format: 'esm' })).code
+const rewrite = await import(`data:text/javascript;base64,${Buffer.from(rewriteJs).toString('base64')}`)
+
+assert.equal(
+  rewrite.parseRewriteAnswer('改好了。\n<<<改写\n他推门出去，雨声灌进领口。\n>>>\n只动了后半句。')?.proposed,
+  '他推门出去，雨声灌进领口。',
+  'rewrite: markers carry the fragment',
+)
+assert.equal(
+  rewrite.parseRewriteAnswer('改好了。\n<<<改写\n他推门出去，雨声灌进领口。\n>>>\n只动了后半句。')?.via,
+  'markers',
+  'rewrite: markers win over other shapes',
+)
+assert.equal(
+  rewrite.parseRewriteAnswer('```\n他推门出去。\n```')?.proposed,
+  '他推门出去。',
+  'rewrite: a fenced block is the fallback',
+)
+assert.equal(rewrite.parseRewriteAnswer('我把第二段改得更冷一些。'), null, 'rewrite: prose alone is not a fragment')
+assert.equal(rewrite.parseRewriteAnswer('<<<改写\n>>>'), null, 'rewrite: empty markers are not a fragment')
+
+{
+  const content = '雨停了。他推门出去。街上有灯。'
+  const from = content.indexOf('他推门出去。')
+  const placed = rewrite.replaceSelection(
+    content,
+    { before: '他推门出去。', from, to: from + '他推门出去。'.length },
+    '他推门出去，雨声灌进领口。',
+  )
+  assert.equal(placed, '雨停了。他推门出去，雨声灌进领口。街上有灯。', 'rewrite: anchored replacement lands exactly')
+  // Offsets stale but the text still unique: fall back to the first occurrence.
+  assert.equal(
+    rewrite.replaceSelection(content, { before: '他推门出去。', from: 0, to: 3 }, '他走了。'),
+    '雨停了。他走了。街上有灯。',
+    'rewrite: stale offsets fall back to a text search',
+  )
+  assert.equal(
+    rewrite.replaceSelection(content, { before: '不存在的句子。' }, '他走了。'),
+    null,
+    'rewrite: a vanished passage is refused, not guessed',
+  )
+  assert.equal(rewrite.summarizePassage('  他推门出去，\n雨声灌进领口。 '), '他推门出去， 雨声灌进领口。', 'rewrite: snapshot summary is one line')
+}
+
+// Character-level diff so the review can mark what actually changed.
+const diffSource = await readFile(new URL('src/core/textdiff.ts', here), 'utf8')
+const diffJs = (await transform(diffSource, { loader: 'ts', format: 'esm' })).code
+const diff = await import(`data:text/javascript;base64,${Buffer.from(diffJs).toString('base64')}`)
+
+assert.deepEqual(
+  diff.diffSegments('他推门出去。', '他推门出去。'),
+  [{ kind: 'same', text: '他推门出去。' }],
+  'diff: identical passages are one same run',
+)
+{
+  const before = '他推门出去。街上有灯。'
+  const after = '他推门出去，雨声灌进领口。街上有灯。'
+  const segments = diff.diffSegments(before, after)
+  assert.ok(
+    segments.some((item) => item.kind === 'ins' && item.text.includes('雨声')),
+    'diff: an inserted passage is marked',
+  )
+  const oldColumn = segments.filter((item) => item.kind !== 'ins').map((item) => item.text).join('')
+  assert.equal(oldColumn, before, 'diff: old column rebuilds the old passage')
+  const newColumn = segments.filter((item) => item.kind !== 'del').map((item) => item.text).join('')
+  assert.equal(newColumn, after, 'diff: new column rebuilds the new passage')
+  assert.ok(diff.keptRatio(segments, before.length) > 0.5, 'diff: kept ratio is a share of the old passage')
+
+  const shrunk = diff.diffSegments('他推门出去，雨声很大。', '他推门出去。')
+  assert.ok(
+    shrunk.some((item) => item.kind === 'del' && item.text.includes('雨声')),
+    'diff: a dropped passage is marked',
+  )
+  assert.equal(
+    shrunk.filter((item) => item.kind !== 'del').map((item) => item.text).join(''),
+    '他推门出去。',
+    'diff: the kept part survives in the new column',
+  )
+}
+
+{
+  // A pair too large to align degrades to one delete plus one insert.
+  const big = '字'.repeat(900)
+  const segments = diff.diffSegments(big, `${big}尾`)
+  assert.equal(segments.length, 2, 'diff: oversized pairs fall back to replace')
+  assert.equal(segments[0].kind, 'del', 'diff: fallback deletes the old text')
+  assert.equal(segments[1].kind, 'ins', 'diff: fallback inserts the new text')
+}
+
+/* ----------------------------- Panel memory ------------------------------ */
+
+// Where the panel was: the record that survives a conversation detour.
+const memoSource = await readFile(new URL('src/client/memo.ts', here), 'utf8')
+const memoJs = (await transform(memoSource, { loader: 'ts', format: 'esm' })).code
+const memo = await import(`data:text/javascript;base64,${Buffer.from(memoJs).toString('base64')}`)
+
+assert.deepEqual(memo.parseMemory(undefined), { screen: 'shelf' }, 'memo: nothing stored reads as the shelf')
+assert.deepEqual(memo.parseMemory({ screen: 'nope' }), { screen: 'shelf' }, 'memo: unknown screen falls back')
+assert.deepEqual(
+  memo.parseMemory({ screen: 'project' }),
+  { screen: 'shelf' },
+  'memo: a book-less project is the shelf',
+)
+assert.deepEqual(
+  memo.parseMemory({ screen: 'project', bookId: 'b1', chapterId: 'c1', railTab: 'beats', preview: true }),
+  { screen: 'project', bookId: 'b1', chapterId: 'c1', railTab: 'beats', preview: true },
+  'memo: a full record round-trips',
+)
+assert.equal(
+  memo.parseMemory({ screen: 'project', bookId: 'b1', preview: 'yes' }).preview,
+  undefined,
+  'memo: only a real boolean turns preview on',
+)
+
+memo.resetMemory()
+assert.equal(memo.readMemory().screen, 'shelf', 'memo: a fresh record starts on the shelf')
+memo.remember({ screen: 'project', bookId: 'b1', chapterId: 'c1' })
+assert.equal(memo.readMemory().chapterId, 'c1', 'memo: the chapter is remembered')
+memo.remember({ screen: 'project', bookId: 'b2' })
+assert.equal(memo.readMemory().chapterId, undefined, 'memo: another book drops the old chapter')
+memo.remember({ bookId: 'b2', chapterId: 'c9' })
+memo.remember({ screen: 'project', bookId: 'b2' })
+assert.equal(memo.readMemory().chapterId, 'c9', 'memo: re-entering the same book keeps its chapter')
+memo.remember({ chapterId: undefined })
+assert.equal(memo.readMemory().chapterId, undefined, 'memo: an explicit undefined forgets a field')
+assert.equal(memo.tabOr('beats', ['lore', 'beats']), 'beats', 'memo: a known rail tab is restored')
+assert.equal(memo.tabOr('gone', ['lore', 'beats']), 'lore', 'memo: an unknown rail tab falls back to lore')
+
+/* --------------------------- No detour on send ---------------------------- */
+
+// The composer used to open the conversation after every request, which threw the
+// panel (and its chapter) away. Delivery is Host-side, so the panel stays put.
+const projectSource = await readFile(new URL('src/client/views/project.tsx', here), 'utf8')
+const requestStart = projectSource.indexOf('const requestWriting')
+const requestEnd = projectSource.indexOf('const openHandoff')
+assert.ok(requestStart > 0 && requestEnd > requestStart, 'project: requestWriting is a named block')
+const requestBlock = projectSource.slice(requestStart, requestEnd)
+assert.ok(
+  !requestBlock.includes('selectPanel'),
+  'project: a writing request never leaves the panel',
+)
+assert.ok(
+  requestBlock.includes('setHandoff'),
+  'project: a writing request leaves an in-panel receipt',
+)
 
 /* -------------------------------- Copy keys ------------------------------ */
 

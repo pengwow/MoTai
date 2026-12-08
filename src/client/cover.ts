@@ -1,0 +1,206 @@
+/**
+ * Book covers, produced in the browser.
+ *
+ * Two sources, one type (`BookCover`):
+ *
+ * - **generated** — a small SVG composed here from the title (palette, frame,
+ *   motif, seal). It is deterministic: the same title always yields the same
+ *   cover, so nothing has to be stored to reproduce it, and it costs ~2 KB.
+ * - **uploaded** — the writer's own image, downscaled and centre-cropped to
+ *   480×640 JPEG before it leaves the page. A phone photo is 4 MB; the cap the
+ *   Host enforces on `book.json` is 220 KB, so the resize is not a nicety.
+ *
+ * There is deliberately no "AI cover" entry point here: this profile has no image
+ * model the bundle can call. When one is wired through the writing session, it
+ * only has to return bytes and hand them to `uploadedCover`.
+ */
+import type { BookCover } from '../core/types'
+
+export const COVER_WIDTH = 480
+export const COVER_HEIGHT = 640
+/** Leaves headroom under the Host's 220 KB ceiling once base64 inflation is counted. */
+const UPLOAD_MAX_CHARS = 180_000
+
+interface Palette {
+  from: string
+  to: string
+  ink: string
+  accent: string
+}
+
+/** Six cloth-and-ink palettes; a title always lands on the same one. */
+const PALETTES: Palette[] = [
+  { from: '#2b3350', to: '#171a2b', ink: '#e8e2d4', accent: '#c75b41' },
+  { from: '#3c4a3f', to: '#1e2823', ink: '#e6e6d8', accent: '#c9a24e' },
+  { from: '#573b36', to: '#2a1c1a', ink: '#f0e2d6', accent: '#d08a5e' },
+  { from: '#43395c', to: '#221d33', ink: '#e9e2f0', accent: '#b98ad1' },
+  { from: '#4a4636', to: '#26251b', ink: '#eee7cf', accent: '#c8b071' },
+  { from: '#2f4a52', to: '#17272c', ink: '#dfeaea', accent: '#6fb3b8' },
+]
+
+/** FNV-1a, 32 bit: tiny, stable, and enough to pick a palette. */
+function hash(text: string): number {
+  let value = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1) {
+    value ^= text.charCodeAt(index)
+    value = Math.imul(value, 0x01000193) >>> 0
+  }
+  return value
+}
+
+export function paletteOf(title: string): Palette {
+  return PALETTES[hash(title) % PALETTES.length] ?? PALETTES[0]!
+}
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/** Break a CJK title into cover lines: short titles stay on one line. */
+function wrapTitle(title: string): string[] {
+  const clean = title.trim()
+  if (clean.length === 0) return ['无题']
+  const perLine = clean.length <= 4 ? clean.length : clean.length <= 9 ? 4 : 5
+  const lines: string[] = []
+  for (let index = 0; index < clean.length; index += perLine) {
+    lines.push(clean.slice(index, index + perLine))
+  }
+  return lines.slice(0, 3)
+}
+
+/**
+ * Compose a cover for `title`.
+ *
+ * @param title - book title, also the seed for the palette.
+ * @param author - drawn small under the title; empty is fine.
+ * @param variant - shuffled by the "换一个" button so the writer can browse.
+ * @returns a `BookCover` carrying an inline SVG data URL.
+ */
+export function generatedCover(title: string, author: string, variant = 0): BookCover {
+  const palette = PALETTES[(hash(title) + variant) % PALETTES.length] ?? PALETTES[0]!
+  // Rotate the motif so repeated presses of "换一个" change the composition, not
+  // just the colour.
+  const spin = ((hash(title) + variant * 37) % 4) * 90
+  const lines = wrapTitle(title)
+  const lineHeight = 56
+  const titleTop = COVER_HEIGHT - 128 - (lines.length - 1) * lineHeight
+  const titleText = lines
+    .map(
+      (line, index) =>
+        `<text x="54" y="${titleTop + index * lineHeight}" fill="${palette.ink}" ` +
+        `font-family="Songti SC, STSong, serif" font-size="48" letter-spacing="8">${escapeXml(line)}</text>`,
+    )
+    .join('')
+  const titleHeight = lines.length * lineHeight
+  const seal = escapeXml(title.trim().slice(0, 1) || '墨')
+  const authorLine = author.trim()
+    ? `<text x="56" y="${COVER_HEIGHT - 50}" fill="${palette.ink}" opacity="0.7" ` +
+      `font-family="Songti SC, STSong, serif" font-size="16" letter-spacing="3">${escapeXml(author.trim())}</text>`
+    : ''
+
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${COVER_WIDTH}" height="${COVER_HEIGHT}" ` +
+    `viewBox="0 0 ${COVER_WIDTH} ${COVER_HEIGHT}">` +
+    `<defs>` +
+    `<linearGradient id="g" x1="0" y1="0" x2="0.7" y2="1">` +
+    `<stop offset="0" stop-color="${palette.from}"/><stop offset="1" stop-color="${palette.to}"/>` +
+    `</linearGradient>` +
+    `<radialGradient id="glow" cx="0.72" cy="0.24" r="0.6">` +
+    `<stop offset="0" stop-color="${palette.ink}" stop-opacity="0.16"/>` +
+    `<stop offset="1" stop-color="${palette.ink}" stop-opacity="0"/>` +
+    `</radialGradient>` +
+    `</defs>` +
+    `<rect width="${COVER_WIDTH}" height="${COVER_HEIGHT}" fill="url(#g)"/>` +
+    `<rect width="${COVER_WIDTH}" height="${COVER_HEIGHT}" fill="url(#glow)"/>` +
+    // Rule marks near the head: the thing that makes it read as a title page.
+    `<rect x="54" y="96" width="86" height="3" fill="${palette.accent}"/>` +
+    `<rect x="54" y="112" width="40" height="1" fill="${palette.ink}" opacity="0.35"/>` +
+    `<rect x="54" y="120" width="22" height="1" fill="${palette.ink}" opacity="0.22"/>` +
+    `<g transform="rotate(${spin} ${COVER_WIDTH / 2} ${COVER_HEIGHT / 2})" opacity="0.5">` +
+    `<circle cx="${COVER_WIDTH * 0.74}" cy="${COVER_HEIGHT * 0.26}" r="150" fill="none" ` +
+    `stroke="${palette.ink}" stroke-opacity="0.22" stroke-width="1.2"/>` +
+    `<circle cx="${COVER_WIDTH * 0.74}" cy="${COVER_HEIGHT * 0.26}" r="106" fill="none" ` +
+    `stroke="${palette.ink}" stroke-opacity="0.14" stroke-width="0.8"/>` +
+    `</g>` +
+    `<rect x="24" y="24" width="${COVER_WIDTH - 48}" height="${COVER_HEIGHT - 48}" fill="none" ` +
+    `stroke="${palette.ink}" stroke-opacity="0.28" stroke-width="1"/>` +
+    // A short rule under the title block anchors it.
+    `<rect x="54" y="${titleTop + titleHeight - 34}" width="64" height="1" fill="${palette.ink}" opacity="0.4"/>` +
+    titleText +
+    authorLine +
+    `<rect x="${COVER_WIDTH - 82}" y="${COVER_HEIGHT - 86}" width="34" height="34" rx="4" ` +
+    `fill="${palette.accent}" opacity="0.92"/>` +
+    `<text x="${COVER_WIDTH - 65}" y="${COVER_HEIGHT - 62}" fill="#fff" font-size="17" ` +
+    `text-anchor="middle" font-family="Songti SC, STSong, serif">${seal}</text>` +
+    `</svg>`
+
+  return { kind: 'svg', url: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` }
+}
+
+/**
+ * The cover a book shows when it has no artwork of its own.
+ *
+ * Derived from the title, so a library full of new books still reads as a shelf
+ * of books instead of a row of coloured rectangles. Cached because the shelf asks
+ * on every render, and the string for a 3-line title is a few KB.
+ */
+const fallbacks = new Map<string, BookCover>()
+
+export function defaultCover(title: string, author: string): BookCover {
+  const key = `${title}\u0000${author}`
+  const hit = fallbacks.get(key)
+  if (hit) return hit
+  const made = generatedCover(title, author)
+  if (fallbacks.size > 200) fallbacks.clear()
+  fallbacks.set(key, made)
+  return made
+}
+
+function loadImage(source: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('image load failed'))
+    image.src = source
+  })
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(new Error('image read failed'))
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * Centre-crop `file` to the cover aspect ratio and re-encode it as JPEG.
+ *
+ * Quality is stepped down until the data URL fits under the payload cap, so a
+ * large noisy photo still lands inside `book.json`.
+ */
+export async function uploadedCover(file: File): Promise<BookCover> {
+  const source = await readAsDataUrl(file)
+  const image = await loadImage(source)
+  const canvas = document.createElement('canvas')
+  canvas.width = COVER_WIDTH
+  canvas.height = COVER_HEIGHT
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('canvas is unavailable')
+
+  const scale = Math.max(COVER_WIDTH / image.width, COVER_HEIGHT / image.height)
+  const width = image.width * scale
+  const height = image.height * scale
+  context.drawImage(image, (COVER_WIDTH - width) / 2, (COVER_HEIGHT - height) / 2, width, height)
+
+  for (const quality of [0.82, 0.7, 0.58, 0.45]) {
+    const url = canvas.toDataURL('image/jpeg', quality)
+    if (url.length <= UPLOAD_MAX_CHARS) return { kind: 'image', url }
+  }
+  throw new Error('image is too large')
+}

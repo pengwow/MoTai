@@ -58,10 +58,15 @@ const tabs: React.CSSProperties = {
   padding: '8px 8px 0',
   borderBottom: '1px solid var(--mt-line)',
   flex: '0 0 auto',
+  // Six two-character tabs in a 300px rail: scroll rather than wrap each label.
+  overflowX: 'auto',
+  scrollbarWidth: 'none',
 }
 const tabStyle = (active: boolean): React.CSSProperties => ({
-  padding: '6px 9px',
-  fontSize: 12,
+  padding: '6px 8px',
+  fontSize: 11.5,
+  whiteSpace: 'nowrap',
+  flex: '0 0 auto',
   borderRadius: '7px 7px 0 0',
   border: '1px solid transparent',
   borderBottom: 'none',
@@ -326,9 +331,9 @@ function LoreTab({
 
   return (
     <>
-      <div style={row}>
+      <div style={{ ...row, flexWrap: 'nowrap' }}>
         <input
-          style={input}
+          style={{ ...input, flex: '1 1 auto', minWidth: 0 }}
           value={query}
           placeholder={t('loreSearch')}
           onChange={(event) => setQuery(event.target.value)}
@@ -814,7 +819,9 @@ function VersionsTab({
 
   return (
     <>
-      <div style={row}>
+      {/* Button and its explanation stack: side by side they squeezed the label
+          out of the button and turned the hint into a ragged column. */}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
         <button style={button} disabled={busy} onClick={() => void snapshot()}>
           {t('snapshotNow')}
         </button>

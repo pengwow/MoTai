@@ -30,7 +30,10 @@ export function useFocusTrap<T extends HTMLElement>(
         (element) => element.offsetParent !== null || element === document.activeElement,
       )
 
-    const first = focusables()[0] ?? node
+    // A dialog knows which field the writer wants: let it say so, otherwise the
+    // first focusable wins (which in a cover-first layout is the upload button).
+    const preferred = node.querySelector<HTMLElement>('[data-autofocus]')
+    const first = preferred ?? focusables()[0] ?? node
     if (first === node) node.focus()
     else first.focus()
 

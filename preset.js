@@ -745,6 +745,20 @@ function parseLoreImport(text2, format = "auto") {
 }
 
 // src/core/service.ts
+function localDay(date) {
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+function lastSevenDays() {
+  const today = /* @__PURE__ */ new Date();
+  const days = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+    days.push(localDay(date));
+  }
+  return days;
+}
 var STATE_DOC_FILES = {
   outline: "outline.md",
   progress: "progress.md",
@@ -783,6 +797,40 @@ function normalizeSettings(raw) {
 }
 var STATE_SCHEMA = "motai/1";
 var COVER_COLORS = ["#3b5b8c", "#7a5a8f", "#2f6f63", "#8c5a3b", "#4d5f8a", "#7a6a3b"];
+var TAG_MAX_COUNT = 8;
+var TAG_MAX_CHARS = 24;
+var COVER_MAX_CHARS = 22e4;
+var COVER_PREFIXES = ["data:image/svg+xml", "data:image/jpeg", "data:image/png", "data:image/webp"];
+function normalizeTags(input) {
+  if (!Array.isArray(input)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const tags = [];
+  for (const raw of input) {
+    if (typeof raw !== "string") continue;
+    const tag = raw.trim().replace(/\s+/g, " ").slice(0, TAG_MAX_CHARS);
+    if (tag.length === 0) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(tag);
+    if (tags.length >= TAG_MAX_COUNT) break;
+  }
+  return tags;
+}
+function normalizeCover(input) {
+  if (input === void 0) return void 0;
+  if (input === null) return null;
+  if (typeof input !== "object") throw invalid("cover must be an object or null");
+  const record = input;
+  const url = typeof record.url === "string" ? record.url.trim() : "";
+  const kind = record.kind === "image" ? "image" : "svg";
+  if (url.length === 0) return null;
+  if (url.length > COVER_MAX_CHARS) throw invalid("cover is too large");
+  if (!COVER_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+    throw invalid("cover must be a data URL image");
+  }
+  return { kind, url };
+}
 var TEMPLATES = {
   zh: {
     outline: "# \u5927\u7EB2\n\n## \u4E3B\u7EBF\n\n## \u652F\u7EBF\n",
@@ -896,12 +944,14 @@ var MotaiService = class {
   }
   /* ------------------------------- read side ------------------------------- */
   async state() {
-    const [books, pluginState] = await Promise.all([this.listBooks(), this.readState()]);
+    const [shelf, pluginState] = await Promise.all([this.scanShelf(), this.readState()]);
     return {
       schemaVersion: STATE_SCHEMA,
-      books,
+      books: shelf.books,
       lastBookId: pluginState.lastBookId,
-      settings: normalizeSettings(pluginState.settings)
+      settings: normalizeSettings(pluginState.settings),
+      recent: shelf.recent,
+      activity: shelf.activity
     };
   }
   async readSettings() {
@@ -916,9 +966,23 @@ var MotaiService = class {
     return next;
   }
   async listBooks() {
+    return (await this.scanShelf()).books;
+  }
+  /**
+   * One pass over the library: the book list plus what the shelf needs to look
+   * like a desk rather than an empty grid — the last chapters touched and a
+   * seven-day count of them.
+   *
+   * The per-chapter write time is already in `stats.json`, so nothing new is
+   * recorded here; a book that was never opened simply contributes nothing.
+   */
+  async scanShelf() {
     await this.ready();
     const entries = await this.repo.listDir(this.libraryRoot).catch(() => []);
     const books = [];
+    const touched = [];
+    const days = lastSevenDays();
+    const perDay = new Map(days.map((day) => [day, 0]));
     for (const entry of entries) {
       if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
       const meta = await this.readMeta(entry.name);
@@ -930,23 +994,50 @@ var MotaiService = class {
         title: meta.title,
         author: meta.author,
         summary: meta.summary,
+        tags: meta.tags ?? [],
+        ...meta.cover?.url ? { coverUrl: meta.cover.url } : {},
         coverColor: meta.coverColor,
         chapterCount: scanned.length,
         words: Object.values(stats).reduce((sum, item) => sum + item.words, 0),
         updatedAt: meta.updatedAt,
         order: meta.order
       });
+      for (const chapter of scanned) {
+        const stat2 = stats[chapter.id];
+        if (!stat2) continue;
+        const at = new Date(stat2.mtimeMs);
+        touched.push({
+          bookId: meta.id,
+          bookTitle: meta.title,
+          coverColor: meta.coverColor,
+          chapterId: chapter.id,
+          chapterTitle: chapter.title,
+          chapterNumber: chapter.number,
+          volumeTitle: meta.volumeTitles?.[chapter.volumeId]?.trim() || chapter.volumeId,
+          words: stat2.words,
+          at: at.toISOString()
+        });
+        const day = localDay(at);
+        if (perDay.has(day)) perDay.set(day, (perDay.get(day) ?? 0) + 1);
+      }
     }
-    return books.sort((a, b) => b.order - a.order || b.updatedAt.localeCompare(a.updatedAt)).map((book) => ({
-      id: book.id,
-      title: book.title,
-      author: book.author,
-      summary: book.summary,
-      coverColor: book.coverColor,
-      chapterCount: book.chapterCount,
-      words: book.words,
-      updatedAt: book.updatedAt
-    }));
+    touched.sort((a, b) => b.at.localeCompare(a.at));
+    return {
+      books: books.sort((a, b) => b.order - a.order || b.updatedAt.localeCompare(a.updatedAt)).map((book) => ({
+        id: book.id,
+        title: book.title,
+        author: book.author,
+        summary: book.summary,
+        tags: book.tags,
+        ...book.coverUrl ? { coverUrl: book.coverUrl } : {},
+        coverColor: book.coverColor,
+        chapterCount: book.chapterCount,
+        words: book.words,
+        updatedAt: book.updatedAt
+      })),
+      recent: touched.slice(0, 12),
+      activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) }
+    };
   }
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId) {
@@ -1539,7 +1630,12 @@ ${content.content.trim()}`);
       id,
       title,
       author: (input.author ?? "").trim(),
-      summary: "",
+      summary: (input.summary ?? "").slice(0, 2e3),
+      tags: normalizeTags(input.tags),
+      ...(() => {
+        const cover = normalizeCover(input.cover);
+        return cover ? { cover } : {};
+      })(),
       coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0],
       order,
       createdAt: now,
@@ -1669,13 +1765,17 @@ ${content.content.trim()}`);
   async updateBook(input) {
     await this.ready();
     const meta = await this.requireMeta(input.bookId);
+    const cover = normalizeCover(input.cover);
     const next = {
       ...meta,
       title: input.title === void 0 ? meta.title : input.title.trim() || meta.title,
       author: input.author === void 0 ? meta.author : input.author.trim(),
-      summary: input.summary === void 0 ? meta.summary : input.summary,
+      summary: input.summary === void 0 ? meta.summary : input.summary.slice(0, 2e3),
+      tags: input.tags === void 0 ? meta.tags ?? [] : normalizeTags(input.tags),
       updatedAt: iso()
     };
+    if (cover === null) delete next.cover;
+    else if (cover) next.cover = cover;
     if (!next.title) throw invalid("title is required");
     await this.writeMeta(input.bookId, next);
     return next;

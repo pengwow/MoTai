@@ -6,13 +6,37 @@ import * as React from 'react'
 import type { HealthReport, MotaiState } from '../core/types'
 import { api, messageOf } from './api'
 import { useTranslate, type ClientContext } from './ctx'
+import { readMemory, remember, type PanelMemory } from './memo'
 import { button, spacer } from './styles'
 import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
 import { Project } from './views/project'
 import { SettingsView } from './views/settings'
 import { Shelf } from './views/shelf'
 
-type View = { kind: 'shelf' } | { kind: 'project'; bookId: string } | { kind: 'settings' }
+type View =
+  | { kind: 'shelf' }
+  | { kind: 'project'; bookId: string; chapterId?: string }
+  | { kind: 'settings' }
+
+/**
+ * Screen to mount first, from the record kept outside React.
+ *
+ * The panel unmounts whenever the host shows the conversation, so without this
+ * the user came back to the bookshelf after every writing request.
+ * @param memory - remembered place.
+ * @returns the view to render first.
+ */
+function viewOf(memory: PanelMemory): View {
+  if (memory.screen === 'settings') return { kind: 'settings' }
+  if (memory.screen === 'project' && memory.bookId !== undefined) {
+    return {
+      kind: 'project',
+      bookId: memory.bookId,
+      ...(memory.chapterId === undefined ? {} : { chapterId: memory.chapterId }),
+    }
+  }
+  return { kind: 'shelf' }
+}
 
 const page: React.CSSProperties = {
   height: '100%',
@@ -67,7 +91,7 @@ export interface MotaiPanelProps {
 export function MotaiPanel({ ctx }: MotaiPanelProps) {
   const t = useTranslate(ctx)
   const [state, setState] = React.useState<MotaiState | null>(null)
-  const [view, setView] = React.useState<View>({ kind: 'shelf' })
+  const [view, setView] = React.useState<View>(() => viewOf(readMemory()))
   const [error, setError] = React.useState<string | null>(null)
   const [health, setHealth] = React.useState<HealthReport | null>(null)
 
@@ -88,14 +112,35 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
       .catch(() => setHealth(null))
   }, [refresh])
 
+  /** Switch screens *and* remember the place, so the next mount restores it. */
+  const show = React.useCallback((next: View): void => {
+    setView(next)
+    if (next.kind !== 'project') {
+      remember({ screen: next.kind })
+      return
+    }
+    remember({
+      screen: 'project',
+      bookId: next.bookId,
+      ...(next.chapterId === undefined ? {} : { chapterId: next.chapterId }),
+    })
+  }, [])
+
   const openBook = (bookId: string): void => {
     setError(null)
-    setView({ kind: 'project', bookId })
+    show({ kind: 'project', bookId })
+    void refresh()
+  }
+
+  /** Jump straight into one chapter (the shelf's hero and recent list). */
+  const openChapter = (bookId: string, chapterId: string): void => {
+    setError(null)
+    show({ kind: 'project', bookId, chapterId })
     void refresh()
   }
 
   const backToShelf = (): void => {
-    setView({ kind: 'shelf' })
+    show({ kind: 'shelf' })
     void refresh()
   }
 
@@ -124,7 +169,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
         <button
           style={ghost}
           title={t('settingsTitle')}
-          onClick={() => setView({ kind: 'settings' })}
+          onClick={() => show({ kind: 'settings' })}
         >
           ⚙ {t('settingsOpen')}
         </button>
@@ -153,6 +198,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             ctx={ctx}
             settings={state?.settings ?? null}
             health={health}
+            onBack={backToShelf}
             onSaved={(next) => {
               setState((current) => (current ? { ...current, settings: next } : current))
             }}
@@ -162,6 +208,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
           <Project
             ctx={ctx}
             bookId={view.bookId}
+            initialChapterId={view.chapterId}
             settings={state?.settings ?? null}
             onBack={backToShelf}
             onError={(message) => setError(message)}
@@ -171,6 +218,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             ctx={ctx}
             state={state}
             onOpen={openBook}
+            onOpenChapter={openChapter}
             onRefresh={refresh}
             onError={(message) => setError(message)}
           />
