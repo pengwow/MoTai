@@ -17,9 +17,20 @@ version guards all apply.
 - **Agent writing**: `continue` / `review` / `plan beats` / `rewrite selection` are delivered to a per-book
   "墨台写作" session (files, search, terminal, skills, subagents) with the current chapter, the previous two,
   the outline, progress and the lore index in the prompt.
+- **No detour on send**: those four actions (and `⌘J`) stay on the writing desk. The request is queued in the
+  session, a receipt appears above the composer ("sent to the writing session · open it", only a click leaves),
+  the session's answer is shown in place — so a review is readable without changing panels — and a chapter the
+  agent actually rewrote is synced into the editor unless there are unsaved edits. Leaving MoTai (conversation,
+  reload, app restart) and coming back restores the same book, chapter, preview and rail tab.
 - **Beats**: each chapter has a beat sheet under `setting/beats/`, mirrored by path so renaming or moving the
   chapter moves it too; continuation prompts read it when present.
 - **Lore**: grouped entries with aliases and a display level (`name` / `brief` / `full`), injected on a byte budget.
+- **Selection rewrite review**: 「rewrite selection」 never edits the file. The prompt asks the session for the
+  fragment only (between `<<<改写` / `>>>`), and a review bar appears **above the article**: the selected text on
+  the left with dropped words struck through, the proposal on the right with added words washed in cinnabar, and a
+  count line ("23 → 43 words · 58% kept"). `⌘↩` / "Accept and save" writes the chapter and takes a
+  `采纳改写：…` snapshot; `Esc` / "Reject" writes nothing at all — no revert, no half-finished turn in the book's
+  git history. Below 1000px the two columns stack.
 - **Rewrite proposal card**: a full-chapter rewrite is offered as a card (title, intent, the whole new text);
   applying writes it and takes a snapshot, dismissing leaves the chapter untouched, and a chapter changed meanwhile is refused.
 - **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version

@@ -59,13 +59,26 @@ const theme = EditorView.theme({
 
 const container: React.CSSProperties = { height: '100%', minHeight: 0 }
 
+/** One reported selection, as text plus character offsets in the document. */
+export interface EditorSelection {
+  text: string
+  from: number
+  to: number
+}
+
 export interface MarkdownEditorProps {
   value: string
   placeholderText?: string
   onChange: (value: string) => void
   onCompositionChange?: (composing: boolean) => void
-  /** Current selection text; empty string when the caret has no range. */
-  onSelectionChange?: (selection: string) => void
+  /**
+   * Current selection; `text` is empty when the caret has no range.
+   *
+   * The offsets come along because a rewrite review has to put the accepted
+   * passage back exactly where it came from — the same sentence can appear twice
+   * in a chapter, and text alone would then land in the wrong place.
+   */
+  onSelectionChange?: (selection: EditorSelection) => void
 }
 
 export function MarkdownEditor({
@@ -103,9 +116,11 @@ export function MarkdownEditor({
           if (update.docChanged) handlers.current.onChange(update.state.doc.toString())
           if (update.selectionSet || update.docChanged) {
             const range = update.state.selection.main
-            handlers.current.onSelectionChange?.(
-              range.empty ? '' : update.state.sliceDoc(range.from, range.to),
-            )
+            handlers.current.onSelectionChange?.({
+              text: range.empty ? '' : update.state.sliceDoc(range.from, range.to),
+              from: range.from,
+              to: range.to,
+            })
           }
         }),
       ],

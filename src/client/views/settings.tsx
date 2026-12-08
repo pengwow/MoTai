@@ -10,7 +10,7 @@ import * as React from 'react'
 import type { HealthReport, MotaiSettings } from '../../core/types'
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
-import { hint, input, label, pageTitle, primary, row, select, spacer } from '../styles'
+import { hint, input, label, linkButton, pageTitle, primary, row, select, spacer } from '../styles'
 
 export interface SettingsViewProps {
   ctx: ClientContext
@@ -18,6 +18,8 @@ export interface SettingsViewProps {
   health: HealthReport | null
   onSaved: (settings: MotaiSettings) => void
   onError: (message: string) => void
+  /** Back to the shelf. Settings used to be a dead end (no way out but the top bar). */
+  onBack: () => void
 }
 
 const page: React.CSSProperties = {
@@ -36,7 +38,7 @@ const section: React.CSSProperties = {
   background: 'var(--mt-surface)',
 }
 const SETTINGS_CSS = `
-.motai-set-field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
+.motai-set-field { display: grid; grid-template-columns: 190px minmax(0, 380px); gap: 12px; align-items: start; }
 @media (max-width: 640px) { .motai-set-field { grid-template-columns: 1fr; gap: 6px; } }
 `
 const control: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5 }
@@ -47,7 +49,14 @@ const mono: React.CSSProperties = {
   wordBreak: 'break-all',
 }
 
-export function SettingsView({ ctx, settings, health, onSaved, onError }: SettingsViewProps) {
+export function SettingsView({
+  ctx,
+  settings,
+  health,
+  onSaved,
+  onError,
+  onBack,
+}: SettingsViewProps) {
   const t = useTranslate(ctx)
   const [autosave, setAutosave] = React.useState('')
   const [budgetKb, setBudgetKb] = React.useState('')
@@ -88,6 +97,9 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
   return (
     <div className="motai-page" style={page}>
       <style>{SETTINGS_CSS}</style>
+      <button style={{ ...linkButton, alignSelf: 'flex-start' }} onClick={onBack}>
+        ← {t('backToShelf')}
+      </button>
       <h1 className="motai-title" style={pageTitle}>
         {t('settingsTitle')}
       </h1>

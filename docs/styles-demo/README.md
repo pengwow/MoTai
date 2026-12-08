@@ -42,6 +42,12 @@
 | `src/client/views/project.tsx` | 章节树 234px、当前章左侧朱砂竖条、正文区独立底色、composer 按提案重做 |
 | `src/client/editor.tsx` | 字号/行距/量宽改引用 token，去掉行号（书稿不该有行号） |
 | 其余 4 个视图 | 只做 token 换名，没有结构改动 |
+| `core/types.ts` + `core/service.ts` | `MotaiState` 增加 `recent` / `activity`；`listBooks` 收成 `scanShelf` 一次扫描同时产出书单、最近改动、七日计数 |
+| `views/shelf.tsx` | 继续写 + 最近改动 + 近七日 + 深链跳章；卡片加封面与标签 |
+| `cover.ts` | 程序化 SVG 封面生成 + 上传图片裁剪压缩 |
+| `views/book-editor.tsx` | 新建 / 编辑共用的书籍表单 |
+| `core/service.ts` | `normalizeTags` / `normalizeCover`（宿主侧夹取与体积上限） |
+| `dismiss.ts` | 点外部关闭菜单（书卡 / 导出 / 章节 / 卷） |
 
 深色跟着宿主走：DSH 用 `body[data-ds-dark-theme]` 切暗色，`theme.ts` 同时写了 `:root[...]` 与
 `body[...]` 两个前缀，所以**不需要新设置项**，主题跟着「设置」里的明暗切换。
@@ -59,6 +65,67 @@ preview）× 明暗两态，就是上表那六张图。设计改动跑一遍这�
 
 `docs/styles-demo/build.mjs` 是上一轮的纯 HTML 画稿（`node docs/styles-demo/build.mjs` 会重新生成
 `html/`），留着方便在**没装插件**的环境里看方案；它和 `src/` 已经不同源，别拿它当实现验收。
+
+## 书籍表单：新建与编辑是同一张
+
+`重命名` 改成了 `编辑`，但它开的不再是一个输入框，而是完整的书籍表单（新建书也走同一张）。
+浅色 / 深色两版见 [`png/book-editor.png`](./png/book-editor.png)。
+
+| 字段 | 说明 |
+|---|---|
+| 封面 | **上传图片**：浏览器里裁剪成 480×640 JPEG（4 MB 的手机照片落不到 `book.json` 里）；**生成封面**：按书名做一张 SVG（配色由标题哈希决定，「换一版」换构图）；**移除封面** |
+| 书名 / 作者 | 必填 / 可空；改书名时，生成的封面会跟着重画，上传的不会动 |
+| 标签 | 回车或逗号成词，退格删末个；最多 8 个、每个 24 字 |
+| 简介 | 200 字上限，带计数；只在书架和表单里显示 |
+
+**封面怎么存**：两种来源都变成 data URL 写进 `book.json`——生成的是 ~2 KB 的 SVG，上传的是裁好的
+~40 KB JPEG。宿主超 220 KB 直接拒绝。这样不需要新路由、不需要二进制响应（`route()` 只会 JSON 化），
+书库仍然是「一个目录 + 可读的 JSON」，`git diff` 也看得见。
+
+**没有封面时**：书架不再画一条彩色空带，而是用同一个生成器按标题现算一张——所以新书一建出来就「像本书」。
+`defaultCover()` 带缓存，不会每次渲染都重算。
+
+**AI 部分说明白**：这轮**没有**接「AI 生成封面」和「AI 润色简介」。DSH 里有 `image_generation` 工具，
+但它是给 Agent 用的、不是给插件调的；要接就得新增一个 write mode（把「画封面 / 润色简介」投给书的写作会话），
+再用 `session/receipt` 轮询回填。那条链路已经在仓库里（`write-request` + `session/receipt`），但正是另一个
+Agent 这两轮在改的文件，我不想在它上面叠。**这一步是明确待做，不是忘了。**
+
+## 书架：从三张卡变成一个桌面
+
+之前书架只有一行卡片，1440px 下整页空一半——这不是「留白」，是没内容。现在按桌面来排：
+
+| 区块 | 内容 | 数据从哪来 |
+|---|---|---|
+| 继续写 | 全库最后动过的那一章：书名、卷章、字数、多久以前 | 章节 `mtimeMs` |
+| 书卡 | 4 列，最后一格是虚线「新建书」 | 书库索引 |
+| 最近改动 | 跨书 7 行，点任意一行**直接跳到那一章** | 同上，按时间倒序 |
+| 近七日 | 每天改动过的章节数，今天那根用朱砂 | 同一批 `mtime` 按本地日期分桶 |
+
+关键取舍：**没有假图表**。宿主本来就在 `stats.json` 里存了每章的 `mtimeMs`（`ensureStats`），所以
+「最近改动」「近七日」都是零成本派生，不用新增记账。代价是「近七日」统计的是**章数**不是字数：
+要按天算字数就得有历史记录，而现在没有，编一个出来只会骗人。
+
+顺带的收益：书架现在能**深链到某一章**。`Project` 多了 `initialChapterId`，`panel.tsx` 的
+`openChapter(bookId, chapterId)` 一路传下去，点「打开这一章」不会再落到第一章。
+
+## 上一轮 UI 修复（交互与排版，不是风格）
+
+用户实际使用里报的四个问题，图和修复都在 [`png/ui-fixes.png`](./png/ui-fixes.png)：
+
+| 问题 | 原因 | 修复 |
+|---|---|---|
+| 书籍卡 `⋯` 菜单关不掉，只能 Esc | 只有 Esc 监听，没有点击外部 | 新增 [`dismiss.ts`](../../src/client/dismiss.ts) 的 `useDismissOnOutside`，用捕获阶段监听 `mousedown`；看书卡、导出、章节、卷四处菜单全部接上 |
+| 进设置页出不来 | `SettingsView` 没有返回入口 | 加「← 书架」，`panel.tsx` 传 `onBack` |
+| 右侧栏只显示首字（资/纲/细/进/角/版） | 折叠态按钮渲染 `icon` 单字 | 改成竖排完整标签（`writing-mode: vertical-rl`）；「细纲总览」缩为「细纲」，展开后 6 个标签一行放得下 |
+| 文字跑出按钮（预览/导出/打开写作会话/存快照） | 按钮没设 `nowrap`，又允许被压缩 | `button` 统一加 `whiteSpace: nowrap` + `flex: 0 0 auto`；章节栏 `flexWrap: wrap`；`row` 可换行；版本面板的按钮与说明改成上下排列 |
+
+顺带修的：卡片 `overflow:hidden` 会裁掉自己的菜单（封面出血改用圆角代替裁剪）；菜单项里的「删除」因为
+内联 `color` 压过样式表一直不红；书库搜索框会把＋/↥ 两个按钮挤到下一行；设置页输入框拉满 800px；
+复选框是浏览器默认蓝（改成朱砂）。
+
+`scripts/design-shots/build.mjs` 因此多出五张**回归图**（不进 docs，落在 `.tmp/design-shots/`）：
+`shelf-menu`（菜单打开）、`shelf-dismissed`（点外部后菜单消失）、`rail-open`（右栏展开、1180px）、
+`export-menu`、`settings`。宽 1180 是故意的——上面这些问题在 1440px 下都看不出来。
 
 ## 已知取舍
 

@@ -114,6 +114,51 @@ body[data-ds-dark-theme] .motai-root {
 ${DARK}
 }
 
+/* Focus rings: the browser's blue is the only cool colour on screen. */
+.motai-root button:focus-visible,
+.motai-root input:focus-visible,
+.motai-root textarea:focus-visible,
+.motai-root select:focus-visible,
+.motai-root a:focus-visible {
+  outline: 2px solid var(--mt-accent);
+  outline-offset: 1px;
+}
+
+/* Native controls should not be the browser's blue inside a warm artist's room. */
+.motai-root input[type='checkbox'],
+.motai-root input[type='radio'] {
+  accent-color: var(--mt-accent);
+}
+
+/* Shelf rows behave like links: they need a hover, or they read as plain text. */
+.motai-recent-row:hover {
+  background: var(--mt-surface-2);
+}
+
+/* Popover menus: one look for the book card, export menu and tree row menus. */
+.motai-menu {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--mt-line-2);
+  background: var(--mt-surface);
+  box-shadow: var(--mt-shadow-lift);
+}
+.motai-menu button {
+  color: var(--mt-text-2);
+}
+.motai-menu button:hover,
+.motai-menu button:focus-visible {
+  background: var(--mt-surface-2);
+  color: var(--mt-text);
+  outline: none;
+}
+
 /* Top bar: same 48px in both modes, padding collapses on a narrow panel. */
 .motai-bar {
   display: flex;

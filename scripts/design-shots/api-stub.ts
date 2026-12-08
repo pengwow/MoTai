@@ -5,6 +5,7 @@
  * only thing faked is the transport: every call resolves with canned data shaped
  * like the host's responses.
  */
+import { generatedCover } from '../../src/client/cover'
 import type {
   BeatsContent,
   BookTree,
@@ -29,25 +30,113 @@ export const settings: MotaiSettings = {
 
 const now = Date.now()
 
-const book = (id: string, title: string, author: string, color: string, chapters: number, words: number) => ({
+const book = (
+  id: string,
+  title: string,
+  author: string,
+  color: string,
+  chapters: number,
+  words: number,
+  extra: { tags?: string[]; coverUrl?: string; summary?: string } = {},
+) => ({
   id,
   title,
   author,
-  summary: '',
+  summary: extra.summary ?? '',
+  tags: extra.tags ?? [],
   coverColor: color,
+  ...(extra.coverUrl ? { coverUrl: extra.coverUrl } : {}),
   chapterCount: chapters,
   words,
   updatedAt: new Date(now - 1000 * 60 * 12).toISOString(),
 })
 
+const day = (offset: number): string => {
+  const date = new Date(now)
+  date.setDate(date.getDate() - offset)
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const dayOfMonth = `${date.getDate()}`.padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${dayOfMonth}`
+}
+
+const recent = [
+  {
+    bookId: 'b_0001',
+    bookTitle: '长夜灯行',
+    coverColor: '#6f5a76',
+    chapterId: 'chapters/vol-01/ch-0002-第一盏灯.md',
+    chapterTitle: '第一盏灯',
+    chapterNumber: 2,
+    volumeTitle: '第一卷 灯芯',
+    words: 4012,
+    at: new Date(now - 12 * 60_000).toISOString(),
+  },
+  {
+    bookId: 'b_0002',
+    bookTitle: '望春台',
+    coverColor: '#5f7a68',
+    chapterId: 'chapters/vol-01/ch-0018-春宴散.md',
+    chapterTitle: '春宴散',
+    chapterNumber: 18,
+    volumeTitle: '第二卷 上城',
+    words: 6880,
+    at: new Date(now - 26 * 3600_000).toISOString(),
+  },
+  {
+    bookId: 'b_0001',
+    bookTitle: '长夜灯行',
+    coverColor: '#6f5a76',
+    chapterId: 'chapters/vol-01/ch-0001-无籍.md',
+    chapterTitle: '无籍',
+    chapterNumber: 1,
+    volumeTitle: '第一卷 灯芯',
+    words: 3388,
+    at: new Date(now - 30 * 3600_000).toISOString(),
+  },
+  {
+    bookId: 'b_0002',
+    bookTitle: '望春台',
+    coverColor: '#5f7a68',
+    chapterId: 'chapters/vol-01/ch-0017-柳浪.md',
+    chapterTitle: '柳浪',
+    chapterNumber: 17,
+    volumeTitle: '第二卷 上城',
+    words: 5204,
+    at: new Date(now - 3 * 86400_000).toISOString(),
+  },
+  {
+    bookId: 'b_0002',
+    bookTitle: '望春台',
+    coverColor: '#5f7a68',
+    chapterId: 'chapters/vol-01/ch-0016-灯影.md',
+    chapterTitle: '灯影',
+    chapterNumber: 16,
+    volumeTitle: '第二卷 上城',
+    words: 4915,
+    at: new Date(now - 4 * 86400_000).toISOString(),
+  },
+]
+
 export const state: MotaiState = {
   schemaVersion: '3',
   lastBookId: 'b_0001',
   settings,
+  recent,
+  activity: {
+    days: [6, 5, 4, 3, 2, 1, 0].map(day),
+    counts: [2, 4, 1, 3, 0, 2, 3],
+  },
   books: [
-    book('b_0001', '长夜灯行', '无籍客', '#6f5a76', 2, 7400),
-    book('b_0002', '望春台', '无籍客', '#5f7a68', 18, 92000),
-    book('b_0003', '旧港的灯', '无籍客', '#8a5f4a', 0, 0),
+    book('b_0001', '长夜灯行', '无籍客', '#6f5a76', 2, 7400, {
+      tags: ['悬疑', '民国', '长篇'],
+      summary: '守灯人江烬数了七年铜板，直到巷口那盏灯在第七个夜里灭了一回。',
+      coverUrl: generatedCover('长夜灯行', '无籍客').url,
+    }),
+    book('b_0002', '望春台', '无籍客', '#5f7a68', 18, 92000, {
+      tags: ['古装', '群像'],
+      coverUrl: generatedCover('望春台', '无籍客').url,
+    }),
+    book('b_0003', '旧港的灯', '无籍客', '#8a5f4a', 0, 0, { tags: ['都市'] }),
   ],
 }
 
@@ -140,7 +229,7 @@ const versions: SnapshotEntry[] = [
 ]
 
 const base = {
-  health: async () => ({ version: '0.18.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  health: async () => ({ version: '0.20.0', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   state: async () => state,
   tree: async () => tree,
   openBook: async () => tree,

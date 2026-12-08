@@ -23,6 +23,7 @@ import type {
 } from '../core/types'
 import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core/types'
 import { previewManuscript } from '../core/import'
+import { REWRITE_CLOSE, REWRITE_OPEN } from '../core/rewrite'
 import { MotaiError } from '../core/errors'
 import { MotaiService, STATE_DOC_FILES, type StateDocName } from '../core/service'
 import { nodeBookRepo } from './repo'
@@ -35,7 +36,7 @@ import { actionCardsOf, registerWriteProposal } from './proposal'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.18.1'
+const VERSION = '0.20.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -76,6 +77,31 @@ interface SessionControllerLike {
     signal: AbortSignal,
   ): Promise<unknown>
 }
+
+/** One derived chat message, as far as a receipt needs it. */
+interface SessionMessageLike {
+  role?: string
+  content?: unknown
+}
+
+/** A live session: only the derived history is read here. */
+interface SessionLike {
+  deriveMessages?: () => SessionMessageLike[]
+}
+
+/**
+ * `ctx.sessions`, the Session store.
+ *
+ * Read-only and optional: the panel asks for the last answer so it can show a
+ * review *without* the user leaving the manuscript. A profile without the store
+ * just reports an empty receipt.
+ */
+interface SessionsLike {
+  get?(id: string): SessionLike | undefined
+}
+
+/** How much of an answer the panel receives; a review is long but bounded. */
+const RECEIPT_MAX_BYTES = 24 * 1024
 
 interface HostContext {
   connection: { fetch: { register(route: FetchRoute): () => void } }
@@ -444,13 +470,22 @@ export function apply(ctx: HostContext) {
       progress?.content.trim() ? `最近进度：\n${trimTail(progress.content, 1200)}` : '',
       lore.trim().length > 0 ? `资料索引（按分组，显示级别决定详细度；需要细节请 motai_lore read）：\n${lore}` : '',
       '',
-      input.mode === 'rewrite' || input.mode === 'continue'
+      input.mode === 'continue'
         ? '整章重写或大段改动时：先加载技能 motai-proposal，再调 propose_action（action 为 motai/write-proposal，details.proposed 放整章新正文），然后停手等作者点「应用」；小修小补直接用文件工具改。'
+        : '',
+      input.mode === 'rewrite'
+        ? [
+            '这次只改写选中的片段，**不要动任何文件**（作者会在正文上方看到「改写前 / 改写后」，自己决定采纳还是放弃）。',
+            `把改写结果用两行标记包起来原样输出：先单独一行 ${REWRITE_OPEN}，接着写改写后的文字（保留原有分段），最后单独一行 ${REWRITE_CLOSE}。`,
+            '标记之外最多一句话说明改了什么；不要输出整章，也不要解释写作思路。',
+          ].join('\n')
         : '',
       input.mode === 'beats'
         ? `只做细纲：把 5–8 个 beat 写进 ${beats?.path ?? 'setting/beats/<卷>/<章文件名>.md'}（每行 \`- beat：目标 / 冲突 / 转折 / 结尾钩子\`），不要动正文，写完停手等作者确认。`
-        : '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
-      input.mode === 'beats'
+        : input.mode === 'rewrite'
+          ? '只交这一个片段：不写文件、不追加进度、不改角色状态。'
+          : '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
+      input.mode === 'beats' || input.mode === 'rewrite'
         ? ''
         : '改完用 motai_context append 往 progress 追加一行进展（人物有变化时也追加 characterStates）；只动当前章。',
     ]
@@ -501,6 +536,44 @@ export function apply(ctx: HostContext) {
     return { sessionId, requestId, mode: input.mode }
   }
 
+  /** Flatten one message's text blocks (structural: the Host types are not importable here). */
+  const textOfMessage = (message: SessionMessageLike): string => {
+    const content = message.content
+    if (typeof content === 'string') return content
+    if (!Array.isArray(content)) return ''
+    let text = ''
+    for (const part of content) {
+      if (part === null || typeof part !== 'object') continue
+      const block = part as { type?: unknown; text?: unknown }
+      if (block.type === 'text' && typeof block.text === 'string') text += block.text
+    }
+    return text
+  }
+
+  /**
+   * Last assistant answer of a session, for the panel's in-place receipt.
+   *
+   * A review produces no file change, so the panel cannot notice it the way it
+   * notices a rewritten chapter; this gives it something to show without sending
+   * the user to the conversation.
+   */
+  const lastAnswer = (sessionId: string): { text: string; truncated: boolean } => {
+    const sessions = serviceOf<SessionsLike>('sessions')
+    const session = sessions?.get?.(sessionId)
+    const messages = typeof session?.deriveMessages === 'function' ? session.deriveMessages() : []
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index]
+      if (message?.role !== 'assistant') continue
+      const text = textOfMessage(message).trim()
+      if (text.length === 0) continue
+      const bytes = new TextEncoder().encode(text)
+      if (bytes.length <= RECEIPT_MAX_BYTES) return { text, truncated: false }
+      // Keep the opening, which carries the verdict; the tail stays in the session.
+      return { text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)), truncated: true }
+    }
+    return { text: '', truncated: false }
+  }
+
   const routes: FetchRoute[] = [
     route('GET', '/health', async () => health()),
 
@@ -538,6 +611,9 @@ export function apply(ctx: HostContext) {
       const created = await service.createBook({
         title: requiredString(body, 'title', 200),
         author: optionalString(body, 'author', 200),
+        summary: optionalString(body, 'summary', 2000),
+        tags: body.tags,
+        cover: body.cover,
         locale: localeOf(body),
       })
       // A book starts its version history immediately (v0.3 D2); a machine without
@@ -614,6 +690,9 @@ export function apply(ctx: HostContext) {
         title: optionalString(body, 'title', 200),
         author: optionalString(body, 'author', 200),
         summary: optionalString(body, 'summary', 2000),
+        tags: body.tags,
+        // Keep the "absent vs null" distinction: absent leaves the cover alone.
+        ...('cover' in body ? { cover: body.cover } : {}),
       })
     }),
 
@@ -905,6 +984,19 @@ export function apply(ctx: HostContext) {
         selection: optionalString(body, 'selection', 4000),
         sessionId: optionalString(body, 'sessionId', 120),
       })
+    }),
+
+    /**
+     * What the writing session answered last, so the panel can show it in place.
+     * Read-only and best-effort: no store, no live session, or no answer yet all
+     * come back as an empty receipt.
+     */
+    route('GET', '/session/receipt', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      await service.readBook(bookId)
+      const sessionId = await service.sessionFor(bookId)
+      if (!sessionId) return { sessionId: null, text: '', truncated: false }
+      return { sessionId, ...lastAnswer(sessionId) }
     }),
   ]
 

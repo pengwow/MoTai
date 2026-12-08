@@ -6,18 +6,32 @@
  * live behind the card's hover `⋯`, so the grid stays calm.
  */
 import * as React from 'react'
-import type { BookListEntry, MotaiState } from '../../core/types'
+import type { BookListEntry, MotaiState, RecentChapter } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
-import { PromptDialog } from '../dialog'
-import { button, hint, input, metaText, pageTitle, primary, spacer } from '../styles'
+import { defaultCover } from '../cover'
+import { useDismissOnOutside } from '../dismiss'
+import {
+  button,
+  hint,
+  input,
+  menuItem,
+  menuItemDanger,
+  metaText,
+  pageTitle,
+  primary,
+  spacer,
+} from '../styles'
+import { BookEditor } from './book-editor'
 import { ImportDialog } from './import'
 
 export interface ShelfProps {
   ctx: ClientContext
   state: MotaiState | null
   onOpen: (bookId: string) => void
+  /** Open a book directly on one chapter (used by the hero and the recent list). */
+  onOpenChapter: (bookId: string, chapterId: string) => void
   onRefresh: () => Promise<void>
   onError: (message: string) => void
 }
@@ -58,12 +72,15 @@ const card: React.CSSProperties = {
   boxShadow: 'var(--mt-shadow)',
   cursor: 'pointer',
   textAlign: 'left',
-  overflow: 'hidden',
 }
 /** Full-bleed cloth cover: the card's own padding is cancelled at the top. */
 const cover = (color: string): React.CSSProperties => ({
+  // Must be the containing block for the artwork: without `relative` the image
+  // resolves `inset: 0` against the card and swallows the title and buttons.
+  position: 'relative',
   height: 100,
   margin: '-12px -12px 0',
+  borderRadius: '11px 11px 0 0',
   background: `linear-gradient(140deg, ${color}, ${color}cc 70%, ${color}88)`,
   display: 'flex',
   flexDirection: 'column',
@@ -73,6 +90,30 @@ const cover = (color: string): React.CSSProperties => ({
   overflow: 'hidden',
   boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.16)',
 })
+/** Artwork fills the cover; the gradient underneath is only the fallback. */
+const coverArt: React.CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  width: '100%',
+  height: '100%',
+  objectFit: 'cover',
+  // Covers are portrait; show their head (frame, rules, motif), never a slice of
+  // the title lettering.
+  objectPosition: 'center top',
+  display: 'block',
+}
+const tagRow: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 5 }
+const cardTag: React.CSSProperties = {
+  fontSize: 10.5,
+  lineHeight: 1.6,
+  padding: '0 7px',
+  borderRadius: 999,
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface-2)',
+  color: 'var(--mt-text-3)',
+  whiteSpace: 'nowrap',
+}
+
 const cardTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: 'var(--mt-serif)',
@@ -84,29 +125,131 @@ const cardTitle: React.CSSProperties = {
   whiteSpace: 'nowrap',
 }
 const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }
-const menu: React.CSSProperties = {
+const menuPos: React.CSSProperties = { top: 42, right: 8 }
+/** Trailing dashed tile: gives the grid a visible "add" slot instead of a hole. */
+const hero: React.CSSProperties = {
+  position: 'relative',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 18,
+  padding: '13px 18px 13px 22px',
+  borderRadius: 12,
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface)',
+  boxShadow: 'var(--mt-shadow)',
+  overflow: 'hidden',
+}
+/** The book's own cloth colour, used as a spine down the left edge. */
+const heroSpine = (color: string): React.CSSProperties => ({
   position: 'absolute',
-  top: 10,
-  right: 10,
-  zIndex: 3,
+  left: 0,
+  top: 0,
+  bottom: 0,
+  width: 4,
+  background: color,
+  opacity: 0.85,
+})
+const heroTag: React.CSSProperties = {
+  fontSize: 11,
+  letterSpacing: '0.12em',
+  color: 'var(--mt-accent)',
+  fontWeight: 600,
+}
+const heroBook: React.CSSProperties = {
+  fontFamily: 'var(--mt-serif)',
+  fontSize: 18,
+  fontWeight: 600,
+  letterSpacing: '0.04em',
+  marginTop: 2,
+}
+const heroChapter: React.CSSProperties = { fontSize: 12.5, color: 'var(--mt-text-2)', marginTop: 3 }
+const heroMeta: React.CSSProperties = { fontSize: 11, color: 'var(--mt-text-3)', marginTop: 4 }
+
+const lower: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr) 300px',
+  gap: 16,
+}
+const panel: React.CSSProperties = {
+  border: '1px solid var(--mt-line)',
+  borderRadius: 12,
+  background: 'var(--mt-surface)',
+  boxShadow: 'var(--mt-shadow)',
+  overflow: 'hidden',
+}
+const panelHead: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  padding: '11px 14px 10px',
+  borderBottom: '1px solid var(--mt-line)',
+  fontSize: 12.5,
+  fontWeight: 550,
+  color: 'var(--mt-text-2)',
+}
+const panelHint: React.CSSProperties = { fontSize: 11, color: 'var(--mt-text-3)', fontWeight: 400 }
+const recentRow: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  width: '100%',
+  padding: '0 14px',
+  height: 42,
+  border: 'none',
+  borderTop: '1px solid var(--mt-line)',
+  background: 'transparent',
+  color: 'var(--mt-text-2)',
+  font: 'inherit',
+  fontSize: 12,
+  textAlign: 'left',
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+}
+const dot = (color: string): React.CSSProperties => ({
+  width: 7,
+  height: 7,
+  borderRadius: 99,
+  flex: '0 0 auto',
+  background: color,
+})
+const week: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: 2,
-  padding: 4,
-  borderRadius: 10,
-  border: '1px solid var(--mt-line-2)',
-  background: 'var(--mt-surface)',
-  boxShadow: 'var(--mt-shadow-lift)',
+  justifyContent: 'space-between',
+  gap: 12,
+  padding: 14,
 }
-const createCard: React.CSSProperties = {
-  ...card,
-  cursor: 'default',
-  borderStyle: 'dashed',
-  boxShadow: 'none',
-  background: 'transparent',
-  gap: 8,
+const weekBig: React.CSSProperties = {
+  fontFamily: 'var(--mt-serif)',
+  fontSize: 26,
+  fontWeight: 600,
+  lineHeight: 1.1,
 }
-/** Trailing dashed tile: gives the grid a visible "add" slot instead of a hole. */
+const weekBigUnit: React.CSSProperties = {
+  fontFamily: 'var(--mt-sans)',
+  fontSize: 11.5,
+  color: 'var(--mt-text-3)',
+  fontWeight: 400,
+  marginLeft: 5,
+}
+const bars: React.CSSProperties = { display: 'flex', alignItems: 'flex-end', gap: 7, height: 78 }
+const barLabelRow: React.CSSProperties = { display: 'flex', gap: 7 }
+const barLabel: React.CSSProperties = {
+  flex: '1 1 auto',
+  textAlign: 'center',
+  fontSize: 10,
+  color: 'var(--mt-text-3)',
+}
+const weekFoot: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  paddingTop: 11,
+  borderTop: '1px solid var(--mt-line)',
+  fontSize: 11.5,
+  color: 'var(--mt-text-3)',
+}
+
 const newTile: React.CSSProperties = {
   ...card,
   alignItems: 'center',
@@ -140,18 +283,16 @@ function updatedLabel(iso: string, locale: 'zh' | 'en'): string {
   return locale === 'en' ? `${days}d ago` : `${days} 天前`
 }
 
-export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
+export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }: ShelfProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
   const [query, setQuery] = React.useState('')
-  const [creating, setCreating] = React.useState(false)
-  const [title, setTitle] = React.useState('')
-  const [author, setAuthor] = React.useState('')
+  /** `'new'` opens an empty form; a book opens it filled in. */
+  const [editor, setEditor] = React.useState<BookListEntry | 'new' | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [menuFor, setMenuFor] = React.useState<string | null>(null)
   const [confirmFor, setConfirmFor] = React.useState<string | null>(null)
   const [importOpen, setImportOpen] = React.useState(false)
-  const [renaming, setRenaming] = React.useState<BookListEntry | null>(null)
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -163,6 +304,17 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  // A mis-click used to leave this menu stuck open until Escape. Click-away now
+  // closes it, and so does clicking the card underneath.
+  useDismissOnOutside(
+    menuFor !== null,
+    () => {
+      setMenuFor(null)
+      setConfirmFor(null)
+    },
+    '.motai-menu, .motai-more',
+  )
+
   const books: BookListEntry[] = state?.books ?? []
   const visible = books.filter((book) => {
     const needle = query.trim().toLowerCase()
@@ -170,36 +322,15 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
     return `${book.title} ${book.author}`.toLowerCase().includes(needle)
   })
   const totalWords = books.reduce((sum, book) => sum + book.words, 0)
-
-  const create = async (): Promise<void> => {
-    if (title.trim().length === 0) return
-    setBusy(true)
-    try {
-      const created = await api.createBook({
-        title: title.trim(),
-        author: author.trim() || undefined,
-        locale,
-      })
-      setCreating(false)
-      setTitle('')
-      setAuthor('')
-      await onRefresh()
-      onOpen(created.book.id)
-    } catch (cause) {
-      onError(messageOf(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const rename = async (book: BookListEntry, title: string): Promise<void> => {
-    if (title === book.title) return
-    try {
-      await api.updateBook({ bookId: book.id, title })
-      await onRefresh()
-    } catch (cause) {
-      onError(messageOf(cause))
-    }
+  const recent: RecentChapter[] = state?.recent ?? []
+  const latest = recent[0]
+  const days = state?.activity.days ?? []
+  const counts = state?.activity.counts ?? []
+  const weekTotal = counts.reduce((sum, count) => sum + count, 0)
+  const peak = Math.max(1, ...counts)
+  const weekday = (day: string): string => {
+    const names = locale === 'en' ? ['S', 'M', 'T', 'W', 'T', 'F', 'S'] : ['日', '一', '二', '三', '四', '五', '六']
+    return names[new Date(`${day}T00:00:00`).getDay()] ?? ''
   }
 
   const remove = async (book: BookListEntry): Promise<void> => {
@@ -236,10 +367,39 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
         <button style={button} onClick={() => setImportOpen(true)}>
           ↥ {t('importBook')}
         </button>
-        <button style={primary} onClick={() => setCreating(true)}>
+        <button style={primary} onClick={() => setEditor('new')}>
           ＋ {t('newBook')}
         </button>
       </div>
+
+      {latest ? (
+        <div style={hero}>
+          <span style={heroSpine(latest.coverColor)} />
+          <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+            <div style={heroTag}>{t('shelfContinueTag')}</div>
+            <div style={heroBook}>{latest.bookTitle}</div>
+            <div style={heroChapter}>
+              {latest.volumeTitle ? `${latest.volumeTitle} · ` : ''}
+              {latest.chapterNumber > 0
+                ? `${locale === 'en' ? 'Chapter' : '第'} ${latest.chapterNumber}${
+                    locale === 'en' ? '' : ' 章'
+                  } · `
+                : ''}
+              {latest.chapterTitle}
+            </div>
+            <div style={heroMeta}>
+              {formatCount(latest.words)} {t('wordsUnit')} · {updatedLabel(latest.at, locale)} ·{' '}
+              {t('shelfContinueHint')}
+            </div>
+          </div>
+          <button
+            style={primary}
+            onClick={() => onOpenChapter(latest.bookId, latest.chapterId)}
+          >
+            {t('shelfOpenChapter')} →
+          </button>
+        </div>
+      ) : null}
 
       <div style={grid}>
         {visible.map((book) => (
@@ -255,18 +415,23 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
             }}
           >
             <div style={cover(book.coverColor)}>
-              <span
-                style={{
-                  fontFamily: 'var(--mt-serif)',
-                  fontSize: 15.5,
-                  fontWeight: 600,
-                  letterSpacing: '0.2em',
-                }}
-              >
-                {book.title}
-              </span>
+              <img
+                src={book.coverUrl ?? defaultCover(book.title, book.author).url}
+                alt=""
+                style={coverArt}
+              />
             </div>
             <h3 style={cardTitle}>{book.title}</h3>
+            {book.tags.length > 0 ? (
+              <div style={tagRow}>
+                {book.tags.slice(0, 3).map((tag) => (
+                  <span key={tag} style={cardTag}>
+                    {tag}
+                  </span>
+                ))}
+                {book.tags.length > 3 ? <span style={cardTag}>+{book.tags.length - 3}</span> : null}
+              </div>
+            ) : null}
             <div style={metaText}>
               {book.author.trim().length > 0 ? <span>{book.author}</span> : null}
               <span>
@@ -303,7 +468,9 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
               }}
               onClick={(event) => {
                 event.stopPropagation()
-                setMenuFor(menuFor === book.id ? null : book.id)
+                const next = menuFor === book.id ? null : book.id
+                setMenuFor(next)
+                if (next === null) setConfirmFor(null)
               }}
               aria-label={t('more')}
               aria-expanded={menuFor === book.id}
@@ -311,22 +478,33 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
               ⋯
             </button>
             {menuFor === book.id ? (
-              <div style={menu} onClick={(event) => event.stopPropagation()}>
+              <div
+                className="motai-menu"
+                style={menuPos}
+                onClick={(event) => event.stopPropagation()}
+              >
                 <button
-                  style={button}
+                  style={menuItem}
                   onClick={() => {
                     setMenuFor(null)
-                    setRenaming(book)
+                    setEditor(book)
                   }}
                 >
-                  {t('renameBook')}
+                  {t('editBook')}
                 </button>
                 {confirmFor === book.id ? (
-                  <button style={button} disabled={busy} onClick={() => void remove(book)}>
+                  <button
+                    style={menuItemDanger}
+                    disabled={busy}
+                    onClick={() => void remove(book)}
+                  >
                     {t('deleteBookConfirm')}
                   </button>
                 ) : (
-                  <button style={button} onClick={() => setConfirmFor(book.id)}>
+                  <button
+                    style={menuItemDanger}
+                    onClick={() => setConfirmFor(book.id)}
+                  >
                     {t('deleteBook')}
                   </button>
                 )}
@@ -335,65 +513,140 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
           </div>
         ))}
 
-        {!creating ? (
-          <button style={newTile} onClick={() => setCreating(true)}>
-            ＋ {t('newBook')}
-          </button>
-        ) : null}
-
-        {creating ? (
-          <div style={createCard} onClick={(event) => event.stopPropagation()}>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>{t('newBook')}</div>
-            <input
-              style={input}
-              autoFocus
-              value={title}
-              placeholder={t('bookTitlePlaceholder')}
-              onChange={(event) => setTitle(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void create()
-                if (event.key === 'Escape') setCreating(false)
-              }}
-            />
-            <input
-              style={input}
-              value={author}
-              placeholder={t('authorPlaceholder')}
-              onChange={(event) => setAuthor(event.target.value)}
-            />
-            <div style={row}>
-              <button
-                style={primary}
-                disabled={busy || title.trim().length === 0}
-                onClick={() => void create()}
-              >
-                {t('createBook')}
-              </button>
-              <button style={button} onClick={() => setCreating(false)}>
-                {t('cancel')}
-              </button>
-            </div>
-          </div>
-        ) : null}
+        <button style={newTile} onClick={() => setEditor('new')}>
+          ＋ {t('newBook')}
+        </button>
       </div>
 
-      {books.length === 0 && !creating ? (
+      {books.length === 0 ? (
         <div style={hint}>{t('emptyShelfHint')}</div>
       ) : null}
 
-      {renaming ? (
-        <PromptDialog
-          title={t('renameBook')}
-          label={t('bookTitleLabel')}
-          initial={renaming.title}
-          confirmLabel={t('save')}
-          cancelLabel={t('cancel')}
-          onConfirm={(value) => {
-            const book = renaming
-            setRenaming(null)
-            void rename(book, value)
+      {books.length > 0 ? (
+        <div style={lower}>
+          <div style={panel}>
+            <div style={panelHead}>
+              {t('shelfRecent')}
+              <span style={spacer} />
+              <span style={panelHint}>{t('shelfRecentAll')}</span>
+            </div>
+            {recent.length === 0 ? (
+              <div style={{ ...hint, padding: '14px' }}>{t('shelfRecentEmpty')}</div>
+            ) : (
+              recent.slice(0, 7).map((item) => (
+                <button
+                  key={`${item.bookId}/${item.chapterId}`}
+                  className="motai-recent-row"
+                  style={recentRow}
+                  onClick={() => onOpenChapter(item.bookId, item.chapterId)}
+                  title={`${item.bookTitle} · ${item.chapterTitle}`}
+                >
+                  <span style={dot(item.coverColor)} />
+                  <span
+                    style={{
+                      width: 92,
+                      flex: '0 0 auto',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      color: 'var(--mt-text-3)',
+                      fontFamily: 'var(--mt-serif)',
+                    }}
+                  >
+                    {item.bookTitle}
+                  </span>
+                  <span
+                    style={{
+                      flex: '1 1 auto',
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    <em
+                      style={{
+                        fontStyle: 'normal',
+                        fontFamily: 'var(--mt-mono)',
+                        fontSize: 10.5,
+                        color: 'var(--mt-text-3)',
+                        marginRight: 7,
+                      }}
+                    >
+                      {String(item.chapterNumber).padStart(3, '0')}
+                    </em>
+                    {item.chapterTitle}
+                  </span>
+                  <span style={{ fontFamily: 'var(--mt-mono)', fontSize: 10.5, color: 'var(--mt-text-3)' }}>
+                    {formatCount(item.words)}
+                  </span>
+                  <span
+                    style={{
+                      width: 62,
+                      flex: '0 0 auto',
+                      textAlign: 'right',
+                      fontSize: 11,
+                      color: 'var(--mt-text-3)',
+                    }}
+                  >
+                    {updatedLabel(item.at, locale)}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div style={{ ...panel, ...week }}>
+            <div style={{ fontSize: 12.5, fontWeight: 550, color: 'var(--mt-text-2)' }}>
+              {t('shelfWeek')}
+            </div>
+            <div style={weekBig}>
+              {weekTotal}
+              <span style={weekBigUnit}>{t('shelfWeekUnit')}</span>
+            </div>
+            <div>
+              <div style={bars}>
+                {counts.map((count, index) => (
+                  <span
+                    key={days[index] ?? index}
+                    style={{
+                      flex: '1 1 auto',
+                      height: `${Math.max(6, Math.round((count / peak) * 100))}%`,
+                      borderRadius: '3px 3px 1px 1px',
+                      background:
+                        index === counts.length - 1
+                          ? 'var(--mt-accent)'
+                          : count > 0
+                            ? 'var(--mt-line-2)'
+                            : 'var(--mt-line)',
+                    }}
+                  />
+                ))}
+              </div>
+              <div style={{ ...barLabelRow, marginTop: 6 }}>
+                {days.map((day) => (
+                  <span key={day} style={barLabel}>
+                    {weekday(day)}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div style={weekFoot}>{t('shelfWeekHint')}</div>
+          </div>
+        </div>
+      ) : null}
+
+      {editor ? (
+        <BookEditor
+          key={editor === 'new' ? 'new' : editor.id}
+          ctx={ctx}
+          book={editor === 'new' ? null : editor}
+          onClose={() => setEditor(null)}
+          onSaved={(bookId, created) => {
+            setEditor(null)
+            void onRefresh().then(() => {
+              if (created) onOpen(bookId)
+            })
           }}
-          onCancel={() => setRenaming(null)}
+          onError={onError}
         />
       ) : null}
 

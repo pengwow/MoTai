@@ -14,10 +14,24 @@ import type * as React from 'react'
 
 export const spacer: React.CSSProperties = { flex: '1 1 auto' }
 
-export const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8 }
+/**
+ * A control row. `flexWrap` matters: in the 300px rail these rows hold a button
+ * plus a sentence, and without wrapping the sentence crushed the button label.
+ */
+export const row: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  flexWrap: 'wrap',
+}
 
 export const column: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8 }
 
+/**
+ * `whiteSpace: nowrap` + `flex: 0 0 auto` are load-bearing: without them a tight
+ * toolbar squeezes the button and the label wraps out of the 28px box ("预览"
+ * stacked over two lines, spilling past the border).
+ */
 export const button: React.CSSProperties = {
   height: 28,
   padding: '0 11px',
@@ -27,6 +41,8 @@ export const button: React.CSSProperties = {
   background: 'var(--mt-surface)',
   color: 'var(--mt-text-2)',
   font: 'inherit',
+  whiteSpace: 'nowrap',
+  flex: '0 0 auto',
   cursor: 'pointer',
 }
 
@@ -46,6 +62,32 @@ export const linkButton: React.CSSProperties = {
   color: 'var(--mt-text-2)',
 }
 
+/** One row inside a popover menu: flat, full width, left aligned. */
+export const menuItem: React.CSSProperties = {
+  ...button,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  width: '100%',
+  height: 30,
+  padding: '0 9px',
+  borderRadius: 6,
+  border: 'none',
+  background: 'transparent',
+  justifyContent: 'flex-start',
+  textAlign: 'left',
+}
+
+/**
+ * Destructive row. Colour is set inline because `menuItem` spreads `button`,
+ * whose inline `color` would beat any stylesheet rule (attribute selectors
+ * included) — this is the only way the red actually lands.
+ */
+export const menuItemDanger: React.CSSProperties = {
+  ...menuItem,
+  color: 'var(--mt-error)',
+}
+
 /** Outlined-but-quiet: for "+ 新建章节" style affordances inside the tree. */
 export const dashedButton: React.CSSProperties = {
   ...button,
@@ -55,6 +97,7 @@ export const dashedButton: React.CSSProperties = {
 }
 
 export const input: React.CSSProperties = {
+  minWidth: 0,
   height: 30,
   padding: '0 10px',
   fontSize: 12.5,

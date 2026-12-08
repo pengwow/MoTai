@@ -54,12 +54,24 @@ await build({
 })
 
 const variants = [
+  // Documented shots (docs/styles-demo).
   { id: 'light-shelf', query: 'view=shelf' },
   { id: 'light-project', query: 'view=project' },
   { id: 'dark-shelf', query: 'view=shelf&dark=1' },
   { id: 'dark-project', query: 'view=project&dark=1' },
   { id: 'light-preview', query: 'view=project&preview=1' },
   { id: 'dark-preview', query: 'view=project&preview=1&dark=1' },
+  { id: 'light-book', query: 'view=shelf&dialog=edit' },
+  { id: 'dark-book', query: 'view=shelf&dialog=edit&dark=1' },
+  // Layout regression shots: menus open, rail expanded, squeezed panel.
+  { id: 'light-shelf-menu', query: 'view=shelf&menu=1', width: 1180, height: 720 },
+  { id: 'light-rail-open', query: 'view=project&rail=1', width: 1180, height: 720 },
+  { id: 'light-export-menu', query: 'view=project&export=1', width: 1180, height: 720 },
+  { id: 'light-shelf-dismissed', query: 'view=shelf&menu=1&dismiss=1', width: 1180, height: 720 },
+  { id: 'light-settings', query: 'view=settings', width: 1180, height: 720 },
+  { id: 'light-continue-jump', query: 'view=shelf&continue=1', width: 1180, height: 720 },
+  { id: 'light-book-new', query: 'view=shelf&dialog=new', width: 1180, height: 800 },
+  { id: 'light-book-edit', query: 'view=shelf&dialog=edit', width: 1180, height: 800 },
 ]
 
 for (const v of variants) {
@@ -88,9 +100,9 @@ for (const v of variants) {
       '--disable-extensions',
       '--virtual-time-budget=4000',
       '--force-device-scale-factor=2',
-      '--window-size=1440,900',
+      `--window-size=${v.width ?? 1440},${v.height ?? 900}`,
       `--user-data-dir=${join(here_, '..', '..', '.tmp', 'chrome-styles')}`,
-      `--screenshot=${join(out, `${v.id}.png`)}`,
+      `--screenshot=${join(v.width ? work : out, `${v.id}.png`)}`,
       `file://${join(here_, '..', '..', '.tmp', 'design-shots', `${v.id}.html`)}`,
     ],
     { encoding: 'utf8' },

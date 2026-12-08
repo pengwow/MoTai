@@ -17,7 +17,7 @@ HEADER = 152
 # (key, caption, source height in the 1440-wide frame). The shelf shot is cropped
 # because a three-book library leaves half the page empty — the writing rows keep
 # the full frame, where the empty space is the point.
-ROWS = [("shelf", "书架", 600), ("project", "写作 · 编辑", 900), ("preview", "写作 · 预览", 900)]
+ROWS = [("shelf", "书架", 800), ("project", "写作 · 编辑", 900), ("preview", "写作 · 预览", 900)]
 THUMB_H = {row[0]: round(THUMB_W * row[2] / 1440) for row in ROWS}
 H = HEADER + sum(CAP_H + THUMB_H[row[0]] + GAP for row in ROWS) - GAP + 46
 

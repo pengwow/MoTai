@@ -525,6 +525,28 @@ esbuild src/client/index.tsx \
 > 列表——没装 action-cards 的 profile 里面板照常能用，只是没有卡片；② 不 `require` 任何 `@deepseek-ai/*`，按钮用
 > 面板自己的 `styles.ts` + `.motai-root` token 层重画，所以卡片和面板是同一套纸墨，不依赖宿主的 primitives 版本。
 >
+> **M5 收尾（0.19.0）：投递回执 + 面板记忆**。composer 的四个动作原来是「投递成功后 `uiWorkspace.openSession()`
+> + `layout.selectPanel(null)`」——面板被卸载，用户回到会话，再进墨台就落在书架、还要自己找章。两处修：
+> ① **投递不再跳页**（投递本来就是 Host 侧的 `sessionController.prompt(mode:'queue')`，客户端那次跳转纯属多余）：面板留在原处，
+> composer 上方出回执条，只有点「去看会话」才 `selectPanel(null)`；同时起一个 4 秒的轮询
+> ——`/session/receipt` 读 `ctx.sessions.get(id).deriveMessages()` 的最后一条 assistant 文本（审稿这类不改文件的结果就地可见，
+> 文本上限 24 KiB，超出标 `truncated`），`/chapter` 的 `etag` 变了就把正文同步进编辑器（有未保存编辑时让位给既有的冲突条）。
+> ② **面板记忆**（`src/client/memo.ts`）：`{screen, bookId, chapterId, railTab, preview}` 存在 React 之外并镜像进
+> `localStorage`（`motai.memory.v1`），面板挂载时按它选屏——换书才丢章，同一本书重进仍回原章；记忆只是"建议"，
+> Project 仍用真实目录树校正（章没了就退回第一章），不会把面板锁死在一个不存在的章节上。
+>
+> **M5 收尾（0.20.0）：选区改写评审**。原来的「改写选区」让 Agent 直接改文件，改完才知道改了啥——想比较只能看
+> git diff，想反悔只能恢复版本。现在把决策提前：`mode: 'rewrite'` 的提示改成**只要片段、不许动文件**
+> （`<<<改写` / `>>>` 两行标记包住改写后的文字），面板从 `/session/receipt` 读回来解析（`src/core/rewrite.ts`
+> 的 `parseRewriteAnswer`；标记缺失时退化成 fenced block，仍找不到就提示重试而不是猜），在**正文上方**渲染
+> `src/client/rewrite.tsx`：左「改写前」降一级墨色、删掉的字加删除线；右「改写后」正常墨色、新增的字用朱砂底
+> （`--mt-sel`）标出，两份文本都出自 `src/core/textdiff.ts` 的字级 LCS（相同前缀不会被标红；超过 40 万格退化成
+> 整段替换），标题行给「n 字 → m 字 · 保留百分比」。采纳 = 用当前 `etag` 写回 + `采纳改写：…` 快照
+> （`replaceSelection` 优先用编辑器给的光标偏移，偏移失效再退回全文首次匹配，仍找不到就拒绝而不是猜着改）；
+> 不采纳 = 什么都不写，所以不需要回滚，版本历史里也不会留半成品。`⌘↩` 采纳、`Esc` 不采纳；面板窄于 1000px 时
+> 两栏变上下排。编辑器回调因此从「只报选中文字」升级为「文字 + from/to」：同一句话在一章里可能出现两次，
+> 只有文字会把改写插到别处。
+>
 > **M5 三件收尾**：① EPUB **内嵌图片**——`BookRepo` 增 `readBytes`，导出前按「章节目录 + 相对路径」收集图片
 > （拒绝越界路径与远程 URL，单张 ≤8 MB / 整本 ≤64 MB / ≤200 张），ZIP 里加 `OEBPS/images/img-NNNN.<ext>`、
 > manifest 补 `item`、正文 `![](x)` 重写成 `<img>`，独立成块的图片包 `<div class="figure">`；打包不了的写进

@@ -196,6 +196,10 @@ function previewManuscript(input) {
   };
 }
 
+// src/core/rewrite.ts
+var REWRITE_OPEN = "<<<\u6539\u5199";
+var REWRITE_CLOSE = ">>>";
+
 // src/core/errors.ts
 var MotaiError = class extends Error {
   code;
@@ -784,6 +788,20 @@ function parseLoreImport(text, format = "auto") {
 }
 
 // src/core/service.ts
+function localDay(date) {
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+function lastSevenDays() {
+  const today = /* @__PURE__ */ new Date();
+  const days = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+    days.push(localDay(date));
+  }
+  return days;
+}
 var STATE_DOC_FILES = {
   outline: "outline.md",
   progress: "progress.md",
@@ -822,6 +840,40 @@ function normalizeSettings(raw) {
 }
 var STATE_SCHEMA = "motai/1";
 var COVER_COLORS = ["#3b5b8c", "#7a5a8f", "#2f6f63", "#8c5a3b", "#4d5f8a", "#7a6a3b"];
+var TAG_MAX_COUNT = 8;
+var TAG_MAX_CHARS = 24;
+var COVER_MAX_CHARS = 22e4;
+var COVER_PREFIXES = ["data:image/svg+xml", "data:image/jpeg", "data:image/png", "data:image/webp"];
+function normalizeTags(input) {
+  if (!Array.isArray(input)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const tags = [];
+  for (const raw of input) {
+    if (typeof raw !== "string") continue;
+    const tag = raw.trim().replace(/\s+/g, " ").slice(0, TAG_MAX_CHARS);
+    if (tag.length === 0) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(tag);
+    if (tags.length >= TAG_MAX_COUNT) break;
+  }
+  return tags;
+}
+function normalizeCover(input) {
+  if (input === void 0) return void 0;
+  if (input === null) return null;
+  if (typeof input !== "object") throw invalid("cover must be an object or null");
+  const record = input;
+  const url = typeof record.url === "string" ? record.url.trim() : "";
+  const kind = record.kind === "image" ? "image" : "svg";
+  if (url.length === 0) return null;
+  if (url.length > COVER_MAX_CHARS) throw invalid("cover is too large");
+  if (!COVER_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+    throw invalid("cover must be a data URL image");
+  }
+  return { kind, url };
+}
 var TEMPLATES = {
   zh: {
     outline: "# \u5927\u7EB2\n\n## \u4E3B\u7EBF\n\n## \u652F\u7EBF\n",
@@ -935,12 +987,14 @@ var MotaiService = class {
   }
   /* ------------------------------- read side ------------------------------- */
   async state() {
-    const [books, pluginState] = await Promise.all([this.listBooks(), this.readState()]);
+    const [shelf, pluginState] = await Promise.all([this.scanShelf(), this.readState()]);
     return {
       schemaVersion: STATE_SCHEMA,
-      books,
+      books: shelf.books,
       lastBookId: pluginState.lastBookId,
-      settings: normalizeSettings(pluginState.settings)
+      settings: normalizeSettings(pluginState.settings),
+      recent: shelf.recent,
+      activity: shelf.activity
     };
   }
   async readSettings() {
@@ -955,9 +1009,23 @@ var MotaiService = class {
     return next;
   }
   async listBooks() {
+    return (await this.scanShelf()).books;
+  }
+  /**
+   * One pass over the library: the book list plus what the shelf needs to look
+   * like a desk rather than an empty grid — the last chapters touched and a
+   * seven-day count of them.
+   *
+   * The per-chapter write time is already in `stats.json`, so nothing new is
+   * recorded here; a book that was never opened simply contributes nothing.
+   */
+  async scanShelf() {
     await this.ready();
     const entries = await this.repo.listDir(this.libraryRoot).catch(() => []);
     const books = [];
+    const touched = [];
+    const days = lastSevenDays();
+    const perDay = new Map(days.map((day) => [day, 0]));
     for (const entry of entries) {
       if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
       const meta = await this.readMeta(entry.name);
@@ -969,23 +1037,50 @@ var MotaiService = class {
         title: meta.title,
         author: meta.author,
         summary: meta.summary,
+        tags: meta.tags ?? [],
+        ...meta.cover?.url ? { coverUrl: meta.cover.url } : {},
         coverColor: meta.coverColor,
         chapterCount: scanned.length,
         words: Object.values(stats).reduce((sum, item) => sum + item.words, 0),
         updatedAt: meta.updatedAt,
         order: meta.order
       });
+      for (const chapter of scanned) {
+        const stat4 = stats[chapter.id];
+        if (!stat4) continue;
+        const at = new Date(stat4.mtimeMs);
+        touched.push({
+          bookId: meta.id,
+          bookTitle: meta.title,
+          coverColor: meta.coverColor,
+          chapterId: chapter.id,
+          chapterTitle: chapter.title,
+          chapterNumber: chapter.number,
+          volumeTitle: meta.volumeTitles?.[chapter.volumeId]?.trim() || chapter.volumeId,
+          words: stat4.words,
+          at: at.toISOString()
+        });
+        const day = localDay(at);
+        if (perDay.has(day)) perDay.set(day, (perDay.get(day) ?? 0) + 1);
+      }
     }
-    return books.sort((a, b) => b.order - a.order || b.updatedAt.localeCompare(a.updatedAt)).map((book) => ({
-      id: book.id,
-      title: book.title,
-      author: book.author,
-      summary: book.summary,
-      coverColor: book.coverColor,
-      chapterCount: book.chapterCount,
-      words: book.words,
-      updatedAt: book.updatedAt
-    }));
+    touched.sort((a, b) => b.at.localeCompare(a.at));
+    return {
+      books: books.sort((a, b) => b.order - a.order || b.updatedAt.localeCompare(a.updatedAt)).map((book) => ({
+        id: book.id,
+        title: book.title,
+        author: book.author,
+        summary: book.summary,
+        tags: book.tags,
+        ...book.coverUrl ? { coverUrl: book.coverUrl } : {},
+        coverColor: book.coverColor,
+        chapterCount: book.chapterCount,
+        words: book.words,
+        updatedAt: book.updatedAt
+      })),
+      recent: touched.slice(0, 12),
+      activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) }
+    };
   }
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId) {
@@ -1578,7 +1673,12 @@ ${content.content.trim()}`);
       id,
       title,
       author: (input.author ?? "").trim(),
-      summary: "",
+      summary: (input.summary ?? "").slice(0, 2e3),
+      tags: normalizeTags(input.tags),
+      ...(() => {
+        const cover = normalizeCover(input.cover);
+        return cover ? { cover } : {};
+      })(),
       coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0],
       order,
       createdAt: now,
@@ -1708,13 +1808,17 @@ ${content.content.trim()}`);
   async updateBook(input) {
     await this.ready();
     const meta = await this.requireMeta(input.bookId);
+    const cover = normalizeCover(input.cover);
     const next = {
       ...meta,
       title: input.title === void 0 ? meta.title : input.title.trim() || meta.title,
       author: input.author === void 0 ? meta.author : input.author.trim(),
-      summary: input.summary === void 0 ? meta.summary : input.summary,
+      summary: input.summary === void 0 ? meta.summary : input.summary.slice(0, 2e3),
+      tags: input.tags === void 0 ? meta.tags ?? [] : normalizeTags(input.tags),
       updatedAt: iso()
     };
+    if (cover === null) delete next.cover;
+    else if (cover) next.cover = cover;
     if (!next.title) throw invalid("title is required");
     await this.writeMeta(input.bookId, next);
     return next;
@@ -2595,7 +2699,7 @@ function actionCardsOf(get) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.18.1";
+var VERSION = "0.20.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -2609,6 +2713,7 @@ var CAPABILITIES = [
   "systemPrompt",
   "workspaceChanges"
 ];
+var RECEIPT_MAX_BYTES = 24 * 1024;
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -2882,9 +2987,14 @@ ${trimTail(progress.content, 1200)}` : "",
       lore.trim().length > 0 ? `\u8D44\u6599\u7D22\u5F15\uFF08\u6309\u5206\u7EC4\uFF0C\u663E\u793A\u7EA7\u522B\u51B3\u5B9A\u8BE6\u7EC6\u5EA6\uFF1B\u9700\u8981\u7EC6\u8282\u8BF7 motai_lore read\uFF09\uFF1A
 ${lore}` : "",
       "",
-      input.mode === "rewrite" || input.mode === "continue" ? "\u6574\u7AE0\u91CD\u5199\u6216\u5927\u6BB5\u6539\u52A8\u65F6\uFF1A\u5148\u52A0\u8F7D\u6280\u80FD motai-proposal\uFF0C\u518D\u8C03 propose_action\uFF08action \u4E3A motai/write-proposal\uFF0Cdetails.proposed \u653E\u6574\u7AE0\u65B0\u6B63\u6587\uFF09\uFF0C\u7136\u540E\u505C\u624B\u7B49\u4F5C\u8005\u70B9\u300C\u5E94\u7528\u300D\uFF1B\u5C0F\u4FEE\u5C0F\u8865\u76F4\u63A5\u7528\u6587\u4EF6\u5DE5\u5177\u6539\u3002" : "",
-      input.mode === "beats" ? `\u53EA\u505A\u7EC6\u7EB2\uFF1A\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${beats?.path ?? "setting/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md"}\uFF08\u6BCF\u884C \`- beat\uFF1A\u76EE\u6807 / \u51B2\u7A81 / \u8F6C\u6298 / \u7ED3\u5C3E\u94A9\u5B50\`\uFF09\uFF0C\u4E0D\u8981\u52A8\u6B63\u6587\uFF0C\u5199\u5B8C\u505C\u624B\u7B49\u4F5C\u8005\u786E\u8BA4\u3002` : "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
-      input.mode === "beats" ? "" : "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
+      input.mode === "continue" ? "\u6574\u7AE0\u91CD\u5199\u6216\u5927\u6BB5\u6539\u52A8\u65F6\uFF1A\u5148\u52A0\u8F7D\u6280\u80FD motai-proposal\uFF0C\u518D\u8C03 propose_action\uFF08action \u4E3A motai/write-proposal\uFF0Cdetails.proposed \u653E\u6574\u7AE0\u65B0\u6B63\u6587\uFF09\uFF0C\u7136\u540E\u505C\u624B\u7B49\u4F5C\u8005\u70B9\u300C\u5E94\u7528\u300D\uFF1B\u5C0F\u4FEE\u5C0F\u8865\u76F4\u63A5\u7528\u6587\u4EF6\u5DE5\u5177\u6539\u3002" : "",
+      input.mode === "rewrite" ? [
+        "\u8FD9\u6B21\u53EA\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5\uFF0C**\u4E0D\u8981\u52A8\u4EFB\u4F55\u6587\u4EF6**\uFF08\u4F5C\u8005\u4F1A\u5728\u6B63\u6587\u4E0A\u65B9\u770B\u5230\u300C\u6539\u5199\u524D / \u6539\u5199\u540E\u300D\uFF0C\u81EA\u5DF1\u51B3\u5B9A\u91C7\u7EB3\u8FD8\u662F\u653E\u5F03\uFF09\u3002",
+        `\u628A\u6539\u5199\u7ED3\u679C\u7528\u4E24\u884C\u6807\u8BB0\u5305\u8D77\u6765\u539F\u6837\u8F93\u51FA\uFF1A\u5148\u5355\u72EC\u4E00\u884C ${REWRITE_OPEN}\uFF0C\u63A5\u7740\u5199\u6539\u5199\u540E\u7684\u6587\u5B57\uFF08\u4FDD\u7559\u539F\u6709\u5206\u6BB5\uFF09\uFF0C\u6700\u540E\u5355\u72EC\u4E00\u884C ${REWRITE_CLOSE}\u3002`,
+        "\u6807\u8BB0\u4E4B\u5916\u6700\u591A\u4E00\u53E5\u8BDD\u8BF4\u660E\u6539\u4E86\u4EC0\u4E48\uFF1B\u4E0D\u8981\u8F93\u51FA\u6574\u7AE0\uFF0C\u4E5F\u4E0D\u8981\u89E3\u91CA\u5199\u4F5C\u601D\u8DEF\u3002"
+      ].join("\n") : "",
+      input.mode === "beats" ? `\u53EA\u505A\u7EC6\u7EB2\uFF1A\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${beats?.path ?? "setting/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md"}\uFF08\u6BCF\u884C \`- beat\uFF1A\u76EE\u6807 / \u51B2\u7A81 / \u8F6C\u6298 / \u7ED3\u5C3E\u94A9\u5B50\`\uFF09\uFF0C\u4E0D\u8981\u52A8\u6B63\u6587\uFF0C\u5199\u5B8C\u505C\u624B\u7B49\u4F5C\u8005\u786E\u8BA4\u3002` : input.mode === "rewrite" ? "\u53EA\u4EA4\u8FD9\u4E00\u4E2A\u7247\u6BB5\uFF1A\u4E0D\u5199\u6587\u4EF6\u3001\u4E0D\u8FFD\u52A0\u8FDB\u5EA6\u3001\u4E0D\u6539\u89D2\u8272\u72B6\u6001\u3002" : "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
+      input.mode === "beats" || input.mode === "rewrite" ? "" : "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
     ];
     return lines.filter((line) => line !== "").join("\n");
   };
@@ -2921,6 +3031,33 @@ ${lore}` : "",
     }
     return { sessionId, requestId, mode: input.mode };
   };
+  const textOfMessage = (message) => {
+    const content = message.content;
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) return "";
+    let text = "";
+    for (const part of content) {
+      if (part === null || typeof part !== "object") continue;
+      const block = part;
+      if (block.type === "text" && typeof block.text === "string") text += block.text;
+    }
+    return text;
+  };
+  const lastAnswer = (sessionId) => {
+    const sessions = serviceOf("sessions");
+    const session = sessions?.get?.(sessionId);
+    const messages = typeof session?.deriveMessages === "function" ? session.deriveMessages() : [];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message?.role !== "assistant") continue;
+      const text = textOfMessage(message).trim();
+      if (text.length === 0) continue;
+      const bytes = new TextEncoder().encode(text);
+      if (bytes.length <= RECEIPT_MAX_BYTES) return { text, truncated: false };
+      return { text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)), truncated: true };
+    }
+    return { text: "", truncated: false };
+  };
   const routes = [
     route("GET", "/health", async () => health()),
     route("GET", "/state", async () => service.state()),
@@ -2949,6 +3086,9 @@ ${lore}` : "",
       const created = await service.createBook({
         title: requiredString(body, "title", 200),
         author: optionalString(body, "author", 200),
+        summary: optionalString(body, "summary", 2e3),
+        tags: body.tags,
+        cover: body.cover,
         locale: localeOf(body)
       });
       try {
@@ -3016,7 +3156,10 @@ ${lore}` : "",
         bookId: requiredString(body, "bookId", 80),
         title: optionalString(body, "title", 200),
         author: optionalString(body, "author", 200),
-        summary: optionalString(body, "summary", 2e3)
+        summary: optionalString(body, "summary", 2e3),
+        tags: body.tags,
+        // Keep the "absent vs null" distinction: absent leaves the cover alone.
+        ..."cover" in body ? { cover: body.cover } : {}
       });
     }),
     route("POST", "/book/delete", async (request) => {
@@ -3276,6 +3419,18 @@ ${lore}` : "",
         selection: optionalString(body, "selection", 4e3),
         sessionId: optionalString(body, "sessionId", 120)
       });
+    }),
+    /**
+     * What the writing session answered last, so the panel can show it in place.
+     * Read-only and best-effort: no store, no live session, or no answer yet all
+     * come back as an empty receipt.
+     */
+    route("GET", "/session/receipt", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      await service.readBook(bookId);
+      const sessionId = await service.sessionFor(bookId);
+      if (!sessionId) return { sessionId: null, text: "", truncated: false };
+      return { sessionId, ...lastAnswer(sessionId) };
     })
   ];
   bindTurnSnapshots();

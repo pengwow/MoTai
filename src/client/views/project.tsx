@@ -15,21 +15,32 @@ import type {
   VolumeNode,
   WriteMode,
 } from '../../core/types'
+import {
+  parseRewriteAnswer,
+  replaceSelection,
+  summarizePassage,
+  type SelectionAnchor,
+} from '../../core/rewrite'
 import { countWords } from '../../core/words'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
+import { useDismissOnOutside } from '../dismiss'
 import { PromptDialog } from '../dialog'
 import { useFocusTrap } from '../focus'
+import { readMemory, remember, tabOr } from '../memo'
 import {
   button,
   dashedButton,
   hint,
   linkButton,
+  menuItem,
+  menuItemDanger,
   metaText,
   primary,
   spacer,
 } from '../styles'
 import { MarkdownEditor } from '../editor'
+import { RewriteReview } from '../rewrite'
 import { MotaiRail, RAIL_TABS, type RailTab } from './rail'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
@@ -109,10 +120,14 @@ const chapterBar: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 10,
-  height: 48,
-  padding: '0 20px',
+  rowGap: 6,
+  minHeight: 48,
+  padding: '6px 20px',
   borderBottom: '1px solid var(--mt-line)',
   flex: '0 0 auto',
+  // Narrow panels (rail open, or a squeezed console) wrap onto a second row
+  // instead of squeezing button labels into two lines.
+  flexWrap: 'wrap',
 }
 
 const bookTitle: React.CSSProperties = {
@@ -192,14 +207,9 @@ const doneDot: React.CSSProperties = {
   flex: '0 0 auto',
 }
 const rowMenu: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 2,
+  position: 'relative',
   margin: '2px 0 6px 22px',
-  padding: 4,
-  borderRadius: 8,
-  border: '1px solid var(--mt-line-2)',
-  background: 'var(--mt-bg)',
+  width: 'fit-content',
 }
 const railPane: React.CSSProperties = {
   width: 300,
@@ -209,26 +219,41 @@ const railPane: React.CSSProperties = {
   background: 'var(--mt-bg)',
 }
 const railStrip: React.CSSProperties = {
-  width: 46,
+  width: 48,
   flex: '0 0 auto',
   borderLeft: '1px solid var(--mt-line)',
   background: 'var(--mt-tree-bg)',
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
-  gap: 18,
-  padding: '16px 0',
+  gap: 4,
+  padding: '12px 0',
+  overflowY: 'auto',
 }
+/**
+ * Vertical tab labels. Single characters (资/纲/细/…) read like abbreviations and
+ * nobody can tell what 细 is; a rotated two-character label costs the same width
+ * and is self-explanatory.
+ */
 const stripButton = (active: boolean): React.CSSProperties => ({
-  width: 26,
-  height: 26,
+  width: 30,
+  flex: '0 0 auto',
+  padding: '10px 0',
   borderRadius: 8,
-  border: active ? '1px solid var(--mt-line-2)' : '1px solid transparent',
-  background: active ? 'var(--mt-bg)' : 'transparent',
-  color: active ? 'var(--mt-text)' : 'var(--mt-text-3)',
-  fontSize: 11.5,
-  cursor: 'pointer',
+  border: 'none',
+  background: active ? 'var(--mt-surface-3)' : 'transparent',
+  color: active ? 'var(--mt-accent)' : 'var(--mt-text-3)',
   font: 'inherit',
+  fontSize: 11.5,
+  fontWeight: active ? 600 : 400,
+  letterSpacing: '0.24em',
+  writingMode: 'vertical-rl',
+  textOrientation: 'upright',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
 })
 const editorWrap: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }
 const previewWrap: React.CSSProperties = {
@@ -264,6 +289,42 @@ const composerInput: React.CSSProperties = {
   width: '100%',
 }
 const composerRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }
+/** The session's answer, docked at the top of the composer card. */
+const receiptBox: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+  paddingBottom: 9,
+  borderBottom: '1px solid var(--mt-line)',
+}
+const receiptHead: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  fontSize: 11.5,
+  color: 'var(--mt-text-2)',
+}
+/** Composer label key per write mode, so the receipt can name what was sent. */
+const MODE_KEYS: Readonly<Record<WriteMode, string>> = {
+  continue: 'aiContinue',
+  review: 'aiReview',
+  beats: 'aiBeats',
+  rewrite: 'aiRewrite',
+}
+const receiptBody: React.CSSProperties = {
+  margin: 0,
+  maxHeight: '26vh',
+  overflowY: 'auto',
+  padding: '8px 10px',
+  borderRadius: 8,
+  background: 'var(--mt-surface-2)',
+  color: 'var(--mt-text)',
+  fontSize: 12,
+  lineHeight: 1.72,
+  whiteSpace: 'pre-wrap',
+  wordBreak: 'break-word',
+  font: 'inherit',
+}
 const pill: React.CSSProperties = {
   height: 25,
   padding: '0 9px',
@@ -275,6 +336,8 @@ const pill: React.CSSProperties = {
   background: 'var(--mt-surface)',
   color: 'var(--mt-text-2)',
   fontSize: 11.5,
+  whiteSpace: 'nowrap',
+  flex: '0 0 auto',
   cursor: 'pointer',
   font: 'inherit',
 }
@@ -337,21 +400,31 @@ function firstChapter(tree: BookTree): ChapterNode | undefined {
 export interface ProjectProps {
   ctx: ClientContext
   bookId: string
+  /** Chapter to land on (from the shelf's hero / recent list); first chapter otherwise. */
+  initialChapterId?: string
   /** Library-wide preferences (autosave debounce, export format). */
   settings: MotaiSettings | null
   onBack: () => void
   onError: (message: string) => void
 }
 
-export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps) {
+export function Project({ ctx, bookId, initialChapterId, settings, onBack, onError }: ProjectProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
+  /**
+   * Where this book was left. Read once: the panel is unmounted whenever the host
+   * shows the conversation, and this is what brings the same chapter back.
+   */
+  const memory = React.useMemo(() => readMemory(), [])
+  const restored = memory.bookId === bookId
   const [tree, setTree] = React.useState<BookTree | null>(null)
-  const [chapterId, setChapterId] = React.useState<string | null>(null)
+  const [chapterId, setChapterId] = React.useState<string | null>(
+    () => (restored ? memory.chapterId ?? null : null),
+  )
   const [content, setContent] = React.useState('')
   const [etag, setEtag] = React.useState<string | null>(null)
   const [saveState, setSaveState] = React.useState<SaveState>('idle')
-  const [preview, setPreview] = React.useState(false)
+  const [preview, setPreview] = React.useState(restored && memory.preview === true)
   /** Mirrors `preview` for the window-level shortcut handler, which is bound once. */
   const previewRef = React.useRef(false)
   React.useEffect(() => {
@@ -359,10 +432,33 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   }, [preview])
   const [sessionBusy, setSessionBusy] = React.useState(false)
   const [aiBusy, setAiBusy] = React.useState<WriteMode | null>(null)
+  /** A request handed to the writing session; the panel stays put and watches it. */
+  const [handoff, setHandoff] = React.useState<{ sessionId: string; mode: WriteMode; chapterId: string } | null>(null)
+  /** The session rewrote the open chapter while we watched; the buffer was replaced. */
+  const [synced, setSynced] = React.useState(false)
+  /** Last answer of the writing session, shown in place (a review changes no file). */
+  const [receipt, setReceipt] = React.useState<{ text: string; truncated: boolean } | null>(null)
+  /** The passage a `rewrite` request was made for; the review puts the result back here. */
+  const [rewriteAsk, setRewriteAsk] = React.useState<SelectionAnchor | null>(null)
+  /** A proposed replacement for that passage, decided above the article. */
+  const [review, setReview] = React.useState<
+    { before: string; after: string; from?: number; to?: number } | null
+  >(null)
+  /** The session answered without a rewritten fragment; the receipt says so. */
+  const [rewriteHint, setRewriteHint] = React.useState<string | null>(null)
+  /** Last answer text seen by the poll, to tell "still writing" from "finished". */
+  const lastAnswerText = React.useRef('')
+  const [reviewBusy, setReviewBusy] = React.useState(false)
+  const [reviewError, setReviewError] = React.useState<string | undefined>(undefined)
+  /** One-line confirmation after a decision ("已采纳…"). */
+  const [notice, setNotice] = React.useState<string | null>(null)
+  const [receiptOpen, setReceiptOpen] = React.useState(true)
   const [selection, setSelection] = React.useState('')
   const [instruction, setInstruction] = React.useState('')
   const [railOpen, setRailOpen] = React.useState(false)
-  const [railTab, setRailTab] = React.useState<RailTab>('lore')
+  const [railTab, setRailTab] = React.useState<RailTab>(() =>
+    restored ? tabOr(memory.railTab, RAIL_TABS.map((item) => item.id)) : 'lore',
+  )
   const narrow = useMedia('(max-width: 900px)')
   const narrowRail = useMedia('(max-width: 1080px)')
   const [treeOpen, setTreeOpen] = React.useState(false)
@@ -387,6 +483,25 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [exportMenu, setExportMenu] = React.useState(false)
 
+  // Menus used to close only on Escape: a mis-click left them covering the tree.
+  useDismissOnOutside(
+    menuChapter !== null,
+    () => {
+      setMenuChapter(null)
+      setConfirmDelete(false)
+    },
+    '.motai-menu, .motai-menu-trigger',
+  )
+  useDismissOnOutside(
+    menuVolume !== null,
+    () => {
+      setMenuVolume(null)
+      setConfirmVolume(null)
+    },
+    '.motai-menu, .motai-menu-trigger',
+  )
+  useDismissOnOutside(exportMenu, () => setExportMenu(false), '.motai-menu, .motai-menu-trigger')
+
   const dirty = React.useRef(false)
   const composing = React.useRef(false)
   const contentRef = React.useRef(content)
@@ -397,6 +512,23 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   chapterRef.current = chapterId
   const saveStateRef = React.useRef(saveState)
   saveStateRef.current = saveState
+  /** Offsets of the current selection, for putting an accepted rewrite back. */
+  const selectionRange = React.useRef<{ from: number; to: number } | null>(null)
+
+  // Keep the place current for the next mount (conversation, reload, restart).
+  React.useEffect(() => {
+    remember({
+      screen: 'project',
+      bookId,
+      ...(chapterId === null ? {} : { chapterId }),
+    })
+  }, [bookId, chapterId])
+  React.useEffect(() => {
+    remember({ preview })
+  }, [preview])
+  React.useEffect(() => {
+    remember({ railTab })
+  }, [railTab])
 
   const refreshTree = React.useCallback(async (): Promise<BookTree | null> => {
     try {
@@ -411,11 +543,18 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     }
   }, [bookId, onError])
 
+  /** Consumed once: after the first load the tree's own selection wins. */
+  const requestedChapter = React.useRef(initialChapterId ?? null)
+
   const openBook = React.useCallback(async () => {
     try {
       const next = await api.openBook(bookId)
       setTree(next)
-      const first = firstChapter(next)
+      const wanted = requestedChapter.current
+      requestedChapter.current = null
+      const first =
+        (wanted && findChapter(next, wanted)) ||
+        firstChapter(next)
       const previous = chapterRef.current
       setChapterId(previous && findChapter(next, previous) ? previous : first?.id ?? null)
     } catch (cause) {
@@ -494,11 +633,23 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     }
   }, [bookId, onError])
 
-  /** Hand a writing request to the book's session; the composer text comes along. */
+  /**
+   * Hand a writing request to the book's session; the composer text comes along.
+   *
+   * Delivery is entirely Host-side (`/write-request` queues a user message in the
+   * session), so the panel does *not* jump to the conversation any more: the user
+   * keeps their chapter, caret and rail where they were, gets a receipt with a
+   * "open the session" button, and the effect of the answer shows up in place.
+   */
   const requestWriting = React.useCallback(
     async (mode: WriteMode): Promise<void> => {
-      if (!chapterRef.current) return
+      const target = chapterRef.current
+      if (!target) return
       setAiBusy(mode)
+      setSynced(false)
+      setNotice(null)
+      setReceipt(null)
+      setReceiptOpen(true)
       try {
         await save(false)
         const base =
@@ -512,27 +663,187 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
         const extra = instruction.trim()
         const result = await api.writeRequest({
           bookId,
-          chapterId: chapterRef.current,
+          chapterId: target,
           mode,
           instruction: extra.length > 0 ? `${base}\n${extra}` : base,
           ...(mode === 'rewrite' && selection.trim().length > 0 ? { selection } : {}),
         })
         setInstruction('')
-        const uiWorkspace = ctx.get<UiWorkspaceService>('uiWorkspace')
-        if (!uiWorkspace) {
-          onError(t('sessionUnavailable'))
-          return
+        setHandoff({ sessionId: result.sessionId, mode, chapterId: target })
+        if (mode === 'rewrite' && selection.trim().length > 0) {
+          // The result comes back as a fragment, not as a file change: remember where
+          // the passage sits so 采纳 can put the new text back in the same place.
+          const range = selectionRange.current
+          setRewriteAsk({
+            before: selection,
+            ...(range === null ? {} : { from: range.from, to: range.to }),
+          })
+        } else {
+          setRewriteAsk(null)
         }
-        uiWorkspace.openSession(result.sessionId)
-        ctx.layout.selectPanel(null)
+        setReview(null)
+        setReviewError(undefined)
       } catch (cause) {
         onError(messageOf(cause))
       } finally {
         setAiBusy(null)
       }
     },
-    [bookId, ctx, instruction, onError, save, selection, t],
+    [bookId, instruction, onError, save, selection],
   )
+
+  /** The explicit jump: only a click here leaves the panel for the conversation. */
+  const openHandoff = React.useCallback((): void => {
+    if (!handoff) return
+    const uiWorkspace = ctx.get<UiWorkspaceService>('uiWorkspace')
+    if (!uiWorkspace) {
+      onError(t('sessionUnavailable'))
+      return
+    }
+    uiWorkspace.openSession(handoff.sessionId)
+    ctx.layout.selectPanel(null)
+  }, [ctx, handoff, onError, t])
+
+  /**
+   * Take the proposed passage.
+   *
+   * Writes the chapter with the current `etag` (a conflict surfaces as the ordinary
+   * conflict bar), then takes a named snapshot so the accepted rewrite is one step
+   * back in 版本 like any other change.
+   */
+  const acceptRewrite = React.useCallback(async (): Promise<void> => {
+    const pending = review
+    const chapter = chapterRef.current
+    if (pending === null || chapter === null) return
+    const anchor: SelectionAnchor = {
+      before: pending.before,
+      ...(pending.from === undefined || pending.to === undefined ? {} : { from: pending.from, to: pending.to }),
+    }
+    const next = replaceSelection(contentRef.current, anchor, pending.after)
+    if (next === null) {
+      setReviewError(t('rewriteStale'))
+      return
+    }
+    setReviewBusy(true)
+    setReviewError(undefined)
+    try {
+      const saved = await api.saveChapter({
+        bookId,
+        chapterId: chapter,
+        content: next,
+        etag: etagRef.current,
+      })
+      dirty.current = false
+      setContent(next)
+      contentRef.current = next
+      setEtag(saved.etag)
+      etagRef.current = saved.etag
+      setSaveState('saved')
+      setReview(null)
+      setRewriteAsk(null)
+      setRewriteHint(null)
+      setNotice(t('rewriteAccepted'))
+      void refreshTree()
+      try {
+        await api.createVersion({ bookId, reason: `采纳改写：${summarizePassage(pending.after)}` })
+      } catch {
+        // The chapter is saved either way; only the named snapshot is missing.
+      }
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.isConflict) {
+        setSaveState('conflict')
+        setReviewError(t('rewriteStale'))
+      } else {
+        onError(messageOf(cause))
+      }
+    } finally {
+      setReviewBusy(false)
+    }
+  }, [bookId, onError, refreshTree, review, t])
+
+  /** Drop the proposal: nothing was written, so nothing has to be undone. */
+  const rejectRewrite = React.useCallback((): void => {
+    setReview(null)
+    setRewriteAsk(null)
+    setRewriteHint(null)
+    setReviewError(undefined)
+    setNotice(t('rewriteRejected'))
+  }, [t])
+
+  /**
+   * While a handed-off request is being answered, watch the session and the open
+   * chapter.
+   *
+   * Two things come back from a turn, and the panel now shows both in place: the
+   * answer text (a review changes no file at all) and, when the agent wrote the
+   * chapter, a new `etag`. The answer is adopted only when the buffer has no
+   * unsaved edit — a pending edit keeps its own text and the conflict banner asks.
+   */
+  React.useEffect(() => {
+    if (!handoff) return
+    const deadline = Date.now() + 15 * 60 * 1000
+    let cancelled = false
+    const tick = async (): Promise<void> => {
+      if (cancelled || Date.now() > deadline) return
+      const watching = handoff.chapterId
+      try {
+        const answer = await api.sessionReceipt(bookId)
+        if (!cancelled && answer.sessionId === handoff.sessionId) {
+          const text = answer.text
+          setReceipt(text.length === 0 ? null : { text, truncated: answer.truncated })
+          if (rewriteAsk !== null && text.length > 0) {
+            const fragment = parseRewriteAnswer(text)
+            if (fragment !== null) {
+              // A rewrite is decided above the article, never written by the session.
+              setReview({
+                before: rewriteAsk.before,
+                after: fragment.proposed,
+                ...(rewriteAsk.from === undefined ? {} : { from: rewriteAsk.from, to: rewriteAsk.to }),
+              })
+              setRewriteAsk(null)
+              setRewriteHint(null)
+              setReceiptOpen(false)
+            } else if (text === lastAnswerText.current) {
+              // The same answer twice with no fragment: the turn ended without one.
+              setRewriteHint(t('rewriteNoFragment'))
+              setRewriteAsk(null)
+            }
+          }
+          lastAnswerText.current = text
+        }
+      } catch {
+        // A transient read failure just means the next tick tries again.
+      }
+      if (dirty.current || composing.current) return
+      // A pending decision owns the chapter: adopting a file now would move the
+      // text the review is about.
+      if (review !== null || rewriteAsk !== null) return
+      try {
+        const data = await api.readChapter(bookId, watching)
+        if (cancelled || data.etag === etagRef.current) return
+        void refreshTree()
+        // Adopt the file only when it is the chapter on screen; a chapter the user
+        // switched to keeps its own read and simply benefits from the refreshed tree.
+        if (chapterRef.current !== watching) return
+        dirty.current = false
+        setContent(data.content)
+        setEtag(data.etag)
+        etagRef.current = data.etag
+        setSaveState('idle')
+        setSelection('')
+        setSynced(true)
+      } catch {
+        // Same: the next tick retries.
+      }
+    }
+    const handle = window.setInterval(() => {
+      void tick()
+    }, 4000)
+    return () => {
+      cancelled = true
+      window.clearInterval(handle)
+    }
+  }, [bookId, handoff, refreshTree, review, rewriteAsk, t])
 
   // Debounced autosave; quiet during IME composition and while a conflict waits.
   React.useEffect(() => {
@@ -543,6 +854,31 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     }, settings?.autosaveMs ?? 800)
     return () => window.clearTimeout(handle)
   }, [content, chapterId, saveState, save, settings?.autosaveMs])
+
+  // A pending rewrite review owns the keyboard: ⌘↩ accepts, Esc rejects.
+  React.useEffect(() => {
+    if (review === null) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        rejectRewrite()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        event.preventDefault()
+        void acceptRewrite()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [acceptRewrite, rejectRewrite, review])
+
+  // The "已采纳 / 已不采纳" line is a receipt, not a状态: it fades on its own.
+  React.useEffect(() => {
+    if (notice === null) return
+    const handle = window.setTimeout(() => setNotice(null), 6000)
+    return () => window.clearTimeout(handle)
+  }, [notice])
 
   // Escape is the panic key for every popover in this view (row menu, export menu,
   // and the armed "delete chapter" state), so a stray menu never traps the caret.
@@ -591,6 +927,10 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   }, [requestWriting, save])
 
   const handleChange = (next: string): void => {
+    // The editor echoes a `value` we pushed ourselves (accepting a rewrite, adopting
+    // a chapter the session wrote). Equal text is that echo, not a keystroke: it must
+    // not mark the buffer dirty and trigger a save of what is already on disk.
+    if (next === contentRef.current) return
     dirty.current = true
     setContent(next)
     if (saveStateRef.current === 'saved') setSaveState('idle')
@@ -875,28 +1215,28 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   }
 
   const chapterMenu = (id: string): React.ReactElement => (
-    <div style={rowMenu}>
-      <button style={button} onClick={() => void renameChapter(id)}>
+    <div className="motai-menu" style={rowMenu}>
+      <button style={menuItem} onClick={() => void renameChapter(id)}>
         {t('renameChapter')}
       </button>
-      <button style={button} onClick={() => void toggleStatus(id)}>
+      <button style={menuItem} onClick={() => void toggleStatus(id)}>
         {findChapter(tree as BookTree, id)?.status === 'done' ? t('markDraft') : t('markDone')}
       </button>
-      <button style={button} onClick={() => void reorderChapter(id, -1)}>
+      <button style={menuItem} onClick={() => void reorderChapter(id, -1)}>
         ↑ {t('moveUp')}
       </button>
-      <button style={button} onClick={() => void reorderChapter(id, 1)}>
+      <button style={menuItem} onClick={() => void reorderChapter(id, 1)}>
         ↓ {t('moveDown')}
       </button>
-      <button style={button} onClick={() => void moveChapter(id)}>
+      <button style={menuItem} onClick={() => void moveChapter(id)}>
         {t('moveChapter')}
       </button>
       {confirmDelete && menuChapter === id ? (
-        <button style={button} onClick={() => void deleteChapter(id)}>
+        <button style={menuItemDanger} onClick={() => void deleteChapter(id)}>
           {t('deleteChapterConfirm')}
         </button>
       ) : (
-        <button style={button} onClick={() => setConfirmDelete(true)}>
+        <button style={menuItemDanger} onClick={() => setConfirmDelete(true)}>
           {t('deleteChapter')}
         </button>
       )}
@@ -940,6 +1280,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                   </button>
                   {volume.id !== '' ? (
                     <button
+                      className="motai-menu-trigger"
                       style={{ ...linkButton, padding: '0 4px', marginLeft: 'auto' }}
                       aria-label={t('more')}
                       aria-expanded={menuVolume === volume.id}
@@ -953,13 +1294,13 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                   ) : null}
                 </h3>
                 {menuVolume === volume.id ? (
-                  <div style={rowMenu}>
-                    <button style={button} onClick={() => renameVolume(volume)}>
+                  <div className="motai-menu" style={rowMenu}>
+                    <button style={menuItem} onClick={() => renameVolume(volume)}>
                       {t('renameVolume')}
                     </button>
                     {previousVolume(tree, volume.id) ? (
                       <button
-                        style={button}
+                        style={menuItem}
                         onClick={() =>
                           void removeVolume(
                             volume.id,
@@ -971,12 +1312,15 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                       </button>
                     ) : null}
                     {confirmVolume === volume.id ? (
-                      <button style={button} onClick={() => void removeVolume(volume.id)}>
+                      <button
+                        style={menuItemDanger}
+                        onClick={() => void removeVolume(volume.id)}
+                      >
                         {t('deleteVolumeConfirm')}
                       </button>
                     ) : (
                       <button
-                        style={button}
+                        style={menuItemDanger}
                         title={volume.chapters.length > 0 ? t('volumeNotEmpty') : undefined}
                         onClick={() => setConfirmVolume(volume.id)}
                       >
@@ -1036,7 +1380,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                         <span style={chapterWords}>{chapter.words || ''}</span>
                       </button>
                       <button
-                        className="motai-row-more"
+                        className="motai-row-more motai-menu-trigger"
                         style={{ ...linkButton, padding: '2px 4px' }}
                         aria-label={t('more')}
                         aria-expanded={menuChapter === chapter.id}
@@ -1153,36 +1497,25 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
             {preview ? t('editorLabel') : t('previewLabel')}
           </button>
           <span style={{ position: 'relative' }}>
-            <button style={button} onClick={() => setExportMenu((open) => !open)}>
+            <button
+              className="motai-menu-trigger"
+              style={button}
+              onClick={() => setExportMenu((open) => !open)}
+            >
               {t('exportBook')} ▾
             </button>
             {exportMenu ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  top: 30,
-                  zIndex: 5,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2,
-                  padding: 4,
-                  borderRadius: 8,
-                  border: '1px solid var(--mt-line-2)',
-                  background: 'var(--mt-bg)',
-                  boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
-                }}
-              >
-                <button style={button} onClick={() => void exportBook('book')}>
+              <div className="motai-menu" style={{ right: 0, top: 32 }}>
+                <button style={menuItem} onClick={() => void exportBook('book')}>
                   {t('exportWhole')}
                 </button>
-                <button style={button} onClick={() => void exportBook('volume')}>
+                <button style={menuItem} onClick={() => void exportBook('volume')}>
                   {t('exportVolume')}
                 </button>
-                <button style={button} onClick={() => void exportBook('chapter')}>
+                <button style={menuItem} onClick={() => void exportBook('chapter')}>
                   {t('exportChapter')}
                 </button>
-                <button style={button} onClick={() => void exportBook('book', 'epub')}>
+                <button style={menuItem} onClick={() => void exportBook('book', 'epub')}>
                   {t('exportEpub')}
                 </button>
               </div>
@@ -1218,6 +1551,20 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
           </div>
         ) : null}
 
+        {review === null ? null : (
+          <RewriteReview
+            before={review.before}
+            after={review.after}
+            busy={reviewBusy}
+            {...(reviewError === undefined ? {} : { error: reviewError })}
+            onAccept={() => {
+              void acceptRewrite()
+            }}
+            onReject={rejectRewrite}
+            t={t}
+          />
+        )}
+
         {preview ? (
           <div style={previewWrap}>
             <div
@@ -1232,7 +1579,11 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                 value={content}
                 placeholderText={t('untitledChapter')}
                 onChange={handleChange}
-                onSelectionChange={setSelection}
+                onSelectionChange={(next) => {
+                  setSelection(next.text)
+                  selectionRange.current =
+                    next.text.length > 0 ? { from: next.from, to: next.to } : null
+                }}
                 onCompositionChange={(composingNow) => {
                   composing.current = composingNow
                 }}
@@ -1260,6 +1611,56 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
 
         {chapterId && !preview ? (
           <div className="motai-composer" style={composer}>
+            {review !== null ||
+            (handoff === null && receipt === null && !synced && notice === null && rewriteHint === null) ? null : (
+              <div style={receiptBox}>
+                <div style={receiptHead}>
+                  <span style={notice === null ? undefined : { color: 'var(--mt-ok)' }}>
+                    {notice ??
+                      (handoff !== null
+                        ? `${t('handoffSent')} · ${t(MODE_KEYS[handoff.mode])}`
+                        : receipt !== null
+                          ? t('receiptTitle')
+                          : t('handoffSynced'))}
+                  </span>
+                  {handoff === null ? null : (
+                    <button style={linkButton} onClick={openHandoff}>
+                      {t('handoffOpen')}
+                    </button>
+                  )}
+                  {receipt === null ? null : (
+                    <button style={linkButton} onClick={() => setReceiptOpen((open) => !open)}>
+                      {receiptOpen ? t('receiptHide') : t('receiptShow')}
+                    </button>
+                  )}
+                  <span style={{ ...hint, marginLeft: 'auto' }}>
+                    {receipt !== null
+                      ? receipt.truncated
+                        ? t('receiptTruncated')
+                        : null
+                      : handoff === null
+                        ? null
+                        : t('receiptWaiting')}
+                  </span>
+                  <button
+                    style={linkButton}
+                    onClick={() => {
+                      setHandoff(null)
+                      setReceipt(null)
+                      setSynced(false)
+                      setNotice(null)
+                      setRewriteHint(null)
+                    }}
+                  >
+                    {t('handoffClose')}
+                  </button>
+                </div>
+                {rewriteHint === null ? null : (
+                  <span style={{ ...hint, color: 'var(--mt-error)' }}>{rewriteHint}</span>
+                )}
+                {receipt !== null && receiptOpen ? <pre style={receiptBody}>{receipt.text}</pre> : null}
+              </div>
+            )}
             <input
               style={composerInput}
               value={instruction}
@@ -1320,16 +1721,16 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
               title={t(`rail_${item.id}`)}
               onClick={() => openRail(item.id)}
             >
-              {item.icon}
+              {t(`rail_${item.id}`)}
             </button>
           ))}
           <span style={spacer} />
           <button
-            style={stripButton(false)}
+            style={{ ...stripButton(false), fontSize: 13, padding: '6px 0' }}
             title={t('railExpand')}
             onClick={() => setRailOpen(true)}
           >
-            ›
+            ‹
           </button>
         </aside>
       )}
