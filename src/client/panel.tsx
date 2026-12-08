@@ -25,6 +25,7 @@ const topbar: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 10,
+  flexWrap: 'wrap',
   padding: '10px 16px',
   flex: '0 0 auto',
   borderBottom: '1px solid var(--dsw-alias-border-l1)',

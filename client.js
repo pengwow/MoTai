@@ -147,6 +147,7 @@ var zh = {
   untitledChapter: "\u672A\u547D\u540D\u7AE0\u8282",
   renamePrompt: "\u65B0\u7684\u7AE0\u8282\u6807\u9898",
   bookMissing: "\u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u4E0D\u89C1\u4E86",
+  treeToggle: "\u7AE0\u8282\u6811",
   settingsOpen: "\u8BBE\u7F6E",
   settingsTitle: "\u8BBE\u7F6E",
   settingsAutosave: "\u81EA\u52A8\u4FDD\u5B58\u95F4\u9694",
@@ -288,6 +289,7 @@ var en = {
   untitledChapter: "Untitled chapter",
   renamePrompt: "New chapter title",
   bookMissing: "This book directory is missing",
+  treeToggle: "Chapters",
   settingsOpen: "Settings",
   settingsTitle: "Settings",
   settingsAutosave: "Autosave delay",
@@ -7365,10 +7367,10 @@ var Facet = class _Facet {
       throw new Error("Can't compute a static facet");
     return new FacetProvider(deps, this, 2, get);
   }
-  from(field2, get) {
+  from(field, get) {
     if (!get)
       get = (x) => x;
-    return this.compute([field2], (state) => get(state.field(field2)));
+    return this.compute([field], (state) => get(state.field(field)));
   }
 };
 function sameArray(a, b) {
@@ -7512,10 +7514,10 @@ var StateField = class _StateField {
   Define a state field.
   */
   static define(config2) {
-    let field2 = new _StateField(nextID++, config2.create, config2.update, config2.compare || ((a, b) => a === b), config2);
+    let field = new _StateField(nextID++, config2.create, config2.update, config2.compare || ((a, b) => a === b), config2);
     if (config2.provide)
-      field2.provides = config2.provide(field2);
-    return field2;
+      field.provides = config2.provide(field);
+    return field;
   }
   create(state) {
     let init = state.facet(initField).find((i2) => i2.field == this);
@@ -7674,9 +7676,9 @@ var Configuration = class _Configuration {
     let address = /* @__PURE__ */ Object.create(null);
     let staticValues = [];
     let dynamicSlots = [];
-    for (let field2 of fields) {
-      address[field2.id] = dynamicSlots.length << 1;
-      dynamicSlots.push((a) => field2.slot(a));
+    for (let field of fields) {
+      address[field.id] = dynamicSlots.length << 1;
+      dynamicSlots.push((a) => field.slot(a));
     }
     let oldFacets = oldState === null || oldState === void 0 ? void 0 : oldState.config.facets;
     for (let id2 in facets) {
@@ -8128,8 +8130,8 @@ var EditorState = class _EditorState {
       ensureAddr(this, i2 << 1);
     this.computeSlot = null;
   }
-  field(field2, require2 = true) {
-    let addr = this.config.address[field2.id];
+  field(field, require2 = true) {
+    let addr = this.config.address[field.id];
     if (addr == null) {
       if (require2)
         throw new RangeError("Field is not present in this state");
@@ -8298,8 +8300,8 @@ var EditorState = class _EditorState {
     if (fields)
       for (let prop in fields) {
         if (Object.prototype.hasOwnProperty.call(json, prop)) {
-          let field2 = fields[prop], value = json[prop];
-          fieldInit.push(field2.init((state) => field2.spec.fromJSON(value, state)));
+          let field = fields[prop], value = json[prop];
+          fieldInit.push(field.init((state) => field.spec.fromJSON(value, state)));
         }
       }
     return _EditorState.create({
@@ -21981,8 +21983,8 @@ var LRLanguage = class _LRLanguage extends Language {
   }
 };
 function syntaxTree(state) {
-  let field2 = state.field(Language.state, false);
-  return field2 ? field2.tree : Tree.empty;
+  let field = state.field(Language.state, false);
+  return field ? field.tree : Tree.empty;
 }
 var DocInput = class {
   /**
@@ -22303,8 +22305,8 @@ var parseWorker = /* @__PURE__ */ ViewPlugin.fromClass(class ParseWorker {
   scheduleWork() {
     if (this.working)
       return;
-    let { state } = this.view, field2 = state.field(Language.state);
-    if (field2.tree != field2.context.tree || !field2.context.isDone(state.doc.length))
+    let { state } = this.view, field = state.field(Language.state);
+    if (field.tree != field.context.tree || !field.context.isDone(state.doc.length))
       this.working = requestIdle(this.work);
   }
   work(deadline) {
@@ -22316,25 +22318,25 @@ var parseWorker = /* @__PURE__ */ ViewPlugin.fromClass(class ParseWorker {
     }
     if (this.chunkBudget <= 0)
       return;
-    let { state, viewport: { to: vpTo } } = this.view, field2 = state.field(Language.state);
-    if (field2.tree == field2.context.tree && field2.context.isDone(
+    let { state, viewport: { to: vpTo } } = this.view, field = state.field(Language.state);
+    if (field.tree == field.context.tree && field.context.isDone(
       vpTo + 1e5
       /* Work.MaxParseAhead */
     ))
       return;
     let endTime = Date.now() + Math.min(this.chunkBudget, 100, deadline && !isInputPending ? Math.max(25, deadline.timeRemaining() - 5) : 1e9);
-    let viewportFirst = field2.context.treeLen < vpTo && state.doc.length > vpTo + 1e3;
-    let done = field2.context.work(() => {
+    let viewportFirst = field.context.treeLen < vpTo && state.doc.length > vpTo + 1e3;
+    let done = field.context.work(() => {
       return isInputPending && isInputPending() || Date.now() > endTime;
     }, vpTo + (viewportFirst ? 0 : 1e5));
     this.chunkBudget -= Date.now() - now;
     if (done || this.chunkBudget <= 0) {
-      field2.context.takeTree();
-      this.view.dispatch({ effects: Language.setState.of(new LanguageState(field2.context)) });
+      field.context.takeTree();
+      this.view.dispatch({ effects: Language.setState.of(new LanguageState(field.context)) });
     }
     if (this.chunkBudget > 0 && !(done && !viewportFirst))
       this.scheduleWork();
-    this.checkAsyncSchedule(field2.context);
+    this.checkAsyncSchedule(field.context);
   }
   checkAsyncSchedule(cx) {
     if (cx.scheduleOn) {
@@ -24394,16 +24396,16 @@ var baseTheme2 = /* @__PURE__ */ EditorView.baseTheme({
   }
 });
 var FieldPos = class {
-  constructor(field2, line, from, to) {
-    this.field = field2;
+  constructor(field, line, from, to) {
+    this.field = field;
     this.line = line;
     this.from = from;
     this.to = to;
   }
 };
 var FieldRange = class _FieldRange {
-  constructor(field2, from, to) {
-    this.field = field2;
+  constructor(field, from, to) {
+    this.field = field;
     this.from = from;
     this.to = to;
   }
@@ -24536,8 +24538,8 @@ var snippetState = /* @__PURE__ */ StateField.define({
   },
   provide: (f) => EditorView.decorations.from(f, (val) => val ? val.deco : Decoration.none)
 });
-function fieldSelection(ranges, field2) {
-  return EditorSelection.create(ranges.filter((r) => r.field == field2).map((r) => EditorSelection.range(r.from, r.to)));
+function fieldSelection(ranges, field) {
+  return EditorSelection.create(ranges.filter((r) => r.field == field).map((r) => EditorSelection.range(r.from, r.to)));
 }
 function snippet(template) {
   let snippet2 = Snippet.parse(template);
@@ -32283,12 +32285,48 @@ function VersionsTab({
 // src/client/views/project.tsx
 var import_jsx_runtime4 = require("react/jsx-runtime");
 var md = new MarkdownItCallable({ html: false, linkify: true, breaks: true });
+function useMedia(query) {
+  const [matches, setMatches] = React4.useState(false);
+  React4.useEffect(() => {
+    const mql = window.matchMedia(query);
+    const update = () => setMatches(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, [query]);
+  return matches;
+}
 var page = {
   display: "flex",
   height: "100%",
   minHeight: 0,
+  position: "relative",
   background: "var(--dsw-alias-bg-base)",
   color: "var(--dsw-alias-label-primary)"
+};
+var backdrop = {
+  position: "absolute",
+  inset: 0,
+  zIndex: 30,
+  background: "rgba(0,0,0,0.28)"
+};
+var drawerTree = {
+  position: "absolute",
+  left: 0,
+  top: 0,
+  bottom: 0,
+  zIndex: 31,
+  width: 260,
+  boxShadow: "0 0 24px rgba(0,0,0,0.2)"
+};
+var drawerRail = {
+  position: "absolute",
+  right: 0,
+  top: 0,
+  bottom: 0,
+  zIndex: 31,
+  width: "min(340px, 92vw)",
+  boxShadow: "0 0 24px rgba(0,0,0,0.2)"
 };
 var treePane = {
   width: 236,
@@ -32544,6 +32582,9 @@ function Project({ ctx, bookId, settings, onBack, onError }) {
   const [instruction, setInstruction] = React4.useState("");
   const [railOpen, setRailOpen] = React4.useState(false);
   const [railTab, setRailTab] = React4.useState("lore");
+  const narrow = useMedia("(max-width: 900px)");
+  const narrowRail = useMedia("(max-width: 1080px)");
+  const [treeOpen, setTreeOpen] = React4.useState(false);
   const [menuChapter, setMenuChapter] = React4.useState(null);
   const [confirmDelete, setConfirmDelete] = React4.useState(false);
   const [exportMenu, setExportMenu] = React4.useState(false);
@@ -32714,6 +32755,7 @@ ${extra}` : base3,
     if (saveStateRef.current === "saved") setSaveState("idle");
   };
   const switchChapter = async (next) => {
+    setTreeOpen(false);
     if (next === chapterRef.current) return;
     if (dirty.current && saveStateRef.current !== "conflict") await save();
     dirty.current = false;
@@ -32870,87 +32912,116 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void moveChapter(id2), children: t2("moveChapter") }),
     confirmDelete && menuChapter === id2 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void deleteChapter(id2), children: t2("deleteChapterConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => setConfirmDelete(true), children: t2("deleteChapter") })
   ] });
+  const treeBody = /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: linkButton, onClick: onBack, children: [
+      "\u2190 ",
+      t2("backToShelf")
+    ] }),
+    tree ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { padding: "4px 6px 8px" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 13.5, fontWeight: 600 }, children: tree.book.title }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...hint2, marginTop: 2 }, children: [
+          tree.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0),
+          " ",
+          t2("chaptersUnit"),
+          " \xB7 ",
+          tree.words,
+          " ",
+          t2("wordsUnit")
+        ] })
+      ] }),
+      tree.volumes.map((volume) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("h3", { style: volumeTitle, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: volumeLabel(volume) }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "button",
+            {
+              style: { ...linkButton, padding: "0 4px" },
+              title: t2("newChapter"),
+              onClick: () => void addChapter(volume.id),
+              children: "\uFF0B"
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("ul", { style: chapterList, children: volume.chapters.map((chapter) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("li", { className: "motai-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+            "button",
+            {
+              style: chapterRow(chapter.id === chapterId),
+              onClick: () => void switchChapter(chapter.id),
+              title: chapter.title,
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: chapterName, children: chapter.title }),
+                chapter.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: doneDot }) : null,
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: chapterWords, children: chapter.words || "" })
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "span",
+            {
+              className: "motai-row-more",
+              style: { ...linkButton, padding: "2px 4px" },
+              role: "button",
+              "aria-label": t2("more"),
+              onClick: () => setMenuChapter(menuChapter === chapter.id ? null : chapter.id),
+              children: "\u22EF"
+            }
+          )
+        ] }, chapter.id)) }),
+        menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter) ? chapterMenu(menuChapter) : null
+      ] }, volume.id || "ungrouped")),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, marginTop: 8 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: { ...button2, flex: "1 1 0" }, onClick: () => void addChapter(), children: [
+          "+ ",
+          t2("newChapter")
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: button2, title: t2("newVolume"), onClick: () => void addVolume(), children: [
+          "\uFF0B",
+          t2("volumeWord")
+        ] })
+      ] })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { style: meta2, children: t2("loading") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: spacer }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, paddingTop: 8 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("outline"), children: t2("rail_outline") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("progress"), children: t2("rail_progress") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("characterStates"), children: t2("rail_characterStates") })
+    ] })
+  ] });
+  const railBody = /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    MotaiRail,
+    {
+      ctx,
+      t: t2,
+      locale,
+      bookId,
+      chapterId,
+      tab: railTab,
+      onTab: setRailTab,
+      onError,
+      onChanged: () => void reloadChapter(),
+      onClose: () => setRailOpen(false)
+    }
+  );
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: page, children: [
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("style", { children: PREVIEW_CSS }),
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { style: treePane, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: linkButton, onClick: onBack, children: [
-        "\u2190 ",
-        t2("backToShelf")
-      ] }),
-      tree ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { padding: "4px 6px 8px" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 13.5, fontWeight: 600 }, children: tree.book.title }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...hint2, marginTop: 2 }, children: [
-            tree.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0),
-            " ",
-            t2("chaptersUnit"),
-            " \xB7 ",
-            tree.words,
-            " ",
-            t2("wordsUnit")
-          ] })
-        ] }),
-        tree.volumes.map((volume) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("h3", { style: volumeTitle, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: volumeLabel(volume) }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-              "button",
-              {
-                style: { ...linkButton, padding: "0 4px" },
-                title: t2("newChapter"),
-                onClick: () => void addChapter(volume.id),
-                children: "\uFF0B"
-              }
-            )
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("ul", { style: chapterList, children: volume.chapters.map((chapter) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("li", { className: "motai-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-              "button",
-              {
-                style: chapterRow(chapter.id === chapterId),
-                onClick: () => void switchChapter(chapter.id),
-                title: chapter.title,
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: chapterName, children: chapter.title }),
-                  chapter.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: doneDot }) : null,
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: chapterWords, children: chapter.words || "" })
-                ]
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-              "span",
-              {
-                className: "motai-row-more",
-                style: { ...linkButton, padding: "2px 4px" },
-                role: "button",
-                "aria-label": t2("more"),
-                onClick: () => setMenuChapter(menuChapter === chapter.id ? null : chapter.id),
-                children: "\u22EF"
-              }
-            )
-          ] }, chapter.id)) }),
-          menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter) ? chapterMenu(menuChapter) : null
-        ] }, volume.id || "ungrouped")),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, marginTop: 8 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: { ...button2, flex: "1 1 0" }, onClick: () => void addChapter(), children: [
-            "+ ",
-            t2("newChapter")
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: button2, title: t2("newVolume"), onClick: () => void addVolume(), children: [
-            "\uFF0B",
-            t2("volumeWord")
-          ] })
-        ] })
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { style: meta2, children: t2("loading") }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: spacer }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, paddingTop: 8 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("outline"), children: t2("rail_outline") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("progress"), children: t2("rail_progress") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("characterStates"), children: t2("rail_characterStates") })
-      ] })
-    ] }),
+    narrow ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("aside", { style: treePane, children: treeBody }),
+    narrow && treeOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: backdrop, onClick: () => setTreeOpen(false) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("aside", { style: { ...treePane, ...drawerTree }, children: treeBody })
+    ] }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: mainPane, children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: chapterBar, children: [
+        narrow ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            style: linkButton,
+            title: t2("treeToggle"),
+            onClick: () => setTreeOpen(true),
+            children: "\u2630"
+          }
+        ) : null,
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { style: bookTitle, title: current?.title, children: current ? current.title : t2("untitledChapter") }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: meta2, children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: statusText[saveState] }),
@@ -33095,21 +33166,7 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
         ] })
       ] }) : null
     ] }),
-    railOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("aside", { style: railPane, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-      MotaiRail,
-      {
-        ctx,
-        t: t2,
-        locale,
-        bookId,
-        chapterId,
-        tab: railTab,
-        onTab: setRailTab,
-        onError,
-        onChanged: () => void reloadChapter(),
-        onClose: () => setRailOpen(false)
-      }
-    ) }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { style: railStrip, children: [
+    railOpen && !narrowRail ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("aside", { style: railPane, children: railBody }) : railOpen ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { style: railStrip, children: [
       RAIL_TABS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "button",
         {
@@ -33130,7 +33187,11 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
           children: "\u2039"
         }
       )
-    ] })
+    ] }),
+    railOpen && narrowRail ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: backdrop, onClick: () => setRailOpen(false) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("aside", { style: { ...railPane, ...drawerRail }, children: railBody })
+    ] }) : null
   ] });
 }
 async function openSessionById(bookId, ctx, onError, t2, setBusy) {
@@ -33171,12 +33232,10 @@ var section = {
   border: "1px solid var(--dsw-alias-border-l1)",
   background: "var(--dsw-alias-bg-layer-1)"
 };
-var field = {
-  display: "grid",
-  gridTemplateColumns: "190px 1fr",
-  gap: 12,
-  alignItems: "start"
-};
+var SETTINGS_CSS = `
+.motai-set-field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
+@media (max-width: 640px) { .motai-set-field { grid-template-columns: 1fr; gap: 6px; } }
+`;
 var label = { fontSize: 12.5, fontWeight: 600, paddingTop: 6 };
 var hint3 = {
   fontSize: 11.5,
@@ -33256,9 +33315,10 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
   };
   if (!settings) return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { ...hint3, padding: "22px 26px" }, children: t2("loading") });
   return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: page2, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("style", { children: SETTINGS_CSS }),
     /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h1", { style: h1, children: t2("settingsTitle") }),
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: section, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: field, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "motai-set-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("settingsAutosave") }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
@@ -33276,7 +33336,7 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: hint3, children: t2("settingsAutosaveHint") })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: field, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "motai-set-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("settingsBudget") }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
@@ -33294,7 +33354,7 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: hint3, children: t2("settingsBudgetHint") })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: field, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "motai-set-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("settingsExportFormat") }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
@@ -33315,7 +33375,7 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: hint3, children: t2("settingsFormatHint") })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: field, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "motai-set-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("settingsSnapshotPerTurn") }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: control, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { style: row2, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
@@ -33339,14 +33399,14 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
       ] })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: section, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: field, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "motai-set-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("settingsLibraryRoot") }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: mono, children: health?.libraryRoot ?? "\u2014" }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: hint3, children: t2("settingsLibraryHint") })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: field, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "motai-set-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("settingsVersion") }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: mono, children: health ? `v${health.version}` : "\u2014" }),
@@ -33825,7 +33885,8 @@ var page3 = {
 var header = {
   display: "flex",
   alignItems: "center",
-  gap: 10
+  gap: 10,
+  flexWrap: "wrap"
 };
 var h12 = { margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: 0.2 };
 var chip = {
@@ -34177,6 +34238,7 @@ var topbar = {
   display: "flex",
   alignItems: "center",
   gap: 10,
+  flexWrap: "wrap",
   padding: "10px 16px",
   flex: "0 0 auto",
   borderBottom: "1px solid var(--dsw-alias-border-l1)",

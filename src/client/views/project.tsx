@@ -23,14 +23,56 @@ import { MotaiRail, RAIL_TABS, type RailTab } from './rail'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
+/**
+ * True while the viewport matches `query`. The panel can be squeezed by the host
+ * layout (a split console, a small window), so the project view watches its own
+ * width instead of assuming a desktop-sized pane.
+ */
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = React.useState(false)
+  React.useEffect(() => {
+    const mql = window.matchMedia(query)
+    const update = (): void => setMatches(mql.matches)
+    update()
+    mql.addEventListener('change', update)
+    return () => mql.removeEventListener('change', update)
+  }, [query])
+  return matches
+}
+
 const page: React.CSSProperties = {
   display: 'flex',
   height: '100%',
   minHeight: 0,
+  position: 'relative',
   background: 'var(--dsw-alias-bg-base)',
   color: 'var(--dsw-alias-label-primary)',
 }
 
+const backdrop: React.CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  zIndex: 30,
+  background: 'rgba(0,0,0,0.28)',
+}
+const drawerTree: React.CSSProperties = {
+  position: 'absolute',
+  left: 0,
+  top: 0,
+  bottom: 0,
+  zIndex: 31,
+  width: 260,
+  boxShadow: '0 0 24px rgba(0,0,0,0.2)',
+}
+const drawerRail: React.CSSProperties = {
+  position: 'absolute',
+  right: 0,
+  top: 0,
+  bottom: 0,
+  zIndex: 31,
+  width: 'min(340px, 92vw)',
+  boxShadow: '0 0 24px rgba(0,0,0,0.2)',
+}
 const treePane: React.CSSProperties = {
   width: 236,
   flex: '0 0 auto',
@@ -304,6 +346,9 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   const [instruction, setInstruction] = React.useState('')
   const [railOpen, setRailOpen] = React.useState(false)
   const [railTab, setRailTab] = React.useState<RailTab>('lore')
+  const narrow = useMedia('(max-width: 900px)')
+  const narrowRail = useMedia('(max-width: 1080px)')
+  const [treeOpen, setTreeOpen] = React.useState(false)
   const [menuChapter, setMenuChapter] = React.useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [exportMenu, setExportMenu] = React.useState(false)
@@ -494,6 +539,8 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   }
 
   const switchChapter = async (next: string): Promise<void> => {
+    // Picking a chapter closes the narrow-screen drawer even when it is the same one.
+    setTreeOpen(false)
     if (next === chapterRef.current) return
     if (dirty.current && saveStateRef.current !== 'conflict') await save()
     dirty.current = false
@@ -680,10 +727,8 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     </div>
   )
 
-  return (
-    <div style={page}>
-      <style>{PREVIEW_CSS}</style>
-      <aside style={treePane}>
+  const treeBody = (
+    <>
         <button style={linkButton} onClick={onBack}>
           ← {t('backToShelf')}
         </button>
@@ -763,10 +808,46 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
             {t('rail_characterStates')}
           </button>
         </div>
-      </aside>
+    </>
+  )
+
+  const railBody = (
+            <MotaiRail
+              ctx={ctx}
+              t={t}
+              locale={locale}
+              bookId={bookId}
+              chapterId={chapterId}
+              tab={railTab}
+              onTab={setRailTab}
+              onError={onError}
+              onChanged={() => void reloadChapter()}
+              onClose={() => setRailOpen(false)}
+            />
+  )
+
+  return (
+    <div style={page}>
+      <style>{PREVIEW_CSS}</style>
+      {narrow ? null : <aside style={treePane}>{treeBody}</aside>}
+      {narrow && treeOpen ? (
+        <>
+          <div style={backdrop} onClick={() => setTreeOpen(false)} />
+          <aside style={{ ...treePane, ...drawerTree }}>{treeBody}</aside>
+        </>
+      ) : null}
 
       <div style={mainPane}>
         <div style={chapterBar}>
+          {narrow ? (
+            <button
+              style={linkButton}
+              title={t('treeToggle')}
+              onClick={() => setTreeOpen(true)}
+            >
+              ☰
+            </button>
+          ) : null}
           <h2 style={bookTitle} title={current?.title}>
             {current ? current.title : t('untitledChapter')}
           </h2>
@@ -922,22 +1003,11 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
         ) : null}
       </div>
 
-      {railOpen ? (
+      {railOpen && !narrowRail ? (
         <aside style={railPane}>
-          <MotaiRail
-            ctx={ctx}
-            t={t}
-            locale={locale}
-            bookId={bookId}
-            chapterId={chapterId}
-            tab={railTab}
-            onTab={setRailTab}
-            onError={onError}
-            onChanged={() => void reloadChapter()}
-            onClose={() => setRailOpen(false)}
-          />
+{railBody}
         </aside>
-      ) : (
+      ) : railOpen ? null : (
         <aside style={railStrip}>
           {RAIL_TABS.map((item) => (
             <button
@@ -959,6 +1029,13 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
           </button>
         </aside>
       )}
+
+      {railOpen && narrowRail ? (
+        <>
+          <div style={backdrop} onClick={() => setRailOpen(false)} />
+          <aside style={{ ...railPane, ...drawerRail }}>{railBody}</aside>
+        </>
+      ) : null}
     </div>
   )
 }
