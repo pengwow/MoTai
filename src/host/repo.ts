@@ -37,6 +37,16 @@ export const nodeBookRepo: BookRepo = {
     }
   },
 
+  async readBytes(path: string): Promise<Uint8Array | null> {
+    try {
+      const bytes = await readFile(path)
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    } catch (cause) {
+      if (isMissing(cause)) return null
+      throw cause
+    }
+  },
+
   async writeText(path: string, content: string): Promise<void> {
     // Write next to the target and rename over it: a crash mid-write must never
     // leave a half-written manuscript, and `rename` is atomic within one directory.

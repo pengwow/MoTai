@@ -371,7 +371,7 @@ export function registerMotaiTools(
       properties: {
         action: {
           type: 'string',
-          enum: ['list', 'read', 'search', 'save', 'delete'],
+          enum: ['list', 'read', 'search', 'save', 'delete', 'import'],
           description: 'What to do with the lore.',
         },
         bookId: BOOK_ID_PARAM,
@@ -394,8 +394,20 @@ export function registerMotaiTools(
           items: { type: 'string' },
           description: 'Other names the same thing goes by (save).',
         },
-        content: { type: 'string', description: 'Markdown body (save).' },
+        content: {
+          type: 'string',
+          description: 'Markdown body (save), or the whole cast sheet / JSON text (import).',
+        },
         query: { type: 'string', description: 'Substring to search for (search).' },
+        format: {
+          type: 'string',
+          enum: ['auto', 'json', 'csv'],
+          description: 'Bulk import format (import); "auto" sniffs JSON vs CSV.',
+        },
+        overwrite: {
+          type: 'boolean',
+          description: 'Overwrite entries that already exist (import). Defaults to skipping them.',
+        },
       },
       required: ['action'],
     },
@@ -406,7 +418,14 @@ export function registerMotaiTools(
     async execute(args, exec) {
       guard(exec)
       const input = (args ?? {}) as Record<string, unknown>
-      const action = enumArg(input, 'action', ['list', 'read', 'search', 'save', 'delete'] as const)
+      const action = enumArg(input, 'action', [
+        'list',
+        'read',
+        'search',
+        'save',
+        'delete',
+        'import',
+      ] as const)
       try {
         const bookId = await bookOf(input, exec)
         if (action === 'list') return { bookId, entries: await service.listLore(bookId) }

@@ -319,10 +319,28 @@ function zipStored(entries, now = /* @__PURE__ */ new Date()) {
 function escapeXml(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function inline(text) {
+function inlineText(text) {
   return escapeXml(text).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
 }
-function markdownToXhtml(markdown) {
+var IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+function imgTag(alt, name) {
+  return `<img src="${escapeXml(name)}" alt="${escapeXml(alt)}"/>`;
+}
+function inline(text, resolveImage) {
+  if (!resolveImage) return inlineText(text);
+  const parts = [];
+  let last = 0;
+  IMAGE.lastIndex = 0;
+  for (let match = IMAGE.exec(text); match; match = IMAGE.exec(text)) {
+    parts.push(inlineText(text.slice(last, match.index)));
+    const name = resolveImage(match[2] ?? "");
+    parts.push(name ? imgTag(match[1] ?? "", name) : inlineText(match[0]));
+    last = match.index + match[0].length;
+  }
+  parts.push(inlineText(text.slice(last)));
+  return parts.join("");
+}
+function markdownToXhtml(markdown, resolveImage) {
   const blocks = [];
   for (const raw of markdown.replace(/\r\n?/g, "\n").split(/\n{2,}/)) {
     const block = raw.trim();
@@ -330,16 +348,29 @@ function markdownToXhtml(markdown) {
     const heading = /^(#{1,4})\s+(.*)$/.exec(block);
     if (heading) {
       const level = heading[1].length + 1;
-      blocks.push(`<h${level}>${inline(heading[2].trim())}</h${level}>`);
+      blocks.push(`<h${level}>${inline(heading[2].trim(), resolveImage)}</h${level}>`);
       continue;
+    }
+    IMAGE.lastIndex = 0;
+    const alone = IMAGE.exec(block);
+    if (alone && alone[0] === block) {
+      const name = resolveImage?.(alone[2] ?? "");
+      if (name) {
+        blocks.push(`<div class="figure">${imgTag(alone[1] ?? "", name)}</div>`);
+        continue;
+      }
     }
     const lines = block.split("\n");
     if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
-      const items = lines.map((line) => `<li>${inline(line.replace(/^\s*[-*]\s+/, "").trim())}</li>`).join("");
+      const items = lines.map(
+        (line) => `<li>${inline(line.replace(/^\s*[-*]\s+/, "").trim(), resolveImage)}</li>`
+      ).join("");
       blocks.push(`<ul>${items}</ul>`);
       continue;
     }
-    blocks.push(`<p>${lines.map((line) => inline(line.trim())).join("<br/>")}</p>`);
+    blocks.push(
+      `<p>${lines.map((line) => inline(line.trim(), resolveImage)).join("<br/>")}</p>`
+    );
   }
   return blocks.join("\n");
 }
@@ -354,6 +385,8 @@ function xhtmlDocument(title, lang, body) {
 `;
 }
 var STYLE = `body { font-family: serif; line-height: 1.75; margin: 5%; }
+img { max-width: 100%; height: auto; }
+div.figure { text-align: center; margin: 1.2em 0; }
 h2 { font-size: 1.3em; margin: 2em 0 0.6em; }
 h3 { font-size: 1.1em; margin: 1.6em 0 0.5em; }
 p { text-indent: 2em; margin: 0 0 0.8em; }
@@ -373,6 +406,9 @@ function buildEpub(input) {
     },
     { name: "OEBPS/style.css", bytes: utf8(STYLE) }
   ];
+  for (const image of input.images ?? []) {
+    entries.push({ name: `OEBPS/${image.name}`, bytes: image.bytes });
+  }
   const items = [];
   const spine = [];
   const navPoints = [];
@@ -381,8 +417,9 @@ function buildEpub(input) {
     const file = `ch${String(index + 1).padStart(4, "0")}.xhtml`;
     const id = `ch${index + 1}`;
     const heading = chapter.title.trim().length > 0 ? chapter.title.trim() : `#${index + 1}`;
+    const resolve = input.resolveImage ? (src) => input.resolveImage(src, chapter, index) : void 0;
     const body = `<h2>${escapeXml(heading)}</h2>
-${markdownToXhtml(chapter.markdown)}`;
+${markdownToXhtml(chapter.markdown, resolve)}`;
     entries.push({ name: `OEBPS/${file}`, bytes: utf8(xhtmlDocument(heading, lang, body)) });
     items.push(
       `<item id="${id}" href="${file}" media-type="application/xhtml+xml"/>`
@@ -408,6 +445,9 @@ ${markdownToXhtml(chapter.markdown)}`;
   <manifest>
     <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
     <item id="css" href="style.css" media-type="text/css"/>
+    ${(input.images ?? []).map(
+      (image, index) => `<item id="img${index + 1}" href="${image.name}" media-type="${image.mediaType}"/>`
+    ).join("\n    ")}
     ${items.join("\n    ")}
   </manifest>
   <spine toc="ncx">
@@ -579,6 +619,170 @@ function summarizeLoreBody(body, maxChars = 90) {
   return plain.length > maxChars ? `${plain.slice(0, maxChars)}\u2026` : plain;
 }
 
+// src/core/lore-import.ts
+var NAME_KEYS = ["name", "title", "\u540D\u79F0", "\u540D\u5B57", "\u6807\u9898", "\u89D2\u8272", "\u89D2\u8272\u540D"];
+var GROUP_KEYS = ["group", "category", "type", "\u5206\u7EC4", "\u5206\u7C7B", "\u7C7B\u578B"];
+var ALIAS_KEYS = ["aliases", "alias", "\u522B\u540D", "\u522B\u79F0"];
+var LEVEL_KEYS = ["level", "detail", "\u7EA7\u522B", "\u663E\u793A\u7EA7\u522B"];
+var BODY_KEYS = ["body", "content", "description", "summary", "\u7B80\u4ECB", "\u63CF\u8FF0", "\u6B63\u6587", "\u5185\u5BB9", "\u8BBE\u5B9A"];
+var LIST_KEYS = ["entries", "items", "lore", "characters", "list", "\u89D2\u8272\u5361", "\u8D44\u6599"];
+function pick(record, keys) {
+  const normalized = /* @__PURE__ */ new Map();
+  for (const [key, value] of Object.entries(record)) {
+    normalized.set(key.trim().toLowerCase(), value);
+  }
+  for (const key of keys) {
+    const value = normalized.get(key);
+    if (value !== void 0 && value !== null && value !== "") return value;
+  }
+  return void 0;
+}
+function textOf(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+function levelOf(value) {
+  const raw = textOf(value).trim().toLowerCase();
+  if (raw === "name" || raw === "\u540D\u5B57" || raw === "\u4EC5\u540D\u5B57") return "name";
+  if (raw === "brief" || raw === "\u7B80\u4ECB" || raw === "\u7B80\u8FF0") return "brief";
+  if (raw === "full" || raw === "\u8BE6\u7EC6" || raw === "\u5B8C\u6574") return "full";
+  return void 0;
+}
+function rowOf(record, index, errors) {
+  const name = textOf(pick(record, NAME_KEYS)).trim();
+  if (name.length === 0) {
+    errors.push(`\u7B2C ${index + 1} \u6761\u7F3A\u5C11\u540D\u79F0\uFF0C\u5DF2\u8DF3\u8FC7`);
+    return null;
+  }
+  const aliasRaw = pick(record, ALIAS_KEYS);
+  const aliases = Array.isArray(aliasRaw) ? aliasRaw.map((item) => textOf(item).trim()).filter((item) => item.length > 0) : splitAliases(textOf(aliasRaw));
+  const body = textOf(pick(record, BODY_KEYS)).replace(/\r\n/g, "\n").trim();
+  const group = textOf(pick(record, GROUP_KEYS)).trim();
+  return {
+    name: name.slice(0, 60),
+    ...group.length > 0 ? { group: group.slice(0, 40) } : {},
+    title: name,
+    aliases,
+    ...levelOf(pick(record, LEVEL_KEYS)) ? { level: levelOf(pick(record, LEVEL_KEYS)) } : {},
+    body
+  };
+}
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  const source = text.replace(/^\uFEFF/, "");
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"') {
+        if (source[index + 1] === '"') {
+          field += '"';
+          index += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+    if (char === '"') {
+      quoted = true;
+      continue;
+    }
+    if (char === ",") {
+      row.push(field);
+      field = "";
+      continue;
+    }
+    if (char === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+      continue;
+    }
+    if (char !== "\r") field += char;
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((cells) => cells.some((cell) => cell.trim().length > 0));
+}
+function detectDelimiter(text) {
+  const firstLine = text.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
+  const counts = [
+    [",", (firstLine.match(/,/g) ?? []).length],
+    ["	", (firstLine.match(/\t/g) ?? []).length],
+    [";", (firstLine.match(/;/g) ?? []).length]
+  ];
+  counts.sort((a, b) => b[1] - a[1]);
+  return counts[0][1] > 0 ? counts[0][0] : ",";
+}
+function parseCsvRows(text) {
+  const errors = [];
+  const delimiter = detectDelimiter(text);
+  const table = parseCsv(delimiter === "," ? text : text.replaceAll(delimiter, ","));
+  if (table.length === 0) return { rows: [], errors: ["\u6587\u4EF6\u662F\u7A7A\u7684"] };
+  const header = table[0].map((cell) => cell.trim());
+  const rows = [];
+  for (let index = 1; index < table.length; index += 1) {
+    const cells = table[index];
+    const record = {};
+    header.forEach((key, column) => {
+      if (key.length > 0) record[key] = cells[column] ?? "";
+    });
+    const row = rowOf(record, index, errors);
+    if (row) rows.push(row);
+  }
+  return { rows, errors };
+}
+function parseJsonRows(text) {
+  const errors = [];
+  let parsed;
+  try {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (cause) {
+    return { rows: [], errors: [`JSON \u89E3\u6790\u5931\u8D25\uFF1A${cause instanceof Error ? cause.message : "\u672A\u77E5\u9519\u8BEF"}`] };
+  }
+  let list = parsed;
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const container = parsed;
+    for (const key of LIST_KEYS) {
+      const value = container[key];
+      if (Array.isArray(value)) {
+        list = value;
+        break;
+      }
+    }
+    if (list === parsed && !LIST_KEYS.some((key) => Array.isArray(container[key]))) list = [parsed];
+  }
+  if (!Array.isArray(list)) {
+    return { rows: [], errors: ["JSON \u91CC\u65E2\u4E0D\u662F\u6570\u7EC4\uFF0C\u4E5F\u6CA1\u6709 entries/items \u5217\u8868"] };
+  }
+  const rows = [];
+  list.forEach((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      errors.push(`\u7B2C ${index + 1} \u6761\u4E0D\u662F\u5BF9\u8C61\uFF0C\u5DF2\u8DF3\u8FC7`);
+      return;
+    }
+    const row = rowOf(item, index, errors);
+    if (row) rows.push(row);
+  });
+  return { rows, errors };
+}
+function parseLoreImport(text, format = "auto") {
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
+  if (trimmed.length === 0) return { format: "csv", rows: [], errors: ["\u5185\u5BB9\u662F\u7A7A\u7684"] };
+  const kind = format === "json" || format === "auto" && /^[[{]/.test(trimmed) ? "json" : "csv";
+  const parsed = kind === "json" ? parseJsonRows(trimmed) : parseCsvRows(trimmed);
+  return { format: kind, rows: parsed.rows, errors: parsed.errors };
+}
+
 // src/core/service.ts
 var STATE_DOC_FILES = {
   outline: "outline.md",
@@ -638,11 +842,41 @@ function hash(content) {
 function byteLength(content) {
   return new TextEncoder().encode(content).length;
 }
+var EPUB_IMAGE_TYPES = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  avif: "image/avif"
+};
+var EPUB_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+var EPUB_IMAGE_TOTAL_BYTES = 64 * 1024 * 1024;
+var EPUB_IMAGE_MAX_COUNT = 200;
+var IMAGE_REF = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 function toPlainText(markdown) {
   return markdown.replace(/^#{1,6}[ \t]+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1$2").replace(/`([^`\n]+)`/g, "$1");
 }
 function iso(now = Date.now()) {
   return new Date(now).toISOString();
+}
+function normalizeRelative(chapterDir, src) {
+  const cleaned = src.split("#")[0].split("?")[0].trim();
+  if (cleaned.length === 0) return null;
+  if (cleaned.startsWith("/")) return null;
+  const parts = `${chapterDir}${cleaned}`.split("/");
+  const stack = [];
+  for (const part of parts) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (stack.length === 0) return null;
+      stack.pop();
+      continue;
+    }
+    stack.push(part);
+  }
+  return stack.length > 0 ? stack.join("/") : null;
 }
 function localeOfTree(tree) {
   return /[\u4e00-\u9fff]/.test(tree.book.title) ? "zh" : "en";
@@ -961,6 +1195,62 @@ var MotaiService = class {
       return this.readLore(input.bookId, relative);
     });
   }
+  /**
+   * Bulk import of lore entries (cast sheets, setting dumps). Rows are validated and
+   * saved one at a time: a bad row lands in `failed`, the rest still import.
+   */
+  async importLore(input) {
+    await this.ready();
+    await this.requireMeta(input.bookId);
+    const parsed = parseLoreImport(input.text, input.format ?? "auto");
+    const errors = [...parsed.errors];
+    const result = {
+      imported: 0,
+      overwritten: 0,
+      skipped: 0,
+      failed: [],
+      errors,
+      paths: [],
+      format: parsed.format
+    };
+    if (parsed.rows.length === 0) {
+      errors.push("\u6CA1\u6709\u53EF\u5BFC\u5165\u7684\u6761\u76EE");
+      return result;
+    }
+    if (parsed.rows.length > 2e3) {
+      throw limitExceeded("import exceeds 2000 lore entries");
+    }
+    const overwrite = input.mode === "overwrite";
+    const fallbackGroup = (input.group ?? "").trim();
+    for (const row of parsed.rows) {
+      const group = (row.group ?? fallbackGroup).trim();
+      const relative = lorePath(group, row.name);
+      try {
+        const exists = await this.repo.stat(this.absolute(input.bookId, relative)) !== null;
+        if (exists && !overwrite) {
+          result.skipped += 1;
+          continue;
+        }
+        await this.saveLore({
+          bookId: input.bookId,
+          path: relative,
+          title: row.title?.trim() || row.name,
+          ...row.level ? { level: row.level } : {},
+          aliases: row.aliases,
+          content: row.body
+        });
+        if (exists) result.overwritten += 1;
+        else result.imported += 1;
+        result.paths.push(relative);
+      } catch (cause) {
+        result.failed.push({
+          name: row.name,
+          reason: cause instanceof Error ? cause.message : String(cause)
+        });
+      }
+    }
+    return result;
+  }
   async deleteLore(bookId, path) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
@@ -1108,21 +1398,79 @@ ${content.content.trim()}`);
         for (const node of volume.chapters) {
           if (scope === "chapter" && input.chapterId && node.id !== input.chapterId) continue;
           const content = await this.readChapter(input.bookId, node.id);
-          collected.push({ title: node.title, markdown: content.content, volume: volume.title });
+          collected.push({
+            title: node.title,
+            markdown: content.content,
+            volume: volume.title,
+            chapterRel: node.id
+          });
+        }
+      }
+      const warnings = [];
+      const entryOf = /* @__PURE__ */ new Map();
+      const images = [];
+      const readFor = /* @__PURE__ */ new Map();
+      let imageBytes = 0;
+      for (const chapter of collected) {
+        const dir = chapter.chapterRel.replace(/[^/]+$/, "");
+        for (const match of chapter.markdown.matchAll(IMAGE_REF)) {
+          const src = (match[2] ?? "").trim();
+          if (src.length === 0) continue;
+          if (/^[a-z]+:/i.test(src) || src.startsWith("//")) {
+            warnings.push(`\u56FE\u7247\u4E0D\u662F\u672C\u673A\u6587\u4EF6\uFF0C\u672A\u6253\u5305\uFF1A${src}`);
+            continue;
+          }
+          const relative = normalizeRelative(dir, src);
+          if (!relative) {
+            warnings.push(`\u56FE\u7247\u8DEF\u5F84\u8D8A\u754C\uFF0C\u672A\u6253\u5305\uFF1A${src}`);
+            continue;
+          }
+          const known = readFor.get(relative);
+          if (known) {
+            entryOf.set(`${chapter.chapterRel}\0${src}`, known);
+            continue;
+          }
+          const extension = relative.split(".").pop()?.toLowerCase() ?? "";
+          const mediaType = EPUB_IMAGE_TYPES[extension];
+          if (!mediaType) {
+            warnings.push(`\u4E0D\u652F\u6301\u7684\u56FE\u7247\u683C\u5F0F\uFF0C\u672A\u6253\u5305\uFF1A${src}`);
+            continue;
+          }
+          if (images.length >= EPUB_IMAGE_MAX_COUNT) {
+            warnings.push(`\u56FE\u7247\u6570\u91CF\u8D85\u8FC7 ${EPUB_IMAGE_MAX_COUNT} \u5F20\uFF0C\u540E\u9762\u7684\u672A\u6253\u5305`);
+            break;
+          }
+          const bytes = await this.repo.readBytes(this.absolute(input.bookId, relative));
+          if (bytes === null) {
+            warnings.push(`\u56FE\u7247\u4E0D\u5B58\u5728\uFF0C\u672A\u6253\u5305\uFF1A${src}`);
+            continue;
+          }
+          if (bytes.length > EPUB_IMAGE_MAX_BYTES || imageBytes + bytes.length > EPUB_IMAGE_TOTAL_BYTES) {
+            warnings.push(`\u56FE\u7247\u8FC7\u5927\uFF0C\u672A\u6253\u5305\uFF1A${src}`);
+            continue;
+          }
+          imageBytes += bytes.length;
+          const entry = `images/img-${String(images.length + 1).padStart(4, "0")}.${extension}`;
+          images.push({ name: entry, mediaType, bytes });
+          readFor.set(relative, entry);
+          entryOf.set(`${chapter.chapterRel}\0${src}`, entry);
         }
       }
       const epub = buildEpub({
         title: scope === "book" ? title : `${title} \xB7 ${name}`,
         author: tree.book.author,
         locale: localeOfTree(tree),
-        chapters: collected
+        chapters: collected.map(({ chapterRel: _rel, ...rest }) => rest),
+        ...images.length > 0 ? { images } : {},
+        resolveImage: (src, _chapter, index) => entryOf.get(`${collected[index]?.chapterRel ?? ""}\0${src}`) ?? null
       });
       return {
         filename: `${sanitizeTitle(name)}.epub`,
         content: Buffer.from(epub.bytes).toString("base64"),
         encoding: "base64",
         chapters: collected.length,
-        words: epub.words
+        words: epub.words,
+        ...warnings.length > 0 ? { warnings: [...new Set(warnings)].slice(0, 20) } : {}
       };
     }
     const markdown = `${heading}${blocks.join("\n\n")}
@@ -1152,6 +1500,35 @@ ${content.content.trim()}`);
       words: countWords(content),
       exists: content.length > 0
     };
+  }
+  /**
+   * Whole-book beats overview: which chapters are planned and what the plan starts
+   * with. Beats files are small (≤32 KiB) so reading them all beats a stale index.
+   */
+  async beatsOverview(bookId) {
+    await this.ready();
+    const tree = await this.readTree(bookId);
+    const rows = [];
+    let planned = 0;
+    let words = 0;
+    for (const volume of tree.volumes) {
+      for (const chapter of volume.chapters) {
+        words += chapter.words;
+        const path = beatsPath(chapter.id);
+        const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
+        const beatsWords = countWords(content);
+        if (beatsWords > 0) planned += 1;
+        rows.push({
+          chapterId: chapter.id,
+          title: chapter.title,
+          volume: volume.title,
+          words: chapter.words,
+          beatsWords,
+          excerpt: summarizeLoreBody(content, 80)
+        });
+      }
+    }
+    return { rows, chapters: rows.length, planned, words };
   }
   /** Chapter ids (paths) that already have beats, for the tree's `beats` flag. */
   async listBeats(bookId) {
@@ -1889,6 +2266,15 @@ var nodeBookRepo = {
       throw cause;
     }
   },
+  async readBytes(path) {
+    try {
+      const bytes = await readFile(path);
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    } catch (cause) {
+      if (isMissing(cause)) return null;
+      throw cause;
+    }
+  },
   async writeText(path, content) {
     const temporary = `${path}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`;
     await writeFile(temporary, content, "utf8");
@@ -2103,7 +2489,7 @@ async function sweepStaged(libraryRoot2) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.16.0";
+var VERSION = "0.17.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -2613,6 +2999,16 @@ ${lore}` : "",
         content
       });
     }),
+    route("POST", "/lore/import", async (request) => {
+      const body = await readJson(request);
+      return service.importLore({
+        bookId: requiredString(body, "bookId", 80),
+        text: typeof body.content === "string" ? body.content : "",
+        format: body.format === "json" || body.format === "csv" || body.format === "auto" ? body.format : "auto",
+        group: optionalString(body, "group", 40),
+        mode: body.mode === "overwrite" ? "overwrite" : "skip"
+      });
+    }),
     route("POST", "/lore/delete", async (request) => {
       const body = await readJson(request);
       await service.deleteLore(requiredString(body, "bookId", 80), requiredString(body, "path", 400));
@@ -2639,6 +3035,9 @@ ${lore}` : "",
         query(url, "chapterId")
       );
       return beats;
+    }),
+    route("GET", "/beats/overview", async (_request, url) => {
+      return service.beatsOverview(query(url, "bookId"));
     }),
     route("POST", "/beats/save", async (request) => {
       const body = await readJson(request);

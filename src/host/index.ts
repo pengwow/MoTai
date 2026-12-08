@@ -34,7 +34,7 @@ import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.16.0'
+const VERSION = '0.17.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -705,6 +705,20 @@ export function apply(ctx: HostContext) {
       })
     }),
 
+    route('POST', '/lore/import', async (request) => {
+      const body = await readJson(request)
+      return service.importLore({
+        bookId: requiredString(body, 'bookId', 80),
+        text: typeof body.content === 'string' ? body.content : '',
+        format:
+          body.format === 'json' || body.format === 'csv' || body.format === 'auto'
+            ? body.format
+            : 'auto',
+        group: optionalString(body, 'group', 40),
+        mode: body.mode === 'overwrite' ? 'overwrite' : 'skip',
+      })
+    }),
+
     route('POST', '/lore/delete', async (request) => {
       const body = await readJson(request)
       await service.deleteLore(requiredString(body, 'bookId', 80), requiredString(body, 'path', 400))
@@ -735,6 +749,10 @@ export function apply(ctx: HostContext) {
         query(url, 'chapterId'),
       )
       return beats
+    }),
+
+    route('GET', '/beats/overview', async (_request, url) => {
+      return service.beatsOverview(query(url, 'bookId'))
     }),
 
     route('POST', '/beats/save', async (request) => {

@@ -181,6 +181,31 @@ export interface LoreContent extends LoreEntry {
   content: string
 }
 
+/** How a bulk lore import is read; `auto` sniffs JSON vs CSV. */
+export type LoreImportFormat = 'auto' | 'json' | 'csv'
+
+/** One parsed row of a bulk lore import, before the service validates it. */
+export interface LoreImportRow {
+  /** Entry name: becomes the file name and the `title` frontmatter. */
+  name: string
+  group?: string
+  title?: string
+  aliases: string[]
+  level?: LoreLevel
+  body: string
+}
+
+export interface LoreImportResult {
+  imported: number
+  overwritten: number
+  skipped: number
+  failed: Array<{ name: string; reason: string }>
+  /** Row-level parse complaints (missing names, bad JSON…). */
+  errors: string[]
+  paths: string[]
+  format: 'json' | 'csv'
+}
+
 export type ExportScope = 'book' | 'volume' | 'chapter'
 export type ExportFormat = 'md' | 'txt' | 'epub'
 
@@ -194,6 +219,26 @@ export interface BeatsContent {
   exists: boolean
 }
 
+/** One row of the whole-book beats overview. */
+export interface BeatsOverviewRow {
+  chapterId: string
+  title: string
+  volume: string
+  /** Chapter word count. */
+  words: number
+  /** Beats word count; 0 when the chapter has none. */
+  beatsWords: number
+  /** First line of the beats, for the list preview. */
+  excerpt: string
+}
+
+export interface BeatsOverview {
+  rows: BeatsOverviewRow[]
+  chapters: number
+  planned: number
+  words: number
+}
+
 export interface ExportResult {
   filename: string
   /** Markdown/plain text as-is; base64 when `encoding` is `base64` (EPUB). */
@@ -201,6 +246,8 @@ export interface ExportResult {
   encoding: 'text' | 'base64'
   chapters: number
   words: number
+  /** Non-fatal notes, e.g. images that could not be embedded in an EPUB. */
+  warnings?: string[]
 }
 
 /** One per-turn version of a book: a git commit inside the book directory. */

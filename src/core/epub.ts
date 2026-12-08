@@ -17,11 +17,22 @@ export interface EpubChapter {
   volume: string
 }
 
+/** One embedded asset; `name` is the OPF-relative path below `OEBPS/`. */
+export interface EpubImage {
+  name: string
+  mediaType: string
+  bytes: Uint8Array
+}
+
 export interface EpubInput {
   title: string
   author: string
   locale: 'zh' | 'en'
   chapters: EpubChapter[]
+  /** Assets to embed; the caller also supplies the src → entry-name mapping. */
+  images?: EpubImage[]
+  /** `null` leaves the Markdown link as literal text (missing file, remote URL). */
+  resolveImage?: (src: string, chapter: EpubChapter, index: number) => string | null
 }
 
 /* ---------------------------------- ZIP ----------------------------------- */
@@ -141,14 +152,39 @@ function escapeXml(text: string): string {
 }
 
 /** Just enough Markdown for prose: paragraphs, headings, bold/italic/code. */
-function inline(text: string): string {
+function inlineText(text: string): string {
   return escapeXml(text)
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
 }
 
-export function markdownToXhtml(markdown: string): string {
+const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
+
+function imgTag(alt: string, name: string): string {
+  return `<img src="${escapeXml(name)}" alt="${escapeXml(alt)}"/>`
+}
+
+/** Inline text plus images; without a resolver the image syntax stays literal. */
+function inline(text: string, resolveImage?: (src: string) => string | null): string {
+  if (!resolveImage) return inlineText(text)
+  const parts: string[] = []
+  let last = 0
+  IMAGE.lastIndex = 0
+  for (let match = IMAGE.exec(text); match; match = IMAGE.exec(text)) {
+    parts.push(inlineText(text.slice(last, match.index)))
+    const name = resolveImage(match[2] ?? '')
+    parts.push(name ? imgTag(match[1] ?? '', name) : inlineText(match[0]))
+    last = match.index + match[0].length
+  }
+  parts.push(inlineText(text.slice(last)))
+  return parts.join('')
+}
+
+export function markdownToXhtml(
+  markdown: string,
+  resolveImage?: (src: string) => string | null,
+): string {
   const blocks: string[] = []
   for (const raw of markdown.replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
     const block = raw.trim()
@@ -156,18 +192,34 @@ export function markdownToXhtml(markdown: string): string {
     const heading = /^(#{1,4})\s+(.*)$/.exec(block)
     if (heading) {
       const level = heading[1]!.length + 1
-      blocks.push(`<h${level}>${inline(heading[2]!.trim())}</h${level}>`)
+      blocks.push(`<h${level}>${inline(heading[2]!.trim(), resolveImage)}</h${level}>`)
       continue
+    }
+    // A block that is only an image becomes a centred figure, not a paragraph with
+    // an inline image in it (which would inherit the text-indent).
+    IMAGE.lastIndex = 0
+    const alone = IMAGE.exec(block)
+    if (alone && alone[0] === block) {
+      const name = resolveImage?.(alone[2] ?? '')
+      if (name) {
+        blocks.push(`<div class="figure">${imgTag(alone[1] ?? '', name)}</div>`)
+        continue
+      }
     }
     const lines = block.split('\n')
     if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
       const items = lines
-        .map((line) => `<li>${inline(line.replace(/^\s*[-*]\s+/, '').trim())}</li>`)
+        .map(
+          (line) =>
+            `<li>${inline(line.replace(/^\s*[-*]\s+/, '').trim(), resolveImage)}</li>`,
+        )
         .join('')
       blocks.push(`<ul>${items}</ul>`)
       continue
     }
-    blocks.push(`<p>${lines.map((line) => inline(line.trim())).join('<br/>')}</p>`)
+    blocks.push(
+      `<p>${lines.map((line) => inline(line.trim(), resolveImage)).join('<br/>')}</p>`,
+    )
   }
   return blocks.join('\n')
 }
@@ -184,6 +236,8 @@ function xhtmlDocument(title: string, lang: string, body: string): string {
 }
 
 const STYLE = `body { font-family: serif; line-height: 1.75; margin: 5%; }
+img { max-width: 100%; height: auto; }
+div.figure { text-align: center; margin: 1.2em 0; }
 h2 { font-size: 1.3em; margin: 2em 0 0.6em; }
 h3 { font-size: 1.1em; margin: 1.6em 0 0.5em; }
 p { text-indent: 2em; margin: 0 0 0.8em; }
@@ -206,6 +260,10 @@ export function buildEpub(input: EpubInput): { bytes: Uint8Array; words: number 
     { name: 'OEBPS/style.css', bytes: utf8(STYLE) },
   ]
 
+  for (const image of input.images ?? []) {
+    entries.push({ name: `OEBPS/${image.name}`, bytes: image.bytes })
+  }
+
   const items: string[] = []
   const spine: string[] = []
   const navPoints: string[] = []
@@ -214,7 +272,10 @@ export function buildEpub(input: EpubInput): { bytes: Uint8Array; words: number 
     const file = `ch${String(index + 1).padStart(4, '0')}.xhtml`
     const id = `ch${index + 1}`
     const heading = chapter.title.trim().length > 0 ? chapter.title.trim() : `#${index + 1}`
-    const body = `<h2>${escapeXml(heading)}</h2>\n${markdownToXhtml(chapter.markdown)}`
+    const resolve = input.resolveImage
+      ? (src: string): string | null => input.resolveImage!(src, chapter, index)
+      : undefined
+    const body = `<h2>${escapeXml(heading)}</h2>\n${markdownToXhtml(chapter.markdown, resolve)}`
     entries.push({ name: `OEBPS/${file}`, bytes: utf8(xhtmlDocument(heading, lang, body)) })
     items.push(
       `<item id="${id}" href="${file}" media-type="application/xhtml+xml"/>`,
@@ -241,6 +302,12 @@ export function buildEpub(input: EpubInput): { bytes: Uint8Array; words: number 
   <manifest>
     <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
     <item id="css" href="style.css" media-type="text/css"/>
+    ${(input.images ?? [])
+      .map(
+        (image, index) =>
+          `<item id="img${index + 1}" href="${image.name}" media-type="${image.mediaType}"/>`,
+      )
+      .join('\n    ')}
     ${items.join('\n    ')}
   </manifest>
   <spine toc="ncx">
