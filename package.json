@@ -3,7 +3,11 @@
   "version": "0.1.0-rc.1",
   "license": "MIT",
   "type": "module",
-  "description": "MoTai \u2014 a novel-writing workbench for DeepSeek Harness",
+  "description": "MoTai — a novel-writing workbench for DeepSeek Harness",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pengwow/MoTai.git"
+  },
   "exports": {
     ".": "./index.js",
     "./preset": "./preset.js",
@@ -59,18 +63,16 @@
     "check:schemas": "node scripts/schema-check.mjs"
   },
   "devDependencies": {
-    "@types/markdown-it": "^14.2.0",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.0.0",
-    "esbuild": "^0.28.2",
-    "typescript": "^5.9.0"
-  },
-  "dependencies": {
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
-    "markdown-it": "^15.0.3"
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.0.0",
+    "esbuild": "^0.28.2",
+    "markdown-it": "^15.0.3",
+    "typescript": "^5.9.0"
   }
 }
