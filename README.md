@@ -3,7 +3,7 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.22.2**（M0–M4 完成；M5：卷管理、拖拽排序、EPUB（含图片）、资料批量导入、细纲总览、改写建议卡片、投递回执与面板记忆、选区改写评审、AI 封面、模型选择）。
+当前版本 **0.23.0**（M0–M4 完成；M5：卷管理、拖拽排序、EPUB（含图片）、资料批量导入、细纲总览、改写建议卡片、投递回执与面板记忆、选区改写评审、AI 封面、模型选择、目录接回）。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 现在能做什么
 
@@ -20,6 +20,11 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
   「想画成什么样」）画成 `<书>/.motai/covers/cover.svg`，面板每 1.5 秒去取，取到就换进预览，点「保存」才
   真正写进 `book.json`。取不到时不瞎猜：两分钟没等到就停下并说明，「取回 AI 封面」随时可以补一次。之所以走
   文件而不是对话，是因为 Agent 没法把图片塞回聊天答案里。
+- **打不开的书目录**：书架是扫目录得来的，所以 `book.json` 坏了、或者你直接把书目录改了名，这本书原本会
+  **从书架上悄悄消失**（连带标签、封面、会话绑定都找不到）。现在书架顶部会出现一条警示：目录名、原因
+  （没有 book.json / 读不出来 / 改过名 / 是别的书的副本）、里面还有几章，旁边一个「接回书架」。它只把
+  `book.json` 补成与目录一致（目录名就是 id），**正文、细纲、资料、封面一张不动**；被改名的书连写作会话都会
+  跟着迁过去，不用重开。
 - **导入既有书稿**：书架右上「↥ 导入」，拖入或点选 `.txt` / `.md`（**最大 64 MB**，按 2 MB 分片上传，
   页面不会把整本书读进内存）。先选编码自动探测结果与
   **分章规则**（中文章节 / 只认第X章回 / Markdown 标题 / Chapter N），预览前 12 章的标题、所属卷、字数与开头
@@ -97,7 +102,7 @@ Agent 能用的 `motai_*` 工具：
 |---|---|---|
 | **M0** | bundle 骨架、客户端产物、`sidebar.panellist` ↔ `main` 联动、`/api/motai/*` 通道 | ✅ 已装到本机并人眼确认渲染 |
 | **M1** | 书库磁盘布局、`MotaiService`、14 个端点、书架 + 卷章树 + 编辑器 + 自动保存/冲突 | ✅ 代码完成，`npm run check` 通过 |
-| **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、按轮版本 | ◐ 预设 + 3 个工具 + 2 个技能 + 触发链路 + 按轮版本已落地；建议卡片留到 M4 |
+| **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、按轮版本 | ✅ 预设 + 4 个工具 + 2 个技能 + 上下文组装 + 触发链路 + 按轮版本 + 改写建议卡片 |
 | **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ✅ 资料库 + 索引注入 + 大纲/进度/角色 + 细纲（按章 beat）+ 移动/排序/重排章号 + 分级导出 |
 | **M4** | 导入、设置页、i18n 全量、窄屏、详情页与 UX 评审 | ✅ 全部落地：导入（分片/64 MB）、设置页、窄屏抽屉、插件详情页、UX 评审修正、焦点陷阱、各标签独立重试、样式归一 |
 
@@ -105,17 +110,27 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 
 ## 安装
 
-两种方式效果相同（都是把包目录链接进 profile）：
+包名 **`dsh-motai`**，MIT 许可，`package.json` 里声明了 `engines.dsh: ">=0.2.2-rc.5"`——DSH 版本低于它时
+Plugin Manager 会在安装阶段就拒绝，而不是装上一个激活即炸的插件。
+
+从源码目录装（开发用，目录被链接进 profile，改了源码刷新页面就见效）：
 
 1. **界面**：Plugins → Add plugin → 选择本目录。
 2. **`plugin_manager install_bundle`**：`target` 传本目录的绝对路径。
+
+从 registry 装（发布之后）：
+
+```text
+plugin_manager install_bundle { "target": "dsh-motai" }
+```
 
 改造后生效方式不同，注意区分：
 
 - **宿主半**（`index.js`、路由、文件层）改动 → **重启 DSH**。
 - **客户端半**（`client.js`）改动 → 刷新页面即可（客户端产物不支持热替换）。
 
-安装后：左侧出现「墨台」，点开即书架。
+安装后：左侧出现「墨台」，点开即书架。**从目录链接安装**时改 `package.json` 的包名需要重新装一次
+（profile 里那条 bundle 记录按包名找），改代码不用。
 
 ## 数据放哪
 
@@ -148,8 +163,12 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 | GET | `/api/motai/book/tree?bookId=` | 卷/章树（含字数与状态） |
 | GET | `/api/motai/chapter?bookId=&chapterId=` | 章节正文 + `etag` |
 | POST | `/api/motai/book/open` · `/book/create` · `/book/update` · `/book/delete` | 书 |
+| POST | `/api/motai/book/adopt` | 把一个读不出来的书目录接回书架（见「打不开的书目录」） |
+| GET | `/api/motai/book/cover-draft` | 取回 Agent 画好的封面草稿（客户端轮询） |
+| GET · POST | `/api/motai/models` | 列可用模型（含推理档位）/ 设定这本书或书库默认用哪个 |
 | POST | `/api/motai/chapter/create` · `/chapter/save` · `/chapter/rename` · `/chapter/delete` · `/chapter/status` | 章 |
 | POST | `/api/motai/session/open` | 确保该书 workspace 与写作会话存在 |
+| GET | `/api/motai/session/receipt?bookId=` | 取写作会话的最后一条回答（面板就地显示，不必跳会话） |
 | POST | `/api/motai/write-request` | 把续写/审稿/改写派给写作会话 |
 | GET | `/api/motai/version/list?bookId=` | 按轮版本历史 |
 | POST | `/api/motai/version/create` · `/version/restore` | 手动快照 / 恢复到某个版本 |
@@ -161,7 +180,7 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 | GET | `/api/motai/beats/overview?bookId=` | 全书细纲总览（每章是否有细纲 + 首行摘要） |
 | POST | `/api/motai/chapter/place` | 把一章放到某卷的指定位置（拖拽排序的写入口） |
 | POST | `/api/motai/volume/rename` · `/volume/delete` | 卷显示名 / 删除卷（非空卷必须给 `mergeInto`） |
-| POST | `/api/motai/chapter/move` · `/chapter/renumber` | 换卷 / 重排章号 |
+| POST | `/api/motai/chapter/move` · `/chapter/renumber` · `/chapter/reorder` | 换卷 / 重排章号 / 卷内重排 |
 | POST | `/api/motai/export` | 导出整书（或单卷 / 单章）Markdown / 纯文本 / EPUB（EPUB 以 base64 返回，`encoding: base64`） |
 | POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片）/ 丢弃暂存（关掉弹窗时调用） |
 | POST | `/api/motai/import/preview` · `/import/commit` | 导入既有书稿：用 `uploadId`（或小文件的内联 base64）→ 编码探测 + 分章预览 / 一次写入并快照 |
@@ -259,9 +278,25 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
   最多 200 张；远程 URL 与越界路径不打包，会以 warning 返回）。表格仍按原文落进 `<p>`。
 - 版本依赖机器上有 `git`：没有 git 时建书、编辑一切正常，只是没有历史（宿主日志会留一行 warning）。
 - 恢复是"把文件退回该版本再提交一次"，不改写历史；恢复前那一次自动快照名为 `before-restore …`。
-- 「续写/审稿/改写」投递的是固定指令模板 + 当前章与最近章节路径；指令自由编辑、上下文预算配置在 M3。
-- 五个工具只落地三个：`motai_lore`、`motai_snapshot` 等 M3 的资料库与版本子系统就位后再注册（不注册空壳）。
+- 「续写/审稿/拟细纲/改写选区」投递的是固定模板 + 当前章与最近章节路径；composer 里的指令与设置页的资料注入
+  预算是可调的，但模板本身的段落顺序不能改。
+- 四个工具（`motai_book` / `motai_structure` / `motai_lore` / `motai_context`）。设计稿里的 `motai_snapshot`
+  **没有注册**：版本走面板的版本页，Agent 要用历史就直接用 `git`（预设里带 bash）。不注册空壳工具。
 - 预设半与宿主半各自持有一个 `MotaiService`（同一个书库目录），服务内的写锁是按实例的；两个入口同时写同一文件
-  理论上可能交错，实际只在你编辑正文的同时让 Agent 结构操作时才可能碰到。M3 收敛到单一服务时解决。
-- 目录被移动/重命名后，书库里会出现"新书"；重新绑定目录在 M3。
+  理论上可能交错。实际只在你保存正文的同时让 Agent 改结构时才可能碰到，仍未收敛到单一服务。
+- 单文件客户端产物 `client.js` 约 1.4 MB（CodeMirror 6 + markdown-it 全量内联），首次加载后走缓存。
 - 「墨台 / MoTai」的商标与同名产品未做核查，公开分发前需人工确认。
+
+## v1 明确不做
+
+下面这些是**故意留到 v1 之后**的，不是没做完的bug；写在这里是为了不让用户去猜：
+
+- AI **润色简介**（封面已经能交给 Agent，简介还只能手写）。
+- 导入：自定义分章正则、手动指定编码、并进已有书的某个卷（目前只会新建一本书）。
+- 资料的**分组管理视图**（现在只能在条目表单里用 datalist 选或新建分组）。
+- `motai_snapshot` 工具（版本只从面板走，或让 Agent 自己用 `git`）。
+- `.docx` / PDF 导出（只有 Markdown / 纯文本 / EPUB）。
+- 跨章节**全文搜索**（书架搜索只匹配书名与作者）。
+- 多个书库根、按书覆盖设置（设置是书库级的，根目录只能改 `MOTAI_LIBRARY`）。
+- 手机专用布局（窄屏会切成抽屉，但不是给手机用的）。
+- 协作、云同步、多端实时同步。

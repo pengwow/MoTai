@@ -25,6 +25,7 @@ import type {
   ImportResult,
   BookMeta,
   BookCover,
+  BrokenBook,
   BookTree,
   ChapterContent,
   ChapterNode,
@@ -56,6 +57,8 @@ import {
   beatsPath,
   chapterFileName,
   lorePath,
+  bookIdPattern,
+  isBookDirName,
   newBookId,
   parseChapterFileName,
   sanitizeTitle,
@@ -265,6 +268,22 @@ export function normalizeTags(input: unknown): string[] {
 }
 
 /** `undefined` keeps the current cover; `null` removes it. */
+/**
+ * Same shape as `normalizeCover`, but never throws.
+ *
+ * `readMeta` sits inside a `try` whose `catch` reports "no such book", so a single
+ * hand-edited cover field (or one written by an older version) must not make a book
+ * disappear from the shelf. Bad input reads as "this book has no artwork".
+ */
+function readCoverField(input: unknown): BookCover | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const record = input as Record<string, unknown>
+  const url = typeof record.url === 'string' ? record.url.trim() : ''
+  if (url.length === 0 || url.length > COVER_MAX_CHARS) return undefined
+  if (!COVER_PREFIXES.some((prefix) => url.startsWith(prefix))) return undefined
+  return { kind: record.kind === 'image' ? 'image' : 'svg', url }
+}
+
 export function normalizeCover(input: unknown): BookCover | null | undefined {
   if (input === undefined) return undefined
   if (input === null) return null
@@ -479,6 +498,7 @@ export class MotaiService {
       settings: normalizeSettings(pluginState.settings),
       recent: shelf.recent,
       activity: shelf.activity,
+      broken: shelf.broken,
     }
   }
 
@@ -512,6 +532,7 @@ export class MotaiService {
     books: BookListEntry[]
     recent: RecentChapter[]
     activity: ShelfActivity
+    broken: BrokenBook[]
   }> {
     await this.ready()
     const entries = await this.repo.listDir(this.libraryRoot).catch(() => [])
@@ -519,13 +540,26 @@ export class MotaiService {
     const touched: RecentChapter[] = []
     const days = lastSevenDays()
     const perDay = new Map<string, number>(days.map((day) => [day, 0]))
+    const dirs = entries
+      .filter((entry) => entry.type === 'directory' && !entry.name.startsWith('.'))
+      .map((entry) => entry.name)
+      .sort()
+    const brokenBooks: BrokenBook[] = []
+    const metas = new Map<string, BookMeta | null>()
+    for (const dir of dirs) metas.set(dir, await this.readMeta(dir))
+    // A directory owns its id. Anything else that claims the same id is a copy, and
+    // the copy is what gets reported — not the original, which is still healthy.
+    const owned = new Set(dirs.filter((dir) => metas.get(dir)?.id === dir))
 
-    for (const entry of entries) {
-      if (entry.type !== 'directory' || entry.name.startsWith('.')) continue
-      const meta = await this.readMeta(entry.name)
-      if (!meta) continue
-      const scanned = await this.scanChapters(entry.name)
-      const stats = await this.ensureStats(entry.name, scanned)
+    for (const dir of dirs) {
+      const meta = metas.get(dir) ?? null
+      if (!meta || meta.id !== dir) {
+        const broken = await this.describeBroken(dir, meta, owned)
+        if (broken) brokenBooks.push(broken)
+        continue
+      }
+      const scanned = await this.scanChapters(dir)
+      const stats = await this.ensureStats(dir, scanned)
       books.push({
         id: meta.id,
         title: meta.title,
@@ -578,7 +612,42 @@ export class MotaiService {
         })),
       recent: touched.slice(0, 12),
       activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) },
+      broken: brokenBooks,
     }
+  }
+
+  /**
+   * Decide whether a directory that did not read cleanly is worth reporting.
+   *
+   * The library root is a normal folder the writer can put anything in, so a stray
+   * directory is not a problem to report. A book is only reported when something in
+   * it proves it was one: a parseable `book.json`, a `book.json` that exists but is
+   * broken, or a `chapters/` directory with Markdown in it.
+   */
+  private async describeBroken(
+    dir: string,
+    meta: BookMeta | null,
+    owned: Set<string>,
+  ): Promise<BrokenBook | null> {
+    const absolute = join(this.libraryRoot, dir)
+    const raw = await this.repo.readText(join(absolute, BOOK_META_FILE))
+    const chapters = (await this.scanChapters(dir)).length
+    if (meta) {
+      const fallback = meta.id.length > 0 ? meta.id : undefined
+      return {
+        dir,
+        reason: fallback && owned.has(fallback) ? 'duplicate-id' : 'id-mismatch',
+        ...(fallback ? { id: fallback } : {}),
+        title: meta.title,
+        chapterCount: chapters,
+      }
+    }
+    if (raw === null) {
+      // No metadata at all: only a directory that holds chapters is a lost book.
+      if (chapters === 0) return null
+      return { dir, reason: 'missing-meta', chapterCount: chapters }
+    }
+    return { dir, reason: 'invalid-meta', chapterCount: chapters }
   }
 
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
@@ -1497,6 +1566,88 @@ export class MotaiService {
     return next
   }
 
+  /**
+   * Take a directory that already holds a manuscript and make it a book again.
+   *
+   * This is the one repair the shelf offers when a directory cannot be listed: the
+   * writer renamed the folder after creating the book, a text editor saved a broken
+   * `book.json`, or a copy of a book was dropped into the library. The directory name
+   * wins — it is where the files actually are — so the metadata is rewritten to match
+   * it, and whatever the old `book.json` said is carried over field by field. The
+   * manuscript is never touched: chapter files, beats, lore and covers stay exactly
+   * where they were.
+   *
+   * The book's writing session is moved to the new id, so adopting a renamed folder
+   * does not silently strand the conversation the writer has been having about it.
+   */
+  async adoptBook(dir: string): Promise<{ book: BookMeta; tree: BookTree }> {
+    await this.ready()
+    if (!isBookDirName(dir)) throw invalid('not a book directory name')
+    const absolute = join(this.libraryRoot, dir)
+    const info = await this.repo.stat(absolute)
+    if (!info || info.type !== 'directory') throw notFound(`no such directory: ${dir}`)
+
+    const previous = await this.readMeta(dir)
+    const now = iso()
+    const order =
+      previous?.order ??
+      (await this.allMetas()).reduce((max, meta) => Math.max(max, meta.order), 0) + 1
+    const title = previous?.title?.trim() || dir
+    const meta: BookMeta = {
+      schemaVersion: 1,
+      id: dir,
+      title,
+      author: previous?.author ?? '',
+      summary: previous?.summary ?? '',
+      tags: previous?.tags ?? [],
+      ...(previous?.cover ? { cover: previous.cover } : {}),
+      coverColor: previous?.coverColor ?? COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0]!,
+      order,
+      createdAt: previous?.createdAt ?? now,
+      updatedAt: now,
+      ...(previous?.volumeTitles ? { volumeTitles: previous.volumeTitles } : {}),
+      ...(previous?.model ? { model: previous.model } : {}),
+    }
+
+    // A moved book may be missing the folders a book normally has; make them so the
+    // tree, stats and cover pickup all work from here on.
+    // Only fills documents that are missing, so the language just has to be sane:
+    // a Chinese title gets the Chinese skeleton, anything else the English one.
+    const template = TEMPLATES[/[\u4e00-\u9fff]/.test(title) ? 'zh' : 'en']
+    await this.repo.ensureDir(join(absolute, CHAPTERS_DIR, DEFAULT_VOLUME))
+    await this.repo.ensureDir(join(absolute, SETTING_DIR, 'lore'))
+    await this.repo.ensureDir(join(absolute, PRIVATE_DIR))
+    await this.repo.ensureDir(join(absolute, COVERS_DIR))
+    await this.writeMeta(dir, meta)
+    for (const [name, content] of [
+      ['outline.md', template.outline],
+      ['progress.md', template.progress],
+      ['character-states.md', template.characterStates],
+    ] as const) {
+      const path = join(absolute, SETTING_DIR, name)
+      if ((await this.repo.stat(path)) === null) {
+        await this.repo.writeText(path, content)
+      }
+    }
+
+    if (previous && previous.id !== dir) {
+      await this.updateState((current) => {
+        const oldId = previous.id
+        const bound = current.sessions[oldId]
+        if (!bound) return current
+        const sessions = { ...current.sessions, [dir]: bound }
+        delete sessions[oldId]
+        return {
+          ...current,
+          sessions,
+          lastBookId: current.lastBookId === oldId ? dir : current.lastBookId,
+        }
+      })
+    }
+
+    return { book: meta, tree: await this.readTree(dir) }
+  }
+
   async deleteBook(bookId: string): Promise<void> {
     await this.ready()
     await this.requireMeta(bookId)
@@ -1887,7 +2038,11 @@ export class MotaiService {
   /* -------------------------------- helpers -------------------------------- */
 
   private bookDir(bookId: string): string {
-    if (!/^b_[a-z0-9]{6,}$/.test(bookId)) throw invalid(`invalid book id: ${bookId}`)
+    // One safe segment, not the generated `b_…` shape: a book adopted from a folder
+    // the writer named keeps that name as its id.
+    if (!bookIdPattern(bookId) && !isBookDirName(bookId)) {
+      throw invalid(`invalid book id: ${bookId}`)
+    }
     return join(this.libraryRoot, bookId)
   }
 
@@ -1910,18 +2065,26 @@ export class MotaiService {
   }
 
   private async readMeta(bookId: string): Promise<BookMeta | null> {
-    if (!/^b_[a-z0-9]{6,}$/.test(bookId)) return null
+    if (!isBookDirName(bookId)) return null
     const raw = await this.repo.readText(join(this.libraryRoot, bookId, BOOK_META_FILE))
     if (raw === null) return null
     try {
       const parsed = JSON.parse(raw) as Partial<BookMeta>
       if (typeof parsed.title !== 'string' || typeof parsed.id !== 'string') return null
+      // Every field BookMeta declares has to be carried here. Anything missing is
+      // dropped by the ~18 `writeMeta({ ...meta })` call sites that keep a
+      // timestamp fresh — which is how tags and covers used to vanish one chapter
+      // save after they were written.
+      const tags = normalizeTags(parsed.tags)
+      const cover = readCoverField(parsed.cover)
       return {
         schemaVersion: 1,
         id: parsed.id,
         title: parsed.title,
         author: typeof parsed.author === 'string' ? parsed.author : '',
         summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+        tags,
+        ...(cover ? { cover } : {}),
         coverColor: typeof parsed.coverColor === 'string' ? parsed.coverColor : COVER_COLORS[0]!,
         order: typeof parsed.order === 'number' ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : iso(),

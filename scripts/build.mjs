@@ -54,7 +54,7 @@ await build({
   banner: {
     js: [
       'window.__ModuleLoader__.load({',
-      "  id: '@local/motai',",
+      "  id: 'dsh-motai',",
       '  factory(require) {',
       '    var module = { exports: {} };',
     ].join('\n'),

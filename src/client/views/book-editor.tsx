@@ -235,11 +235,13 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
   )
 
   /**
-   * Temporary hold on 「让 AI 画封面」: the author asked for it to stay greyed out
-   * until they say it is ready. Flip to `true` to release it — nothing else reads
-   * this flag, and the whole flow behind it stays intact.
+   * Release switch for 「让 AI 画封面」.
+   *
+   * It was held back while covers did not survive a save (`readMeta` dropped the
+   * field, so every chapter write erased the artwork). That is fixed and covered by
+   * the smoke check, so the button is live again; set this to `false` to hide it.
    */
-  const AI_COVER_READY = false
+  const AI_COVER_READY = true
 
   /** Ask the writing agent to design a cover, then wait for the file it writes. */
   const runAi = async (): Promise<void> => {

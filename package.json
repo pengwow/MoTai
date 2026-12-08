@@ -1,7 +1,7 @@
 {
-  "name": "@local/motai",
-  "version": "0.22.2",
-  "private": true,
+  "name": "dsh-motai",
+  "version": "0.23.0",
+  "license": "MIT",
   "type": "module",
   "description": "MoTai — a novel-writing workbench for DeepSeek Harness",
   "exports": {
@@ -22,7 +22,19 @@
     "docs/DETAIL.zh.md",
     "docs/preview.svg",
     "icon.svg",
+    "LICENSE",
+    "CHANGELOG.md",
     "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "novel",
+    "writing",
+    "markdown"
   ],
   "dsh": {
     "bundle": {

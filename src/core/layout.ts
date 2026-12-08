@@ -156,6 +156,20 @@ export function bookIdPattern(value: string): boolean {
   return /^b_[a-z0-9]{6,}$/.test(value)
 }
 
+/**
+ * Whether a directory name can be used as a book id.
+ *
+ * New books always get a generated `b_…` id, but a book the writer moved into the
+ * library keeps its own folder name, and adopting it back into the shelf must not
+ * depend on that name looking generated. Everything path-related therefore checks
+ * "one safe segment" instead — never a leading dot, never a separator.
+ */
+export function isBookDirName(value: string): boolean {
+  if (value.length === 0 || value.length > 120) return false
+  if (value.startsWith('.')) return false
+  return !value.includes('/') && !value.includes('\\')
+}
+
 export function newBookId(now: number = Date.now()): string {
   const rand = Math.random().toString(36).slice(2, 8)
   return `b_${now.toString(36)}${rand}`

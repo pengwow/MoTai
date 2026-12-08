@@ -118,6 +118,13 @@ export const api = {
   }): Promise<BookMeta> => post('/book/update', input),
   deleteBook: (bookId: string): Promise<{ deleted: true }> =>
     post('/book/delete', { bookId }),
+  /**
+   * Repair a directory that holds a manuscript but cannot be listed.
+   *
+   * `dir` is the folder name under the library root, which becomes the book id.
+   */
+  adoptBook: (dir: string): Promise<{ book: BookMeta; tree: BookTree }> =>
+    post('/book/adopt', { dir }),
 
   readChapter: (bookId: string, chapterId: string): Promise<ChapterContent> =>
     call(

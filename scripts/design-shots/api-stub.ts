@@ -32,6 +32,38 @@ export const settings: MotaiSettings = {
   contextBudgetBytes: 16 * 1024,
   defaultExportFormat: 'md',
   snapshotPerTurn: true,
+  defaultModel: { provider: 'p_deep', model: 'm_think' },
+}
+
+/** One routable provider, one local one, and one that failed to list. */
+const catalog = {
+  default: { provider: 'p_deep', model: 'm_think' },
+  book: { provider: 'p_deep', model: 'm_think', reasoningEffort: 'low' },
+  effective: { provider: 'p_deep', model: 'm_think', reasoningEffort: 'low' },
+  groups: [
+    {
+      id: 'p_deep',
+      name: 'DeepSeek',
+      models: [
+        { id: 'm_big', name: 'DeepSeek V3.2', description: '128k' },
+        {
+          id: 'm_think',
+          name: 'DeepSeek R1',
+          reasoning: {
+            efforts: [
+              { id: 'low', name: '低' },
+              { id: 'mid', name: '中' },
+              { id: 'high', name: '高' },
+            ],
+            defaultEffort: 'mid',
+          },
+        },
+      ],
+    },
+    { id: 'p_local', name: '本地', models: [{ id: 'm_coder', name: 'ollama · deepseek-coder', description: '32k' }] },
+  ],
+  failures: [{ id: 'p_fail', name: '备用供应商', message: '密钥无效' }],
+  unavailable: false,
 }
 
 const now = Date.now()
@@ -240,8 +272,20 @@ let coverAsked = false
 const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
 
 const base = {
-  health: async () => ({ version: '0.22.2', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
-  state: async () => state,
+  health: async () => ({ version: '0.23.0', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  // `empty=1`: a library nobody has written in yet — the first screen a new user
+  // sees, which the shelf's layout has to survive without any content at all.
+  state: async () =>
+    params.get('empty') === '1'
+      ? {
+          ...state,
+          lastBookId: null,
+          books: [],
+          recent: [],
+          activity: { days: state.activity.days, counts: state.activity.days.map(() => 0) },
+          broken: [],
+        }
+      : state,
   tree: async () => tree,
   openBook: async () => tree,
   readChapter: async () => content,
@@ -280,6 +324,8 @@ const base = {
     }
   },
   openSession: async () => ({ sessionId: 's1' }),
+  models: async () => catalog,
+  pinModel: async () => catalog,
   createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),
 }
 
