@@ -10,7 +10,9 @@ import type {
   ApiResult,
   ApiVerb,
   ChapterStatus,
+  ExportScope,
   HealthReport,
+  LoreLevel,
   OpenSessionResult,
   SnapshotListResult,
   WriteMode,
@@ -18,7 +20,7 @@ import type {
 } from '../core/types'
 import { REQUEST_MAX_BYTES } from '../core/types'
 import { MotaiError } from '../core/errors'
-import { MotaiService } from '../core/service'
+import { MotaiService, STATE_DOC_FILES, type StateDocName } from '../core/service'
 import { nodeBookRepo } from './repo'
 import { createStatePort } from './state'
 import { libraryRoot } from './paths'
@@ -27,7 +29,7 @@ import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } fr
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.5.0'
+const VERSION = '0.6.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -190,6 +192,29 @@ function statusOf(body: Record<string, unknown>): ChapterStatus {
   return body.status === 'done' ? 'done' : 'draft'
 }
 
+function docOf(url: URL | Record<string, unknown>, key: string): StateDocName {
+  const raw =
+    url instanceof URL ? url.searchParams.get(key) ?? '' : String((url as Record<string, unknown>)[key] ?? '')
+  if (raw in STATE_DOC_FILES) return raw as StateDocName
+  throw invalid(`${key} must be one of ${Object.keys(STATE_DOC_FILES).join(' | ')}`)
+}
+
+function loreLevelOf(body: Record<string, unknown>): LoreLevel | undefined {
+  const level = body.level
+  return level === 'name' || level === 'brief' || level === 'full' ? level : undefined
+}
+
+function stringList(body: Record<string, unknown>, key: string): string[] | undefined {
+  const value = body[key]
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) throw invalid(`${key} must be an array of strings`)
+  return value.filter((item): item is string => typeof item === 'string')
+}
+
+function scopeOf(body: Record<string, unknown>): ExportScope {
+  return body.scope === 'volume' || body.scope === 'chapter' ? body.scope : 'book'
+}
+
 /* --------------------------------- plugin --------------------------------- */
 
 export function apply(ctx: HostContext) {
@@ -336,6 +361,16 @@ export function apply(ctx: HostContext) {
     const recent = chapters
       .slice(Math.max(0, index - 2), Math.max(1, index))
       .map((chapter) => `- ${chapter.id}（${chapter.title}，${chapter.words} 字）`)
+    const [outline, progress, lore] = await Promise.all([
+      service.readDoc(input.bookId, 'outline'),
+      service.readDoc(input.bookId, 'progress'),
+      service.loreIndex(input.bookId, 8 * 1024),
+    ])
+    const trimTail = (text: string | null, maxChars: number): string => {
+      if (!text) return ''
+      const body = text.trim()
+      return body.length > maxChars ? `…${body.slice(-maxChars)}` : body
+    }
     const lines = [
       `【写作任务】${MODE_LABEL[input.mode]}`,
       '',
@@ -348,6 +383,9 @@ export function apply(ctx: HostContext) {
       input.selection?.trim()
         ? `选中片段（属于当前章）：\n<<<\n${input.selection.trim()}\n>>>`
         : '',
+      outline?.content.trim() ? `大纲（前 4000 字）：\n${outline.content.trim().slice(0, 4000)}` : '',
+      progress?.content.trim() ? `最近进度：\n${trimTail(progress.content, 1200)}` : '',
+      lore.trim().length > 0 ? `资料索引（按分组，显示级别决定详细度；需要细节请 motai_lore read）：\n${lore}` : '',
       '',
       '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
       '改完用 motai_context append 往 progress 追加一行进展（人物有变化时也追加 characterStates）；只动当前章。',
@@ -510,6 +548,102 @@ export function apply(ctx: HostContext) {
     route('POST', '/session/open', async (request) => {
       const body = await readJson(request)
       return ensureWorkspace(requiredString(body, 'bookId', 80))
+    }),
+
+    route('GET', '/lore/list', async (_request, url) =>
+      service.listLore(query(url, 'bookId')),
+    ),
+
+    route('GET', '/lore', async (_request, url) =>
+      service.readLore(query(url, 'bookId'), query(url, 'path')),
+    ),
+
+    route('POST', '/lore/save', async (request) => {
+      const body = await readJson(request)
+      const content = body.content
+      if (typeof content !== 'string') throw invalid('content must be a string')
+      return service.saveLore({
+        bookId: requiredString(body, 'bookId', 80),
+        path: optionalString(body, 'path', 400),
+        group: optionalString(body, 'group', 120),
+        title: requiredString(body, 'title', 200),
+        level: loreLevelOf(body),
+        aliases: stringList(body, 'aliases'),
+        content,
+      })
+    }),
+
+    route('POST', '/lore/delete', async (request) => {
+      const body = await readJson(request)
+      await service.deleteLore(requiredString(body, 'bookId', 80), requiredString(body, 'path', 400))
+      return { deleted: true }
+    }),
+
+    route('GET', '/lore/search', async (_request, url) =>
+      service.searchLore(query(url, 'bookId'), url.searchParams.get('q') ?? ''),
+    ),
+
+    route('GET', '/lore/index', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      return { index: await service.loreIndex(bookId), entries: (await service.listLore(bookId)).length }
+    }),
+
+    route('GET', '/doc', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      const doc = docOf(url, 'doc')
+      const found = await service.readDoc(bookId, doc)
+      return found
+        ? { doc, path: found.path, found: true, content: found.content, words: found.words }
+        : { doc, path: `setting/${STATE_DOC_FILES[doc]}`, found: false, content: '', words: 0 }
+    }),
+
+    route('POST', '/doc/save', async (request) => {
+      const body = await readJson(request)
+      const content = body.content
+      if (typeof content !== 'string') throw invalid('content must be a string')
+      const written = await service.writeDoc(
+        requiredString(body, 'bookId', 80),
+        docOf(body, 'doc'),
+        content,
+      )
+      return { doc: written.doc, path: written.path, words: written.words }
+    }),
+
+    route('POST', '/doc/append', async (request) => {
+      const body = await readJson(request)
+      const written = await service.appendDoc(
+        requiredString(body, 'bookId', 80),
+        docOf(body, 'doc'),
+        requiredString(body, 'text', 8000),
+      )
+      return { doc: written.doc, path: written.path, words: written.words }
+    }),
+
+    route('POST', '/export', async (request) => {
+      const body = await readJson(request)
+      return service.exportBook({
+        bookId: requiredString(body, 'bookId', 80),
+        scope: scopeOf(body),
+        volume: optionalString(body, 'volume', 60),
+        chapterId: optionalString(body, 'chapterId', 400),
+      })
+    }),
+
+    route('POST', '/chapter/move', async (request) => {
+      const body = await readJson(request)
+      return service.moveChapter({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterId: requiredString(body, 'chapterId', 400),
+        volume: requiredString(body, 'volume', 60),
+      })
+    }),
+
+    route('POST', '/chapter/renumber', async (request) => {
+      const body = await readJson(request)
+      return service.renumberChapters({
+        bookId: requiredString(body, 'bookId', 80),
+        volume: optionalString(body, 'volume', 60),
+      })
     }),
 
     route('GET', '/version/list', async (_request, url) => {

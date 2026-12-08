@@ -51,6 +51,7 @@ var BOOK_META_FILE = "book.json";
 var CHAPTERS_DIR = "chapters";
 var SETTING_DIR = "setting";
 var PRIVATE_DIR = ".motai";
+var LORE_DIR = `${SETTING_DIR}/lore`;
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
 var DEFAULT_VOLUME = "vol-01";
@@ -106,9 +107,86 @@ function assertChapterPath(chapterId) {
   }
   return segments.join("/");
 }
+var LORE_PATTERN = /\.md$/i;
+function assertLorePath(path) {
+  if (!path || path.trim() !== path) throw invalid("lore path is empty or padded");
+  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
+    throw invalid(`invalid lore path: ${path}`);
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`lore path must end with .md: ${path}`);
+  const segments = path.split("/").filter((part) => part.length > 0);
+  if (segments.some((part) => part === "." || part === "..")) {
+    throw invalid(`invalid lore path: ${path}`);
+  }
+  if (segments.length < 3 || segments[0] !== SETTING_DIR || segments[1] !== "lore") {
+    throw notFound(`lore path outside ${LORE_DIR}/: ${path}`);
+  }
+  return segments.join("/");
+}
+function splitLorePath(path) {
+  const segments = assertLorePath(path).split("/");
+  const file = segments[segments.length - 1] ?? "";
+  const name = file.replace(LORE_PATTERN, "");
+  const group = segments.slice(2, -1).join("/");
+  return { group, name };
+}
+function lorePath(group, name) {
+  const cleanedName = sanitizeTitle(name);
+  const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
+  return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
+}
 function newBookId(now = Date.now()) {
   const rand = Math.random().toString(36).slice(2, 8);
   return `b_${now.toString(36)}${rand}`;
+}
+function volumeDisplayNumber(volumeId) {
+  const match = /^vol-(\S+)$/.exec(volumeId);
+  return match ? match[1] : volumeId;
+}
+
+// src/core/lore.ts
+var LEVELS = ["name", "brief", "full"];
+var DEFAULT_LORE_LEVEL = "brief";
+function isLoreLevel(value) {
+  return typeof value === "string" && LEVELS.includes(value);
+}
+function splitAliases(raw) {
+  return raw.split(/[,，]/).map((part) => part.trim()).filter((part) => part.length > 0);
+}
+function parseLoreDocument(raw, fallbackTitle) {
+  const normalized = raw.replace(/\r\n/g, "\n");
+  if (!normalized.startsWith("---\n")) {
+    return { title: fallbackTitle, aliases: [], level: DEFAULT_LORE_LEVEL, body: normalized };
+  }
+  const end = normalized.indexOf("\n---", 4);
+  if (end === -1) {
+    return { title: fallbackTitle, aliases: [], level: DEFAULT_LORE_LEVEL, body: normalized };
+  }
+  const header = normalized.slice(4, end);
+  const body = normalized.slice(end + 4).replace(/^\n/, "");
+  let title = fallbackTitle;
+  let aliases = [];
+  let level = DEFAULT_LORE_LEVEL;
+  for (const line of header.split("\n")) {
+    const separator = line.indexOf(":");
+    if (separator === -1) continue;
+    const key = line.slice(0, separator).trim().toLowerCase();
+    const value = line.slice(separator + 1).trim();
+    if (key === "title" && value.length > 0) title = value;
+    else if (key === "aliases") aliases = splitAliases(value.replace(/^\[|\]$/g, ""));
+    else if (key === "level" && isLoreLevel(value)) level = value;
+  }
+  return { title, aliases, level, body };
+}
+function serializeLoreDocument(document) {
+  const lines = ["---", `title: ${document.title.replace(/\n/g, " ").trim()}`];
+  if (document.aliases.length > 0) lines.push(`aliases: ${document.aliases.join(", ")}`);
+  lines.push(`level: ${document.level}`, "---", "");
+  return `${lines.join("\n")}${document.body.replace(/^\n+/, "")}`;
+}
+function summarizeLoreBody(body, maxChars = 90) {
+  const plain = body.replace(/^#{1,6}\s+/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim();
+  return plain.length > maxChars ? `${plain.slice(0, maxChars)}\u2026` : plain;
 }
 
 // src/core/service.ts
@@ -118,6 +196,7 @@ var STATE_DOC_FILES = {
   characterStates: "character-states.md",
   style: "style.md"
 };
+var LORE_MAX_BYTES = 128 * 1024;
 var STATE_DOC_MAX_BYTES = 256 * 1024;
 var DEFAULT_SETTINGS = {
   autosaveMs: 800,
@@ -310,6 +389,26 @@ var MotaiService = class {
     if (content === null) return null;
     return { doc, path: relative, content, words: countWords(content) };
   }
+  /** Replace one setting document outright (outline/style are authored documents). */
+  async writeDoc(bookId, doc, content) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const name = STATE_DOC_FILES[doc];
+    if (!name) throw invalid(`unknown state document: ${String(doc)}`);
+    if (byteLength(content) > STATE_DOC_MAX_BYTES) {
+      throw limitExceeded(`${STATE_DOC_FILES[doc]} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+    }
+    const relative = `${SETTING_DIR}/${name}`;
+    const absolute = this.absolute(bookId, relative);
+    const lockKey = `${bookId}\0${relative}`;
+    return this.withLock(lockKey, async () => {
+      const next = content.replace(/\r\n/g, "\n");
+      await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR));
+      await this.repo.writeText(absolute, next);
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+      return { doc, path: relative, content: next, words: countWords(next) };
+    });
+  }
   /** Append to a setting document, creating its parent directory when needed. */
   async appendDoc(bookId, doc, text) {
     await this.ready();
@@ -334,6 +433,220 @@ var MotaiService = class {
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { doc, path: relative, content: next, words: countWords(next) };
     });
+  }
+  /* ---------------------------------- lore --------------------------------- */
+  /** Every lore entry in the book, grouped by directory in path order. */
+  async listLore(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const root = this.absolute(bookId, LORE_DIR);
+    const paths = await this.walkLore(root, "");
+    const entries = [];
+    for (const relative of paths) {
+      const entry = await this.loreEntry(bookId, relative);
+      if (entry) entries.push(entry);
+    }
+    return entries.sort(
+      (a, b) => a.group.localeCompare(b.group) || a.title.localeCompare(b.title)
+    );
+  }
+  async readLore(bookId, path) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const relative = assertLorePath(path);
+    const raw = await this.repo.readText(this.absolute(bookId, relative));
+    if (raw === null) throw notFound(`lore entry not found: ${relative}`);
+    const { group, name } = splitLorePath(relative);
+    const document = parseLoreDocument(raw, name);
+    return {
+      path: relative,
+      group,
+      name,
+      title: document.title,
+      level: document.level,
+      aliases: document.aliases,
+      words: countWords(document.body),
+      summary: summarizeLoreBody(document.body),
+      content: document.body
+    };
+  }
+  /** Create or overwrite one entry. `path` alone edits; group+title creates. */
+  async saveLore(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    const title = input.title.trim();
+    if (title.length === 0) throw invalid("title is required");
+    const relative = input.path ? assertLorePath(input.path) : lorePath(input.group ?? "", title);
+    const absolute = this.absolute(input.bookId, relative);
+    const lockKey = `${input.bookId}\0${relative}`;
+    return this.withLock(lockKey, async () => {
+      const level = input.level && ["name", "brief", "full"].includes(input.level) ? input.level : DEFAULT_LORE_LEVEL;
+      const body = input.content.replace(/\r\n/g, "\n");
+      if (byteLength(body) > LORE_MAX_BYTES) {
+        throw limitExceeded(`lore entry exceeds ${LORE_MAX_BYTES} bytes`);
+      }
+      const serialized = serializeLoreDocument({
+        title,
+        aliases: (input.aliases ?? []).map((alias) => alias.trim()).filter((alias) => alias.length > 0),
+        level,
+        body
+      });
+      await this.repo.ensureDir(join(absolute, ".."));
+      await this.repo.writeText(absolute, serialized);
+      await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
+      return this.readLore(input.bookId, relative);
+    });
+  }
+  async deleteLore(bookId, path) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const relative = assertLorePath(path);
+    const absolute = this.absolute(bookId, relative);
+    if (await this.repo.stat(absolute) === null) {
+      throw notFound(`lore entry not found: ${relative}`);
+    }
+    await this.repo.remove(absolute);
+    await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+  }
+  /** Substring search over title, aliases, and body. */
+  async searchLore(bookId, query2) {
+    await this.ready();
+    const needle = query2.trim().toLowerCase();
+    if (needle.length === 0) return [];
+    const entries = await this.listLore(bookId);
+    const matches = [];
+    for (const entry of entries) {
+      const haystack = [entry.title, entry.name, ...entry.aliases, entry.summary].join("\n").toLowerCase();
+      if (haystack.includes(needle)) {
+        matches.push(entry);
+        continue;
+      }
+      const full = await this.readLore(bookId, entry.path);
+      if (full.content.toLowerCase().includes(needle)) matches.push(entry);
+    }
+    return matches;
+  }
+  /**
+   * Grouped digest for the writing context (§12.4). Degrades level by level when
+   * over budget and always reports what was left out — a silent truncation would
+   * make the agent believe it saw everything.
+   */
+  async loreIndex(bookId, budgetBytes = 32 * 1024) {
+    await this.ready();
+    const entries = await this.listLore(bookId);
+    if (entries.length === 0) return "";
+    const groups = /* @__PURE__ */ new Map();
+    for (const entry of entries) {
+      const bucket = groups.get(entry.group) ?? [];
+      bucket.push(entry);
+      groups.set(entry.group, bucket);
+    }
+    const blocks = [];
+    const skipped = [];
+    let used = 0;
+    const detail = { name: 0, brief: 260, full: 1600 };
+    for (const [group, items] of groups) {
+      const lines = [`## ${group.length > 0 ? group : "\u672A\u5206\u7EC4"}`];
+      const omitted = [];
+      for (const item of items) {
+        const allowed = detail[item.level];
+        const label = `- ${item.title}${item.aliases.length > 0 ? `\uFF08\u522B\u540D\uFF1A${item.aliases.join("\u3001")}\uFF09` : ""}`;
+        let line = label;
+        if (allowed > 0) {
+          const excerpt = item.level === "full" ? await this.readLore(bookId, item.path).then((full) => full.content.slice(0, allowed)) : item.summary.slice(0, allowed);
+          if (excerpt.trim().length > 0) line += `\uFF1A${excerpt.replace(/\s+/g, " ").trim()}`;
+        }
+        const size = byteLength(line) + 1;
+        if (used + size > budgetBytes) {
+          omitted.push(item.title);
+          continue;
+        }
+        used += size;
+        lines.push(line);
+      }
+      if (omitted.length > 0) {
+        lines.push(`- \uFF08${omitted.length} \u6761\u672A\u6CE8\u5165\uFF1A${omitted.slice(0, 6).join("\u3001")}${omitted.length > 6 ? "\u2026" : ""}\uFF09`);
+        skipped.push({ group: group.length > 0 ? group : "\u672A\u5206\u7EC4", count: omitted.length });
+      }
+      blocks.push(lines.join("\n"));
+    }
+    return blocks.join("\n\n");
+  }
+  async walkLore(root, prefix) {
+    const entries = await this.repo.listDir(root).catch(() => []);
+    const found = [];
+    for (const entry of entries) {
+      const relative = prefix.length > 0 ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.type === "directory") {
+        found.push(...await this.walkLore(join(root, entry.name), relative));
+      } else if (/\.md$/i.test(entry.name)) {
+        found.push(relative);
+      }
+    }
+    return found;
+  }
+  async loreEntry(bookId, relative) {
+    const path = assertLorePath(`${LORE_DIR}/${relative}`);
+    const raw = await this.repo.readText(this.absolute(bookId, path));
+    if (raw === null) return null;
+    const { group, name } = splitLorePath(path);
+    const document = parseLoreDocument(raw, name);
+    return {
+      path,
+      group,
+      name,
+      title: document.title,
+      level: document.level,
+      aliases: document.aliases,
+      words: countWords(document.body),
+      summary: summarizeLoreBody(document.body)
+    };
+  }
+  /* -------------------------------- export --------------------------------- */
+  /** Assemble the manuscript as one Markdown document (§7.5 export scope). */
+  async exportBook(input) {
+    await this.ready();
+    const tree = await this.readTree(input.bookId);
+    const title = tree.book.title;
+    const scope = input.scope === "volume" || input.scope === "chapter" ? input.scope : "book";
+    const blocks = [];
+    let chapters = 0;
+    let words = 0;
+    for (const volume of tree.volumes) {
+      if (scope === "volume" && input.volume && volume.id !== input.volume) continue;
+      const volumes = [];
+      for (const node of volume.chapters) {
+        if (scope === "chapter" && input.chapterId && node.id !== input.chapterId) continue;
+        if (scope === "volume" && input.volume && volume.id !== input.volume) continue;
+        const content = await this.readChapter(input.bookId, node.id);
+        volumes.push(`## ${node.title}
+
+${content.content.trim()}`);
+        chapters += 1;
+        words += node.words;
+      }
+      if (volumes.length === 0) continue;
+      blocks.push(
+        [
+          volume.id.length > 0 ? `# ${volumeDisplayNumber(volume.id)} \xB7 ${volume.title}` : `# ${volume.title}`,
+          "",
+          volumes.join("\n\n")
+        ].join("\n")
+      );
+    }
+    const heading = scope === "book" ? `# ${title}
+
+` : `# ${title}
+
+`;
+    const name = scope === "book" ? title : scope === "chapter" ? "\u5355\u7AE0\u5BFC\u51FA" : "\u5355\u5377\u5BFC\u51FA";
+    return {
+      filename: `${sanitizeTitle(name)}.md`,
+      content: `${heading}${blocks.join("\n\n")}
+`,
+      chapters,
+      words
+    };
   }
   /* ------------------------------- write side ------------------------------ */
   async createBook(input) {
@@ -487,6 +800,76 @@ var MotaiService = class {
       words: stats[nextRel]?.words ?? 0,
       status: stats[nextRel]?.status ?? "draft"
     };
+  }
+  /** Move a chapter to another volume, then compact both volumes' numbers. */
+  async moveChapter(input) {
+    await this.ready();
+    const rel = assertChapterPath(input.chapterId);
+    const meta = await this.requireMeta(input.bookId);
+    const so = await this.scanChapters(input.bookId);
+    const source = so.find((chapter) => chapter.id === rel);
+    if (!source) throw notFound(`chapter not found: ${rel}`);
+    const target = sanitizeVolume(input.volume);
+    if (target === source.volumeId) {
+      const tree2 = await this.readTree(input.bookId);
+      const node2 = tree2.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.id === rel);
+      if (!node2) throw notFound(`chapter not found: ${rel}`);
+      return node2;
+    }
+    const fileName = rel.split("/").pop() ?? "";
+    const nextRel = `${CHAPTERS_DIR}/${target}/${fileName}`;
+    if (await this.repo.stat(this.absolute(input.bookId, nextRel)) !== null) {
+      throw conflict(`chapter already exists in ${target}: ${fileName}`);
+    }
+    await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
+    await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel));
+    await this.moveStats(input.bookId, rel, nextRel);
+    await this.renumberVolume(input.bookId, target);
+    if (source.volumeId.length > 0) await this.renumberVolume(input.bookId, source.volumeId);
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
+    const tree = await this.readTree(input.bookId);
+    const node = tree.volumes.filter((volume) => volume.id === target).flatMap((volume) => volume.chapters).find((chapter) => chapter.title === source.title);
+    if (!node) throw notFound(`chapter not found after move: ${nextRel}`);
+    return node;
+  }
+  /** Renumber chapters sequentially (whole book or one volume) without touching text. */
+  async renumberChapters(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    const scanned = await this.scanChapters(input.bookId);
+    const volumes = new Set(scanned.map((chapter) => chapter.volumeId));
+    const targets = input.volume ? [sanitizeVolume(input.volume)] : [...volumes];
+    let renamed = 0;
+    for (const volumeId of targets) renamed += await this.renumberVolume(input.bookId, volumeId);
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
+    return { renamed };
+  }
+  /**
+   * Two-phase rename (temp name, then final name) so a number that shifts onto an
+   * occupied file never collides mid-way.
+   */
+  async renumberVolume(bookId, volumeId) {
+    const scanned = await this.scanChapters(bookId);
+    const chapters = scanned.filter((chapter) => chapter.volumeId === volumeId).sort((a, b) => a.number - b.number);
+    const plans = chapters.map((chapter, index) => {
+      const target = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(index + 1, chapter.title)}`;
+      return { from: chapter.id, to: target };
+    }).filter((plan) => plan.from !== plan.to);
+    if (plans.length === 0) return 0;
+    const stamp = Date.now().toString(36);
+    const temps = plans.map((plan, index) => ({
+      ...plan,
+      temp: `${plan.from}.renumber-${stamp}-${index}`
+    }));
+    for (const plan of temps) {
+      await this.repo.rename(this.absolute(bookId, plan.from), this.absolute(bookId, plan.temp));
+      await this.moveStats(bookId, plan.from, plan.temp);
+    }
+    for (const plan of temps) {
+      await this.repo.rename(this.absolute(bookId, plan.temp), this.absolute(bookId, plan.to));
+      await this.moveStats(bookId, plan.temp, plan.to);
+    }
+    return plans.length;
   }
   async deleteChapter(input) {
     await this.ready();
@@ -871,7 +1254,7 @@ async function restoreSnapshot(dir, ref) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.5.0";
+var VERSION = "0.6.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -973,6 +1356,24 @@ function localeOf(body) {
 }
 function statusOf(body) {
   return body.status === "done" ? "done" : "draft";
+}
+function docOf(url, key) {
+  const raw = url instanceof URL ? url.searchParams.get(key) ?? "" : String(url[key] ?? "");
+  if (raw in STATE_DOC_FILES) return raw;
+  throw invalid2(`${key} must be one of ${Object.keys(STATE_DOC_FILES).join(" | ")}`);
+}
+function loreLevelOf(body) {
+  const level = body.level;
+  return level === "name" || level === "brief" || level === "full" ? level : void 0;
+}
+function stringList(body, key) {
+  const value = body[key];
+  if (value === void 0 || value === null) return void 0;
+  if (!Array.isArray(value)) throw invalid2(`${key} must be an array of strings`);
+  return value.filter((item) => typeof item === "string");
+}
+function scopeOf(body) {
+  return body.scope === "volume" || body.scope === "chapter" ? body.scope : "book";
 }
 function apply(ctx) {
   const library = libraryRoot();
@@ -1077,6 +1478,16 @@ function apply(ctx) {
     const current = input.chapterId ? chapters.find((chapter) => chapter.id === input.chapterId) : void 0;
     const index = current ? chapters.indexOf(current) : chapters.length - 1;
     const recent = chapters.slice(Math.max(0, index - 2), Math.max(1, index)).map((chapter) => `- ${chapter.id}\uFF08${chapter.title}\uFF0C${chapter.words} \u5B57\uFF09`);
+    const [outline, progress, lore] = await Promise.all([
+      service.readDoc(input.bookId, "outline"),
+      service.readDoc(input.bookId, "progress"),
+      service.loreIndex(input.bookId, 8 * 1024)
+    ]);
+    const trimTail = (text, maxChars) => {
+      if (!text) return "";
+      const body = text.trim();
+      return body.length > maxChars ? `\u2026${body.slice(-maxChars)}` : body;
+    };
     const lines = [
       `\u3010\u5199\u4F5C\u4EFB\u52A1\u3011${MODE_LABEL[input.mode]}`,
       "",
@@ -1089,6 +1500,12 @@ ${recent.join("\n")}` : "",
 <<<
 ${input.selection.trim()}
 >>>` : "",
+      outline?.content.trim() ? `\u5927\u7EB2\uFF08\u524D 4000 \u5B57\uFF09\uFF1A
+${outline.content.trim().slice(0, 4e3)}` : "",
+      progress?.content.trim() ? `\u6700\u8FD1\u8FDB\u5EA6\uFF1A
+${trimTail(progress.content, 1200)}` : "",
+      lore.trim().length > 0 ? `\u8D44\u6599\u7D22\u5F15\uFF08\u6309\u5206\u7EC4\uFF0C\u663E\u793A\u7EA7\u522B\u51B3\u5B9A\u8BE6\u7EC6\u5EA6\uFF1B\u9700\u8981\u7EC6\u8282\u8BF7 motai_lore read\uFF09\uFF1A
+${lore}` : "",
       "",
       "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
       "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
@@ -1228,6 +1645,94 @@ ${input.selection.trim()}
     route("POST", "/session/open", async (request) => {
       const body = await readJson(request);
       return ensureWorkspace(requiredString(body, "bookId", 80));
+    }),
+    route(
+      "GET",
+      "/lore/list",
+      async (_request, url) => service.listLore(query(url, "bookId"))
+    ),
+    route(
+      "GET",
+      "/lore",
+      async (_request, url) => service.readLore(query(url, "bookId"), query(url, "path"))
+    ),
+    route("POST", "/lore/save", async (request) => {
+      const body = await readJson(request);
+      const content = body.content;
+      if (typeof content !== "string") throw invalid2("content must be a string");
+      return service.saveLore({
+        bookId: requiredString(body, "bookId", 80),
+        path: optionalString(body, "path", 400),
+        group: optionalString(body, "group", 120),
+        title: requiredString(body, "title", 200),
+        level: loreLevelOf(body),
+        aliases: stringList(body, "aliases"),
+        content
+      });
+    }),
+    route("POST", "/lore/delete", async (request) => {
+      const body = await readJson(request);
+      await service.deleteLore(requiredString(body, "bookId", 80), requiredString(body, "path", 400));
+      return { deleted: true };
+    }),
+    route(
+      "GET",
+      "/lore/search",
+      async (_request, url) => service.searchLore(query(url, "bookId"), url.searchParams.get("q") ?? "")
+    ),
+    route("GET", "/lore/index", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      return { index: await service.loreIndex(bookId), entries: (await service.listLore(bookId)).length };
+    }),
+    route("GET", "/doc", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      const doc = docOf(url, "doc");
+      const found = await service.readDoc(bookId, doc);
+      return found ? { doc, path: found.path, found: true, content: found.content, words: found.words } : { doc, path: `setting/${STATE_DOC_FILES[doc]}`, found: false, content: "", words: 0 };
+    }),
+    route("POST", "/doc/save", async (request) => {
+      const body = await readJson(request);
+      const content = body.content;
+      if (typeof content !== "string") throw invalid2("content must be a string");
+      const written = await service.writeDoc(
+        requiredString(body, "bookId", 80),
+        docOf(body, "doc"),
+        content
+      );
+      return { doc: written.doc, path: written.path, words: written.words };
+    }),
+    route("POST", "/doc/append", async (request) => {
+      const body = await readJson(request);
+      const written = await service.appendDoc(
+        requiredString(body, "bookId", 80),
+        docOf(body, "doc"),
+        requiredString(body, "text", 8e3)
+      );
+      return { doc: written.doc, path: written.path, words: written.words };
+    }),
+    route("POST", "/export", async (request) => {
+      const body = await readJson(request);
+      return service.exportBook({
+        bookId: requiredString(body, "bookId", 80),
+        scope: scopeOf(body),
+        volume: optionalString(body, "volume", 60),
+        chapterId: optionalString(body, "chapterId", 400)
+      });
+    }),
+    route("POST", "/chapter/move", async (request) => {
+      const body = await readJson(request);
+      return service.moveChapter({
+        bookId: requiredString(body, "bookId", 80),
+        chapterId: requiredString(body, "chapterId", 400),
+        volume: requiredString(body, "volume", 60)
+      });
+    }),
+    route("POST", "/chapter/renumber", async (request) => {
+      const body = await readJson(request);
+      return service.renumberChapters({
+        bookId: requiredString(body, "bookId", 80),
+        volume: optionalString(body, "volume", 60)
+      });
     }),
     route("GET", "/version/list", async (_request, url) => {
       const bookId = query(url, "bookId");

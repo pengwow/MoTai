@@ -1,118 +1,15 @@
-/** Bookshelf: list, create, open and delete books. */
+/**
+ * Bookshelf: a grid of book cards (layout proposal v1).
+ *
+ * A card is the whole click target — opening a book should not require finding a
+ * button — and its only visible action is the primary one. Renaming and deleting
+ * live behind the card's hover `⋯`, so the grid stays calm.
+ */
 import * as React from 'react'
-import type { MotaiState } from '../../core/types'
+import type { BookListEntry, MotaiState } from '../../core/types'
+import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
-
-const page: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 18,
-  padding: '28px 32px 40px',
-  maxWidth: 1000,
-}
-
-const header: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: 12,
-}
-
-const h1: React.CSSProperties = { margin: 0, fontSize: 20, fontWeight: 600 }
-const hint: React.CSSProperties = {
-  margin: 0,
-  fontSize: 12,
-  lineHeight: 1.7,
-  color: 'var(--dsw-alias-label-tertiary)',
-}
-
-const grid: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-  gap: 14,
-}
-
-const card: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 8,
-  padding: 14,
-  borderRadius: 12,
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-}
-
-const cover = (color: string): React.CSSProperties => ({
-  height: 6,
-  borderRadius: 999,
-  background: color,
-  marginBottom: 4,
-})
-
-const cardTitle: React.CSSProperties = {
-  margin: 0,
-  fontSize: 15,
-  fontWeight: 600,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-}
-const cardMeta: React.CSSProperties = {
-  fontSize: 12,
-  color: 'var(--dsw-alias-label-tertiary)',
-  display: 'flex',
-  gap: 10,
-}
-const actions: React.CSSProperties = { display: 'flex', gap: 8, marginTop: 4 }
-
-const button: React.CSSProperties = {
-  padding: '5px 12px',
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-on-color)',
-  fontSize: 13,
-  cursor: 'pointer',
-}
-const quiet: React.CSSProperties = {
-  ...button,
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-}
-const danger: React.CSSProperties = {
-  ...quiet,
-  color: 'var(--dsw-alias-state-error)',
-  borderColor: 'var(--dsw-alias-state-error)',
-}
-const disabled = (base: React.CSSProperties): React.CSSProperties => ({
-  ...base,
-  cursor: 'not-allowed',
-  opacity: 0.6,
-})
-
-const input: React.CSSProperties = {
-  padding: '6px 10px',
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
-  fontSize: 13,
-  font: 'inherit',
-  minWidth: 180,
-}
-const form: React.CSSProperties = {
-  ...card,
-  gap: 10,
-  maxWidth: 520,
-}
-const formRow: React.CSSProperties = { display: 'flex', gap: 10, alignItems: 'center' }
-const label: React.CSSProperties = {
-  fontSize: 12,
-  color: 'var(--dsw-alias-label-secondary)',
-  width: 44,
-  flex: '0 0 auto',
-}
 
 export interface ShelfProps {
   ctx: ClientContext
@@ -122,27 +19,169 @@ export interface ShelfProps {
   onError: (message: string) => void
 }
 
+const page: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 14,
+  padding: '22px 26px 36px',
+  maxWidth: 1060,
+}
+
+const header: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+}
+const h1: React.CSSProperties = { margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: 0.2 }
+const chip: React.CSSProperties = {
+  fontSize: 11.5,
+  color: 'var(--dsw-alias-label-tertiary)',
+  border: '1px solid var(--dsw-alias-border-l1)',
+  borderRadius: 999,
+  padding: '2px 9px',
+}
+const spacer: React.CSSProperties = { flex: '1 1 auto' }
+const input: React.CSSProperties = {
+  height: 30,
+  padding: '0 10px',
+  fontSize: 12.5,
+  borderRadius: 9,
+  border: '1px solid var(--dsw-alias-border-l2)',
+  background: 'var(--dsw-alias-bg-base)',
+  color: 'var(--dsw-alias-label-primary)',
+  font: 'inherit',
+}
+const grid: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+  gap: 14,
+}
+const card: React.CSSProperties = {
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 9,
+  padding: 14,
+  borderRadius: 12,
+  border: '1px solid var(--dsw-alias-border-l1)',
+  background: 'var(--dsw-alias-bg-layer-1)',
+  cursor: 'pointer',
+  textAlign: 'left',
+}
+const cover = (color: string): React.CSSProperties => ({
+  height: 72,
+  borderRadius: 9,
+  background: `linear-gradient(135deg, ${color}, ${color}bb 60%, ${color}77)`,
+  display: 'flex',
+  alignItems: 'flex-end',
+  padding: 9,
+  color: '#fff',
+  fontSize: 11.5,
+  letterSpacing: 0.6,
+  opacity: 0.94,
+  overflow: 'hidden',
+})
+const cardTitle: React.CSSProperties = {
+  margin: 0,
+  fontSize: 14.5,
+  fontWeight: 600,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
+const meta: React.CSSProperties = {
+  fontSize: 11.5,
+  color: 'var(--dsw-alias-label-tertiary)',
+  display: 'flex',
+  gap: 10,
+}
+const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }
+const button: React.CSSProperties = {
+  height: 28,
+  padding: '0 11px',
+  fontSize: 12.5,
+  borderRadius: 8,
+  border: '1px solid var(--dsw-alias-border-l2)',
+  background: 'transparent',
+  color: 'var(--dsw-alias-label-primary)',
+  font: 'inherit',
+  cursor: 'pointer',
+}
+const primary: React.CSSProperties = {
+  ...button,
+  background: 'var(--dsw-alias-button-primary-fill)',
+  color: 'var(--dsw-alias-label-on-color)',
+  borderColor: 'transparent',
+}
+const menu: React.CSSProperties = {
+  position: 'absolute',
+  top: 10,
+  right: 10,
+  zIndex: 3,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  padding: 4,
+  borderRadius: 9,
+  border: '1px solid var(--dsw-alias-border-l2)',
+  background: 'var(--dsw-alias-bg-base)',
+  boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
+}
+const createCard: React.CSSProperties = {
+  ...card,
+  cursor: 'default',
+  borderStyle: 'dashed',
+  gap: 8,
+}
+const hint: React.CSSProperties = {
+  fontSize: 12,
+  color: 'var(--dsw-alias-label-tertiary)',
+  lineHeight: 1.7,
+}
+
+const SHELF_CSS = `
+.motai-book .motai-more { opacity: 0; transition: opacity .12s ease; }
+.motai-book:hover .motai-more, .motai-book .motai-more:focus-visible { opacity: 1; }
+.motai-book:hover { border-color: var(--dsw-alias-border-l2); }
+`
+
+function updatedLabel(iso: string, locale: 'zh' | 'en'): string {
+  const time = new Date(iso).getTime()
+  if (!Number.isFinite(time)) return ''
+  const minutes = Math.round((Date.now() - time) / 60000)
+  if (minutes < 1) return locale === 'en' ? 'just now' : '刚刚'
+  if (minutes < 60) return locale === 'en' ? `${minutes}m ago` : `${minutes} 分钟前`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return locale === 'en' ? `${hours}h ago` : `${hours} 小时前`
+  const days = Math.round(hours / 24)
+  return locale === 'en' ? `${days}d ago` : `${days} 天前`
+}
+
 export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
+  const [query, setQuery] = React.useState('')
   const [creating, setCreating] = React.useState(false)
   const [title, setTitle] = React.useState('')
   const [author, setAuthor] = React.useState('')
   const [busy, setBusy] = React.useState(false)
-  const [confirmId, setConfirmId] = React.useState<string | null>(null)
-  const titleRef = React.useRef<HTMLInputElement | null>(null)
+  const [menuFor, setMenuFor] = React.useState<string | null>(null)
+  const [confirmFor, setConfirmFor] = React.useState<string | null>(null)
 
-  React.useEffect(() => {
-    if (creating) titleRef.current?.focus()
-  }, [creating])
+  const books: BookListEntry[] = state?.books ?? []
+  const visible = books.filter((book) => {
+    const needle = query.trim().toLowerCase()
+    if (needle.length === 0) return true
+    return `${book.title} ${book.author}`.toLowerCase().includes(needle)
+  })
+  const totalWords = books.reduce((sum, book) => sum + book.words, 0)
 
-  const submit = async (): Promise<void> => {
-    const trimmed = title.trim()
-    if (!trimmed || busy) return
+  const create = async (): Promise<void> => {
+    if (title.trim().length === 0) return
     setBusy(true)
     try {
       const created = await api.createBook({
-        title: trimmed,
+        title: title.trim(),
         author: author.trim() || undefined,
         locale,
       })
@@ -158,11 +197,24 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
     }
   }
 
-  const remove = async (bookId: string): Promise<void> => {
+  const rename = async (book: BookListEntry): Promise<void> => {
+    setMenuFor(null)
+    const next = window.prompt(t('bookTitleLabel'), book.title)
+    if (!next || next.trim().length === 0 || next.trim() === book.title) return
+    try {
+      await api.updateBook({ bookId: book.id, title: next.trim() })
+      await onRefresh()
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const remove = async (book: BookListEntry): Promise<void> => {
+    setMenuFor(null)
     setBusy(true)
     try {
-      await api.deleteBook(bookId)
-      setConfirmId(null)
+      await api.deleteBook(book.id)
+      setConfirmFor(null)
       await onRefresh()
     } catch (cause) {
       onError(messageOf(cause))
@@ -171,110 +223,134 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
     }
   }
 
-  const books = state?.books ?? []
-
   return (
     <div style={page}>
-      <header style={header}>
-        <div>
-          <h1 style={h1}>{t('shelfTitle')}</h1>
-        </div>
-        <button
-          style={creating ? disabled(quiet) : button}
-          disabled={creating}
-          onClick={() => setCreating(true)}
-        >
-          {t('newBook')}
+      <style>{SHELF_CSS}</style>
+      <div style={header}>
+        <h1 style={h1}>{t('shelfTitle')}</h1>
+        <span style={chip}>
+          {books.length} {t('bookCount')} · {formatCount(totalWords)} {t('wordsUnit')}
+        </span>
+        <span style={spacer} />
+        <input
+          style={{ ...input, width: 200 }}
+          value={query}
+          placeholder={t('shelfSearch')}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <button style={primary} onClick={() => setCreating(true)}>
+          ＋ {t('newBook')}
         </button>
-      </header>
+      </div>
 
-      {creating ? (
-        <div style={form}>
-          <div style={formRow}>
-            <span style={label}>{t('bookTitleLabel')}</span>
+      <div style={grid}>
+        {visible.map((book) => (
+          <div
+            key={book.id}
+            className="motai-book"
+            style={card}
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpen(book.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') onOpen(book.id)
+            }}
+          >
+            <div style={cover(book.coverColor)}>{book.title}</div>
+            <h3 style={cardTitle}>{book.title}</h3>
+            <div style={meta}>
+              {book.author.trim().length > 0 ? <span>{book.author}</span> : null}
+              <span>
+                {book.chapterCount} {t('chaptersUnit')}
+              </span>
+              <span>
+                {formatCount(book.words)} {t('wordsUnit')}
+              </span>
+              <span>{updatedLabel(book.updatedAt, locale)}</span>
+            </div>
+            <div style={row}>
+              <span style={spacer} />
+              <button
+                style={primary}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onOpen(book.id)
+                }}
+              >
+                {book.chapterCount > 0 ? t('continueWriting') : t('openBook')}
+              </button>
+            </div>
+
+            <span
+              className="motai-more"
+              style={{ position: 'absolute', top: 8, right: 8 }}
+              onClick={(event) => {
+                event.stopPropagation()
+                setMenuFor(menuFor === book.id ? null : book.id)
+              }}
+              role="button"
+              aria-label={t('more')}
+            >
+              <span style={button}>⋯</span>
+            </span>
+            {menuFor === book.id ? (
+              <div style={menu} onClick={(event) => event.stopPropagation()}>
+                <button style={button} onClick={() => void rename(book)}>
+                  {t('renameBook')}
+                </button>
+                {confirmFor === book.id ? (
+                  <button style={button} disabled={busy} onClick={() => void remove(book)}>
+                    {t('deleteBookConfirm')}
+                  </button>
+                ) : (
+                  <button style={button} onClick={() => setConfirmFor(book.id)}>
+                    {t('deleteBook')}
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ))}
+
+        {creating ? (
+          <div style={createCard} onClick={(event) => event.stopPropagation()}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>{t('newBook')}</div>
             <input
-              ref={titleRef}
               style={input}
+              autoFocus
               value={title}
               placeholder={t('bookTitlePlaceholder')}
               onChange={(event) => setTitle(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') void submit()
+                if (event.key === 'Enter') void create()
                 if (event.key === 'Escape') setCreating(false)
               }}
             />
-          </div>
-          <div style={formRow}>
-            <span style={label}>{t('authorLabel')}</span>
             <input
               style={input}
               value={author}
               placeholder={t('authorPlaceholder')}
               onChange={(event) => setAuthor(event.target.value)}
             />
+            <div style={row}>
+              <button
+                style={primary}
+                disabled={busy || title.trim().length === 0}
+                onClick={() => void create()}
+              >
+                {t('createBook')}
+              </button>
+              <button style={button} onClick={() => setCreating(false)}>
+                {t('cancel')}
+              </button>
+            </div>
           </div>
-          <div style={actions}>
-            <button
-              style={busy || !title.trim() ? disabled(button) : button}
-              disabled={busy || !title.trim()}
-              onClick={() => void submit()}
-            >
-              {t('createBook')}
-            </button>
-            <button style={quiet} onClick={() => setCreating(false)}>
-              {t('cancel')}
-            </button>
-          </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
-      {books.length === 0 ? (
-        <div style={form}>
-          <p style={{ ...hint, fontSize: 13, color: 'var(--dsw-alias-label-secondary)' }}>
-            {t('emptyShelf')}
-          </p>
-          <p style={hint}>{t('emptyShelfHint')}</p>
-        </div>
-      ) : (
-        <div style={grid}>
-          {books.map((book) => (
-            <article key={book.id} style={card}>
-              <div style={cover(book.coverColor)} />
-              <h2 style={cardTitle} title={book.title}>
-                {book.title}
-              </h2>
-              {book.author ? <span style={cardMeta}>{book.author}</span> : null}
-              <span style={cardMeta}>
-                <span>
-                  {book.chapterCount} {t('chaptersUnit')}
-                </span>
-                <span>
-                  {book.words} {t('wordsUnit')}
-                </span>
-              </span>
-              <div style={actions}>
-                <button style={button} onClick={() => onOpen(book.id)}>
-                  {t('openBook')}
-                </button>
-                {confirmId === book.id ? (
-                  <button
-                    style={busy ? disabled(danger) : danger}
-                    disabled={busy}
-                    onClick={() => void remove(book.id)}
-                    title={t('deleteBookConfirm')}
-                  >
-                    {t('deleteBookConfirm')}
-                  </button>
-                ) : (
-                  <button style={quiet} onClick={() => setConfirmId(book.id)}>
-                    {t('deleteBook')}
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+      {books.length === 0 && !creating ? (
+        <div style={hint}>{t('emptyShelfHint')}</div>
+      ) : null}
     </div>
   )
 }

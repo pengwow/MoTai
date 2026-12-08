@@ -15,6 +15,11 @@ import type {
   HealthReport,
   MotaiState,
   OpenSessionResult,
+  ExportResult,
+  ExportScope,
+  LoreContent,
+  LoreEntry,
+  LoreLevel,
   SaveChapterResult,
   SnapshotEntry,
   SnapshotListResult,
@@ -115,6 +120,48 @@ export const api = {
     chapterId: string
     status: ChapterStatus
   }): Promise<unknown> => post('/chapter/status', input),
+
+  listLore: (bookId: string): Promise<LoreEntry[]> =>
+    call(`/lore/list?bookId=${encodeURIComponent(bookId)}`),
+  searchLore: (bookId: string, q: string): Promise<LoreEntry[]> =>
+    call(`/lore/search?bookId=${encodeURIComponent(bookId)}&q=${encodeURIComponent(q)}`),
+  readLore: (bookId: string, path: string): Promise<LoreContent> =>
+    call(`/lore?bookId=${encodeURIComponent(bookId)}&path=${encodeURIComponent(path)}`),
+  saveLore: (input: {
+    bookId: string
+    path?: string
+    group?: string
+    title: string
+    level?: LoreLevel
+    aliases?: string[]
+    content: string
+  }): Promise<LoreContent> => post('/lore/save', input),
+  deleteLore: (input: { bookId: string; path: string }): Promise<{ deleted: true }> =>
+    post('/lore/delete', input),
+  readDoc: (
+    bookId: string,
+    doc: 'outline' | 'progress' | 'characterStates' | 'style',
+  ): Promise<{ doc: string; path: string; found: boolean; content: string; words: number }> =>
+    call(`/doc?bookId=${encodeURIComponent(bookId)}&doc=${doc}`),
+  writeDoc: (
+    input: { bookId: string; doc: 'outline' | 'progress' | 'characterStates' | 'style'; content: string },
+  ): Promise<{ doc: string; path: string; words: number }> => post('/doc/save', input),
+  appendDoc: (
+    input: { bookId: string; doc: 'outline' | 'progress' | 'characterStates' | 'style'; text: string },
+  ): Promise<{ doc: string; path: string; words: number }> => post('/doc/append', input),
+  exportBook: (input: {
+    bookId: string
+    scope?: ExportScope
+    volume?: string
+    chapterId?: string
+  }): Promise<ExportResult> => post('/export', input),
+  moveChapter: (input: {
+    bookId: string
+    chapterId: string
+    volume: string
+  }): Promise<ChapterNode> => post('/chapter/move', input),
+  renumberChapters: (input: { bookId: string; volume?: string }): Promise<{ renamed: number }> =>
+    post('/chapter/renumber', input),
 
   openSession: (bookId: string): Promise<OpenSessionResult> =>
     post('/session/open', { bookId }),

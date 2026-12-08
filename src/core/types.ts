@@ -153,6 +153,35 @@ export interface MotaiState {
   settings: MotaiSettings
 }
 
+/** How much of a lore entry the writing context injects (v0.3 §7.4). */
+export type LoreLevel = 'name' | 'brief' | 'full'
+
+export interface LoreEntry {
+  /** Path relative to the book directory, e.g. `setting/lore/人物/江烬.md`. */
+  path: string
+  group: string
+  /** File name without extension; the entry's stable name. */
+  name: string
+  title: string
+  level: LoreLevel
+  aliases: string[]
+  words: number
+  summary: string
+}
+
+export interface LoreContent extends LoreEntry {
+  content: string
+}
+
+export type ExportScope = 'book' | 'volume' | 'chapter'
+
+export interface ExportResult {
+  filename: string
+  content: string
+  chapters: number
+  words: number
+}
+
 /** One per-turn version of a book: a git commit inside the book directory. */
 export interface SnapshotEntry {
   /** Full commit hash; `restore` takes this. */

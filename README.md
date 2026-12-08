@@ -3,7 +3,7 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.5.0**（v0.3 设计，M0 + M1 + M2）。
+当前版本 **0.6.0**（v0.3 设计，M0 + M1 + M2 + M3 主体）。
 
 ## 现在能做什么
 
@@ -14,8 +14,11 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
 - 保存用 `etag` 做乐观并发：别处改过会出内联提示条，可选「重新加载」或「用我的覆盖」，不会静默丢字。
 - 「打开写作会话」把书目录注册成 DSH 工作区，并建/复用这本书专属的**写作会话**（绑定关系存在书库的
   `.motai/state.json` 里，会话被删会自动重建）。
-- 编辑器工具栏三个按钮直接给写作 Agent 派活：**续写**（接着往下写）、**审稿**（只出问题清单）、
-  **改写选区**（选中一段才可用）。
+- 编辑器底部一条 composer：**续写**（接着往下写）、**审稿**（只出问题清单）、**改写选区**（选中一段才可用），
+  还能在输入框里补一句具体要求一起投递；`⌘J` 续写、`⌘S` 保存。
+- 右侧书签栏拉开就是**资料 / 大纲 / 进度 / 角色 / 版本**：资料按人物、地点、设定的分组维护（带别名与
+  显示级别 `name|brief|full`），大纲可整篇编辑，进度与角色状态只追加，版本可看每轮提交与恢复。
+- 「导出」把整本书合成一个 Markdown 下载；章节行 hover 出 `⋯`，改名 / 状态 / 删除 / 换卷 / 重排章号都在那里。
 - **按轮版本**：每本书的目录就是一个 git 仓库，Agent 每一轮结束时自动提交一次（`第 N 轮（Agent）`）；
   「版本」面板可以看历史、手动「存快照」、把书稿**恢复到任意一个版本**（恢复前会自动先存当前状态，
   所以恢复本身也能再恢复回去）。投递后自动切到那个会话，不用自己复制粘贴。
@@ -48,7 +51,7 @@ Agent 能用的 `motai_*` 工具：
 | **M0** | bundle 骨架、客户端产物、`sidebar.panellist` ↔ `main` 联动、`/api/motai/*` 通道 | ✅ 已装到本机并人眼确认渲染 |
 | **M1** | 书库磁盘布局、`MotaiService`、14 个端点、书架 + 卷章树 + 编辑器 + 自动保存/冲突 | ✅ 代码完成，`npm run check` 通过 |
 | **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、按轮版本 | ◐ 预设 + 3 个工具 + 2 个技能 + 触发链路 + 按轮版本已落地；建议卡片留到 M4 |
-| **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ⏳ |
+| **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ◐ 资料库 + 索引注入 + 大纲/进度/角色编辑 + 移动/重排 + 导出已落地；细纲与导出范围选择待做 |
 | **M4** | 导入、设置页、i18n 全量、窄屏、详情页与 UX 评审 | ⏳ |
 
 M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文件链路前半通过，S4/S6 归入 M2）。
@@ -100,6 +103,11 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 | POST | `/api/motai/write-request` | 把续写/审稿/改写派给写作会话 |
 | GET | `/api/motai/version/list?bookId=` | 按轮版本历史 |
 | POST | `/api/motai/version/create` · `/version/restore` | 手动快照 / 恢复到某个版本 |
+| GET | `/api/motai/lore/list` · `/lore` · `/lore/search` · `/lore/index` | 资料列表 / 单条 / 搜索 / 上下文索引 |
+| POST | `/api/motai/lore/save` · `/lore/delete` | 资料增改 / 删除 |
+| GET | `/api/motai/doc?doc=` · POST `/doc/save` · `/doc/append` | 设定文档读写 / 追加 |
+| POST | `/api/motai/chapter/move` · `/chapter/renumber` | 换卷 / 重排章号 |
+| POST | `/api/motai/export` | 导出整书（或单卷 / 单章）Markdown |
 
 统一返回 `{ ok: true, data }` / `{ ok: false, code, message, details? }`，错误码：
 `invalid_argument` / `not_found` / `conflict` / `limit_exceeded` / `unavailable` / `internal`。
@@ -122,6 +130,7 @@ src/host/repo.ts       # BookRepo 的 node:fs 实现
 src/host/state.ts      # StatePort 的 .motai/state.json 实现
 src/host/paths.ts      # 书库根解析（MOTAI_LIBRARY 或 ~/Documents/MoTai），两半共用
 src/host/git.ts        # 按轮版本：书目录内 git init / 提交 / 历史 / 恢复
+src/core/lore.ts       # 资料文件格式：frontmatter 解析/序列化、摘要
 src/preset/index.ts    # 预设半：写作协议提示段 + 注册 motai_* 工具
 src/preset/tools.ts    # 3 个 motai_* 工具的定义与执行
 skills/motai-craft/    # 技能：写作手艺清单
@@ -131,7 +140,8 @@ src/client/api.ts      # 端点封装 + 错误对象
 src/client/ctx.ts      # client ctx 的窄接口与 useTranslate
 src/client/editor.tsx  # CodeMirror 6 编辑器（受控、IME 安全）
 src/client/views/shelf.tsx    # 书架
-src/client/views/project.tsx  # 卷章树 + 编辑/预览 + 自动保存
+src/client/views/project.tsx  # 卷章树 + 编辑/预览 + composer + 右栏
+src/client/views/rail.tsx     # 右栏：资料 / 大纲 / 进度 / 角色 / 版本
 src/client/panel.tsx   # 面板外壳（顶栏、错误条、两视图切换）
 src/client/index.tsx   # 注册 sidebar.panellist + main
 src/client/icon.tsx    # 侧栏图标（行样式由宿主负责）
@@ -175,6 +185,9 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
   退化为在 `agent/created` 时把注册挂到 `agent.ctx`（设计稿附录 C 已记回退方案）。
 - 建议卡片（`motai/write-proposal`，大段改写的二次确认）还没做：现在 Agent 改完直接落盘、按轮自动提交，
   不满意在「版本」面板里恢复即可。设计稿把它列在 M2，实施时判断"后悔药"优先于"事前审批"，卡片推到 M4。
+- 资料编辑目前是"标题 + 级别 + 别名 + 正文"的纯文本表单，没有分组新建对话框（新条目默认进「人物」，
+  改分组需要改 `path`）；细纲（按章的 beat 表）与导出范围选择还没做。
+- 换卷用的是 `window.prompt` 输入卷 id，不是拖拽；卷的增删也还没有入口。
 - 版本依赖机器上有 `git`：没有 git 时建书、编辑一切正常，只是没有历史（宿主日志会留一行 warning）。
 - 恢复是"把文件退回该版本再提交一次"，不改写历史；恢复前那一次自动快照名为 `before-restore …`。
 - 「续写/审稿/改写」投递的是固定指令模板 + 当前章与最近章节路径；指令自由编辑、上下文预算配置在 M3。

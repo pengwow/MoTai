@@ -63,6 +63,14 @@ const SAMPLES = {
     { action: 'tree' },
     { action: 'create', title: '第二章' },
     { action: 'status', chapter: 'chapters/vol-01/ch-0001-a.md', status: 'done' },
+    { action: 'move', chapter: 'chapters/vol-01/ch-0001-a.md', volume: 'vol-02' },
+    { action: 'renumber' },
+  ],
+  motai_lore: [
+    { action: 'list' },
+    { action: 'search', query: '江烬' },
+    { action: 'save', group: '人物', title: '江烬', level: 'full', aliases: ['阿烬'], content: '# x' },
+    { action: 'delete', path: 'setting/lore/人物/江烬.md' },
   ],
   motai_context: [
     { action: 'read', doc: 'outline' },
