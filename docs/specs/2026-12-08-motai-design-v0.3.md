@@ -547,6 +547,16 @@ esbuild src/client/index.tsx \
 > 两栏变上下排。编辑器回调因此从「只报选中文字」升级为「文字 + from/to」：同一句话在一章里可能出现两次，
 > 只有文字会把改写插到别处。
 >
+> **M5 收尾（0.20.0）：书架首屏 + 书籍封面**。书架不再是「一排同款卡片」：`MotaiService.scanShelf()` 一次扫描
+> 就给出 `recent`（按章 mtime 排的全书库最近改动，数据本来就躺在 `stats.json` 里，没有新增记账）与 `activity`
+> （近 7 个自然日的动过的章节数，本地时区而不是 UTC，否则「今天」会对不上钟）；首屏因此能画「继续阅读」卡、
+> 「最近改动」列表和 7 日柱状。封面走 `src/client/cover.ts`：上传时在浏览器里缩到 480×640 JPEG（`book.json`
+> 上限 220 KB，手机原图 4 MB 必须先缩）；没有图就按书名生成确定性的 SVG（同一书名永远同一张，约 2 KB，不必存）。
+> 新建书与编辑书籍合并成 `src/client/views/book-editor.tsx` 一个表单（封面 / 书名 / 作者 / 标签 / 简介），
+> 数据都落在 `book.json`。弹层统一用 `src/client/dismiss.ts` 的 `useDismissOnOutside`（点外部关闭，之前只有 Esc
+> 能关，误点就卡住）；`styles.ts` 的按钮补 `white-space: nowrap` + `flex: 0 0 auto`，否则窄工具条会把「预览」
+> 挤成两行、溢出色块。
+>
 > **M5 三件收尾**：① EPUB **内嵌图片**——`BookRepo` 增 `readBytes`，导出前按「章节目录 + 相对路径」收集图片
 > （拒绝越界路径与远程 URL，单张 ≤8 MB / 整本 ≤64 MB / ≤200 张），ZIP 里加 `OEBPS/images/img-NNNN.<ext>`、
 > manifest 补 `item`、正文 `![](x)` 重写成 `<img>`，独立成块的图片包 `<div class="figure">`；打包不了的写进

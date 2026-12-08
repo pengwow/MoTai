@@ -8,6 +8,10 @@ version guards all apply.
 
 ## What it does
 
+- **Shelf landing**: a "continue reading" card jumps straight back to the chapter you left, "recent changes" lists
+  the last-touched chapters across the library, and a seven-day activity strip shows how many chapters moved each
+  day. Book cards carry a cover — uploaded (downscaled to 480×640 JPEG in the browser) or generated as an SVG from
+  the title; creating and editing a book share one form (cover / title / author / tags / blurb) stored in `book.json`.
 - **Bookshelf**: the whole card opens a book, hover `⋯` renames or deletes, a dashed card creates one, and
   "↥ Import" brings in an existing manuscript (`.txt`/`.md`, up to 64 MB) with a chunked upload and a
   split preview before anything is written.
