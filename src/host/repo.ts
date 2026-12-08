@@ -38,7 +38,16 @@ export const nodeBookRepo: BookRepo = {
   },
 
   async writeText(path: string, content: string): Promise<void> {
-    await writeFile(path, content, 'utf8')
+    // Write next to the target and rename over it: a crash mid-write must never
+    // leave a half-written manuscript, and `rename` is atomic within one directory.
+    const temporary = `${path}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`
+    await writeFile(temporary, content, 'utf8')
+    try {
+      await rename(temporary, path)
+    } catch (cause) {
+      await rm(temporary, { force: true })
+      throw cause
+    }
   },
 
   async stat(path: string): Promise<FileStat | null> {
