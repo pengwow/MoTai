@@ -240,7 +240,7 @@ let coverAsked = false
 const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
 
 const base = {
-  health: async () => ({ version: '0.22.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  health: async () => ({ version: '0.22.2', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   state: async () => state,
   tree: async () => tree,
   openBook: async () => tree,

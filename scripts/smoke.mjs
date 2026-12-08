@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { build, transform } from 'esbuild'
@@ -355,6 +355,7 @@ await build({
     loreImport: join(repoRoot, 'src/core/lore-import.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
+    state: join(repoRoot, 'src/host/state.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
@@ -369,6 +370,58 @@ await build({
 const stamp = `?t=${Date.now()}`
 const { MotaiService } = await import(pathToFileURL(join(bundleDir, 'service.js')).href + stamp)
 const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).href + stamp)
+
+/**
+ * Two writes to one path in the same millisecond used to share a temp name: the
+ * first `rename` moved it away and the second threw
+ * `ENOENT: rename '…/state.json.tmp-…' -> '…/state.json'`, which surfaced as a 500
+ * on "create book". Twenty concurrent writers is the cheapest way to keep that shut.
+ */
+{
+  const target = join(library, 'concurrent-writes.txt')
+  await Promise.all(
+    Array.from({ length: 20 }, (_, index) => nodeBookRepo.writeText(target, `line ${index}\n`)),
+  )
+  const settled = await readFile(target, 'utf8')
+  assert.ok(/^line \d+\n$/.test(settled), 'repo: concurrent writes to one path all succeed')
+  const leftovers = (await readdir(dirname(target))).filter((name) => name.includes('.tmp-'))
+  assert.deepEqual(leftovers, [], 'repo: no temp files left behind')
+}
+
+/**
+ * Library state is read-modify-write; two overlapping mutations must not drop each
+ * other's field (that is what `state.json` looked like after the crash).
+ */
+{
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  const { MotaiService: ConcurrencyService } = await import(
+    pathToFileURL(join(bundleDir, 'service.js')).href + stamp
+  )
+  const root = join(library, 'concurrency')
+  await mkdir(root, { recursive: true })
+  const racing = new ConcurrencyService(
+    nodeBookRepo,
+    createStatePort(nodeBookRepo, root),
+    root,
+  )
+  const created = await racing.createBook({ title: '并发测试书', locale: 'zh' })
+  await Promise.all([
+    racing.markOpened(created.book.id),
+    racing.bindSession(created.book.id, 's_race'),
+    racing.saveSettings({ autosaveMs: 1200 }),
+    racing.markOpened(created.book.id),
+  ])
+  assert.equal(
+    await racing.sessionFor(created.book.id),
+    's_race',
+    'state: a concurrent mutation does not drop the session binding',
+  )
+  assert.equal(
+    (await racing.readSettings()).autosaveMs,
+    1200,
+    'state: a concurrent mutation does not drop the settings',
+  )
+}
 
 {
   const libraryRoot = join(library, 'books')
