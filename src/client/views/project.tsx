@@ -1452,17 +1452,6 @@ export function Project({
           <p style={metaText}>{t('loading')}</p>
         )}
         <span style={spacer} />
-        <div style={{ display: 'flex', gap: 4, paddingTop: 8 }}>
-          <button style={linkButton} onClick={() => openRail(layout === 2 ? 'plot' : 'outline')}>
-            {t(layout === 2 ? 'rail_plot' : 'rail_outline')}
-          </button>
-          <button style={linkButton} onClick={() => openRail(layout === 2 ? 'state' : 'progress')}>
-            {t(layout === 2 ? 'rail_state' : 'rail_progress')}
-          </button>
-          <button style={linkButton} onClick={() => openRail(layout === 2 ? 'cast' : 'characterStates')}>
-            {t(layout === 2 ? 'rail_cast' : 'rail_characterStates')}
-          </button>
-        </div>
     </>
   )
 
