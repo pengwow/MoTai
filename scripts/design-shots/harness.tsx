@@ -65,6 +65,19 @@ if (host) {
     }, 600)
   }
 
+  // Layered rail: open the panel, then the strip button for that layer. The strip
+  // labels are the real i18n strings, so this clicks exactly what a user clicks.
+  if (params.get('rail')) {
+    const rail = params.get('rail') ?? ''
+    window.setTimeout(() => {
+      const label = translate(`rail_${rail}`)
+      const open = Array.from(document.querySelectorAll('button')).find(
+        (node) => node.textContent?.trim() === label,
+      )
+      ;(open as HTMLElement | undefined)?.click()
+    }, 900)
+  }
+
   // Book editor: opened either from the header button or the card's ⋯ menu.
   if (params.get('view') === 'shelf' && params.get('dialog')) {
     window.setTimeout(() => {

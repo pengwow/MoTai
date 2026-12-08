@@ -141,14 +141,20 @@ plugin_manager install_bundle { "target": "dsh-motai" }
 
 ```
 <library>/b_xxxxxxxx/
-├── book.json          # id / title / author / summary / locale
-├── .gitignore         # 预留：快照用（M2+）
-├── setting/           # outline.md、progress.md、character-states.md、style.md
-│   ├── lore/          # 资料条目（按分组分子目录）
-│   └── beats/         # 每章细纲，路径与章节镜像（vol-01/ch-0001-…​.md）
-├── chapters/vol-01/   # ch-0001-第一章.md ……（文件名带序号与标题）
-└── .motai/            # stats.json（字数）、state.json（上次打开的书 / 会话绑定 / 设置）
+├── book.json          # id / title / author / summary / schemaVersion
+├── README.md          # 工程导航：六层各放什么、先读哪些、每章要更新哪些
+├── world/             # ① 真相层：rules.md、timeline.md、clues.md、arcs/*.md（A 面 / B 面）
+├── cast/              # ② 人物：index.md（S/A/B/C 索引）+ 一人一卡（frontmatter 写 tier）
+├── plot/              # ③ 骨架：outline.md（总纲）、state-machine.md、beats/（每章细纲）
+├── state/             # ④ 活文件：facts、cast-state、foreshadowing、hooks、tropes
+├── chapters/          # ⑤ 正文：_template.md + vol-01/ch-0001-第一章.md
+├── craft/             # ⑥ 规范：style.md（文风纪律）
+└── .motai/            # 派生数据：stats.json / state.json / covers（可随时删）
 ```
+
+- 新建书按上面这套骨架落盘（`schemaVersion: 2`，14 份模板 + 第一章）；`_` 开头的文件不当章节扫。
+- 老书（0.23.1 之前建的）保留旧布局：`setting/` 下的 outline / progress / character-states / style
+  + `lore/` + `beats/`。插件两套并存，细纲路径跟着书的布局走，不做隐式迁移。
 
 - 正文就是章节 `.md` 文件，可以直接用编辑器/`git` 查看与改动；插件不持有任何隐藏数据库。
 - 上限：单章正文 2 MiB、单请求 4 MiB，超出返回 `413`。

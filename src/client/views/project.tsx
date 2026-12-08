@@ -42,7 +42,7 @@ import {
 import { MarkdownEditor } from '../editor'
 import { RewriteReview } from '../rewrite'
 import { ModelCapsule } from '../model'
-import { MotaiRail, RAIL_TABS, type RailTab } from './rail'
+import { MotaiRail, railTabsFor, type RailTab } from './rail'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
@@ -470,8 +470,12 @@ export function Project({
   const [selection, setSelection] = React.useState('')
   const [instruction, setInstruction] = React.useState('')
   const [railOpen, setRailOpen] = React.useState(false)
+  /** 2 = the layered book (six layers); 1 = the pre-v2 `setting/` tree. */
+  const layout: 1 | 2 = tree?.book.schemaVersion === 2 ? 2 : 1
   const [railTab, setRailTab] = React.useState<RailTab>(() =>
-    restored ? tabOr(memory.railTab, RAIL_TABS.map((item) => item.id)) : 'lore',
+    restored
+      ? tabOr(memory.railTab, railTabsFor(tree?.book.schemaVersion === 2 ? 2 : 1).map((i) => i.id))
+      : 'lore',
   )
   const narrow = useMedia('(max-width: 900px)')
   const narrowRail = useMedia('(max-width: 1080px)')
@@ -543,6 +547,15 @@ export function Project({
   React.useEffect(() => {
     remember({ railTab })
   }, [railTab])
+
+  // A book remembers one tab across restarts, but a book can also be a different
+  // layout than the one the tab was saved in (v1 → v2, or opening the other book):
+  // fall back to the layer that exists instead of showing an empty pane.
+  React.useEffect(() => {
+    if (tree === null) return
+    const known = railTabsFor(layout).map((item) => item.id)
+    if (!known.includes(railTab)) setRailTab(layout === 2 ? 'world' : 'lore')
+  }, [tree, layout, railTab])
 
   const refreshTree = React.useCallback(async (): Promise<BookTree | null> => {
     try {
@@ -673,7 +686,9 @@ export function Project({
               ? '按 motai-workflow 第 4 步严格审这一章，只输出问题清单，不要改文件。'
               : mode === 'beats'
                 ? '先给这一章拟细纲：5–8 个 beat，写进本章的细纲文件，不要动正文。'
-                : '按审稿意见改写选中的片段，只改这一段。'
+                : mode === 'state'
+                  ? '只整理状态，不改正文：按这一章核对 state/ 下的五份文件，缺的补上、错的改掉，拿不准标 TODO。'
+                  : '按审稿意见改写选中的片段，只改这一段。'
         const extra = instruction.trim()
         const result = await api.writeRequest({
           bookId,
@@ -1438,14 +1453,14 @@ export function Project({
         )}
         <span style={spacer} />
         <div style={{ display: 'flex', gap: 4, paddingTop: 8 }}>
-          <button style={linkButton} onClick={() => openRail('outline')}>
-            {t('rail_outline')}
+          <button style={linkButton} onClick={() => openRail(layout === 2 ? 'plot' : 'outline')}>
+            {t(layout === 2 ? 'rail_plot' : 'rail_outline')}
           </button>
-          <button style={linkButton} onClick={() => openRail('progress')}>
-            {t('rail_progress')}
+          <button style={linkButton} onClick={() => openRail(layout === 2 ? 'state' : 'progress')}>
+            {t(layout === 2 ? 'rail_state' : 'rail_progress')}
           </button>
-          <button style={linkButton} onClick={() => openRail('characterStates')}>
-            {t('rail_characterStates')}
+          <button style={linkButton} onClick={() => openRail(layout === 2 ? 'cast' : 'characterStates')}>
+            {t(layout === 2 ? 'rail_cast' : 'rail_characterStates')}
           </button>
         </div>
     </>
@@ -1464,6 +1479,8 @@ export function Project({
               onChanged={() => void reloadChapter()}
               onClose={() => setRailOpen(false)}
               onOpenChapter={(id) => void switchChapter(id)}
+              layout={layout}
+              onRefreshState={() => void requestWriting('state')}
             />
   )
 
@@ -1741,7 +1758,7 @@ export function Project({
         </aside>
       ) : railOpen ? null : (
         <aside style={railStrip}>
-          {RAIL_TABS.map((item) => (
+          {railTabsFor(layout).map((item) => (
             <button
               key={item.id}
               style={stripButton(railTab === item.id)}

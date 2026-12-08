@@ -187,9 +187,12 @@ const chapter = (id: string, title: string, number: number, words: number, statu
   status,
 })
 
+/** `layout=2` renders the same book as a layered (v2) one, so the new tabs get shots. */
+const layered = params.get('layout') === '2'
+
 export const tree: BookTree = {
   book: {
-    schemaVersion: 1,
+    schemaVersion: layered ? 2 : 1,
     id: 'b_0001',
     title: '长夜灯行',
     author: '无籍客',
@@ -272,7 +275,8 @@ export const calls: {
   writeRequest: Array<Record<string, unknown>>
   saveChapter: Array<{ bookId: string; chapterId: string; content: string }>
   adopt: string[]
-} = { writeRequest: [], saveChapter: [], adopt: [] }
+  saveBookDoc: Array<Record<string, unknown>>
+} = { writeRequest: [], saveChapter: [], adopt: [], saveBookDoc: [] }
 
 /** Last write mode asked for; the fake session answers accordingly. */
 let lastMode = 'continue'
@@ -296,6 +300,62 @@ let liveEtag = 'e1'
 let coverAsked = false
 /** Stands in for the SVG the agent would write; same shape, same size class. */
 const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
+
+/** One document row of the layered view; `slot` is absent for arcs and cards. */
+function doc(slot: string | undefined, path: string, title: string) {
+  return { layer: 'world' as const, path, title, exists: true, ...(slot === undefined ? {} : { slot }) }
+}
+
+const DOC_SLOT_PATHS: Record<string, string> = {
+  'world.rules': 'world/rules.md',
+  'world.timeline': 'world/timeline.md',
+  'world.clues': 'world/clues.md',
+  'cast.index': 'cast/index.md',
+  'plot.outline': 'plot/outline.md',
+  'plot.machine': 'plot/state-machine.md',
+  'state.facts': 'state/facts.md',
+  'state.cast': 'state/cast-state.md',
+  'state.foreshadowing': 'state/foreshadowing.md',
+  'state.hooks': 'state/hooks.md',
+  'state.tropes': 'state/tropes.md',
+  'craft.style': 'craft/style.md',
+}
+
+function docPathOf(slot: string): string {
+  return DOC_SLOT_PATHS[slot] ?? `${slot.replace('.', '/')}.md`
+}
+
+/** Canned document bodies, so the editor shows real text instead of a blank box. */
+const docContent: Record<string, string> = {
+  'world/rules.md': `# 世界观规则
+
+> 这一层是真相：读者暂时看不到，Agent 写的时候必须遵守。
+
+## 一、世界基本法则
+
+- 每一盏灯都要有人守；灯灭则街区失名。
+- 名字一旦被写下，就不能再改。
+
+## 二、力量来源与代价
+
+- 借灯的人，先交出自己的一段记忆。
+`,
+  'state/facts.md': `# 已确立事实
+
+> 锁死。每加一条都要带章号锚点；要改必须写"改于 ch-00xx：……"。
+
+- [ch-0001] 无籍的左手有一道旧疤，是七岁那年的灯油烫的。
+- [ch-0002] 第一盏灯是由守灯人点燃的，不是在灯市买的。
+`,
+  'cast/index.md': `# 人物索引
+
+| 层级 | 人物 | 一句话 |
+| --- | --- | --- |
+| S | 陆沉 | 主角，记得所有不该记得的事 |
+| S | 程凛 | 反派，管着上城的灯 |
+| A | 林朔 | 队友，嘴快 |
+`,
+}
 
 const base = {
   health: async () => ({ version: '0.23.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
@@ -382,6 +442,62 @@ const base = {
   },
   openSession: async () => ({ sessionId: 's1' }),
   models: async () => catalog,
+  // v2 layers: the panel lists these and edits one at a time.
+  listDocs: async () => ({
+    layout: layered ? 2 : 1,
+    layers: layered
+      ? [
+          {
+            layer: 'world',
+            docs: [
+              doc('world.rules', 'world/rules.md', '世界观规则'),
+              doc('world.timeline', 'world/timeline.md', '真相时间线'),
+              doc('world.clues', 'world/clues.md', '线索账本'),
+              doc(undefined, 'world/arcs/arc-01.md', '永安公寓'),
+              doc(undefined, 'world/arcs/arc-02.md', '第十三中学'),
+            ],
+          },
+          {
+            layer: 'cast',
+            docs: [
+              doc('cast.index', 'cast/index.md', '人物索引'),
+              doc(undefined, 'cast/lu-chen.md', '陆沉'),
+              doc(undefined, 'cast/cheng-lin.md', '程凛'),
+              doc(undefined, 'cast/lin-shuo.md', '林朔'),
+            ],
+          },
+          {
+            layer: 'plot',
+            docs: [
+              doc('plot.outline', 'plot/outline.md', '总纲'),
+              doc('plot.machine', 'plot/state-machine.md', '情节线状态机'),
+            ],
+          },
+          {
+            layer: 'state',
+            docs: [
+              doc('state.facts', 'state/facts.md', '已确立事实'),
+              doc('state.cast', 'state/cast-state.md', '人物状态'),
+              doc('state.foreshadowing', 'state/foreshadowing.md', '伏笔清单'),
+              doc('state.hooks', 'state/hooks.md', '钩子清单'),
+              doc('state.tropes', 'state/tropes.md', '桥段记录'),
+            ],
+          },
+          { layer: 'craft', docs: [doc('craft.style', 'craft/style.md', '文风纪律')] },
+        ]
+      : [],
+  }),
+  readBookDoc: async (input: { slot?: string; path?: string }) => {
+    const path = input.slot === undefined ? (input.path ?? '') : docPathOf(input.slot)
+    const body = docContent[path] ?? `# ${path}\n\n（空骨架）\n`
+    return { ref: { layer: 'world', path, title: '', exists: true }, found: true, content: body, words: 0 }
+  },
+  saveBookDoc: async (input: { slot?: string; path?: string; content: string }) => {
+    calls.saveBookDoc.push(input)
+    const path = input.slot === undefined ? (input.path ?? '') : docPathOf(input.slot)
+    docContent[path] = input.content
+    return { ref: { layer: 'world', path, title: '', exists: true }, path, words: 0 }
+  },
   pinModel: async () => catalog,
   createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),
 }
