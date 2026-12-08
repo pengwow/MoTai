@@ -650,7 +650,14 @@ var nodeBookRepo = {
     }
   },
   async writeText(path, content) {
-    await writeFile(path, content, "utf8");
+    const temporary = `${path}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`;
+    await writeFile(temporary, content, "utf8");
+    try {
+      await rename(temporary, path);
+    } catch (cause) {
+      await rm(temporary, { force: true });
+      throw cause;
+    }
   },
   async stat(path) {
     try {
