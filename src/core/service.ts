@@ -237,6 +237,19 @@ export interface UpdateBookInput {
   summary?: string
 }
 
+/** `book.json` may carry volume display titles; drop junk entries instead of trusting it. */
+function normalizeVolumeTitles(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value !== 'string') continue
+    const title = value.trim()
+    if (key.length === 0 || key.length > 60 || title.length === 0) continue
+    out[key] = title.slice(0, 60)
+  }
+  return out
+}
+
 /** An outline skeleton that mirrors the imported structure, so step ① of the writing pipeline has something to read. */
 function outlineFromImport(
   title: string,
@@ -364,11 +377,12 @@ export class MotaiService {
     const meta = await this.requireMeta(bookId)
     const scanned = await this.scanChapters(bookId)
     const stats = await this.ensureStats(bookId, scanned)
+    const titles = meta.volumeTitles ?? {}
     const volumes = new Map<string, VolumeNode>()
     for (const chapter of scanned) {
       const bucket = volumes.get(chapter.volumeId) ?? {
         id: chapter.volumeId,
-        title: chapter.volumeId,
+        title: titles[chapter.volumeId]?.trim() || chapter.volumeId,
         chapters: [],
       }
       bucket.chapters.push({
@@ -725,13 +739,14 @@ export class MotaiService {
         words += node.words
       }
       if (volumes.length === 0) continue
-      blocks.push(
-        [
-          volume.id.length > 0 ? `# ${volumeDisplayNumber(volume.id)} · ${volume.title}` : `# ${volume.title}`,
-          '',
-          volumes.join('\n\n'),
-        ].join('\n'),
-      )
+      const named = volume.title.trim().length > 0 && volume.title !== volume.id
+      const heading =
+        volume.id.length === 0
+          ? volume.title
+          : named
+            ? `${volumeDisplayNumber(volume.id)} · ${volume.title}`
+            : `第${volumeDisplayNumber(volume.id)}卷`
+      blocks.push([`# ${heading}`, '', volumes.join('\n\n')].join('\n'))
     }
     const heading = scope === 'book' ? `# ${title}\n\n` : `# ${title}\n\n`
     const name = scope === 'book' ? title : scope === 'chapter' ? '单章导出' : '单卷导出'
@@ -1132,6 +1147,106 @@ export class MotaiService {
   }
 
   /** Swap a chapter with its neighbour inside the volume (the tree's 上移/下移). */
+  /** Give a volume a display title (Chinese allowed); an empty title clears it. */
+  async renameVolume(input: {
+    bookId: string
+    volume: string
+    title: string
+  }): Promise<BookTree> {
+    await this.ready()
+    const volume = sanitizeVolume(input.volume)
+    const meta = await this.requireMeta(input.bookId)
+    const titles = { ...(meta.volumeTitles ?? {}) }
+    const title = input.title.trim().slice(0, 60)
+    if (title.length === 0) delete titles[volume]
+    else titles[volume] = title
+    await this.writeMeta(input.bookId, { ...meta, volumeTitles: titles, updatedAt: iso() })
+    return this.readTree(input.bookId)
+  }
+
+  /**
+   * Remove a volume. A volume that still holds chapters must name a `mergeInto`
+   * target: deleting prose is never a side effect of tidying the structure.
+   */
+  async deleteVolume(input: {
+    bookId: string
+    volume: string
+    mergeInto?: string
+  }): Promise<BookTree> {
+    await this.ready()
+    if (!input.volume.trim()) throw invalid('the ungrouped root cannot be deleted')
+    const volume = sanitizeVolume(input.volume)
+    const meta = await this.requireMeta(input.bookId)
+    const scanned = await this.scanChapters(input.bookId)
+    const inVolume = scanned.filter((chapter) => chapter.volumeId === volume)
+    const target = input.mergeInto ? sanitizeVolume(input.mergeInto) : null
+    if (target === volume) throw invalid('cannot merge a volume into itself')
+    if (inVolume.length > 0 && !target) {
+      throw conflict(`volume still has ${inVolume.length} chapters: merge them first`)
+    }
+    if (target) {
+      await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target))
+      let number = scanned
+        .filter((chapter) => chapter.volumeId === target)
+        .reduce((max, chapter) => Math.max(max, chapter.number), 0)
+      for (const chapter of inVolume) {
+        number += 1
+        const rel = `${CHAPTERS_DIR}/${target}/${chapterFileName(number, chapter.title)}`
+        await this.repo.rename(this.absolute(input.bookId, chapter.id), this.absolute(input.bookId, rel))
+        await this.moveBeats(input.bookId, chapter.id, rel)
+        await this.moveStats(input.bookId, chapter.id, rel)
+      }
+      await this.renumberVolume(input.bookId, target)
+    }
+    await this.repo.remove(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume))
+    const titles = { ...(meta.volumeTitles ?? {}) }
+    delete titles[volume]
+    await this.writeMeta(input.bookId, { ...meta, volumeTitles: titles, updatedAt: iso() })
+    return this.readTree(input.bookId)
+  }
+
+  /**
+   * Place a chapter at an explicit position (drag & drop). `index` counts the target
+   * volume's chapters *after* the chapter itself is removed, so dropping "before
+   * chapter N" means the index that chapter will have afterwards.
+   */
+  async moveChapterTo(input: {
+    bookId: string
+    chapterId: string
+    volume: string
+    index: number
+  }): Promise<BookTree> {
+    await this.ready()
+    const rel = assertChapterPath(input.chapterId)
+    const meta = await this.requireMeta(input.bookId)
+    const target = sanitizeVolume(input.volume)
+    const scanned = await this.scanChapters(input.bookId)
+    const source = scanned.find((chapter) => chapter.id === rel)
+    if (!source) throw notFound(`chapter not found: ${rel}`)
+    const inTarget = scanned
+      .filter((chapter) => chapter.volumeId === target)
+      .sort((a, b) => a.number - b.number)
+    let movedId = rel
+    if (source.volumeId !== target) {
+      await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target))
+      const number =
+        inTarget.reduce((max, chapter) => Math.max(max, chapter.number), 0) + 1
+      movedId = `${CHAPTERS_DIR}/${target}/${chapterFileName(number, source.title)}`
+      await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, movedId))
+      await this.moveBeats(input.bookId, rel, movedId)
+      await this.moveStats(input.bookId, rel, movedId)
+    }
+    const order = inTarget.map((chapter) => chapter.id).filter((id) => id !== rel)
+    const at = Number.isInteger(input.index)
+      ? Math.max(0, Math.min(order.length, input.index))
+      : order.length
+    order.splice(at, 0, movedId)
+    await this.renumberVolumeWithOrder(input.bookId, target, order)
+    if (source.volumeId !== target) await this.renumberVolume(input.bookId, source.volumeId)
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+    return this.readTree(input.bookId)
+  }
+
   async reorderChapter(input: {
     bookId: string
     chapterId: string
@@ -1295,6 +1410,9 @@ export class MotaiService {
         order: typeof parsed.order === 'number' ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : iso(),
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : iso(),
+        ...(parsed.volumeTitles && typeof parsed.volumeTitles === 'object'
+          ? { volumeTitles: normalizeVolumeTitles(parsed.volumeTitles) }
+          : {}),
       }
     } catch {
       return null

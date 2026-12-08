@@ -439,6 +439,17 @@ function toPlainText(markdown) {
 function iso(now = Date.now()) {
   return new Date(now).toISOString();
 }
+function normalizeVolumeTitles(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== "string") continue;
+    const title = value.trim();
+    if (key.length === 0 || key.length > 60 || title.length === 0) continue;
+    out[key] = title.slice(0, 60);
+  }
+  return out;
+}
 function outlineFromImport(title, chapters, locale) {
   const head = locale === "en" ? "# Outline" : "# \u5927\u7EB2";
   const note = locale === "en" ? `(imported from \`${title}\`; fill in the main line and subplots)` : `\uFF08\u5BFC\u5165\u81EA\u300A${title}\u300B\uFF0C\u4E3B\u7EBF\u4E0E\u652F\u7EBF\u5F85\u8865\u5199\uFF09`;
@@ -548,11 +559,12 @@ var MotaiService = class {
     const meta = await this.requireMeta(bookId);
     const scanned = await this.scanChapters(bookId);
     const stats = await this.ensureStats(bookId, scanned);
+    const titles = meta.volumeTitles ?? {};
     const volumes = /* @__PURE__ */ new Map();
     for (const chapter of scanned) {
       const bucket = volumes.get(chapter.volumeId) ?? {
         id: chapter.volumeId,
-        title: chapter.volumeId,
+        title: titles[chapter.volumeId]?.trim() || chapter.volumeId,
         chapters: []
       };
       bucket.chapters.push({
@@ -870,13 +882,9 @@ ${content.content.trim()}`);
         words += node.words;
       }
       if (volumes.length === 0) continue;
-      blocks.push(
-        [
-          volume.id.length > 0 ? `# ${volumeDisplayNumber(volume.id)} \xB7 ${volume.title}` : `# ${volume.title}`,
-          "",
-          volumes.join("\n\n")
-        ].join("\n")
-      );
+      const named = volume.title.trim().length > 0 && volume.title !== volume.id;
+      const heading2 = volume.id.length === 0 ? volume.title : named ? `${volumeDisplayNumber(volume.id)} \xB7 ${volume.title}` : `\u7B2C${volumeDisplayNumber(volume.id)}\u5377`;
+      blocks.push([`# ${heading2}`, "", volumes.join("\n\n")].join("\n"));
     }
     const heading = scope === "book" ? `# ${title}
 
@@ -1242,6 +1250,83 @@ ${content.content.trim()}`);
     return { renamed };
   }
   /** Swap a chapter with its neighbour inside the volume (the tree's 上移/下移). */
+  /** Give a volume a display title (Chinese allowed); an empty title clears it. */
+  async renameVolume(input) {
+    await this.ready();
+    const volume = sanitizeVolume(input.volume);
+    const meta = await this.requireMeta(input.bookId);
+    const titles = { ...meta.volumeTitles ?? {} };
+    const title = input.title.trim().slice(0, 60);
+    if (title.length === 0) delete titles[volume];
+    else titles[volume] = title;
+    await this.writeMeta(input.bookId, { ...meta, volumeTitles: titles, updatedAt: iso() });
+    return this.readTree(input.bookId);
+  }
+  /**
+   * Remove a volume. A volume that still holds chapters must name a `mergeInto`
+   * target: deleting prose is never a side effect of tidying the structure.
+   */
+  async deleteVolume(input) {
+    await this.ready();
+    if (!input.volume.trim()) throw invalid("the ungrouped root cannot be deleted");
+    const volume = sanitizeVolume(input.volume);
+    const meta = await this.requireMeta(input.bookId);
+    const scanned = await this.scanChapters(input.bookId);
+    const inVolume = scanned.filter((chapter) => chapter.volumeId === volume);
+    const target = input.mergeInto ? sanitizeVolume(input.mergeInto) : null;
+    if (target === volume) throw invalid("cannot merge a volume into itself");
+    if (inVolume.length > 0 && !target) {
+      throw conflict(`volume still has ${inVolume.length} chapters: merge them first`);
+    }
+    if (target) {
+      await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
+      let number = scanned.filter((chapter) => chapter.volumeId === target).reduce((max, chapter) => Math.max(max, chapter.number), 0);
+      for (const chapter of inVolume) {
+        number += 1;
+        const rel = `${CHAPTERS_DIR}/${target}/${chapterFileName(number, chapter.title)}`;
+        await this.repo.rename(this.absolute(input.bookId, chapter.id), this.absolute(input.bookId, rel));
+        await this.moveBeats(input.bookId, chapter.id, rel);
+        await this.moveStats(input.bookId, chapter.id, rel);
+      }
+      await this.renumberVolume(input.bookId, target);
+    }
+    await this.repo.remove(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
+    const titles = { ...meta.volumeTitles ?? {} };
+    delete titles[volume];
+    await this.writeMeta(input.bookId, { ...meta, volumeTitles: titles, updatedAt: iso() });
+    return this.readTree(input.bookId);
+  }
+  /**
+   * Place a chapter at an explicit position (drag & drop). `index` counts the target
+   * volume's chapters *after* the chapter itself is removed, so dropping "before
+   * chapter N" means the index that chapter will have afterwards.
+   */
+  async moveChapterTo(input) {
+    await this.ready();
+    const rel = assertChapterPath(input.chapterId);
+    const meta = await this.requireMeta(input.bookId);
+    const target = sanitizeVolume(input.volume);
+    const scanned = await this.scanChapters(input.bookId);
+    const source = scanned.find((chapter) => chapter.id === rel);
+    if (!source) throw notFound(`chapter not found: ${rel}`);
+    const inTarget = scanned.filter((chapter) => chapter.volumeId === target).sort((a, b) => a.number - b.number);
+    let movedId = rel;
+    if (source.volumeId !== target) {
+      await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
+      const number = inTarget.reduce((max, chapter) => Math.max(max, chapter.number), 0) + 1;
+      movedId = `${CHAPTERS_DIR}/${target}/${chapterFileName(number, source.title)}`;
+      await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, movedId));
+      await this.moveBeats(input.bookId, rel, movedId);
+      await this.moveStats(input.bookId, rel, movedId);
+    }
+    const order = inTarget.map((chapter) => chapter.id).filter((id) => id !== rel);
+    const at = Number.isInteger(input.index) ? Math.max(0, Math.min(order.length, input.index)) : order.length;
+    order.splice(at, 0, movedId);
+    await this.renumberVolumeWithOrder(input.bookId, target, order);
+    if (source.volumeId !== target) await this.renumberVolume(input.bookId, source.volumeId);
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
+    return this.readTree(input.bookId);
+  }
   async reorderChapter(input) {
     await this.ready();
     const meta = await this.requireMeta(input.bookId);
@@ -1367,7 +1452,8 @@ ${content.content.trim()}`);
         coverColor: typeof parsed.coverColor === "string" ? parsed.coverColor : COVER_COLORS[0],
         order: typeof parsed.order === "number" ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : iso(),
-        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : iso()
+        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : iso(),
+        ...parsed.volumeTitles && typeof parsed.volumeTitles === "object" ? { volumeTitles: normalizeVolumeTitles(parsed.volumeTitles) } : {}
       };
     } catch {
       return null;
@@ -1783,7 +1869,7 @@ async function sweepStaged(libraryRoot2) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.14.0";
+var VERSION = "0.15.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -2365,6 +2451,35 @@ ${lore}` : "",
         bookId: requiredString(body, "bookId", 80),
         chapterId: requiredString(body, "chapterId", 400),
         volume: requiredString(body, "volume", 60)
+      });
+    }),
+    route("POST", "/volume/rename", async (request) => {
+      const body = await readJson(request);
+      return service.renameVolume({
+        bookId: requiredString(body, "bookId", 80),
+        volume: requiredString(body, "volume", 60),
+        title: typeof body.title === "string" ? body.title : ""
+      });
+    }),
+    route("POST", "/volume/delete", async (request) => {
+      const body = await readJson(request);
+      return service.deleteVolume({
+        bookId: requiredString(body, "bookId", 80),
+        volume: requiredString(body, "volume", 60),
+        mergeInto: optionalString(body, "mergeInto", 60)
+      });
+    }),
+    route("POST", "/chapter/place", async (request) => {
+      const body = await readJson(request);
+      const index = Number(body.index);
+      if (!Number.isInteger(index) || index < 0 || index > 1e5) {
+        throw invalid2("index must be a non-negative integer");
+      }
+      return service.moveChapterTo({
+        bookId: requiredString(body, "bookId", 80),
+        chapterId: requiredString(body, "chapterId", 400),
+        volume: requiredString(body, "volume", 60),
+        index
       });
     }),
     route("POST", "/chapter/reorder", async (request) => {
