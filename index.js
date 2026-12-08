@@ -1,6 +1,5 @@
 // src/host/index.ts
-import { homedir } from "node:os";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 
 // src/core/types.ts
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
@@ -113,6 +112,13 @@ function newBookId(now = Date.now()) {
 }
 
 // src/core/service.ts
+var STATE_DOC_FILES = {
+  outline: "outline.md",
+  progress: "progress.md",
+  characterStates: "character-states.md",
+  style: "style.md"
+};
+var STATE_DOC_MAX_BYTES = 256 * 1024;
 var DEFAULT_SETTINGS = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
@@ -144,10 +150,10 @@ function iso(now = Date.now()) {
   return new Date(now).toISOString();
 }
 var MotaiService = class {
-  constructor(repo, statePort, libraryRoot) {
+  constructor(repo, statePort, libraryRoot2) {
     this.repo = repo;
     this.statePort = statePort;
-    this.libraryRoot = libraryRoot;
+    this.libraryRoot = libraryRoot2;
   }
   repo;
   statePort;
@@ -262,6 +268,50 @@ var MotaiService = class {
       etag: hash(content),
       words: countWords(content)
     };
+  }
+  /** Match a session working directory back to its book (the agent works in the book dir). */
+  async bookFromDir(dir) {
+    await this.ready();
+    const normalized = dir.replace(/[\\/]+$/, "");
+    const books = await this.listBooks();
+    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized);
+    return hit ? this.readBook(hit.id) : null;
+  }
+  /** Read one setting document; `null` when the file is absent (e.g. `style.md`). */
+  async readDoc(bookId, doc) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const name = STATE_DOC_FILES[doc];
+    if (!name) throw invalid(`unknown state document: ${String(doc)}`);
+    const relative = `${SETTING_DIR}/${name}`;
+    const content = await this.repo.readText(this.absolute(bookId, relative));
+    if (content === null) return null;
+    return { doc, path: relative, content, words: countWords(content) };
+  }
+  /** Append to a setting document, creating its parent directory when needed. */
+  async appendDoc(bookId, doc, text) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const name = STATE_DOC_FILES[doc];
+    if (!name) throw invalid(`unknown state document: ${String(doc)}`);
+    const addition = text.trim();
+    if (addition.length === 0) throw invalid("text is required to append");
+    const relative = `${SETTING_DIR}/${name}`;
+    const absolute = this.absolute(bookId, relative);
+    const lockKey = `${bookId}\0${relative}`;
+    return this.withLock(lockKey, async () => {
+      const current = await this.repo.readText(absolute) ?? "";
+      const separator = current.length === 0 || current.endsWith("\n") ? "" : "\n";
+      const next = `${current}${separator}${addition}
+`;
+      if (byteLength(next) > STATE_DOC_MAX_BYTES) {
+        throw limitExceeded(`${relative} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+      }
+      await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR));
+      await this.repo.writeText(absolute, next);
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+      return { doc, path: relative, content: next, words: countWords(next) };
+    });
   }
   /* ------------------------------- write side ------------------------------ */
   async createBook(input) {
@@ -682,8 +732,8 @@ var nodeBookRepo = {
 
 // src/host/state.ts
 import { dirname, join as join2 } from "node:path";
-function createStatePort(repo, libraryRoot) {
-  const file = join2(libraryRoot, PLUGIN_STATE_FILE);
+function createStatePort(repo, libraryRoot2) {
+  const file = join2(libraryRoot2, PLUGIN_STATE_FILE);
   return {
     async read() {
       const raw = await repo.readText(file);
@@ -704,6 +754,13 @@ function createStatePort(repo, libraryRoot) {
       );
     }
   };
+}
+
+// src/host/paths.ts
+import { homedir } from "node:os";
+import { join as join3 } from "node:path";
+function libraryRoot() {
+  return process.env.MOTAI_LIBRARY?.trim() || join3(homedir(), "Documents", "MoTai");
 }
 
 // src/host/index.ts
@@ -811,11 +868,11 @@ function statusOf(body) {
   return body.status === "done" ? "done" : "draft";
 }
 function apply(ctx) {
-  const libraryRoot = process.env.MOTAI_LIBRARY?.trim() || join3(homedir(), "Documents", "MoTai");
+  const library = libraryRoot();
   const service = new MotaiService(
     nodeBookRepo,
-    createStatePort(nodeBookRepo, libraryRoot),
-    libraryRoot
+    createStatePort(nodeBookRepo, library),
+    library
   );
   const hasService = (name) => {
     try {
@@ -830,7 +887,7 @@ function apply(ctx) {
     capabilities: Object.fromEntries(
       CAPABILITIES.map((name) => [name, hasService(name)])
     ),
-    libraryRoot,
+    libraryRoot: library,
     spikes: {
       S1: "unverified",
       S2: "unverified",
@@ -850,7 +907,7 @@ function apply(ctx) {
       );
     }
     const meta = await service.readBook(bookId);
-    const dir = join3(libraryRoot, bookId);
+    const dir = join4(library, bookId);
     const existing = await registry.resolveByPath(dir);
     if (existing) return { workspaceId: existing.id, created: false };
     const workspace = await registry.create(dir, meta.title);

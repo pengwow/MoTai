@@ -506,6 +506,12 @@ esbuild src/client/index.tsx \
 
 ### 12.1 预设与技能
 
+> **M2 落地**：预设已写进 `cordis.patch.yml`（`preset-motai-writer`），id 是 `motai-writer`，显示名「墨台写作」，
+> order 20。插件清单在下面的设计稿基础上按本机实际包名补齐了 `tool-todo`/`tool-ask-user`/`subagent`/压缩组，
+> 并把 `@local/motai/preset` 作为最后一个插件行挂进去——预设插件的作用域是"只对这个预设的会话生效"，
+> 工具与提示段都注册在那里，Host 半只留 HTTP 路由。技能目录通过 `skill-filesystem` 的 `customSkillDirs`
+> 用 `!!js` 从 `baseUrl` 反解本 bundle 目录（与 `standard.patch.yml` 同一手法）。
+
 **预设**（bundle 的 patch 里插一行；插件清单以 `standard.patch.yml` 为准，M0 对照）：
 
 ```yaml
@@ -550,6 +556,14 @@ esbuild src/client/index.tsx \
 | `motai_lore` | `action: list\|search\|read\|write\|delete` | 资料条目与索引重建 |
 | `motai_context` | `action: read\|append`，`doc: outline\|progress\|character-states\|style` | 读/追加状态文档（`append` 只允许追加到约定段落） |
 | `motai_snapshot` | `action: create\|list\|diff\|restore` | 版本操作（`restore` 前自动快照） |
+
+> **M2 落地（3 个，不是 5 个）**：`motai_book`（list / read / update）、`motai_structure`（tree / create / rename /
+> delete / status）、`motai_context`（read / append，四个设定文档）已经可用。`motai_lore` 与 `motai_snapshot` 依赖
+> M3 的资料库与版本子系统，等那一层存在了再注册——**不注册空壳工具**，否则模型会调一个永远抛
+> "not implemented" 的工具。
+>
+> 工具按"会话工作目录 → 书目录"反查 `bookId`（`bookFromDir`），也接受显式 `bookId`；两者都没有时直接报错，
+> 不去猜。正文仍然只走原生文件工具，这三个工具不写正文。
 
 - **正文由 Agent 用原生 `write`/`edit` 改**（cwd 就在书目录），这样宿主逐轮改动卡片、diff 审阅、`fs-observation-policy` 的版本守卫全都生效。v0.2 的 `novel_chapter write/append` 因此删除。
 - 注册：`ctx.tools.register(defineTool({ name, description, parameters, output: { schema, render }, execute }), { when })`；`when` 判定"该会话 cwd（或其父级）在书库内"，避免污染无关会话；`execute` 必须转发 `exec.signal`。
@@ -790,7 +804,7 @@ core   ──▶ 无
 | S3 `/api/motai/*` | ✅ 通过 | 宿主行 `include:motai` `fiberPhase: active`、`application: applied`、`warnings: []`；14 条路由全部注册（`npm run smoke` 逐条校验 path/verb/requestBody）；面板自检未报错（失败会显示错误横幅）说明浏览器侧 owner 请求返回 200 | 无 | §10 |
 | S4 触发链路 | ⏳ M2 | — | — | §12.3 |
 | S5 文件链路 | ◐ 前半通过 | 书目录 / 章节文件的真实落盘与读写已由 `npm run smoke` 的端到端用例覆盖（建书 → 建章 → 保存 → 改名 → 改状态 → 删除）；**改动卡片**尚未验证（依赖 M2 的 Agent 写入） | 无 | §4 D1/§11.3 |
-| S6 上下文注入 | ⏳ M2 | — | — | §12.1/§12.4 |
+| S6 上下文注入 | ◐ 已实现待验证 | `motai-writer` 预设已挂 `@local/motai/preset`，后者在预设作用域里注册 1 个提示段（`motai:writing-protocol`，order 550）与 3 个工具；安装后需重启确认预设行激活、段只出现在写作会话 | 若预设作用域不生效，退化为在 `agent/created` 时对 `agent.ctx` 注册 | §12.1/§12.4 |
 
 补充结论（直接影响后续里程碑）：
 

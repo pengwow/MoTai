@@ -118,6 +118,7 @@ await build({
     service: join(repoRoot, 'src/core/service.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
+    preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
   bundle: true,
@@ -236,6 +237,134 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(await stat(bookDir).then(() => true).catch(() => false), false, 'service: directory removed')
   assert.equal((await service.listBooks()).length, 0, 'service: list after delete')
   assert.equal(savedState.lastBookId, null, 'service: lastBookId cleared')
+}
+
+/* ------------------------------ Writer preset ----------------------------- */
+
+{
+  const { apply: applyPreset, inject: presetInject, name: presetName } = await import(
+    pathToFileURL(join(bundleDir, 'preset.js')).href + stamp
+  )
+  assert.equal(presetName, 'motai-writer', 'preset: plugin name')
+  assert.deepEqual([...presetInject].sort(), ['systemPrompt', 'tools'], 'preset: inject list')
+
+  const sections = []
+  const tools = []
+  const presetCtx = {
+    tools: {
+      register(tool) {
+        tools.push(tool)
+        return () => {}
+      },
+    },
+    systemPrompt: {
+      section(section) {
+        sections.push(section)
+        return () => {}
+      },
+    },
+    effect(run) {
+      const disposer = run()
+      return typeof disposer === 'function' ? disposer : () => {}
+    },
+  }
+  applyPreset(presetCtx)
+
+  assert.equal(sections.length, 1, 'preset: one prompt section')
+  assert.equal(sections[0].name, 'motai:writing-protocol', 'preset: section name')
+  assert.equal(typeof sections[0].order, 'number', 'preset: section order')
+  assert.equal(sections[0].interpolate, false, 'preset: section is literal text')
+  for (const tool of ['motai_book', 'motai_structure', 'motai_context']) {
+    assert.ok(sections[0].text.includes(tool), `preset: protocol mentions ${tool}`)
+  }
+
+  assert.deepEqual(
+    tools.map((tool) => tool.name).sort(),
+    ['motai_book', 'motai_context', 'motai_structure'],
+    'preset: three tools registered',
+  )
+  for (const tool of tools) {
+    assert.ok(tool.description.length > 80, `preset: ${tool.name} description`)
+    assert.equal(typeof tool.parameters, 'object', `preset: ${tool.name} parameters`)
+    assert.equal(tool.output.schema.type, 'object', `preset: ${tool.name} output schema`)
+    assert.equal(typeof tool.execute, 'function', `preset: ${tool.name} execute`)
+    const blocks = tool.output.render({}, { ok: true })
+    assert.equal(blocks[0].type, 'text', `preset: ${tool.name} render block`)
+  }
+
+  const presetLibrary = process.env.MOTAI_LIBRARY
+  const presetService = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    presetLibrary,
+  )
+  const created = await presetService.createBook({ title: '预设测试书', locale: 'zh' })
+  const bookId = created.book.id
+  const tool = (name) => tools.find((entry) => entry.name === name)
+  const owner = { agent: { id: 'session-1', session: { header: { cwd: join(presetLibrary, bookId) } } } }
+
+  const listed = await tool('motai_book').execute({ action: 'list' }, owner)
+  assert.equal(listed.books.length, 1, 'preset: motai_book list')
+  assert.equal(listed.books[0].bookId, bookId, 'preset: list book id')
+
+  const readBook = await tool('motai_book').execute({ action: 'read', bookId }, owner)
+  assert.equal(readBook.book.title, '预设测试书', 'preset: motai_book read')
+  assert.equal(readBook.volumes.length, 1, 'preset: read volume count')
+
+  const tree = await tool('motai_structure').execute({ action: 'tree', bookId }, owner)
+  assert.equal(tree.volumes[0].chapters.length, 1, 'preset: structure tree')
+  const firstChapter = tree.volumes[0].chapters[0].chapterId
+  assert.match(firstChapter, /^chapters\/vol-01\/ch-0001-/, 'preset: tree chapter id')
+
+  const autoBook = await tool('motai_structure').execute({ action: 'tree' }, owner)
+  assert.equal(autoBook.bookId, bookId, 'preset: book inferred from session cwd')
+
+  const madeChapter = await tool('motai_structure').execute(
+    { action: 'create', bookId, title: '第二章' },
+    owner,
+  )
+  assert.match(madeChapter.chapter.id, /ch-0002-/, 'preset: structure create')
+  const marked = await tool('motai_structure').execute(
+    { action: 'status', bookId, chapter: madeChapter.chapter.id, status: 'done' },
+    owner,
+  )
+  assert.equal(marked.chapter.status, 'done', 'preset: structure status')
+
+  const outline = await tool('motai_context').execute({ action: 'read', bookId, doc: 'outline' }, owner)
+  assert.equal(outline.found, true, 'preset: context read outline')
+  assert.ok(outline.content.includes('# 大纲'), 'preset: context outline template')
+
+  const style = await tool('motai_context').execute({ action: 'read', bookId, doc: 'style' }, owner)
+  assert.equal(style.found, false, 'preset: missing style doc reads as absent')
+
+  const appended = await tool('motai_context').execute(
+    { action: 'append', bookId, doc: 'progress', text: '- 第一章已完稿（800 字）' },
+    owner,
+  )
+  assert.equal(appended.appended, true, 'preset: context append')
+  const progress = await tool('motai_context').execute({ action: 'read', bookId, doc: 'progress' }, owner)
+  assert.ok(progress.content.includes('第一章已完稿'), 'preset: append is visible on disk')
+
+  await assert.rejects(
+    tool('motai_structure').execute({ action: 'explode' }, owner),
+    /action must be one of/,
+    'preset: unknown action rejected',
+  )
+  await assert.rejects(
+    tool('motai_structure').execute({ action: 'tree' }, { agent: { id: 'x', session: { header: {} } } }),
+    /bookId is required/,
+    'preset: missing book context rejected',
+  )
+  await assert.rejects(
+    tool('motai_structure').execute({ action: 'rename', bookId, chapter: firstChapter, title: '  ' }, owner),
+    /title is required/,
+    'preset: rename needs a title',
+  )
 }
 
 /* --------------------------------- Client -------------------------------- */
