@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type {
+  BeatsContent,
   BookListEntry,
   ExportResult,
   ExportScope,
@@ -30,6 +31,7 @@ import { conflict, invalid, limitExceeded, notFound } from './errors'
 import { countWords } from './words'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
 import {
+  BEATS_DIR,
   BOOK_META_FILE,
   CHAPTERS_DIR,
   LORE_DIR,
@@ -39,6 +41,7 @@ import {
   STATS_FILE,
   assertChapterPath,
   assertLorePath,
+  beatsPath,
   chapterFileName,
   lorePath,
   newBookId,
@@ -95,6 +98,9 @@ export const STATE_DOC_FILES: Record<StateDocName, string> = {
   characterStates: 'character-states.md',
   style: 'style.md',
 }
+
+/** Upper bound for one chapter's beats: a plan, not a draft. */
+export const BEATS_MAX_BYTES = 32 * 1024
 
 /** Upper bound for one lore entry body. */
 export const LORE_MAX_BYTES = 128 * 1024
@@ -678,6 +684,65 @@ export class MotaiService {
     }
   }
 
+  /* --------------------------------- beats --------------------------------- */
+
+  /** Read the beats (细纲) of one chapter; `exists: false` is a normal empty state. */
+  async readBeats(bookId: string, chapterId: string): Promise<BeatsContent> {
+    await this.ready()
+    const rel = assertChapterPath(chapterId)
+    if ((await this.repo.stat(this.absolute(bookId, rel))) === null) {
+      throw notFound(`chapter not found: ${rel}`)
+    }
+    const path = beatsPath(rel)
+    const content = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
+    return {
+      chapterId: rel,
+      path,
+      content,
+      words: countWords(content),
+      exists: content.length > 0,
+    }
+  }
+
+  /** Chapter ids (paths) that already have beats, for the tree's `beats` flag. */
+  async listBeats(bookId: string): Promise<string[]> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const root = join(this.bookDir(bookId), BEATS_DIR)
+    const relative = await this.walkLore(root, '')
+    return relative.map((path) => `${CHAPTERS_DIR}/${path}`)
+  }
+
+  async saveBeats(input: {
+    bookId: string
+    chapterId: string
+    content: string
+  }): Promise<BeatsContent> {
+    await this.ready()
+    const rel = assertChapterPath(input.chapterId)
+    if ((await this.repo.stat(this.absolute(input.bookId, rel))) === null) {
+      throw notFound(`chapter not found: ${rel}`)
+    }
+    if (byteLength(input.content) > BEATS_MAX_BYTES) {
+      throw limitExceeded(`beats exceed ${BEATS_MAX_BYTES} bytes`)
+    }
+    const path = beatsPath(rel)
+    const absolute = this.absolute(input.bookId, path)
+    if (input.content.trim().length === 0) {
+      await this.repo.remove(absolute)
+      return { chapterId: rel, path, content: '', words: 0, exists: false }
+    }
+    await this.repo.ensureDir(join(this.bookDir(input.bookId), BEATS_DIR, ...path.split('/').slice(2, -1)))
+    await this.repo.writeText(absolute, input.content)
+    return {
+      chapterId: rel,
+      path,
+      content: input.content,
+      words: countWords(input.content),
+      exists: true,
+    }
+  }
+
   /* ------------------------------- write side ------------------------------ */
 
   async createBook(input: CreateBookInput): Promise<{ book: BookMeta; tree: BookTree }> {
@@ -932,6 +997,7 @@ export class MotaiService {
       const target = this.absolute(input.bookId, nextRel)
       if (await this.repo.stat(target)) throw conflict(`chapter already exists: ${nextRel}`)
       await this.repo.rename(absolute, target)
+      await this.moveBeats(input.bookId, rel, nextRel)
       await this.moveStats(input.bookId, rel, nextRel)
     }
     const meta = await this.requireMeta(input.bookId)
@@ -974,6 +1040,7 @@ export class MotaiService {
     }
     await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target))
     await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel))
+    await this.moveBeats(input.bookId, rel, nextRel)
     await this.moveStats(input.bookId, rel, nextRel)
     await this.renumberVolume(input.bookId, target)
     if (source.volumeId.length > 0) await this.renumberVolume(input.bookId, source.volumeId)
@@ -1084,10 +1151,12 @@ export class MotaiService {
     }))
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.from), this.absolute(bookId, plan.temp))
+      await this.moveBeats(bookId, plan.from, plan.temp)
       await this.moveStats(bookId, plan.from, plan.temp)
     }
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.temp), this.absolute(bookId, plan.to))
+      await this.moveBeats(bookId, plan.temp, plan.to)
       await this.moveStats(bookId, plan.temp, plan.to)
     }
     return plans.length
@@ -1099,6 +1168,7 @@ export class MotaiService {
     const absolute = this.absolute(input.bookId, rel)
     if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`)
     await this.repo.remove(absolute)
+    await this.repo.remove(this.absolute(input.bookId, beatsPath(rel))).catch(() => undefined)
     const stats = await this.readStats(input.bookId)
     delete stats[rel]
     await this.writeStats(input.bookId, stats)
@@ -1299,6 +1369,30 @@ export class MotaiService {
       status: patch.status ?? stats[chapterId]?.status ?? 'draft',
     }
     await this.writeStats(bookId, stats)
+  }
+
+  /**
+   * Beats follow their chapter. Best-effort: a missing beats file is normal, and a
+   * failed move must never fail the chapter move (the beats are a plan, the chapter
+   * is the manuscript).
+   */
+  /** Mirror path without validating the file name: two-phase renumber uses temp names. */
+  private beatsFileOf(chapterRel: string): string {
+    return `${BEATS_DIR}/${chapterRel.slice(CHAPTERS_DIR.length + 1)}`
+  }
+
+  private async moveBeats(bookId: string, fromChapter: string, toChapter: string): Promise<void> {
+    const fromRel = this.beatsFileOf(fromChapter)
+    const toRel = this.beatsFileOf(toChapter)
+    const from = this.absolute(bookId, fromRel)
+    const to = this.absolute(bookId, toRel)
+    if ((await this.repo.stat(from)) === null) return
+    try {
+      await this.repo.ensureDir(join(this.bookDir(bookId), BEATS_DIR, ...toRel.split('/').slice(2, -1)))
+      await this.repo.rename(from, to)
+    } catch {
+      // Beats are regenerable; a stale file is better than a half-renamed chapter.
+    }
   }
 
   private async moveStats(bookId: string, from: string, to: string): Promise<void> {

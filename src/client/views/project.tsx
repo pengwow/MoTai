@@ -417,7 +417,9 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
             ? '接着这一章的结尾往下写，保持人称与视角。'
             : mode === 'review'
               ? '按 motai-workflow 第 4 步严格审这一章，只输出问题清单，不要改文件。'
-              : '按审稿意见改写选中的片段，只改这一段。'
+              : mode === 'beats'
+                ? '先给这一章拟细纲：5–8 个 beat，写进本章的细纲文件，不要动正文。'
+                : '按审稿意见改写选中的片段，只改这一段。'
         const extra = instruction.trim()
         const result = await api.writeRequest({
           bookId,
@@ -892,6 +894,13 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
               </button>
               <button
                 style={pill}
+                disabled={aiBusy !== null}
+                onClick={() => void requestWriting('beats')}
+              >
+                {aiBusy === 'beats' ? t('aiSending') : t('aiBeats')}
+              </button>
+              <button
+                style={pill}
                 disabled={aiBusy !== null || selection.trim().length === 0}
                 title={selection.trim().length === 0 ? t('aiRewriteHint') : undefined}
                 onClick={() => void requestWriting('rewrite')}
@@ -911,6 +920,7 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
             t={t}
             locale={locale}
             bookId={bookId}
+            chapterId={chapterId}
             tab={railTab}
             onTab={setRailTab}
             onError={onError}

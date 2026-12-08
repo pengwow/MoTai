@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import type {
   ApiResult,
   ApiVerb,
+  BeatsContent,
   ChapterStatus,
   ExportScope,
   HealthReport,
@@ -33,7 +34,7 @@ import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.9.0'
+const VERSION = '0.10.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -375,13 +376,17 @@ export function apply(ctx: HostContext) {
   }
 
   const modeOf = (body: Record<string, unknown>): WriteMode => {
-    return body.mode === 'review' ? 'review' : body.mode === 'rewrite' ? 'rewrite' : 'continue'
+    if (body.mode === 'review') return 'review'
+    if (body.mode === 'rewrite') return 'rewrite'
+    if (body.mode === 'beats') return 'beats'
+    return 'continue'
   }
 
   const MODE_LABEL: Record<WriteMode, string> = {
     continue: '接着往下写这一章',
     review: '严格审这一章，只给问题清单',
     rewrite: '改写选中的片段',
+    beats: '先把这一章的细纲写出来',
   }
 
   /** Assemble the instruction the writing agent receives (§12.4 budgets, trimmed for M2). */
@@ -414,6 +419,7 @@ export function apply(ctx: HostContext) {
       const body = text.trim()
       return body.length > maxChars ? `…${body.slice(-maxChars)}` : body
     }
+    const beats = current ? await service.readBeats(input.bookId, current.id) : null
     const lines = [
       `【写作任务】${MODE_LABEL[input.mode]}`,
       '',
@@ -427,11 +433,20 @@ export function apply(ctx: HostContext) {
         ? `选中片段（属于当前章）：\n<<<\n${input.selection.trim()}\n>>>`
         : '',
       outline?.content.trim() ? `大纲（前 4000 字）：\n${outline.content.trim().slice(0, 4000)}` : '',
+      beats?.exists
+        ? `本章细纲（${beats.path}，先按它写）：\n${beats.content.trim().slice(0, 4000)}`
+        : beats
+          ? `本章细纲：还没有，需要时写到 ${beats.path}（5–8 个 beat，一个 beat 一行）`
+          : '',
       progress?.content.trim() ? `最近进度：\n${trimTail(progress.content, 1200)}` : '',
       lore.trim().length > 0 ? `资料索引（按分组，显示级别决定详细度；需要细节请 motai_lore read）：\n${lore}` : '',
       '',
-      '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
-      '改完用 motai_context append 往 progress 追加一行进展（人物有变化时也追加 characterStates）；只动当前章。',
+      input.mode === 'beats'
+        ? `只做细纲：把 5–8 个 beat 写进 ${beats?.path ?? 'setting/beats/<卷>/<章文件名>.md'}（每行 \`- beat：目标 / 冲突 / 转折 / 结尾钩子\`），不要动正文，写完停手等作者确认。`
+        : '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
+      input.mode === 'beats'
+        ? ''
+        : '改完用 motai_context append 往 progress 追加一行进展（人物有变化时也追加 characterStates）；只动当前章。',
     ]
     return lines.filter((line) => line !== '').join('\n')
   }
@@ -694,6 +709,23 @@ export function apply(ctx: HostContext) {
       return found
         ? { doc, path: found.path, found: true, content: found.content, words: found.words }
         : { doc, path: `setting/${STATE_DOC_FILES[doc]}`, found: false, content: '', words: 0 }
+    }),
+
+    route('GET', '/beats', async (_request, url) => {
+      const beats: BeatsContent = await service.readBeats(
+        query(url, 'bookId'),
+        query(url, 'chapterId'),
+      )
+      return beats
+    }),
+
+    route('POST', '/beats/save', async (request) => {
+      const body = await readJson(request)
+      return service.saveBeats({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterId: requiredString(body, 'chapterId', 400),
+        content: typeof body.content === 'string' ? body.content : '',
+      })
     }),
 
     route('POST', '/doc/save', async (request) => {

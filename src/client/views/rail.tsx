@@ -8,6 +8,7 @@
  */
 import * as React from 'react'
 import type {
+  BeatsContent,
   LoreContent,
   LoreEntry,
   LoreLevel,
@@ -64,6 +65,7 @@ const row: React.CSSProperties = {
   alignItems: 'center',
   gap: 6,
 }
+const column: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8 }
 const input: React.CSSProperties = {
   flex: '1 1 auto',
   minWidth: 0,
@@ -145,6 +147,8 @@ export interface RailProps {
   t: Translate
   locale: 'zh' | 'en'
   bookId: string
+  /** Chapter the editor is on, so the outline tab can show its beats. */
+  chapterId: string | null
   tab: RailTab
   onTab: (tab: RailTab) => void
   onError: (message: string) => void
@@ -158,6 +162,7 @@ export function MotaiRail({
   t,
   locale,
   bookId,
+  chapterId,
   tab,
   onTab,
   onError,
@@ -192,7 +197,14 @@ export function MotaiRail({
             onChanged={onChanged}
           />
         ) : (
-          <DocTab bookId={bookId} doc={tab} t={t} onError={onError} onChanged={onChanged} />
+          <DocTab
+            bookId={bookId}
+            doc={tab}
+            chapterId={chapterId}
+            t={t}
+            onError={onError}
+            onChanged={onChanged}
+          />
         )}
       </div>
     </div>
@@ -420,12 +432,14 @@ function LoreTab({
 function DocTab({
   bookId,
   doc,
+  chapterId,
   t,
   onError,
   onChanged,
 }: {
   bookId: string
   doc: 'outline' | 'progress' | 'characterStates'
+  chapterId: string | null
   t: Translate
   onError: (message: string) => void
   onChanged: () => void
@@ -516,9 +530,96 @@ function DocTab({
             </button>
             <span style={hint}>{t('docEditHint')}</span>
           </div>
+          <BeatsPane bookId={bookId} chapterId={chapterId} t={t} onError={onError} />
         </>
       )}
     </>
+  )
+}
+
+/* --------------------------------- beats ---------------------------------- */
+
+/**
+ * 本章细纲: the beat sheet the writing agent reads before it continues a chapter.
+ * It lives on disk at `setting/beats/<volume>/<chapter>.md`, so it follows the
+ * chapter when it is renamed or moved (the service moves the mirror).
+ */
+function BeatsPane({
+  bookId,
+  chapterId,
+  t,
+  onError,
+}: {
+  bookId: string
+  chapterId: string | null
+  t: Translate
+  onError: (message: string) => void
+}) {
+  const [beats, setBeats] = React.useState<BeatsContent | null>(null)
+  const [draft, setDraft] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [dirty, setDirty] = React.useState(false)
+
+  const load = React.useCallback(async () => {
+    if (!chapterId) {
+      setBeats(null)
+      setDraft('')
+      return
+    }
+    try {
+      const result = await api.readBeats(bookId, chapterId)
+      setBeats(result)
+      setDraft(result.content)
+      setDirty(false)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }, [bookId, chapterId, onError])
+
+  React.useEffect(() => {
+    void load()
+  }, [load])
+
+  if (!chapterId) return <div style={hint}>{t('beatsNoChapter')}</div>
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const result = await api.saveBeats({ bookId, chapterId, content: draft })
+      setBeats(result)
+      setDirty(false)
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div style={{ ...column, borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: 10 }}>
+      <div style={row}>
+        <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t('beatsTitle')}</span>
+        <span style={hint}>{beats?.exists ? beats.path : t('beatsEmpty')}</span>
+        <span style={{ flex: '1 1 auto' }} />
+        <button
+          style={primary}
+          disabled={busy || !dirty}
+          onClick={() => void save()}
+        >
+          {busy ? t('loading') : t('save')}
+        </button>
+      </div>
+      <textarea
+        style={{ ...textarea, minHeight: 160 }}
+        value={draft}
+        placeholder={t('beatsPlaceholder')}
+        onChange={(event) => {
+          setDraft(event.target.value)
+          setDirty(true)
+        }}
+      />
+      <span style={hint}>{t('beatsHint')}</span>
+    </div>
   )
 }
 

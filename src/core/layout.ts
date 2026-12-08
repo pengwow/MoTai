@@ -10,6 +10,8 @@ export const CHAPTERS_DIR = 'chapters'
 export const SETTING_DIR = 'setting'
 export const PRIVATE_DIR = '.motai'
 export const LORE_DIR = `${SETTING_DIR}/lore`
+/** Per-chapter beats (细纲): same relative path as the chapter, under the setting dir. */
+export const BEATS_DIR = `${SETTING_DIR}/beats`
 export const STATS_FILE = `${PRIVATE_DIR}/stats.json`
 export const PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`
 export const DEFAULT_VOLUME = 'vol-01'
@@ -119,6 +121,17 @@ export function lorePath(group: string, name: string): string {
   return cleanGroup.length > 0
     ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}`
     : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`
+}
+
+/**
+ * `chapters/vol-01/ch-0001-开端.md` → `setting/beats/vol-01/ch-0001-开端.md`.
+ *
+ * Beats live beside the chapter they describe, mirrored by path: the mapping is
+ * obvious on disk and structural changes only have to move the mirror.
+ */
+export function beatsPath(chapterId: string): string {
+  const rel = assertChapterPath(chapterId)
+  return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`
 }
 
 export function joinUnder(root: string, relativePath: string): string {

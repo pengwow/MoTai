@@ -52,6 +52,8 @@ const expectedRoutes = [
   '/api/motai/doc',
   '/api/motai/doc/append',
   '/api/motai/doc/save',
+  '/api/motai/beats',
+  '/api/motai/beats/save',
   '/api/motai/export',
   '/api/motai/import/upload',
   '/api/motai/import/discard',
@@ -98,7 +100,8 @@ const expectedRoutes = [
       route.path.endsWith('/lore/search') ||
       route.path.endsWith('/lore/index') ||
       route.path.endsWith('/lore') ||
-      route.path.endsWith('/doc')
+      route.path.endsWith('/doc') ||
+      route.path.endsWith('/beats')
       ? 'GET'
       : 'POST'], `host: ${route.path} verb`)
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
@@ -548,6 +551,86 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   )
 }
 
+/* ---------------------------------- Beats --------------------------------- */
+
+{
+  const root = join(library, 'beats-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  const created = await service.createBook({ title: '细纲测试书', locale: 'zh' })
+  const bookId = created.book.id
+  const chapterId = created.tree.volumes[0].chapters[0].id
+
+  const empty = await service.readBeats(bookId, chapterId)
+  assert.equal(empty.exists, false, 'beats: empty by default')
+  assert.match(
+    empty.path,
+    /^setting\/beats\/vol-01\/ch-0001-.+\.md$/,
+    'beats: path mirrors the chapter',
+  )
+  assert.deepEqual(await service.listBeats(bookId), [], 'beats: nothing listed yet')
+
+  const saved = await service.saveBeats({
+    bookId,
+    chapterId,
+    content: '- beat 1：开场下雨\n- beat 2：桥断',
+  })
+  assert.equal(saved.exists, true, 'beats: saved')
+  assert.equal(saved.words, 10, 'beats: word count (6 CJK + 4 latin)')
+  assert.ok(await readFile(join(root, bookId, saved.path), 'utf8'), 'beats: file on disk')
+  assert.deepEqual(await service.listBeats(bookId), [chapterId], 'beats: listed after save')
+
+  // Renaming the chapter moves the mirror: a plan is never stranded on the old path.
+  const renamed = await service.renameChapter({ bookId, chapterId, title: '新标题' })
+  const afterRename = await service.readBeats(bookId, renamed.id)
+  assert.equal(afterRename.content.includes('桥断'), true, 'beats: follow a rename')
+  assert.equal(
+    await stat(join(root, bookId, saved.path)).then(() => true).catch(() => false),
+    false,
+    'beats: old path gone after rename',
+  )
+
+  // Reordering renumbers both files; the beats must land on the new number too.
+  await service.createChapter({ bookId, title: '第二章' })
+  await service.reorderChapter({ bookId, chapterId: renamed.id, delta: 1 })
+  const afterSwap = await service.readTree(bookId)
+  const moved = afterSwap.volumes
+    .flatMap((volume) => volume.chapters)
+    .find((chapter) => chapter.title === '新标题')
+  assert.ok(moved, 'beats: chapter survived the swap')
+  assert.equal(
+    (await service.readBeats(bookId, moved.id)).content.includes('桥断'),
+    true,
+    'beats: follow a reorder',
+  )
+
+  await assert.rejects(
+    () => service.saveBeats({ bookId, chapterId: moved.id, content: 'x'.repeat(32 * 1024 + 1) }),
+    /beats exceed/,
+    'beats: size cap',
+  )
+  await assert.rejects(
+    () => service.readBeats(bookId, 'chapters/vol-01/ch-9999-无.md'),
+    /chapter not found/,
+    'beats: unknown chapter is 404',
+  )
+
+  // Clearing the editor deletes the file; deleting the chapter takes the beats with it.
+  const emptied = await service.saveBeats({ bookId, chapterId: moved.id, content: '   ' })
+  assert.equal(emptied.exists, false, 'beats: blank content clears the file')
+  await service.saveBeats({ bookId, chapterId: moved.id, content: '- beat 1：再写' })
+  await service.deleteChapter({ bookId, chapterId: moved.id })
+  assert.deepEqual(await service.listBeats(bookId), [], 'beats: removed with the chapter')
+}
+
 /* ------------------------------ Writer preset ----------------------------- */
 
 {
@@ -881,6 +964,33 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   ).json()
   assert.equal(reviewed.data.mode, 'review', 'write-request: review mode round-trips')
   assert.ok(prompts[1].content[0].text.includes('问题清单'), 'write-request: review wording')
+
+  // Beats are injected into the prompt once they exist, and the beats task only plans.
+  await seed.saveBeats({ bookId, chapterId, content: '- beat 1：夜里下雨' })
+  await (await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue' })).json()
+  const withBeats = prompts[2].content[0].text
+  assert.ok(withBeats.includes('本章细纲'), 'write-request: prompt carries the beats section')
+  assert.ok(withBeats.includes('夜里下雨'), 'write-request: prompt carries the beats text')
+  const beatsRoute = await byPath
+    .get('/api/motai/beats')
+    .fetch(
+      new Request(
+        `http://local/api/motai/beats?bookId=${bookId}&chapterId=${encodeURIComponent(chapterId)}`,
+      ),
+    )
+  const beatsBody = await beatsRoute.json()
+  assert.equal(beatsBody.data.exists, true, 'beats: route reads what the service wrote')
+  assert.equal(
+    beatsBody.data.path === `setting/beats/${chapterId.replace('chapters/', '')}`,
+    true,
+    'beats: route reports the mirror path',
+  )
+  const planned = await (
+    await post('/api/motai/write-request', { bookId, chapterId, mode: 'beats' })
+  ).json()
+  assert.equal(planned.data.mode, 'beats', 'write-request: beats mode round-trips')
+  assert.ok(prompts[3].content[0].text.includes('只做细纲'), 'write-request: beats wording')
+  assert.ok(!prompts[3].content[0].text.includes('只动当前章'), 'write-request: beats mode adds no draft rule')
 
   /* ---- versions: real git commits inside the book directory ---- */
   const viaRoute = await (

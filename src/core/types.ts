@@ -120,7 +120,7 @@ export interface OpenSessionResult {
 }
 
 /** Which writing action the panel asks the agent to perform (v0.3 §12.3). */
-export type WriteMode = 'continue' | 'review' | 'rewrite'
+export type WriteMode = 'continue' | 'review' | 'rewrite' | 'beats'
 
 export interface WriteRequestInput {
   bookId: string
@@ -174,6 +174,16 @@ export interface LoreContent extends LoreEntry {
 }
 
 export type ExportScope = 'book' | 'volume' | 'chapter'
+
+/** Per-chapter beats (细纲): a small Markdown plan stored beside the chapter. */
+export interface BeatsContent {
+  chapterId: string
+  /** Path relative to the book directory, e.g. `setting/beats/vol-01/ch-0001-开端.md`. */
+  path: string
+  content: string
+  words: number
+  exists: boolean
+}
 
 export interface ExportResult {
   filename: string
