@@ -202,6 +202,126 @@ export interface BookDocContent {
   words: number
 }
 
+/* -------------------------------- analysis -------------------------------- */
+
+/**
+ * Layers the AI pass can fill.
+ *
+ * `beats` is the odd one out: it is a per-chapter artefact (one file per chapter)
+ * rather than a corpus-wide document, so it reads the chapter text directly
+ * instead of going through the shared extract cards the other four layers use.
+ */
+export type AnalysisLayer = 'world' | 'cast' | 'plot' | 'beats' | 'state'
+
+export type AnalysisDepth = 'standard' | 'deep'
+
+/** `extract` while chapters are still being read; `assemble` while the layer is written. */
+export type AnalysisPhase = 'extract' | 'assemble' | 'done'
+
+export type AnalysisRunState = 'idle' | 'running' | 'ready' | 'interrupted' | 'cancelled'
+
+/** One extract card is valid for exactly one (content hash, depth) pair. */
+export interface AnalysisExtractRef {
+  hash: string
+  depth: AnalysisDepth
+  runId: string
+  at: string
+}
+
+/**
+ * `.motai/analysis/manifest.json`: derived, deletable, and outside git.
+ *
+ * `coverage` is what decides whether a layer still has work: a chapter is done
+ * for a layer when it is listed here with the hash it had at apply time.
+ */
+export interface AnalysisManifest {
+  version: 1
+  chapters: Record<string, AnalysisExtractRef>
+  coverage: Partial<
+    Record<AnalysisLayer, { chapters: Record<string, string>; updatedAt: string }>
+  >
+}
+
+/** A chapter frozen into a run: later edits do not change what that run reads. */
+export interface AnalysisChapterRef {
+  id: string
+  hash: string
+  words: number
+}
+
+/** `runs/<runId>/run.json`; the Host owns it, the Agent never writes it. */
+export interface AnalysisRunMeta {
+  runId: string
+  sessionId: string
+  layer: AnalysisLayer
+  volume: string | null
+  depth: AnalysisDepth
+  overwriteBeats: boolean
+  chapters: AnalysisChapterRef[]
+  createdAt: string
+  turnEndedAt: string | null
+  cancelledAt: string | null
+}
+
+export type AnalysisStagedKind = 'create' | 'update' | 'noop' | 'skip' | 'invalid'
+
+export interface AnalysisStagedFile {
+  path: string
+  kind: AnalysisStagedKind
+  added: number
+  removed: number
+}
+
+export interface AnalysisStatus {
+  runId: string | null
+  layer: AnalysisLayer | null
+  phase: AnalysisPhase
+  state: AnalysisRunState
+  scope: { chapters: number; words: number }
+  done: number
+  current: string | null
+  staged: AnalysisStagedFile[]
+  report: string | null
+  reportTruncated: boolean
+  createdAt: string | null
+}
+
+/** Per-layer progress for the tab header and the "识别" button's disabled state. */
+export interface AnalysisCoverage {
+  layer: AnalysisLayer
+  covered: number
+  pending: number
+  total: number
+  updatedAt: string | null
+}
+
+export interface AnalysisCoverageView {
+  layers: AnalysisCoverage[]
+}
+
+export interface AnalysisStartInput {
+  bookId: string
+  layer: AnalysisLayer
+  volume?: string | null
+  depth?: AnalysisDepth
+  overwriteBeats?: boolean
+}
+
+/** One staged document next to the file it would replace. */
+export interface AnalysisStagedContent {
+  path: string
+  staged: string
+  target: string
+  exists: boolean
+}
+
+export interface AnalysisApplyResult {
+  applied: number
+  skipped: number
+  /** Short ref of the snapshot taken after the write, or null when nothing changed. */
+  commit: string | null
+}
+
 export interface ChapterContent {
   id: string
   title: string

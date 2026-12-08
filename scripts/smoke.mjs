@@ -359,6 +359,7 @@ await build({
     epub: join(repoRoot, 'src/core/epub.ts'),
     loreImport: join(repoRoot, 'src/core/lore-import.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
+    analysis: join(repoRoot, 'src/core/analysis.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     state: join(repoRoot, 'src/host/state.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -426,6 +427,146 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     1200,
     'state: a concurrent mutation does not drop the settings',
   )
+}
+
+/* ---------------------------- Analysis (pure) ---------------------------- */
+
+{
+  const analysis = await import(pathToFileURL(join(bundleDir, 'analysis.js')).href + stamp)
+  const { AUTO_BEGIN, AUTO_END, scanAutoRegion, spliceAutoRegion, lineChanges, scopeBatch, coverageOf } =
+    analysis
+
+  const plain = '# 世界观规则\n\n- 灵气按境界分九层。\n'
+  assert.equal(scanAutoRegion(plain).kind, 'none', 'analysis: a template has no auto block')
+
+  const blocked = `# 人物\n\n作者的话。\n\n${AUTO_BEGIN}\n- [ch-0001] 江烬\n${AUTO_END}\n`
+  const scan = scanAutoRegion(blocked)
+  assert.equal(scan.kind, 'one', 'analysis: one block is recognised')
+  assert.match(scan.region.inner, /江烬/, 'analysis: block inner text excludes the markers')
+  assert.equal(
+    scanAutoRegion(`${AUTO_BEGIN}\nA\n${AUTO_BEGIN}\nB\n${AUTO_END}\n`).kind,
+    'broken',
+    'analysis: two begins are broken',
+  )
+  assert.equal(
+    scanAutoRegion(`${AUTO_BEGIN}\nA\n`).kind,
+    'broken',
+    'analysis: a begin without an end is broken',
+  )
+  assert.equal(
+    scanAutoRegion(`A\n${AUTO_END}\n`).kind,
+    'broken',
+    'analysis: an end without a begin is broken',
+  )
+
+  const appended = spliceAutoRegion(plain, blocked)
+  assert.equal(appended.kind, 'update', 'analysis: a target without a block gets one appended')
+  assert.ok(appended.content.startsWith(plain), 'analysis: appending keeps the author text first')
+  assert.match(appended.content, /## 识别补充/, 'analysis: appending adds the heading')
+  assert.equal(scanAutoRegion(appended.content).kind, 'one', 'analysis: the appended block parses')
+
+  const replaced = spliceAutoRegion(blocked, `${AUTO_BEGIN}\n- [ch-0002] 沈砚\n${AUTO_END}\n`)
+  assert.equal(replaced.kind, 'update', 'analysis: an existing block is replaced')
+  assert.ok(
+    replaced.content.includes('作者的话。') && !replaced.content.includes('江烬'),
+    'analysis: replacement touches only the block',
+  )
+  assert.equal(
+    replaced.content.slice(0, replaced.content.indexOf(AUTO_BEGIN)),
+    blocked.slice(0, blocked.indexOf(AUTO_BEGIN)),
+    'analysis: text before the block is byte-identical',
+  )
+
+  const same = spliceAutoRegion(blocked, blocked)
+  assert.equal(same.kind, 'noop', 'analysis: applying identical content is a no-op')
+  assert.equal(same.content, blocked, 'analysis: a no-op returns the target untouched')
+  assert.equal(
+    spliceAutoRegion(blocked, plain).kind,
+    'invalid',
+    'analysis: a staged file without a block is invalid',
+  )
+  const created = spliceAutoRegion('', blocked)
+  assert.equal(created.kind, 'create', 'analysis: an empty target is created from the staged file')
+  assert.equal(created.content, blocked, 'analysis: create writes the staged file verbatim')
+
+  assert.deepEqual(lineChanges('a\nb\nc', 'a\nc'), { added: 0, removed: 1 }, 'analysis: removed line counted')
+  assert.deepEqual(lineChanges('a', 'a\nb'), { added: 1, removed: 0 }, 'analysis: added line counted')
+  assert.deepEqual(lineChanges('x', 'x'), { added: 0, removed: 0 }, 'analysis: identical text has no lines')
+
+  const chapters = Array.from({ length: 25 }, (_, index) => ({
+    id: `chapters/vol-01/ch-${String(index + 1).padStart(4, '0')}-x.md`,
+    volume: 'vol-01',
+    words: 3000,
+    hash: `h${index + 1}`,
+  }))
+  const base = { extracts: {}, coverage: {}, beats: {}, depth: 'standard' }
+
+  const first = scopeBatch({ ...base, chapters, layer: 'cast' })
+  assert.equal(first.batch.length, 20, 'analysis: one run takes 20 chapters')
+  assert.deepEqual(
+    first.batch.map((chapter) => chapter.id),
+    chapters.slice(0, 20).map((chapter) => chapter.id),
+    'analysis: the batch keeps reading order',
+  )
+  assert.equal(first.extract.length, 20, 'analysis: an empty cache extracts the whole batch')
+  assert.equal(first.reuse.length, 0, 'analysis: nothing is reused before the first run')
+
+  const allCovered = Object.fromEntries(chapters.map((chapter) => [chapter.id, chapter.hash]))
+  assert.equal(
+    scopeBatch({ ...base, chapters, coverage: allCovered, layer: 'cast' }).batch.length,
+    0,
+    'analysis: a fully covered layer has no work',
+  )
+
+  const changed = { ...allCovered, [chapters[3].id]: 'stale' }
+  assert.deepEqual(
+    scopeBatch({ ...base, chapters, coverage: changed, layer: 'cast' }).batch.map((chapter) => chapter.id),
+    [chapters[3].id],
+    'analysis: a chapter whose text changed comes back',
+  )
+
+  const standardCard = { [chapters[0].id]: { hash: chapters[0].hash, depth: 'standard' } }
+  const reuse = scopeBatch({ ...base, chapters, layer: 'plot', extracts: standardCard })
+  assert.deepEqual(reuse.reuse, [chapters[0].id], 'analysis: a valid card is reused')
+  assert.equal(reuse.extract.length, 19, 'analysis: the rest of the batch still reads')
+
+  const deep = scopeBatch({ ...base, chapters, layer: 'plot', extracts: standardCard, depth: 'deep' })
+  assert.equal(deep.extract[0], chapters[0].id, 'analysis: deep re-reads a standard card')
+
+  const deepCard = { [chapters[0].id]: { hash: chapters[0].hash, depth: 'deep' } }
+  assert.deepEqual(
+    scopeBatch({ ...base, chapters, layer: 'plot', extracts: deepCard }).reuse,
+    [chapters[0].id],
+    'analysis: standard accepts a deep card',
+  )
+
+  const twoVolumes = chapters.map((chapter, index) => ({
+    ...chapter,
+    volume: index < 10 ? 'vol-01' : 'vol-02',
+  }))
+  assert.equal(
+    scopeBatch({ ...base, chapters: twoVolumes, layer: 'cast', volume: 'vol-02' }).batch.length,
+    15,
+    'analysis: a volume filter keeps only that volume',
+  )
+
+  const beats = { [chapters[0].id]: 'plot/beats/vol-01/ch-0001-x.md' }
+  const beatsScope = scopeBatch({ ...base, chapters, beats, layer: 'beats' })
+  assert.equal(beatsScope.batch.length, 20, 'analysis: beats fills the batch from missing beats')
+  assert.equal(beatsScope.extract.length, 0, 'analysis: beats has no extract phase')
+  assert.ok(
+    !beatsScope.batch.some((chapter) => chapter.id === chapters[0].id),
+    'analysis: a chapter with beats is skipped',
+  )
+  assert.equal(
+    scopeBatch({ ...base, chapters, beats, layer: 'beats', overwriteBeats: true }).batch.length,
+    20,
+    'analysis: overwrite re-queues chapters that already have beats',
+  )
+
+  const manifest = { version: 1, chapters: {}, coverage: { cast: { chapters: allCovered, updatedAt: 'now' } } }
+  assert.deepEqual(coverageOf(chapters, manifest, 'cast'), { covered: 25, pending: 0, total: 25 }, 'analysis: coverage counts applied chapters')
+  assert.deepEqual(coverageOf(chapters, { version: 1, chapters: {}, coverage: {} }, 'cast'), { covered: 0, pending: 25, total: 25 }, 'analysis: an empty manifest has everything pending')
 }
 
 {

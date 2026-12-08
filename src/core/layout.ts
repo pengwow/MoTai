@@ -68,6 +68,23 @@ export const STATS_FILE = `${PRIVATE_DIR}/stats.json`
  */
 export const COVERS_DIR = `${PRIVATE_DIR}/covers`
 export const PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`
+
+/**
+ * The AI analysis pass (docs/specs/…-layer-analysis-design.md).
+ *
+ * Everything here is derived and deletable: extract cards are the cache that makes
+ * four layers share one reading of the manuscript, and each run is a staging area
+ * whose documents only reach `world/`, `cast/`, … after the author applies them.
+ */
+export const ANALYSIS_DIR = `${PRIVATE_DIR}/analysis`
+export const ANALYSIS_EXTRACT_DIR = `${ANALYSIS_DIR}/extract`
+export const ANALYSIS_RUNS_DIR = `${ANALYSIS_DIR}/runs`
+export const ANALYSIS_MANIFEST_FILE = `${ANALYSIS_DIR}/manifest.json`
+export const ANALYSIS_RUN_META = 'run.json'
+export const ANALYSIS_PENDING = 'pending.txt'
+export const ANALYSIS_REPORT = 'report.md'
+export const ANALYSIS_STAGED_DIR = 'files'
+export const ANALYSIS_SNAPSHOT_DIR = 'chapters'
 export const DEFAULT_VOLUME = 'vol-01'
 export const CHAPTER_EXT = '.md'
 
