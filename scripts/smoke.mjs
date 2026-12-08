@@ -398,4 +398,5 @@ for (const file of await readdir(new URL('locale/', here))) {
 }
 
 await rm(library, { recursive: true, force: true })
+await rm(bundleDir, { recursive: true, force: true })
 console.log('smoke ok: host routes + book service + client registrations + i18n + metadata')
