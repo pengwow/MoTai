@@ -143,7 +143,7 @@ const cases: Record<string, Case> = {
     await press('设定', true)
     await until(() => text().includes('世界观规则'), '设定层的文档列表')
     expect('设定页列出 world/ 的文档', text().includes('线索账本') && text().includes('永安公寓'))
-    expect('种子文档标着「种子」', text().includes('种子'))
+    expect('默认文档标着「默认」', text().includes('默认'))
 
     // Two levels: the list first, the editor only after picking a document.
     await press('世界观规则')
@@ -182,8 +182,8 @@ const cases: Record<string, Case> = {
     await press('删除')
     await until(() => calls.deleteBookDoc.length === 1, '删除请求')
     expect('删除按 slot 提交', (calls.deleteBookDoc[0] as Record<string, unknown>).slot === 'world.rules')
-    await until(() => text().includes('未创建'), '被删的种子行')
-    expect('删掉的种子文档留一行「未创建」', text().includes('恢复'))
+    await until(() => text().includes('未创建'), '被删的默认文档行')
+    expect('删掉的默认文档留一行「未创建」', text().includes('恢复'))
     await press('恢复')
     await until(() => calls.restoreBookDoc.length === 1, '恢复请求')
     expect('恢复按 slot 提交', (calls.restoreBookDoc[0] as Record<string, unknown>).slot === 'world.rules')
