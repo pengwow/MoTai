@@ -8,7 +8,13 @@
  */
 import * as React from 'react'
 import MarkdownIt from 'markdown-it'
-import type { BookTree, ChapterNode, VolumeNode, WriteMode } from '../../core/types'
+import type {
+  BookTree,
+  ChapterNode,
+  MotaiSettings,
+  VolumeNode,
+  WriteMode,
+} from '../../core/types'
 import { countWords } from '../../core/words'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
@@ -277,11 +283,13 @@ function firstChapter(tree: BookTree): ChapterNode | undefined {
 export interface ProjectProps {
   ctx: ClientContext
   bookId: string
+  /** Library-wide preferences (autosave debounce, export format). */
+  settings: MotaiSettings | null
   onBack: () => void
   onError: (message: string) => void
 }
 
-export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
+export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
   const [tree, setTree] = React.useState<BookTree | null>(null)
@@ -451,9 +459,9 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
     if (saveState === 'saving' || saveState === 'conflict') return
     const handle = window.setTimeout(() => {
       void save()
-    }, 800)
+    }, settings?.autosaveMs ?? 800)
     return () => window.clearTimeout(handle)
-  }, [content, chapterId, saveState, save])
+  }, [content, chapterId, saveState, save, settings?.autosaveMs])
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -602,6 +610,7 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
       const result = await api.exportBook({
         bookId,
         scope,
+        format: settings?.defaultExportFormat ?? 'md',
         ...(scope === 'volume' && volume ? { volume } : {}),
         ...(scope === 'chapter' && chapterRef.current ? { chapterId: chapterRef.current } : {}),
       })

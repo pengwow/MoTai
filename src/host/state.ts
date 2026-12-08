@@ -24,6 +24,8 @@ function normalize(parsed: Partial<PluginState>): PluginState {
   return {
     lastBookId: typeof parsed.lastBookId === 'string' ? parsed.lastBookId : null,
     sessions,
+    settings:
+      parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : undefined,
   }
 }
 
@@ -43,7 +45,15 @@ export function createStatePort(repo: BookRepo, libraryRoot: string): StatePort 
       await repo.ensureDir(dirname(file))
       await repo.writeText(
         file,
-        `${JSON.stringify({ lastBookId: state.lastBookId, sessions: state.sessions ?? {} }, null, 2)}\n`,
+        `${JSON.stringify(
+          {
+            lastBookId: state.lastBookId,
+            sessions: state.sessions ?? {},
+            ...(state.settings ? { settings: state.settings } : {}),
+          },
+          null,
+          2,
+        )}\n`,
       )
     },
   }

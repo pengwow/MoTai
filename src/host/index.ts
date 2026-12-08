@@ -34,7 +34,7 @@ import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.10.0'
+const VERSION = '0.11.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -322,6 +322,7 @@ export function apply(ctx: HostContext) {
         if (typeof cwd !== 'string' || cwd.length === 0) return
         const book = await service.bookFromDir(cwd)
         if (!book) return
+        if (!(await service.readSettings()).snapshotPerTurn) return
         // Books created before versioning existed get their repository here, on the
         // first agent turn that changes them; nothing else in the profile is touched.
         const turn = typeof payload.turn === 'number' ? payload.turn : 0
@@ -409,10 +410,11 @@ export function apply(ctx: HostContext) {
     const recent = chapters
       .slice(Math.max(0, index - 2), Math.max(1, index))
       .map((chapter) => `- ${chapter.id}（${chapter.title}，${chapter.words} 字）`)
+    const settings = await service.readSettings()
     const [outline, progress, lore] = await Promise.all([
       service.readDoc(input.bookId, 'outline'),
       service.readDoc(input.bookId, 'progress'),
-      service.loreIndex(input.bookId, 8 * 1024),
+      service.loreIndex(input.bookId, settings.contextBudgetBytes),
     ])
     const trimTail = (text: string | null, maxChars: number): string => {
       if (!text) return ''
@@ -499,6 +501,22 @@ export function apply(ctx: HostContext) {
     route('GET', '/health', async () => health()),
 
     route('GET', '/state', async () => service.state()),
+
+    route('POST', '/settings/save', async (request) => {
+      const body = await readJson(request)
+      return service.saveSettings({
+        ...(body.autosaveMs === undefined ? {} : { autosaveMs: Number(body.autosaveMs) }),
+        ...(body.contextBudgetBytes === undefined
+          ? {}
+          : { contextBudgetBytes: Number(body.contextBudgetBytes) }),
+        ...(body.defaultExportFormat === 'md' || body.defaultExportFormat === 'txt'
+          ? { defaultExportFormat: body.defaultExportFormat }
+          : {}),
+        ...(typeof body.snapshotPerTurn === 'boolean'
+          ? { snapshotPerTurn: body.snapshotPerTurn }
+          : {}),
+      })
+    }),
 
     route('GET', '/book/tree', async (_request, url) =>
       service.readTree(query(url, 'bookId')),
@@ -752,11 +770,16 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/export', async (request) => {
       const body = await readJson(request)
+      const settings = await service.readSettings()
       return service.exportBook({
         bookId: requiredString(body, 'bookId', 80),
         scope: scopeOf(body),
         volume: optionalString(body, 'volume', 60),
         chapterId: optionalString(body, 'chapterId', 400),
+        format:
+          body.format === 'md' || body.format === 'txt'
+            ? body.format
+            : settings.defaultExportFormat,
       })
     }),
 

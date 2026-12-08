@@ -7,9 +7,10 @@ import type { HealthReport, MotaiState } from '../core/types'
 import { api, messageOf } from './api'
 import { useTranslate, type ClientContext } from './ctx'
 import { Project } from './views/project'
+import { SettingsView } from './views/settings'
 import { Shelf } from './views/shelf'
 
-type View = { kind: 'shelf' } | { kind: 'project'; bookId: string }
+type View = { kind: 'shelf' } | { kind: 'project'; bookId: string } | { kind: 'settings' }
 
 const page: React.CSSProperties = {
   height: '100%',
@@ -125,6 +126,13 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
           />
           {health ? `v${health.version}` : t('hostOffline')}
         </span>
+        <button
+          style={button}
+          title={t('settingsTitle')}
+          onClick={() => setView({ kind: 'settings' })}
+        >
+          ⚙ {t('settingsOpen')}
+        </button>
         <button style={button} onClick={() => ctx.layout.selectPanel(null)}>
           {t('backToConsole')}
         </button>
@@ -145,10 +153,21 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
       ) : null}
 
       <div style={body}>
-        {view.kind === 'project' ? (
+        {view.kind === 'settings' ? (
+          <SettingsView
+            ctx={ctx}
+            settings={state?.settings ?? null}
+            health={health}
+            onSaved={(next) => {
+              setState((current) => (current ? { ...current, settings: next } : current))
+            }}
+            onError={(message) => setError(message)}
+          />
+        ) : view.kind === 'project' ? (
           <Project
             ctx={ctx}
             bookId={view.bookId}
+            settings={state?.settings ?? null}
             onBack={backToShelf}
             onError={(message) => setError(message)}
           />

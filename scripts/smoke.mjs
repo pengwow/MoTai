@@ -54,6 +54,7 @@ const expectedRoutes = [
   '/api/motai/doc/save',
   '/api/motai/beats',
   '/api/motai/beats/save',
+  '/api/motai/settings/save',
   '/api/motai/export',
   '/api/motai/import/upload',
   '/api/motai/import/discard',
@@ -122,6 +123,21 @@ const expectedRoutes = [
   const stateBody = await stateRoute.json()
   assert.equal(stateBody.ok, true, 'host: state ok')
   assert.deepEqual(stateBody.data.books, [], 'host: empty library')
+  assert.equal(stateBody.data.settings.autosaveMs, 800, 'host: state carries default settings')
+  const savedSettings = await byPath.get('/api/motai/settings/save').fetch(
+    new Request('http://local/api/motai/settings/save', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ autosaveMs: 1234, defaultExportFormat: 'txt' }),
+    }),
+  )
+  const savedSettingsBody = await savedSettings.json()
+  assert.equal(savedSettingsBody.data.autosaveMs, 1234, 'host: settings saved')
+  assert.equal(savedSettingsBody.data.defaultExportFormat, 'txt', 'host: settings format saved')
+  const afterSettings = await (
+    await byPath.get('/api/motai/state').fetch(new Request('http://local/api/motai/state'))
+  ).json()
+  assert.equal(afterSettings.data.settings.autosaveMs, 1234, 'host: settings survive in state')
 
   const sessionRoute = await byPath
     .get('/api/motai/session/open')
@@ -401,6 +417,24 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const updated = await service.updateBook({ bookId, title: '改名后的书' })
   assert.equal(updated.title, '改名后的书', 'service: book rename')
   assert.equal((await service.listBooks())[0].title, '改名后的书', 'service: list reflects rename')
+
+  // Settings: persisted library-wide, clamped on the way in and on the way out.
+  const defaults = await service.readSettings()
+  assert.equal(defaults.autosaveMs, 800, 'settings: default autosave')
+  assert.equal(defaults.snapshotPerTurn, true, 'settings: per-turn snapshots on by default')
+  const clamped = await service.saveSettings({ autosaveMs: 5, contextBudgetBytes: 10 * 1024 * 1024 })
+  assert.equal(clamped.autosaveMs, 200, 'settings: autosave clamped up')
+  assert.equal(clamped.contextBudgetBytes, 64 * 1024, 'settings: budget clamped down')
+  assert.equal(savedState.settings.snapshotPerTurn, true, 'settings: unrelated keys preserved')
+  const quiet = await service.saveSettings({ snapshotPerTurn: false, defaultExportFormat: 'txt' })
+  assert.equal(quiet.snapshotPerTurn, false, 'settings: per-turn snapshots can be turned off')
+  assert.equal(quiet.defaultExportFormat, 'txt', 'settings: export format saved')
+  assert.equal((await service.state()).settings.defaultExportFormat, 'txt', 'settings: state reflects it')
+  assert.equal((await service.readSettings()).autosaveMs, 200, 'settings: persisted for the next read')
+
+  const plain = await service.exportBook({ bookId, scope: 'book', format: 'txt' })
+  assert.ok(plain.filename.endsWith('.txt'), 'settings: txt export filename')
+  assert.equal(/^#\s/m.test(plain.content), false, 'settings: txt export drops heading marks')
 
   await service.deleteBook(bookId)
   assert.equal(await stat(bookDir).then(() => true).catch(() => false), false, 'service: directory removed')

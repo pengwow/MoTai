@@ -140,10 +140,15 @@ export interface WriteRequestResult {
   mode: WriteMode
 }
 
+/** Library-wide preferences, persisted in `<libraryRoot>/.motai/state.json`. */
 export interface MotaiSettings {
+  /** Editor autosave debounce, clamped to 200–5000 ms. */
   autosaveMs: number
+  /** Bytes of the lore index the writing prompt may carry, clamped to 4–64 KiB. */
   contextBudgetBytes: number
   defaultExportFormat: 'md' | 'txt'
+  /** Commit one snapshot per agent turn inside the book directory. */
+  snapshotPerTurn: boolean
 }
 
 export interface MotaiState {
@@ -174,6 +179,7 @@ export interface LoreContent extends LoreEntry {
 }
 
 export type ExportScope = 'book' | 'volume' | 'chapter'
+export type ExportFormat = 'md' | 'txt'
 
 /** Per-chapter beats (细纲): a small Markdown plan stored beside the chapter. */
 export interface BeatsContent {
