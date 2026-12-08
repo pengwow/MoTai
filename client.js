@@ -33005,10 +33005,10 @@ ${extra}` : base3,
   const applyRename = async (id2, title2, previous) => {
     if (title2 === previous) return;
     try {
-      await api.renameChapter({ bookId, chapterId: id2, title: title2 });
+      const renamed = await api.renameChapter({ bookId, chapterId: id2, title: title2 });
       await refreshTree();
       dirty.current = false;
-      setChapterId(id2);
+      setChapterId(renamed.id);
     } catch (cause) {
       onError(messageOf(cause));
     }
@@ -33139,8 +33139,10 @@ ${extra}` : base3,
   };
   const placeChapter = async (chapterId2, volume, index) => {
     try {
-      await api.moveChapterTo({ bookId, chapterId: chapterId2, volume, index });
-      await refreshTree();
+      if (dirty.current && saveStateRef.current !== "conflict") await save();
+      const placed = await api.moveChapterTo({ bookId, chapterId: chapterId2, volume, index });
+      setTree(placed.tree);
+      if (chapterRef.current === chapterId2) setChapterId(placed.chapterId);
     } catch (cause) {
       onError(messageOf(cause));
     }

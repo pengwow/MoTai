@@ -299,7 +299,7 @@ export function registerMotaiTools(
           if (typeof rawIndex !== 'number' || !Number.isInteger(rawIndex) || rawIndex < 0) {
             throw new Error('invalid_argument: index must be a non-negative integer for place')
           }
-          const tree = await service.moveChapterTo({
+          const placed = await service.moveChapterTo({
             bookId,
             chapterId: chapterRel,
             volume: target,
@@ -309,7 +309,8 @@ export function registerMotaiTools(
             bookId,
             volume: target,
             index: rawIndex,
-            chapters: tree.volumes.flatMap((volume) => volume.chapters).length,
+            chapterId: placed.chapterId,
+            chapters: placed.tree.volumes.flatMap((volume) => volume.chapters).length,
           }
         }
         if (action === 'reorder') {

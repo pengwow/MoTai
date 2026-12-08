@@ -186,7 +186,7 @@ export const api = {
     chapterId: string
     volume: string
     index: number
-  }): Promise<BookTree> => post('/chapter/place', input),
+  }): Promise<{ tree: BookTree; chapterId: string }> => post('/chapter/place', input),
   reorderChapter: (input: {
     bookId: string
     chapterId: string

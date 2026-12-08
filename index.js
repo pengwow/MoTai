@@ -1325,7 +1325,8 @@ ${content.content.trim()}`);
     await this.renumberVolumeWithOrder(input.bookId, target, order);
     if (source.volumeId !== target) await this.renumberVolume(input.bookId, source.volumeId);
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
-    return this.readTree(input.bookId);
+    const chapterId = `${CHAPTERS_DIR}/${target}/${chapterFileName(at + 1, source.title)}`;
+    return { tree: await this.readTree(input.bookId), chapterId };
   }
   async reorderChapter(input) {
     await this.ready();

@@ -624,8 +624,18 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   await service.createChapter({ bookId, volume: 'vol-02', title: '第二章' })
   const second = await service.createChapter({ bookId, volume: 'vol-02', title: '第三章' })
   const first = (await service.readTree(bookId)).volumes[0].chapters[0]
-  await service.moveChapterTo({ bookId, chapterId: second.id, volume: 'vol-02', index: 0 })
-  const afterPlace = await service.readTree(bookId)
+  const placedFirst = await service.moveChapterTo({
+    bookId,
+    chapterId: second.id,
+    volume: 'vol-02',
+    index: 0,
+  })
+  assert.equal(
+    placedFirst.tree.volumes.find((volume) => volume.id === 'vol-02').chapters[0].id,
+    placedFirst.chapterId,
+    'place: reports the chapter id it landed on',
+  )
+  const afterPlace = placedFirst.tree
   const vol2 = afterPlace.volumes.find((volume) => volume.id === 'vol-02')
   assert.equal(vol2.chapters[0].title, '第三章', 'place: explicit index wins')
   assert.deepEqual(
@@ -635,8 +645,13 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   )
 
   // Cross-volume placement moves the file and renumbers both volumes.
-  await service.moveChapterTo({ bookId, chapterId: first.id, volume: 'vol-02', index: 999 })
-  const afterCross = await service.readTree(bookId)
+  const crossed = await service.moveChapterTo({
+    bookId,
+    chapterId: first.id,
+    volume: 'vol-02',
+    index: 999,
+  })
+  const afterCross = crossed.tree
   const movedVol = afterCross.volumes.find((volume) => volume.id === 'vol-02')
   assert.equal(movedVol.chapters.length, 3, 'place: cross-volume move lands last')
   assert.equal(

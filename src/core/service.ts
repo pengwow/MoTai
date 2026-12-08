@@ -1215,7 +1215,7 @@ export class MotaiService {
     chapterId: string
     volume: string
     index: number
-  }): Promise<BookTree> {
+  }): Promise<{ tree: BookTree; chapterId: string }> {
     await this.ready()
     const rel = assertChapterPath(input.chapterId)
     const meta = await this.requireMeta(input.bookId)
@@ -1244,7 +1244,10 @@ export class MotaiService {
     await this.renumberVolumeWithOrder(input.bookId, target, order)
     if (source.volumeId !== target) await this.renumberVolume(input.bookId, source.volumeId)
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
-    return this.readTree(input.bookId)
+    // The file is renamed by the compaction above, so report where the chapter ended up:
+    // the caller keeps its selection instead of the editor jumping to chapter one.
+    const chapterId = `${CHAPTERS_DIR}/${target}/${chapterFileName(at + 1, source.title)}`
+    return { tree: await this.readTree(input.bookId), chapterId }
   }
 
   async reorderChapter(input: {
