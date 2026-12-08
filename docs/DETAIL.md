@@ -40,7 +40,7 @@ version guards all apply.
 - **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version
   can be restored (with an automatic snapshot first).
 - **Export**: whole book / one volume / one chapter, as Markdown or plain text, plus EPUB for the whole book.
-- **AI cover**: "Draw cover with AI" in the book form hands the job to that book's writing agent. It reads the
+- **AI cover** (paused in this version — the button is greyed out until the author releases it): "Draw cover with AI" in the book form hands the job to that book's writing agent. It reads the
   title, author and blurb (plus an optional one-line note), draws `<book>/.motai/covers/cover.svg`, and the panel
   picks the file up within 1.5s, showing it in the preview; nothing is written into `book.json` until you press
   Save. When nothing arrives it says so instead of guessing: it stops after two minutes and offers "Fetch again".
@@ -48,8 +48,9 @@ version guards all apply.
 - **Unreadable book folders**: the shelf is a scan of the library root, so a `book.json` that broke — or a folder
   renamed after the book was created — used to make the whole book disappear from the shelf. Such folders are now
   listed at the top of the shelf (folder, reason, how many chapters are inside) with an "Add to shelf" button that
-  only rewrites `book.json` to match the folder. Prose, beats, lore and artwork stay where they are, and a renamed
-  book keeps its writing session.
+  only rewrites `book.json` to match the folder. Prose, beats, lore and artwork stay where they are. A renamed
+  book gets a fresh writing session: a session's working directory is the book folder, so the old binding would
+  point at a path that no longer exists; the old conversation stays in the session list.
 - **Model choice**: the capsule at the composer's right switches the model for *this book* — the choice lives in
   `book.json` (`model`), is synced into the session on the next request (and skipped when it already matches), and
   turns accent-coloured when it differs from the default. The settings page's "default model" only seeds a book the

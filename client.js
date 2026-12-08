@@ -35808,7 +35808,7 @@ function BookEditor({ ctx, book, onClose, onSaved, onError }) {
     },
     [adoptDraft]
   );
-  const AI_COVER_READY = true;
+  const AI_COVER_READY = false;
   const runAi = async () => {
     if (!book || ai === "waiting") return;
     const since = Date.now();
@@ -36081,7 +36081,7 @@ function BookEditor({ ctx, book, onClose, onSaved, onError }) {
                     style: { ...input, flex: "1 1 auto" },
                     value: note,
                     maxLength: 80,
-                    disabled: creating || ai === "waiting",
+                    disabled: !AI_COVER_READY || creating || ai === "waiting",
                     "aria-label": t2("bookFormAiNote"),
                     placeholder: t2("bookFormAiNote"),
                     onChange: (event) => setNote(event.target.value)
@@ -36098,7 +36098,7 @@ function BookEditor({ ctx, book, onClose, onSaved, onError }) {
                   }
                 )
               ] }),
-              creating ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: hint, children: t2("bookFormAiCreateFirst") }) : ai === "waiting" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { style: noteLine, children: [
+              !AI_COVER_READY ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: hint, children: t2("bookFormAiHold") }) : creating ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: hint, children: t2("bookFormAiCreateFirst") }) : ai === "waiting" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { style: noteLine, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: t2("bookFormAiWaiting") }),
                 /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
                   "button",

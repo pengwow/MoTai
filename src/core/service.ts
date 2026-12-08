@@ -1631,12 +1631,17 @@ export class MotaiService {
     }
 
     if (previous && previous.id !== dir) {
+      // The old id's session cannot be reused: a session is created with the book
+      // directory as its cwd, and that path is gone the moment the folder was
+      // renamed — keeping the binding would hand every later request to a workspace
+      // that no longer exists. So the binding is dropped and the next writing
+      // request opens a fresh session in the adopted folder; the old conversation is
+      // still in the session list.
       await this.updateState((current) => {
         const oldId = previous.id
-        const bound = current.sessions[oldId]
-        if (!bound) return current
-        const sessions = { ...current.sessions, [dir]: bound }
+        const sessions = { ...current.sessions }
         delete sessions[oldId]
+        delete sessions[dir]
         return {
           ...current,
           sessions,
@@ -2083,7 +2088,7 @@ export class MotaiService {
         title: parsed.title,
         author: typeof parsed.author === 'string' ? parsed.author : '',
         summary: typeof parsed.summary === 'string' ? parsed.summary : '',
-        tags,
+        ...(tags.length > 0 ? { tags } : {}),
         ...(cover ? { cover } : {}),
         coverColor: typeof parsed.coverColor === 'string' ? parsed.coverColor : COVER_COLORS[0]!,
         order: typeof parsed.order === 'number' ? parsed.order : 0,

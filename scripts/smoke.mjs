@@ -740,8 +740,11 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const readopted = await service.adoptBook('改过名的')
   assert.equal(readopted.book.id, '改过名的', 'broken: adopted under its folder name')
   assert.equal(readopted.book.title, '被改名的书', 'broken: keeps its title')
-  assert.equal(brokenState.sessions['改过名的'], 'session-keep', 'broken: session follows the folder')
-  assert.equal(brokenState.sessions[movedId], undefined, 'broken: old session key removed')
+  // A session is created with the book directory as its cwd, so the binding would be
+  // dead weight after the folder moved; it is dropped and a fresh one opens later.
+  assert.equal(brokenState.sessions[movedId], undefined, 'broken: stale session binding dropped')
+  assert.equal(brokenState.sessions['改过名的'], undefined, 'broken: nothing bound to the new id')
+  assert.equal(brokenState.lastBookId, '改过名的', 'broken: lastBookId follows the folder')
 
   // 5. Not every stray directory is a book: without chapters or metadata it stays
   // out of the warning strip, so the library root can hold notes and backups.
