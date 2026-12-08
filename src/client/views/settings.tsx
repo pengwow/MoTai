@@ -7,9 +7,10 @@
  * value that came back, so a rejected value visibly snaps to the legal range.
  */
 import * as React from 'react'
-import type { HealthReport, MotaiSettings } from '../../core/types'
+import type { HealthReport, ModelCatalogView, MotaiModelSelection, MotaiSettings } from '../../core/types'
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
+import { ModelField } from '../model'
 import { hint, input, label, linkButton, pageTitle, primary, row, select, spacer } from '../styles'
 
 export interface SettingsViewProps {
@@ -62,8 +63,32 @@ export function SettingsView({
   const [budgetKb, setBudgetKb] = React.useState('')
   const [format, setFormat] = React.useState<'md' | 'txt'>('md')
   const [perTurn, setPerTurn] = React.useState(true)
+  const [catalog, setCatalog] = React.useState<ModelCatalogView | null>(null)
+  const [defaultModel, setDefaultModel] = React.useState<MotaiModelSelection | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [saved, setSaved] = React.useState(false)
+
+  /**
+   * The catalog is read once: it describes the profile's providers, and the only
+   * thing that changes it during a visit is a credential or provider edit, which
+   * is a different page in the Host's own settings.
+   */
+  React.useEffect(() => {
+    let live = true
+    void api
+      .models()
+      .then((next) => {
+        if (!live) return
+        setCatalog(next)
+        setDefaultModel(next.default)
+      })
+      .catch((cause: unknown) => {
+        if (live) onError(messageOf(cause))
+      })
+    return () => {
+      live = false
+    }
+  }, [onError])
 
   React.useEffect(() => {
     if (!settings) return
@@ -82,6 +107,9 @@ export function SettingsView({
         contextBudgetBytes: Math.round(Number(budgetKb) * 1024),
         defaultExportFormat: format,
         snapshotPerTurn: perTurn,
+        // Only once the catalog answered: sending `null` while it is still loading
+        // would read as "clear the default" and quietly wipe the saved one.
+        ...(catalog ? { defaultModel } : {}),
       })
       onSaved(next)
       setSaved(true)
@@ -105,6 +133,27 @@ export function SettingsView({
       </h1>
 
       <div style={section}>
+        <div className="motai-set-field">
+          <span style={label}>{t('settingsModel')}</span>
+          <div style={control}>
+            <ModelField
+              catalog={catalog}
+              value={defaultModel}
+              t={t}
+              onChange={(selection) => {
+                setDefaultModel(selection)
+                setSaved(false)
+              }}
+            />
+            <span style={hint}>{t('settingsModelHint')}</span>
+            {catalog && catalog.failures.length > 0 ? (
+              <span style={{ ...hint, color: 'var(--mt-error)' }}>
+                {catalog.failures.map((failure) => `${failure.name}: ${failure.message}`).join(' · ')}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
         <div className="motai-set-field">
           <span style={label}>{t('settingsAutosave')}</span>
           <div style={control}>

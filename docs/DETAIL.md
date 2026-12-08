@@ -40,7 +40,13 @@ version guards all apply.
 - **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version
   can be restored (with an automatic snapshot first).
 - **Export**: whole book / one volume / one chapter, as Markdown or plain text, plus EPUB for the whole book.
-- **Settings**: autosave delay, lore budget, default export format, per-turn snapshots.
+- **Model choice**: the capsule at the composer's right switches the model for *this book* — the choice lives in
+  `book.json` (`model`), is synced into the session on the next request (and skipped when it already matches), and
+  turns accent-coloured when it differs from the default. The settings page's "default model" only seeds a book the
+  first time it opens a writing session, so changing it later never moves a book already writing. The list is grouped
+  by provider, a model with several reasoning efforts expands into low / medium / high in place, and a provider whose
+  model list cannot be read leaves a warning row instead of silently losing models.
+- **Settings**: default model, autosave delay, lore budget, default export format, per-turn snapshots.
 
 ## Three steps
 

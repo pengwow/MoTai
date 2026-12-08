@@ -6,7 +6,7 @@
  * and safe to delete.
  */
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import type {
   BeatsContent,
   BeatsOverview,
@@ -18,6 +18,7 @@ import type {
   ExportResult,
   ExportScope,
   MotaiSettings,
+  MotaiModelSelection,
   LoreContent,
   LoreEntry,
   LoreLevel,
@@ -28,6 +29,7 @@ import type {
   ChapterContent,
   ChapterNode,
   ChapterStatus,
+  CoverDraft,
   MotaiState,
   RecentChapter,
   SaveChapterResult,
@@ -46,6 +48,7 @@ import {
   LORE_DIR,
   DEFAULT_VOLUME,
   PRIVATE_DIR,
+  COVERS_DIR,
   SETTING_DIR,
   STATS_FILE,
   assertChapterPath,
@@ -151,10 +154,45 @@ export const DEFAULT_SETTINGS: MotaiSettings = {
   contextBudgetBytes: 32 * 1024,
   defaultExportFormat: 'md',
   snapshotPerTurn: true,
+  defaultModel: null,
 }
 
 const AUTOSAVE_RANGE = [200, 5000] as const
 const BUDGET_RANGE = [4 * 1024, 64 * 1024] as const
+
+/** Provider/model ids are routing keys, not display text: keep them opaque and bounded. */
+export const MODEL_ID_MAX_CHARS = 120
+
+/**
+ * Accept only a complete, well-formed selection.
+ *
+ * A half-written model (no provider, or no model id) is worse than none: it would
+ * be sent to the Host and rejected at call time, far from where it was written.
+ */
+export function normalizeModelSelection(raw: unknown): MotaiModelSelection | null {
+  if (!raw || typeof raw !== 'object') return null
+  const input = raw as Record<string, unknown>
+  const provider = typeof input.provider === 'string' ? input.provider.trim() : ''
+  const model = typeof input.model === 'string' ? input.model.trim() : ''
+  if (provider.length === 0 || model.length === 0) return null
+  if (provider.length > MODEL_ID_MAX_CHARS || model.length > MODEL_ID_MAX_CHARS) return null
+  const effort = typeof input.reasoningEffort === 'string' ? input.reasoningEffort.trim() : ''
+  return {
+    provider,
+    model,
+    ...(effort.length > 0 ? { reasoningEffort: effort.slice(0, MODEL_ID_MAX_CHARS) } : {}),
+  }
+}
+
+/** Two selections are the same when every field that changes a request matches. */
+export function sameModelSelection(
+  a: MotaiModelSelection | null,
+  b: MotaiModelSelection | null,
+): boolean {
+  if (a === null || b === null) return a === b
+  return a.provider === b.provider && a.model === b.model
+    && (a.reasoningEffort ?? '') === (b.reasoningEffort ?? '')
+}
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const parsed = typeof value === 'number' ? value : Number(value)
@@ -178,6 +216,7 @@ export function normalizeSettings(raw: unknown): MotaiSettings {
       typeof input.snapshotPerTurn === 'boolean'
         ? input.snapshotPerTurn
         : DEFAULT_SETTINGS.snapshotPerTurn,
+    defaultModel: normalizeModelSelection(input.defaultModel),
   }
 }
 
@@ -190,6 +229,22 @@ export const TAG_MAX_CHARS = 24
 /** Covers ride inside `book.json`; keep one book's metadata small. */
 export const COVER_MAX_CHARS = 220_000
 const COVER_PREFIXES = ['data:image/svg+xml', 'data:image/jpeg', 'data:image/png', 'data:image/webp']
+/** Source files the agent may leave; anything else in the folder is ignored. */
+const MIME_BY_EXT: Record<string, string> = {
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+}
+/** A 4 MB draft is already generous; base64 would otherwise flood JSON. */
+const COVER_SOURCE_MAX_BYTES = 4 * 1024 * 1024
+
+function coverKindOf(name: string): 'svg' | 'image' | null {
+  const mime = MIME_BY_EXT[extname(name).toLowerCase()]
+  if (!mime) return null
+  return mime === 'image/svg+xml' ? 'svg' : 'image'
+}
 
 /** Trim, drop blanks, de-duplicate, cap. Order is the writer's. */
 export function normalizeTags(input: unknown): string[] {
@@ -1099,6 +1154,79 @@ export class MotaiService {
   }
 
   /**
+   * The cover the writing agent last left in `<book>/.motai/covers/`.
+   *
+   * The agent cannot hand bytes back through a chat answer, so the draft is a file
+   * and this is the pickup point: newest `.svg` (source text, a few KB) or raster
+   * (base64, downscaled by the browser before it is adopted). The directory is
+   * derived data, so an empty or missing one is not an error — it just means "no
+   * draft yet", which is what the client polls for.
+   */
+  async readCoverDraft(bookId: string): Promise<CoverDraft> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const dir = this.absolute(bookId, COVERS_DIR)
+    const entries = await this.repo.listDir(dir).catch(() => [])
+    const candidates: { name: string; kind: 'svg' | 'image'; mtimeMs: number; size: number }[] = []
+    for (const entry of entries) {
+      if (entry.type !== 'file') continue
+      const kind = coverKindOf(entry.name)
+      if (!kind) continue
+      const info = await this.repo.stat(join(dir, entry.name))
+      if (!info || info.size === 0 || info.size > COVER_SOURCE_MAX_BYTES) continue
+      candidates.push({ name: entry.name, kind, mtimeMs: info.mtimeMs, size: info.size })
+    }
+    // Newest first, and a candidate that turns out not to *be* a cover (a truncated
+    // `.svg`, a re-encoded `.png` with no magic) is skipped rather than reported as
+    // "no draft" — otherwise one bad file blinds the pickup for every later draw.
+    candidates.sort((left, right) => right.mtimeMs - left.mtimeMs)
+    for (const candidate of candidates) {
+      const absolute = join(dir, candidate.name)
+      const url =
+        candidate.kind === 'svg'
+          ? await this.coverSvgUrl(absolute)
+          : await this.coverImageUrl(absolute, candidate.name)
+      if (!url) continue
+      return {
+        exists: true,
+        path: `${COVERS_DIR}/${candidate.name}`,
+        kind: candidate.kind,
+        url,
+        bytes: candidate.size,
+        updatedAt: new Date(candidate.mtimeMs).toISOString(),
+      }
+    }
+    return { exists: false }
+  }
+
+  /** SVG travel as their source: no base64 bloat, and still readable in git. */
+  private async coverSvgUrl(absolute: string): Promise<string | null> {
+    const text = await this.repo.readText(absolute)
+    if (!text) return null
+    const body = text.replace(/^\uFEFF/, '').trim()
+    if (!body.startsWith('<svg')) return null
+    // Rendered through `<img>`, where scripts never run — but the cover is stored in
+    // `book.json` and may be drawn by something less careful later, so refuse it here
+    // rather than depend on every future caller.
+    if (/<script|foreignObject|\son[a-z]+\s*=/i.test(body)) return null
+    const url = `data:image/svg+xml;utf8,${encodeURIComponent(body)}`
+    // Measured on the *data URL*, not the source: that is what `book.json` stores and
+    // what `normalizeCover` caps, so anything served here is also savable. Checking
+    // the source instead would let a draft through that fails at "保存".
+    if (url.length > COVER_MAX_CHARS) return null
+    return url
+  }
+
+  /** Raster drafts go over as base64; the client resizes before adopting. */
+  private async coverImageUrl(absolute: string, name: string): Promise<string | null> {
+    const mime = MIME_BY_EXT[extname(name).toLowerCase()]
+    if (!mime) return null
+    const bytes = await this.repo.readBytes(absolute)
+    if (!bytes || bytes.byteLength === 0) return null
+    return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+  }
+
+  /**
    * Whole-book beats overview: which chapters are planned and what the plan starts
    * with. Beats files are small (≤32 KiB) so reading them all beats a stale index.
    */
@@ -1198,6 +1326,9 @@ export class MotaiService {
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME))
     await this.repo.ensureDir(join(dir, SETTING_DIR, 'lore'))
     await this.repo.ensureDir(join(dir, PRIVATE_DIR))
+    // Made up front: the agent is later told to save a cover here, and a path that
+    // does not exist yet is the usual reason a drawing lands somewhere else.
+    await this.repo.ensureDir(join(dir, COVERS_DIR))
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
     await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
     const template = TEMPLATES[locale]
@@ -1263,6 +1394,9 @@ export class MotaiService {
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME))
     await this.repo.ensureDir(join(dir, SETTING_DIR, 'lore'))
     await this.repo.ensureDir(join(dir, PRIVATE_DIR))
+    // Made up front: the agent is later told to save a cover here, and a path that
+    // does not exist yet is the usual reason a drawing lands somewhere else.
+    await this.repo.ensureDir(join(dir, COVERS_DIR))
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
     await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
     const template = TEMPLATES[locale]
@@ -1338,6 +1472,27 @@ export class MotaiService {
     else if (cover) next.cover = cover
     if (!next.title) throw invalid('title is required')
     await this.writeMeta(input.bookId, next)
+    return next
+  }
+
+  /**
+   * Pin (or release) the model this book writes with.
+   *
+   * `null` puts the book back on the default. Never touches the profile default:
+   * that one belongs to the settings page, so a book can be switched for one
+   * difficult chapter without silently changing what the next book starts with.
+   */
+  async setBookModel(
+    bookId: string,
+    selection: MotaiModelSelection | null,
+  ): Promise<BookMeta> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (sameModelSelection(meta.model ?? null, selection)) return meta
+    const next: BookMeta = { ...meta, updatedAt: iso() }
+    if (selection === null) delete next.model
+    else next.model = selection
+    await this.writeMeta(bookId, next)
     return next
   }
 
@@ -1772,6 +1927,9 @@ export class MotaiService {
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : iso(),
         ...(parsed.volumeTitles && typeof parsed.volumeTitles === 'object'
           ? { volumeTitles: normalizeVolumeTitles(parsed.volumeTitles) }
+          : {}),
+        ...(normalizeModelSelection(parsed.model)
+          ? { model: normalizeModelSelection(parsed.model)! }
           : {}),
       }
     } catch {

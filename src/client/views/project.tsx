@@ -41,6 +41,7 @@ import {
 } from '../styles'
 import { MarkdownEditor } from '../editor'
 import { RewriteReview } from '../rewrite'
+import { ModelCapsule } from '../model'
 import { MotaiRail, RAIL_TABS, type RailTab } from './rail'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
@@ -310,6 +311,8 @@ const MODE_KEYS: Readonly<Record<WriteMode, string>> = {
   review: 'aiReview',
   beats: 'aiBeats',
   rewrite: 'aiRewrite',
+  // Not offered from the composer; the label exists so the map stays exhaustive.
+  cover: 'bookFormAi',
 }
 const receiptBody: React.CSSProperties = {
   margin: 0,
@@ -406,9 +409,19 @@ export interface ProjectProps {
   settings: MotaiSettings | null
   onBack: () => void
   onError: (message: string) => void
+  /** Jump to the settings page, where the default model lives. */
+  onOpenSettings?: () => void
 }
 
-export function Project({ ctx, bookId, initialChapterId, settings, onBack, onError }: ProjectProps) {
+export function Project({
+  ctx,
+  bookId,
+  initialChapterId,
+  settings,
+  onBack,
+  onError,
+  onOpenSettings,
+}: ProjectProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
   /**
@@ -1703,6 +1716,19 @@ export function Project({ ctx, bookId, initialChapterId, settings, onBack, onErr
                 {aiBusy === 'rewrite' ? t('aiSending') : t('aiRewrite')}
               </button>
               <span style={{ ...hint, marginLeft: 'auto' }}>⌘J {t('aiContinue')} · ⌘S {t('save')}</span>
+              {/* The model belongs to this book, not to the panel: switching it
+                  here never moves the default (v0.3 §12.7). */}
+              <ModelCapsule
+                bookId={bookId}
+                disabled={aiBusy !== null}
+                t={t}
+                onNotice={(message) => {
+                  setNotice(message)
+                  window.setTimeout(() => setNotice(null), 6000)
+                }}
+                onError={onError}
+                {...(onOpenSettings ? { onOpenSettings } : {})}
+              />
             </div>
           </div>
         ) : null}

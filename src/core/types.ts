@@ -67,6 +67,24 @@ export interface BookCover {
   url: string
 }
 
+/**
+ * A cover the writing agent left on disk, ready to be adopted into `book.json`.
+ *
+ * `svg` drafts travel as their source text (a few KB); raster drafts travel as
+ * base64 and are downscaled in the browser before they are adopted.
+ */
+export interface CoverDraft {
+  exists: boolean
+  /** Path relative to the book directory, e.g. `.motai/covers/cover.svg`. */
+  path?: string
+  kind?: 'svg' | 'image'
+  /** Data URL. */
+  url?: string
+  bytes?: number
+  /** ISO 8601 write time, so the client can tell a new draft from the old one. */
+  updatedAt?: string
+}
+
 export interface BookMeta {
   schemaVersion: 1
   id: string
@@ -83,6 +101,15 @@ export interface BookMeta {
   updatedAt: string
   /** Display titles for volume directories, e.g. `{ "vol-01": "第一卷 风起" }`. */
   volumeTitles?: Record<string, string>
+  /**
+   * The model this book writes with (v0.3 §12.7).
+   *
+   * Stored with the book, not with the profile, because a writer runs several
+   * books at once and a lone global default would make them fight over it. Written
+   * once when the book's first writing session opens (the default of that moment),
+   * then only by the composer's model capsule. Absent means "seed from the default".
+   */
+  model?: MotaiModelSelection
 }
 
 export interface BookListEntry {
@@ -147,7 +174,11 @@ export interface OpenSessionResult {
 }
 
 /** Which writing action the panel asks the agent to perform (v0.3 §12.3). */
-export type WriteMode = 'continue' | 'review' | 'rewrite' | 'beats'
+/**
+ * `cover` is the odd one out: it does not touch the manuscript, it asks the agent
+ * to draw a book cover and leave it in `<book>/.motai/covers/`.
+ */
+export type WriteMode = 'continue' | 'review' | 'rewrite' | 'beats' | 'cover'
 
 export interface WriteRequestInput {
   bookId: string
@@ -180,6 +211,70 @@ export interface SessionReceipt {
   truncated: boolean
 }
 
+/**
+ * One model choice, in the shape the Host's LLM services already use.
+ *
+ * Deliberately a plain value: `provider` is a profile routing id and `model` is
+ * that provider's own id, so MoTai never has to understand either one.
+ */
+export interface MotaiModelSelection {
+  provider: string
+  model: string
+  /** Only set for models that expose more than one reasoning effort. */
+  reasoningEffort?: string
+}
+
+/** One selectable reasoning level of a model, e.g. `low` / `medium` / `high`. */
+export interface MotaiReasoningEffort {
+  id: string
+  name: string
+  description?: string
+}
+
+export interface MotaiModelReasoning {
+  efforts: MotaiReasoningEffort[]
+  defaultEffort?: string
+}
+
+/** One routable model, as the settings picker lists it. */
+export interface MotaiModelChoice {
+  id: string
+  name: string
+  description?: string
+  reasoning?: MotaiModelReasoning
+}
+
+/** Models grouped by the provider that serves them. */
+export interface MotaiModelGroup {
+  id: string
+  name: string
+  models: MotaiModelChoice[]
+}
+
+/** A provider whose model list could not be read, kept visible instead of dropped. */
+export interface MotaiModelFailure {
+  id: string
+  name: string
+  message: string
+}
+
+/**
+ * Everything the two pickers need, in one read.
+ *
+ * `default` is what new books start with, `book` is what this book pinned (null
+ * means "still following the default") and `effective` is the one that will
+ * actually be used, already resolved — the client never has to merge these.
+ */
+export interface ModelCatalogView {
+  default: MotaiModelSelection | null
+  book: MotaiModelSelection | null
+  effective: MotaiModelSelection | null
+  groups: MotaiModelGroup[]
+  failures: MotaiModelFailure[]
+  /** True when this profile exposes no LLM/controller service at all. */
+  unavailable: boolean
+}
+
 /** Library-wide preferences, persisted in `<libraryRoot>/.motai/state.json`. */
 export interface MotaiSettings {
   /** Editor autosave debounce, clamped to 200–5000 ms. */
@@ -189,6 +284,15 @@ export interface MotaiSettings {
   defaultExportFormat: 'md' | 'txt'
   /** Commit one snapshot per agent turn inside the book directory. */
   snapshotPerTurn: boolean
+  /**
+   * The model a book gets when its first writing session opens.
+   *
+   * MoTai owns this copy so the promise on the settings page ("this only affects
+   * books you start from now on") stays true even after the composer switches a
+   * book: the Host's own default is a single value that every session pick would
+   * otherwise overwrite. `null` means "whatever the profile default is".
+   */
+  defaultModel: MotaiModelSelection | null
 }
 
 /**

@@ -13,6 +13,14 @@ export const LORE_DIR = `${SETTING_DIR}/lore`
 /** Per-chapter beats (细纲): same relative path as the chapter, under the setting dir. */
 export const BEATS_DIR = `${SETTING_DIR}/beats`
 export const STATS_FILE = `${PRIVATE_DIR}/stats.json`
+/**
+ * Where the writing agent drops a cover it designed.
+ *
+ * Derived, deletable, and outside `book.json`: the draft is a source file, the
+ * adopted cover is the data URL in the metadata. Keeping them separate means a
+ * bad generation never overwrites a cover the writer already has.
+ */
+export const COVERS_DIR = `${PRIVATE_DIR}/covers`
 export const PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`
 export const DEFAULT_VOLUME = 'vol-01'
 export const CHAPTER_EXT = '.md'

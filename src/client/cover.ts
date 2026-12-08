@@ -10,11 +10,14 @@
  *   480×640 JPEG before it leaves the page. A phone photo is 4 MB; the cap the
  *   Host enforces on `book.json` is 220 KB, so the resize is not a nicety.
  *
- * There is deliberately no "AI cover" entry point here: this profile has no image
- * model the bundle can call. When one is wired through the writing session, it
- * only has to return bytes and hand them to `uploadedCover`.
+ * A third source is on its way: the writing agent can be asked to design a cover
+ * and save it under `.motai/covers/`. It comes back as an SVG file or an image,
+ * and `coverFromDraft` turns either one into a `BookCover` the shelf can draw —
+ * a raster draft goes through `uploadedCover`'s canvas pipeline, because the Host
+ * refuses anything above 220 KB.
  */
-import type { BookCover } from '../core/types'
+import type { BookCover, CoverDraft } from '../core/types'
+import { BOOK_PALETTES, hashText } from '../core/palette'
 
 export const COVER_WIDTH = 480
 export const COVER_HEIGHT = 640
@@ -28,28 +31,11 @@ interface Palette {
   accent: string
 }
 
-/** Six cloth-and-ink palettes; a title always lands on the same one. */
-const PALETTES: Palette[] = [
-  { from: '#2b3350', to: '#171a2b', ink: '#e8e2d4', accent: '#c75b41' },
-  { from: '#3c4a3f', to: '#1e2823', ink: '#e6e6d8', accent: '#c9a24e' },
-  { from: '#573b36', to: '#2a1c1a', ink: '#f0e2d6', accent: '#d08a5e' },
-  { from: '#43395c', to: '#221d33', ink: '#e9e2f0', accent: '#b98ad1' },
-  { from: '#4a4636', to: '#26251b', ink: '#eee7cf', accent: '#c8b071' },
-  { from: '#2f4a52', to: '#17272c', ink: '#dfeaea', accent: '#6fb3b8' },
-]
-
-/** FNV-1a, 32 bit: tiny, stable, and enough to pick a palette. */
-function hash(text: string): number {
-  let value = 0x811c9dc5
-  for (let index = 0; index < text.length; index += 1) {
-    value ^= text.charCodeAt(index)
-    value = Math.imul(value, 0x01000193) >>> 0
-  }
-  return value
-}
+/** Six cloth-and-ink palettes, shared with the prompt that briefs the agent. */
+const PALETTES: Palette[] = BOOK_PALETTES
 
 export function paletteOf(title: string): Palette {
-  return PALETTES[hash(title) % PALETTES.length] ?? PALETTES[0]!
+  return PALETTES[hashText(title) % PALETTES.length] ?? PALETTES[0]!
 }
 
 function escapeXml(text: string): string {
@@ -81,10 +67,10 @@ function wrapTitle(title: string): string[] {
  * @returns a `BookCover` carrying an inline SVG data URL.
  */
 export function generatedCover(title: string, author: string, variant = 0): BookCover {
-  const palette = PALETTES[(hash(title) + variant) % PALETTES.length] ?? PALETTES[0]!
+  const palette = PALETTES[(hashText(title) + variant) % PALETTES.length] ?? PALETTES[0]!
   // Rotate the motif so repeated presses of "换一个" change the composition, not
   // just the colour.
-  const spin = ((hash(title) + variant * 37) % 4) * 90
+  const spin = ((hashText(title) + variant * 37) % 4) * 90
   const lines = wrapTitle(title)
   const lineHeight = 56
   const titleTop = COVER_HEIGHT - 128 - (lines.length - 1) * lineHeight
@@ -179,13 +165,13 @@ function readAsDataUrl(file: File): Promise<string> {
 }
 
 /**
- * Centre-crop `file` to the cover aspect ratio and re-encode it as JPEG.
+ * Centre-crop `source` to the cover aspect ratio and re-encode it as JPEG.
  *
  * Quality is stepped down until the data URL fits under the payload cap, so a
- * large noisy photo still lands inside `book.json`.
+ * large noisy photo still lands inside `book.json`. SVG sources must not come
+ * here — rasterising them would lose the crisp type for no reason.
  */
-export async function uploadedCover(file: File): Promise<BookCover> {
-  const source = await readAsDataUrl(file)
+async function fitCover(source: string): Promise<BookCover> {
   const image = await loadImage(source)
   const canvas = document.createElement('canvas')
   canvas.width = COVER_WIDTH
@@ -203,4 +189,21 @@ export async function uploadedCover(file: File): Promise<BookCover> {
     if (url.length <= UPLOAD_MAX_CHARS) return { kind: 'image', url }
   }
   throw new Error('image is too large')
+}
+
+/** Centre-crop `file` to the cover aspect ratio and re-encode it as JPEG. */
+export async function uploadedCover(file: File): Promise<BookCover> {
+  return fitCover(await readAsDataUrl(file))
+}
+
+/**
+ * Turn what the agent left in `.motai/covers/` into a cover we can store.
+ *
+ * An SVG is kept as-is (a few KB, scales, and keeps its type crisp); anything
+ * else is loaded back through the canvas so we know it is under the cap before
+ * it is written into `book.json`.
+ */
+export async function coverFromDraft(draft: CoverDraft): Promise<BookCover> {
+  if (!draft.exists || !draft.url) throw new Error('no cover draft')
+  return draft.kind === 'svg' ? { kind: 'svg', url: draft.url } : fitCover(draft.url)
 }

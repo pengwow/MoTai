@@ -16,6 +16,10 @@ import type {
   HealthReport,
   ImportPreview,
   LoreLevel,
+  ModelCatalogView,
+  MotaiModelFailure,
+  MotaiModelGroup,
+  MotaiModelSelection,
   OpenSessionResult,
   SnapshotListResult,
   WriteMode,
@@ -24,8 +28,16 @@ import type {
 import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core/types'
 import { previewManuscript } from '../core/import'
 import { REWRITE_CLOSE, REWRITE_OPEN } from '../core/rewrite'
+import { paletteHints } from '../core/palette'
+import { COVERS_DIR } from '../core/layout'
 import { MotaiError } from '../core/errors'
-import { MotaiService, STATE_DOC_FILES, type StateDocName } from '../core/service'
+import {
+  MotaiService,
+  STATE_DOC_FILES,
+  normalizeModelSelection,
+  sameModelSelection,
+  type StateDocName,
+} from '../core/service'
 import { nodeBookRepo } from './repo'
 import { createStatePort } from './state'
 import { libraryRoot } from './paths'
@@ -36,7 +48,7 @@ import { actionCardsOf, registerWriteProposal } from './proposal'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.20.0'
+const VERSION = '0.22.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -46,6 +58,7 @@ const CAPABILITIES = [
   'storageDomain',
   'tools',
   'sessionController',
+  'agentDefaultModel',
   'subprocess',
   'workspaceRegistry',
   'actionCards',
@@ -76,6 +89,40 @@ interface SessionControllerLike {
     },
     signal: AbortSignal,
   ): Promise<unknown>
+  /** Every model this profile can route right now, grouped by provider. */
+  modelCatalog?(): Promise<ModelCatalogLike>
+  /** Install a selection on one Session (the Host also remembers it as default). */
+  selectModel?(request: MotaiModelSelection & { sessionId: string }): Promise<unknown>
+  /** Read projections; `modelSelection` is how the Session's current model is known. */
+  projections?(
+    request: { sessionId: string },
+    signal: AbortSignal,
+  ): Promise<{ values?: Record<string, unknown> } | null>
+}
+
+/** The catalog as the Host describes it; only the displayed fields are read. */
+interface ModelCatalogLike {
+  default?: unknown
+  groups?: Array<{
+    id: string
+    name: string
+    models: Array<{
+      id: string
+      name: string
+      description?: string
+      reasoning?: {
+        efforts?: Array<{ id: string; name: string; description?: string }>
+        defaultEffort?: string
+      }
+    }>
+  }>
+  failures?: Array<{ id: string; name: string; message: string }>
+}
+
+/** `ctx.agentDefaultModel`: the profile-wide default, owned by the Host. */
+interface DefaultModelLike {
+  currentSelection?(): unknown
+  saveSelection?(next: MotaiModelSelection): Promise<void>
 }
 
 /** One derived chat message, as far as a receipt needs it. */
@@ -326,6 +373,168 @@ export function apply(ctx: HostContext) {
 
   const bookDirOf = (bookId: string): string => join(library, bookId)
 
+  /* ------------------------------- models -------------------------------- */
+
+  const sessionControllerOf = (): SessionControllerLike | undefined =>
+    serviceOf<SessionControllerLike>('sessionController')
+
+  /**
+   * The model a book falls back to: MoTai's own copy first, then the Host's.
+   *
+   * MoTai keeps its own because a Session pick (`selectModel`) also rewrites the
+   * Host default in the background; reading through the settings value keeps the
+   * settings page honest about what it controls (v0.3 §12.7).
+   */
+  const defaultSelection = async (): Promise<MotaiModelSelection | null> => {
+    const settings = await service.readSettings()
+    if (settings.defaultModel) return settings.defaultModel
+    return normalizeModelSelection(serviceOf<DefaultModelLike>('agentDefaultModel')?.currentSelection?.())
+  }
+
+  /** Push the settings default to the Host so its own new Sessions agree with MoTai. */
+  const publishDefault = async (selection: MotaiModelSelection | null): Promise<void> => {
+    const target = serviceOf<DefaultModelLike>('agentDefaultModel')
+    if (!target?.saveSelection) return
+    if (!selection) return
+    try {
+      await target.saveSelection(selection)
+    } catch (cause) {
+      console.warn('[motai] default model not published:', cause instanceof Error ? cause.message : cause)
+    }
+  }
+
+  /** How the Session looks right now: `undefined` = could not be read. */
+  const sessionSelectionOf = async (
+    controller: SessionControllerLike,
+    sessionId: string,
+  ): Promise<MotaiModelSelection | null | undefined> => {
+    if (!controller.projections) return undefined
+    try {
+      const value = await controller.projections({ sessionId }, AbortSignal.timeout(3_000))
+      const entry = value?.values?.['modelSelection'] as { next?: unknown } | undefined
+      return normalizeModelSelection(entry?.next ?? null)
+    } catch {
+      return undefined
+    }
+  }
+
+  /** One read for both pickers; the client never merges default and book itself. */
+  const catalogFor = async (bookId: string | null): Promise<ModelCatalogView> => {
+    const meta = bookId ? await service.readBook(bookId) : null
+    const controller = sessionControllerOf()
+    const fallback = await defaultSelection()
+    let fromHost: MotaiModelSelection | null = null
+    let groups: MotaiModelGroup[] = []
+    let failures: MotaiModelFailure[] = []
+    if (controller?.modelCatalog) {
+      try {
+        const catalog = await controller.modelCatalog()
+        fromHost = normalizeModelSelection(catalog.default ?? null)
+        groups = (catalog.groups ?? []).map((group) => ({
+          id: group.id,
+          name: group.name,
+          models: (group.models ?? []).map((model) => {
+            const efforts = model.reasoning?.efforts ?? []
+            return {
+              id: model.id,
+              name: model.name,
+              ...(model.description ? { description: model.description } : {}),
+              ...(efforts.length > 0
+                ? {
+                    reasoning: {
+                      efforts: efforts.map((effort) => ({
+                        id: effort.id,
+                        name: effort.name,
+                        ...(effort.description ? { description: effort.description } : {}),
+                      })),
+                      ...(model.reasoning?.defaultEffort
+                        ? { defaultEffort: model.reasoning.defaultEffort }
+                        : {}),
+                    },
+                  }
+                : {}),
+            }
+          }),
+        }))
+        failures = (catalog.failures ?? []).map((failure) => ({
+          id: failure.id,
+          name: failure.name,
+          message: failure.message,
+        }))
+      } catch (cause) {
+        // A provider that cannot be listed is information, not a reason to fail:
+        // the settings page shows it instead of quietly losing models.
+        failures = [
+          {
+            id: 'catalog',
+            name: 'model catalog',
+            message: cause instanceof Error ? cause.message : String(cause),
+          },
+        ]
+      }
+    }
+    const fallbackDefault = fallback ?? fromHost
+    const book = normalizeModelSelection(meta?.model ?? null)
+    return {
+      default: fallbackDefault,
+      book,
+      effective: book ?? fallbackDefault,
+      groups,
+      failures,
+      unavailable: !controller,
+    }
+  }
+
+  /**
+   * Remember the model in the book the first time it writes.
+   *
+   * Done here rather than at book creation so a book imported or created before
+   * any default existed still gets one. Once written, changing the default no
+   * longer moves this book — which is exactly what the settings page promises.
+   */
+  const seedBookModel = async (bookId: string): Promise<void> => {
+    const meta = await service.readBook(bookId)
+    if (meta.model) return
+    const seed = await defaultSelection()
+    if (!seed) return
+    await service.setBookModel(bookId, seed)
+  }
+
+  /**
+   * Make the writing Session actually use the book's model.
+   *
+   * Normally this costs one projection read and no writes: the Session already
+   * holds it. The write only happens when something left them out of sync — a
+   * fresh Session, a switch made through the Host's own UI, or a book that was
+   * retargeted while its Session was cold.
+   */
+  const assertSessionModel = async (bookId: string, sessionId: string): Promise<void> => {
+    const controller = sessionControllerOf()
+    if (!controller?.selectModel) return
+    const meta = await service.readBook(bookId)
+    const target = normalizeModelSelection(meta.model ?? null) ?? (await defaultSelection())
+    if (!target) return
+    const current = await sessionSelectionOf(controller, sessionId)
+    if (current === undefined) {
+      // No projection surface: fall back to "apply once per Session per process".
+      if (appliedModels.get(sessionId) === modelSignature(target)) return
+    } else if (current !== null && sameModelSelection(current, target)) {
+      appliedModels.set(sessionId, modelSignature(target))
+      return
+    }
+    await controller.selectModel({ sessionId, ...target })
+    appliedModels.set(sessionId, modelSignature(target))
+  }
+
+  /**
+   * Models already installed by this process, for the profiles where the
+   * projection read is not available. Process-local on purpose: it is only ever
+   * used to avoid a redundant write, never as a source of truth.
+   */
+  const appliedModels = new Map<string, string>()
+  const modelSignature = (selection: MotaiModelSelection): string =>
+    `${selection.provider}\u0000${selection.model}\u0000${selection.reasoningEffort ?? ''}`
+
   /** Snapshot failures must never break editing or an agent turn; the log keeps the reason. */
   const trySnapshot = async (bookId: string, subject: string): Promise<void> => {
     try {
@@ -388,12 +597,16 @@ export function apply(ctx: HostContext) {
     }
     await service.readBook(bookId)
     const stored = await service.sessionFor(bookId)
-    if (stored) return { sessionId: stored, sessionCreated: false }
+    if (stored) {
+      await seedBookModel(bookId)
+      return { sessionId: stored, sessionCreated: false }
+    }
     const created = await controller.create({
       cwd: join(library, bookId),
       agentPreset: WRITER_PRESET,
     })
     await service.bindSession(bookId, created.sessionId)
+    await seedBookModel(bookId)
     return { sessionId: created.sessionId, sessionCreated: true }
   }
 
@@ -407,6 +620,7 @@ export function apply(ctx: HostContext) {
     if (body.mode === 'review') return 'review'
     if (body.mode === 'rewrite') return 'rewrite'
     if (body.mode === 'beats') return 'beats'
+    if (body.mode === 'cover') return 'cover'
     return 'continue'
   }
 
@@ -415,6 +629,51 @@ export function apply(ctx: HostContext) {
     review: '严格审这一章，只给问题清单',
     rewrite: '改写选中的片段',
     beats: '先把这一章的细纲写出来',
+    cover: '给这本书设计一张封面',
+  }
+
+  /**
+   * The brief for a book cover.
+   *
+   * Cover mode is the one task that has nothing to do with the manuscript, so it
+   * gets its own prompt instead of the writing template: no chapter, no beats, no
+   * outline — just the book's identity and a hard contract on what the file may
+   * contain. The contract matters because the result is drawn inside an `<img>`
+   * on the shelf: no external fonts, no `<image>`, no scripts, and the title has
+   * to be real text at a size that survives a 180 px card.
+   */
+  const buildCoverPrompt = async (bookId: string, instruction?: string): Promise<string> => {
+    const meta = await service.readBook(bookId)
+    const path = `${COVERS_DIR}/cover.svg`
+    const tags = (meta.tags ?? []).join('、')
+    const lines = [
+      '【封面设计】给这本书画一张竖版封面，存成一个纯 SVG 文件。这一条与正文无关，不要读章节，也不要改任何其它文件。',
+      '',
+      `书：《${meta.title}》`,
+      meta.author.trim() ? `作者：${meta.author.trim()}` : '',
+      tags ? `标签：${tags}` : '',
+      meta.summary.trim() ? `简介：${meta.summary.trim()}` : '',
+      `存到：${path}`,
+      instruction?.trim() ? `作者对封面的要求：${instruction.trim()}` : '',
+      '',
+      '硬性要求（会被程序检查，逐条照做）：',
+      `1. 根元素写成 \`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 0 480 640">\`，只画一个文件。`,
+      '2. 只允许 rect / circle / ellipse / path / line / polyline / polygon / text / tspan / g / defs / linearGradient / radialGradient / stop。'
+        + '不允许 `<image>`、`<foreignObject>`、`<script>`、外部字体（font-family 用 `Songti SC, STSong, serif`）；'
+        + '除了根元素必须带的 `xmlns="http://www.w3.org/2000/svg"`，不要再出现任何 http(s) 链接或 `@import`。',
+      '3. 四周留 24px 安全边距，任何图形都不要压到画布边缘之外。',
+      `4. 书名必须用 \`<text>\` 真实写在封面上，不要转成路径：字号 ≥ 36，最多 3 行，行高 56，`
+        + '起点 x=54，最后一行基线不超过 y=560；中文加 `letter-spacing="6"`。',
+      meta.author.trim()
+        ? `5. 作者名用 16px 小字放在左下（x=56，y≈588，opacity 0.7）。`
+        : '5. 没有作者，就不要画作者名。',
+      '6. 底色从下面六组里挑一组，不要自创配色：',
+      paletteHints(),
+      '7. 风格：平面、克制、有留白，像文学书的封面；一个几何主体（圆 / 弧 / 竖条 / 细网格）+ 一处强调色，'
+        + '可以加一个 34×34 的方章（accent 色圆角方块 + 一个白色汉字）。不要写实插画，不要重阴影，总元素不超过 40 个。',
+      '8. 不要动正文、设定、细纲或任何其它文件；只写这一个 SVG。写完只回一行：`已保存 ' + path + '`。',
+    ]
+    return lines.filter((line) => line !== '').join('\n')
   }
 
   /** Assemble the instruction the writing agent receives (§12.4 budgets, trimmed for M2). */
@@ -425,6 +684,7 @@ export function apply(ctx: HostContext) {
     instruction?: string
     selection?: string
   }): Promise<string> => {
+    if (input.mode === 'cover') return buildCoverPrompt(input.bookId, input.instruction)
     const [meta, tree] = await Promise.all([
       service.readBook(input.bookId),
       service.readTree(input.bookId),
@@ -511,6 +771,16 @@ export function apply(ctx: HostContext) {
     let sessionId = explicit ?? (await ensureSession(input.bookId)).sessionId
     const requestId = `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     const send = async (target: string): Promise<void> => {
+      // The model is part of the request, so it is settled right before it is sent:
+      // a retry after `session/not-found` gets a fresh Session and needs it again.
+      try {
+        await assertSessionModel(input.bookId, target)
+      } catch (cause) {
+        console.warn(
+          '[motai] model not applied to the writing session:',
+          cause instanceof Error ? cause.message : cause,
+        )
+      }
       await controller.prompt(
         {
           requestId,
@@ -581,7 +851,14 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/settings/save', async (request) => {
       const body = await readJson(request)
-      return service.saveSettings({
+      const rawDefault = body.defaultModel
+      const defaultModel =
+        rawDefault === undefined ? undefined : rawDefault === null ? null : normalizeModelSelection(rawDefault)
+      // `null` is "back to the Host default"; anything else must be a whole selection.
+      if (defaultModel === null && rawDefault !== null) {
+        throw invalid('defaultModel needs a provider and a model')
+      }
+      const saved = await service.saveSettings({
         ...(body.autosaveMs === undefined ? {} : { autosaveMs: Number(body.autosaveMs) }),
         ...(body.contextBudgetBytes === undefined
           ? {}
@@ -592,11 +869,21 @@ export function apply(ctx: HostContext) {
         ...(typeof body.snapshotPerTurn === 'boolean'
           ? { snapshotPerTurn: body.snapshotPerTurn }
           : {}),
+        ...(defaultModel === undefined ? {} : { defaultModel }),
       })
+      // The Host keeps its own default for Sessions started outside MoTai; mirror
+      // the settings value so both surfaces answer the same question.
+      if (defaultModel !== undefined) await publishDefault(defaultModel)
+      return saved
     }),
 
     route('GET', '/book/tree', async (_request, url) =>
       service.readTree(query(url, 'bookId')),
+    ),
+
+    // Pickup point for a cover the agent drew: the client polls it while it waits.
+    route('GET', '/book/cover-draft', async (_request, url) =>
+      service.readCoverDraft(query(url, 'bookId')),
     ),
 
     route('POST', '/book/open', async (request) => {
@@ -984,6 +1271,29 @@ export function apply(ctx: HostContext) {
         selection: optionalString(body, 'selection', 4000),
         sessionId: optionalString(body, 'sessionId', 120),
       })
+    }),
+
+    /**
+     * Everything both model pickers need: the catalog, the default, and this book.
+     *
+     * `bookId` is optional so the settings page can read the same shape without
+     * pretending to be a book (its `book` is then always null).
+     */
+    route('GET', '/models', async (_request, url) => catalogFor(url.searchParams.get('bookId') ?? null)),
+
+    /**
+     * Pin this book to a model, or release it back to the default.
+     *
+     * Only the book is written; the profile default stays where the settings page
+     * put it. The next writing request applies it (v0.3 §12.7).
+     */
+    route('POST', '/models', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      const pinned = body.pin === false ? null : normalizeModelSelection(body)
+      if (body.pin !== false && !pinned) throw invalid('model pin needs a provider and a model')
+      await service.setBookModel(bookId, pinned)
+      return catalogFor(bookId)
     }),
 
     /**

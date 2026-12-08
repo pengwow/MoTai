@@ -9,7 +9,7 @@
  *    registration options, dictionaries and locale metadata are asserted.
  */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -70,6 +70,7 @@ const expectedRoutes = [
   '/api/motai/book/delete',
   '/api/motai/book/open',
   '/api/motai/book/tree',
+  '/api/motai/book/cover-draft',
   '/api/motai/book/update',
   '/api/motai/chapter',
   '/api/motai/chapter/create',
@@ -86,6 +87,7 @@ const expectedRoutes = [
   '/api/motai/lore/delete',
   '/api/motai/lore/import',
   '/api/motai/lore/search',
+  '/api/motai/models',
   '/api/motai/lore/index',
   '/api/motai/doc',
   '/api/motai/doc/append',
@@ -132,24 +134,26 @@ const expectedRoutes = [
   host.apply(ctx)
 
   const byPath = new Map(registered.map((route) => [route.path, route]))
-  assert.deepEqual([...byPath.keys()].sort(), [...expectedRoutes].sort(), 'host: route set')
+  assert.deepEqual(
+    [...new Set(registered.map((route) => route.path))].sort(),
+    [...expectedRoutes].sort(),
+    'host: route set',
+  )
+  // Most routes serve exactly one verb. `/models` serves two (list and probe) and
+  // is registered twice, so a path here means "at least this verb".
+  const DUAL_VERB = new Set(['/api/motai/models'])
+  const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
+    '/lore/search', '/lore/index', '/lore', '/doc', '/beats', '/beats/overview',
+    '/book/cover-draft', '/session/receipt']
   for (const route of registered) {
     assert.ok(route.path.startsWith('/api/'), `host: ${route.path} below /api`)
-    assert.deepEqual([...route.methods], [route.path.endsWith('/tree') ||
-      route.path.endsWith('/chapter') ||
-      route.path.endsWith('/health') ||
-      route.path.endsWith('/state') ||
-      route.path.endsWith('/version/list') ||
-      route.path.endsWith('/lore/list') ||
-      route.path.endsWith('/lore/search') ||
-      route.path.endsWith('/lore/index') ||
-      route.path.endsWith('/lore') ||
-      route.path.endsWith('/doc') ||
-      route.path.endsWith('/beats') ||
-      route.path.endsWith('/beats/overview') ||
-      route.path.endsWith('/session/receipt')
-      ? 'GET'
-      : 'POST'], `host: ${route.path} verb`)
+    const verb = GET_PATHS.some((suffix) => route.path.endsWith(suffix)) ? 'GET' : 'POST'
+    const methods = [...route.methods]
+    assert.equal(methods.length, 1, `host: ${route.path} one verb per registration`)
+    assert.ok(
+      DUAL_VERB.has(route.path) ? methods[0] === 'GET' || methods[0] === 'POST' : methods[0] === verb,
+      `host: ${route.path} verb (got ${methods[0]}, expected ${verb})`,
+    )
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
   }
 
@@ -476,6 +480,48 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     true,
     'shelf: day keys are local ISO dates',
   )
+
+  // Cover drafts: the pickup point for a cover the writing agent drew. "Nothing
+  // yet" is the normal answer while the panel polls, so an empty directory is not
+  // an error — and the directory itself exists from book creation.
+  assert.equal((await service.readCoverDraft(bookId)).exists, false, 'cover: nothing drawn yet')
+
+  const coversDir = join(bookDir, '.motai', 'covers')
+  assert.equal((await stat(coversDir)).isDirectory(), true, 'cover: covers dir made with the book')
+  await writeFile(join(coversDir, 'old.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>')
+  const firstDraft = await service.readCoverDraft(bookId)
+  assert.equal(firstDraft.exists, true, 'cover: draft found')
+  assert.equal(firstDraft.kind, 'svg', 'cover: svg keeps its source')
+  assert.equal(firstDraft.path, '.motai/covers/old.svg', 'cover: book-relative path')
+  assert.equal(firstDraft.url.startsWith('data:image/svg+xml'), true, 'cover: served as a data URL')
+  assert.equal(
+    decodeURIComponent(firstDraft.url.slice('data:image/svg+xml;utf8,'.length)).startsWith('<svg'),
+    true,
+    'cover: svg travels decoded, not base64',
+  )
+
+  // Newest wins, so a re-draw is not shadowed by the file it replaced.
+  await writeFile(join(coversDir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>')
+  const later = new Date(Date.now() + 60_000)
+  await utimes(join(coversDir, 'new.svg'), later, later)
+  assert.equal((await service.readCoverDraft(bookId)).path, '.motai/covers/new.svg', 'cover: newest draft wins')
+
+  // A .svg that is not SVG, and a stray file, are refused rather than handed to an <img>.
+  await writeFile(join(coversDir, 'fake.svg'), 'not markup at all')
+  await writeFile(join(coversDir, 'notes.txt'), 'ignore me')
+  const newest = new Date(Date.now() + 120_000)
+  await utimes(join(coversDir, 'fake.svg'), newest, newest)
+  assert.equal((await service.readCoverDraft(bookId)).path, '.motai/covers/new.svg', 'cover: non-svg content ignored')
+
+  // An SVG that carries script is refused too: it is shown through <img> today,
+  // but it also lives in book.json for whoever draws it next.
+  await writeFile(
+    join(coversDir, 'evil.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script></svg>',
+  )
+  const newestEvil = new Date(Date.now() + 180_000)
+  await utimes(join(coversDir, 'evil.svg'), newestEvil, newestEvil)
+  assert.equal((await service.readCoverDraft(bookId)).path, '.motai/covers/new.svg', 'cover: script-bearing svg refused')
 
   const updated = await service.updateBook({ bookId, title: '改名后的书' })
   assert.equal(updated.title, '改名后的书', 'service: book rename')
@@ -1451,6 +1497,10 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const routes = []
   const prompts = []
   const created = []
+  /** Models installed on the writing Session, and defaults pushed to the Host. */
+  const selections = []
+  const savedDefaults = []
+  let sessionModel = null
   /** A live Session stand-in: the receipt route reads only `deriveMessages()`. */
   const liveSession = { messages: [], deriveMessages() { return this.messages } }
   const ctx = {
@@ -1486,6 +1536,47 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
             prompts.push(request)
             return { accepted: true }
           },
+          // One provider that works and one that fails, so the picker can be checked
+          // for what it shows as well as what it offers.
+          async modelCatalog() {
+            return {
+              default: { provider: 'p_deep', model: 'm_big' },
+              groups: [
+                {
+                  id: 'p_deep',
+                  name: 'DeepSeek',
+                  models: [
+                    { id: 'm_big', name: 'Big', description: '128k' },
+                    {
+                      id: 'm_think',
+                      name: 'Think',
+                      reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'high' },
+                    },
+                  ],
+                },
+              ],
+              failures: [{ id: 'p_ollama', name: 'Ollama', message: 'not reachable' }],
+            }
+          },
+          async selectModel(request) {
+            selections.push(request)
+            sessionModel = { provider: request.provider, model: request.model,
+              ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}) }
+            return { selected: sessionModel }
+          },
+          async projections() {
+            return { values: { modelSelection: { next: sessionModel } } }
+          },
+        }
+      }
+      if (name === 'agentDefaultModel') {
+        return {
+          currentSelection() {
+            return { provider: 'p_deep', model: 'm_big' }
+          },
+          async saveSelection(next) {
+            savedDefaults.push(next)
+          },
         }
       }
       if (name === 'sessions') {
@@ -1496,6 +1587,9 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   }
   host.apply(ctx)
   const byPath = new Map(routes.map((route) => [route.path, route]))
+  /** `/models` is the only path with two verbs; the catalog read needs the GET one. */
+  const routeOf = (path, method) =>
+    routes.find((route) => route.path === path && route.methods.includes(method))
 
   const seed = new MotaiService(
     nodeBookRepo,
@@ -1642,6 +1736,115 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     !rewritePrompt.includes('追加一行进展'),
     'write-request: rewrite does not ask for a progress note',
   )
+
+  /* ---- models: one default for new books, one pin per book ---- */
+  const catalogOf = async (target) =>
+    (
+      await routeOf('/api/motai/models', 'GET').fetch(
+        new Request(`http://local/api/motai/models${target ? `?bookId=${target}` : ''}`),
+      )
+    ).json()
+
+  const catalogued = await catalogOf(bookId)
+  assert.equal(catalogued.ok, true, 'models: route answers')
+  assert.equal(catalogued.data.unavailable, false, 'models: controller is present')
+  assert.equal(catalogued.data.groups.length, 1, 'models: provider groups are passed through')
+  assert.equal(
+    catalogued.data.groups[0].models[1].reasoning.efforts.length,
+    2,
+    'models: reasoning efforts are passed through',
+  )
+  assert.equal(catalogued.data.failures[0].name, 'Ollama', 'models: a failing provider stays visible')
+  // Opening the writing session is what pins the book to the default of that moment.
+  assert.deepEqual(
+    catalogued.data.book,
+    { provider: 'p_deep', model: 'm_big' },
+    'models: opening the session seeds the book from the default',
+  )
+  assert.deepEqual(
+    catalogued.data.effective,
+    { provider: 'p_deep', model: 'm_big' },
+    'models: effective falls back to the book',
+  )
+
+  // The first request installs it, the next one finds the Session already in sync.
+  assert.ok(selections.length >= 1, 'models: the first writing request installs the model')
+  assert.equal(selections[0].model, 'm_big', 'models: the installed model is the book model')
+  const settled = selections.length
+  await (await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue' })).json()
+  assert.equal(selections.length, settled, 'models: an in-sync Session is not re-selected')
+
+  // A pin belongs to the book: it never touches the default.
+  const pinned = await (
+    await post('/api/motai/models', {
+      bookId,
+      provider: 'p_deep',
+      model: 'm_think',
+      reasoningEffort: 'low',
+    })
+  ).json()
+  assert.equal(pinned.ok, true, 'models: pin accepted')
+  assert.deepEqual(
+    pinned.data.book,
+    { provider: 'p_deep', model: 'm_think', reasoningEffort: 'low' },
+    'models: pin round-trips',
+  )
+  assert.equal(savedDefaults.length, 0, 'models: pinning a book leaves the default alone')
+  assert.deepEqual(
+    (await seed.readBook(bookId)).model,
+    { provider: 'p_deep', model: 'm_think', reasoningEffort: 'low' },
+    'models: the pin is stored with the book',
+  )
+
+  await (await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue' })).json()
+  const applied = selections[selections.length - 1]
+  assert.equal(applied.model, 'm_think', 'models: the next request uses the pinned model')
+  assert.equal(applied.reasoningEffort, 'low', 'models: the reasoning effort travels with it')
+  const afterPin = selections.length
+  await (await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue' })).json()
+  assert.equal(selections.length, afterPin, 'models: a pin is not re-sent every turn')
+
+  // Releasing the pin puts the book back on the default without writing book.json noise.
+  const released = await (await post('/api/motai/models', { bookId, pin: false })).json()
+  assert.equal(released.data.book, null, 'models: release clears the pin')
+  assert.deepEqual(
+    released.data.effective,
+    { provider: 'p_deep', model: 'm_big' },
+    'models: a released book follows the default',
+  )
+
+  // The settings page owns the default, and mirrors it to the Host.
+  const savedDefault = await (
+    await post('/api/motai/settings/save', { defaultModel: { provider: 'p_deep', model: 'm_think' } })
+  ).json()
+  assert.equal(savedDefault.ok, true, 'models: default saved with the rest of the settings')
+  assert.deepEqual(
+    savedDefault.data.defaultModel,
+    { provider: 'p_deep', model: 'm_think' },
+    'models: the default round-trips',
+  )
+  assert.deepEqual(
+    savedDefaults[savedDefaults.length - 1],
+    { provider: 'p_deep', model: 'm_think' },
+    'models: the Host default is mirrored',
+  )
+  const settingsCatalog = await catalogOf('')
+  assert.deepEqual(
+    settingsCatalog.data.default,
+    { provider: 'p_deep', model: 'm_think' },
+    'models: the settings read shows the saved default',
+  )
+  assert.equal(settingsCatalog.data.book, null, 'models: the settings read carries no book')
+
+  // Half a selection is refused rather than silently clearing what was there.
+  const badDefault = await (
+    await post('/api/motai/settings/save', { defaultModel: { provider: '', model: 'm_big' } })
+  ).json()
+  assert.equal(badDefault.ok, false, 'models: a half-written default is refused')
+  assert.equal(badDefault.code, 'invalid_argument', 'models: refused as invalid_argument')
+  const badPin = await (await post('/api/motai/models', { bookId })).json()
+  assert.equal(badPin.ok, false, 'models: a pin needs a model')
+  assert.equal(badPin.code, 'invalid_argument', 'models: pin refusal is invalid_argument')
 
   /* ---- versions: real git commits inside the book directory ---- */
   const viaRoute = await (

@@ -200,6 +200,21 @@ function previewManuscript(input) {
 var REWRITE_OPEN = "<<<\u6539\u5199";
 var REWRITE_CLOSE = ">>>";
 
+// src/core/palette.ts
+var BOOK_PALETTES = [
+  { from: "#2b3350", to: "#171a2b", ink: "#e8e2d4", accent: "#c75b41" },
+  { from: "#3c4a3f", to: "#1e2823", ink: "#e6e6d8", accent: "#c9a24e" },
+  { from: "#573b36", to: "#2a1c1a", ink: "#f0e2d6", accent: "#d08a5e" },
+  { from: "#43395c", to: "#221d33", ink: "#e9e2f0", accent: "#b98ad1" },
+  { from: "#4a4636", to: "#26251b", ink: "#eee7cf", accent: "#c8b071" },
+  { from: "#2f4a52", to: "#17272c", ink: "#dfeaea", accent: "#6fb3b8" }
+];
+function paletteHints() {
+  return BOOK_PALETTES.map(
+    (palette) => `- \u5E95\u8272\u6E10\u53D8 ${palette.from} \u2192 ${palette.to}\uFF0C\u6587\u5B57 ${palette.ink}\uFF0C\u5F3A\u8C03 ${palette.accent}`
+  ).join("\n");
+}
+
 // src/core/errors.ts
 var MotaiError = class extends Error {
   code;
@@ -226,9 +241,113 @@ function conflict(message, details2) {
   return new MotaiError("conflict", message, 409, details2);
 }
 
+// src/core/layout.ts
+var BOOK_META_FILE = "book.json";
+var CHAPTERS_DIR = "chapters";
+var SETTING_DIR = "setting";
+var PRIVATE_DIR = ".motai";
+var LORE_DIR = `${SETTING_DIR}/lore`;
+var BEATS_DIR = `${SETTING_DIR}/beats`;
+var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
+var COVERS_DIR = `${PRIVATE_DIR}/covers`;
+var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
+var DEFAULT_VOLUME = "vol-01";
+var CHAPTER_EXT = ".md";
+var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
+var CHAPTER_PATTERN = /^ch-(\d{3,})-(.*)\.md$/i;
+var PLAIN_CHAPTER = /^(.+)\.md$/i;
+function sanitizeTitle(title) {
+  const cleaned = title.replace(ILLEGAL_FILENAME, " ").replace(/\s+/g, " ").trim();
+  const bounded = cleaned.slice(0, 60).trim();
+  return bounded.length > 0 ? bounded : "untitled";
+}
+function sanitizeVolume(volume) {
+  const cleaned = volume.replace(ILLEGAL_FILENAME, "-").replace(/^\.+/, "").trim();
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(cleaned)) {
+    throw invalid(`invalid volume id: ${volume}`);
+  }
+  return cleaned;
+}
+function chapterFileName(number, title) {
+  return `ch-${String(number).padStart(4, "0")}-${sanitizeTitle(title)}${CHAPTER_EXT}`;
+}
+function parseChapterFileName(name) {
+  const numbered = CHAPTER_PATTERN.exec(name);
+  if (numbered) {
+    const number = Number(numbered[1]);
+    const title = numbered[2].trim() || `ch-${number}`;
+    return Number.isFinite(number) ? { number, title } : null;
+  }
+  const plain = PLAIN_CHAPTER.exec(name);
+  if (plain) return { number: 0, title: plain[1].trim() || name };
+  return null;
+}
+function assertChapterPath(chapterId) {
+  if (!chapterId || chapterId.trim() !== chapterId) {
+    throw invalid("chapter id is empty or padded");
+  }
+  if (chapterId.includes("\0") || chapterId.includes("\\")) {
+    throw invalid(`invalid chapter id: ${chapterId}`);
+  }
+  if (chapterId.startsWith("/") || chapterId.includes("..")) {
+    throw invalid(`invalid chapter id: ${chapterId}`);
+  }
+  if (!chapterId.toLowerCase().endsWith(CHAPTER_EXT)) {
+    throw invalid(`chapter id must end with ${CHAPTER_EXT}: ${chapterId}`);
+  }
+  const segments = chapterId.split("/").filter((part) => part.length > 0);
+  if (segments.length === 0 || segments.some((part) => part === "." || part === "..")) {
+    throw invalid(`invalid chapter id: ${chapterId}`);
+  }
+  if (segments[0] !== CHAPTERS_DIR) {
+    throw notFound(`chapter outside ${CHAPTERS_DIR}/: ${chapterId}`);
+  }
+  return segments.join("/");
+}
+var LORE_PATTERN = /\.md$/i;
+function assertLorePath(path) {
+  if (!path || path.trim() !== path) throw invalid("lore path is empty or padded");
+  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
+    throw invalid(`invalid lore path: ${path}`);
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`lore path must end with .md: ${path}`);
+  const segments = path.split("/").filter((part) => part.length > 0);
+  if (segments.some((part) => part === "." || part === "..")) {
+    throw invalid(`invalid lore path: ${path}`);
+  }
+  if (segments.length < 3 || segments[0] !== SETTING_DIR || segments[1] !== "lore") {
+    throw notFound(`lore path outside ${LORE_DIR}/: ${path}`);
+  }
+  return segments.join("/");
+}
+function splitLorePath(path) {
+  const segments = assertLorePath(path).split("/");
+  const file = segments[segments.length - 1] ?? "";
+  const name = file.replace(LORE_PATTERN, "");
+  const group = segments.slice(2, -1).join("/");
+  return { group, name };
+}
+function lorePath(group, name) {
+  const cleanedName = sanitizeTitle(name);
+  const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
+  return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
+}
+function beatsPath(chapterId) {
+  const rel = assertChapterPath(chapterId);
+  return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
+}
+function newBookId(now = Date.now()) {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `b_${now.toString(36)}${rand}`;
+}
+function volumeDisplayNumber(volumeId) {
+  const match = /^vol-(\S+)$/.exec(volumeId);
+  return match ? match[1] : volumeId;
+}
+
 // src/core/service.ts
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 // src/core/epub.ts
 var CRC_TABLE = (() => {
@@ -475,109 +594,6 @@ ${markdownToXhtml(chapter.markdown, resolve)}`;
   return { bytes: zipStored(entries), words };
 }
 
-// src/core/layout.ts
-var BOOK_META_FILE = "book.json";
-var CHAPTERS_DIR = "chapters";
-var SETTING_DIR = "setting";
-var PRIVATE_DIR = ".motai";
-var LORE_DIR = `${SETTING_DIR}/lore`;
-var BEATS_DIR = `${SETTING_DIR}/beats`;
-var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
-var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
-var DEFAULT_VOLUME = "vol-01";
-var CHAPTER_EXT = ".md";
-var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
-var CHAPTER_PATTERN = /^ch-(\d{3,})-(.*)\.md$/i;
-var PLAIN_CHAPTER = /^(.+)\.md$/i;
-function sanitizeTitle(title) {
-  const cleaned = title.replace(ILLEGAL_FILENAME, " ").replace(/\s+/g, " ").trim();
-  const bounded = cleaned.slice(0, 60).trim();
-  return bounded.length > 0 ? bounded : "untitled";
-}
-function sanitizeVolume(volume) {
-  const cleaned = volume.replace(ILLEGAL_FILENAME, "-").replace(/^\.+/, "").trim();
-  if (!/^[A-Za-z0-9_-]{1,40}$/.test(cleaned)) {
-    throw invalid(`invalid volume id: ${volume}`);
-  }
-  return cleaned;
-}
-function chapterFileName(number, title) {
-  return `ch-${String(number).padStart(4, "0")}-${sanitizeTitle(title)}${CHAPTER_EXT}`;
-}
-function parseChapterFileName(name) {
-  const numbered = CHAPTER_PATTERN.exec(name);
-  if (numbered) {
-    const number = Number(numbered[1]);
-    const title = numbered[2].trim() || `ch-${number}`;
-    return Number.isFinite(number) ? { number, title } : null;
-  }
-  const plain = PLAIN_CHAPTER.exec(name);
-  if (plain) return { number: 0, title: plain[1].trim() || name };
-  return null;
-}
-function assertChapterPath(chapterId) {
-  if (!chapterId || chapterId.trim() !== chapterId) {
-    throw invalid("chapter id is empty or padded");
-  }
-  if (chapterId.includes("\0") || chapterId.includes("\\")) {
-    throw invalid(`invalid chapter id: ${chapterId}`);
-  }
-  if (chapterId.startsWith("/") || chapterId.includes("..")) {
-    throw invalid(`invalid chapter id: ${chapterId}`);
-  }
-  if (!chapterId.toLowerCase().endsWith(CHAPTER_EXT)) {
-    throw invalid(`chapter id must end with ${CHAPTER_EXT}: ${chapterId}`);
-  }
-  const segments = chapterId.split("/").filter((part) => part.length > 0);
-  if (segments.length === 0 || segments.some((part) => part === "." || part === "..")) {
-    throw invalid(`invalid chapter id: ${chapterId}`);
-  }
-  if (segments[0] !== CHAPTERS_DIR) {
-    throw notFound(`chapter outside ${CHAPTERS_DIR}/: ${chapterId}`);
-  }
-  return segments.join("/");
-}
-var LORE_PATTERN = /\.md$/i;
-function assertLorePath(path) {
-  if (!path || path.trim() !== path) throw invalid("lore path is empty or padded");
-  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
-    throw invalid(`invalid lore path: ${path}`);
-  }
-  if (!LORE_PATTERN.test(path)) throw invalid(`lore path must end with .md: ${path}`);
-  const segments = path.split("/").filter((part) => part.length > 0);
-  if (segments.some((part) => part === "." || part === "..")) {
-    throw invalid(`invalid lore path: ${path}`);
-  }
-  if (segments.length < 3 || segments[0] !== SETTING_DIR || segments[1] !== "lore") {
-    throw notFound(`lore path outside ${LORE_DIR}/: ${path}`);
-  }
-  return segments.join("/");
-}
-function splitLorePath(path) {
-  const segments = assertLorePath(path).split("/");
-  const file = segments[segments.length - 1] ?? "";
-  const name = file.replace(LORE_PATTERN, "");
-  const group = segments.slice(2, -1).join("/");
-  return { group, name };
-}
-function lorePath(group, name) {
-  const cleanedName = sanitizeTitle(name);
-  const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
-  return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
-}
-function beatsPath(chapterId) {
-  const rel = assertChapterPath(chapterId);
-  return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
-}
-function newBookId(now = Date.now()) {
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `b_${now.toString(36)}${rand}`;
-}
-function volumeDisplayNumber(volumeId) {
-  const match = /^vol-(\S+)$/.exec(volumeId);
-  return match ? match[1] : volumeId;
-}
-
 // src/core/lore.ts
 var LEVELS = ["name", "brief", "full"];
 var DEFAULT_LORE_LEVEL = "brief";
@@ -815,10 +831,30 @@ var DEFAULT_SETTINGS = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
   defaultExportFormat: "md",
-  snapshotPerTurn: true
+  snapshotPerTurn: true,
+  defaultModel: null
 };
 var AUTOSAVE_RANGE = [200, 5e3];
 var BUDGET_RANGE = [4 * 1024, 64 * 1024];
+var MODEL_ID_MAX_CHARS = 120;
+function normalizeModelSelection(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const provider = typeof input.provider === "string" ? input.provider.trim() : "";
+  const model = typeof input.model === "string" ? input.model.trim() : "";
+  if (provider.length === 0 || model.length === 0) return null;
+  if (provider.length > MODEL_ID_MAX_CHARS || model.length > MODEL_ID_MAX_CHARS) return null;
+  const effort = typeof input.reasoningEffort === "string" ? input.reasoningEffort.trim() : "";
+  return {
+    provider,
+    model,
+    ...effort.length > 0 ? { reasoningEffort: effort.slice(0, MODEL_ID_MAX_CHARS) } : {}
+  };
+}
+function sameModelSelection(a, b) {
+  if (a === null || b === null) return a === b;
+  return a.provider === b.provider && a.model === b.model && (a.reasoningEffort ?? "") === (b.reasoningEffort ?? "");
+}
 function clampInt(value, min, max, fallback) {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed)) return fallback;
@@ -835,7 +871,8 @@ function normalizeSettings(raw) {
       DEFAULT_SETTINGS.contextBudgetBytes
     ),
     defaultExportFormat: input.defaultExportFormat === "txt" ? "txt" : "md",
-    snapshotPerTurn: typeof input.snapshotPerTurn === "boolean" ? input.snapshotPerTurn : DEFAULT_SETTINGS.snapshotPerTurn
+    snapshotPerTurn: typeof input.snapshotPerTurn === "boolean" ? input.snapshotPerTurn : DEFAULT_SETTINGS.snapshotPerTurn,
+    defaultModel: normalizeModelSelection(input.defaultModel)
   };
 }
 var STATE_SCHEMA = "motai/1";
@@ -844,6 +881,19 @@ var TAG_MAX_COUNT = 8;
 var TAG_MAX_CHARS = 24;
 var COVER_MAX_CHARS = 22e4;
 var COVER_PREFIXES = ["data:image/svg+xml", "data:image/jpeg", "data:image/png", "data:image/webp"];
+var MIME_BY_EXT = {
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp"
+};
+var COVER_SOURCE_MAX_BYTES = 4 * 1024 * 1024;
+function coverKindOf(name) {
+  const mime = MIME_BY_EXT[extname(name).toLowerCase()];
+  if (!mime) return null;
+  return mime === "image/svg+xml" ? "svg" : "image";
+}
 function normalizeTags(input) {
   if (!Array.isArray(input)) return [];
   const seen = /* @__PURE__ */ new Set();
@@ -1597,6 +1647,64 @@ ${content.content.trim()}`);
     };
   }
   /**
+   * The cover the writing agent last left in `<book>/.motai/covers/`.
+   *
+   * The agent cannot hand bytes back through a chat answer, so the draft is a file
+   * and this is the pickup point: newest `.svg` (source text, a few KB) or raster
+   * (base64, downscaled by the browser before it is adopted). The directory is
+   * derived data, so an empty or missing one is not an error — it just means "no
+   * draft yet", which is what the client polls for.
+   */
+  async readCoverDraft(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const dir = this.absolute(bookId, COVERS_DIR);
+    const entries = await this.repo.listDir(dir).catch(() => []);
+    const candidates = [];
+    for (const entry of entries) {
+      if (entry.type !== "file") continue;
+      const kind = coverKindOf(entry.name);
+      if (!kind) continue;
+      const info = await this.repo.stat(join(dir, entry.name));
+      if (!info || info.size === 0 || info.size > COVER_SOURCE_MAX_BYTES) continue;
+      candidates.push({ name: entry.name, kind, mtimeMs: info.mtimeMs, size: info.size });
+    }
+    candidates.sort((left, right) => right.mtimeMs - left.mtimeMs);
+    for (const candidate of candidates) {
+      const absolute = join(dir, candidate.name);
+      const url = candidate.kind === "svg" ? await this.coverSvgUrl(absolute) : await this.coverImageUrl(absolute, candidate.name);
+      if (!url) continue;
+      return {
+        exists: true,
+        path: `${COVERS_DIR}/${candidate.name}`,
+        kind: candidate.kind,
+        url,
+        bytes: candidate.size,
+        updatedAt: new Date(candidate.mtimeMs).toISOString()
+      };
+    }
+    return { exists: false };
+  }
+  /** SVG travel as their source: no base64 bloat, and still readable in git. */
+  async coverSvgUrl(absolute) {
+    const text = await this.repo.readText(absolute);
+    if (!text) return null;
+    const body = text.replace(/^\uFEFF/, "").trim();
+    if (!body.startsWith("<svg")) return null;
+    if (/<script|foreignObject|\son[a-z]+\s*=/i.test(body)) return null;
+    const url = `data:image/svg+xml;utf8,${encodeURIComponent(body)}`;
+    if (url.length > COVER_MAX_CHARS) return null;
+    return url;
+  }
+  /** Raster drafts go over as base64; the client resizes before adopting. */
+  async coverImageUrl(absolute, name) {
+    const mime = MIME_BY_EXT[extname(name).toLowerCase()];
+    if (!mime) return null;
+    const bytes = await this.repo.readBytes(absolute);
+    if (!bytes || bytes.byteLength === 0) return null;
+    return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+  }
+  /**
    * Whole-book beats overview: which chapters are planned and what the plan starts
    * with. Beats files are small (≤32 KiB) so reading them all beats a stale index.
    */
@@ -1687,6 +1795,7 @@ ${content.content.trim()}`);
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
     await this.repo.ensureDir(join(dir, SETTING_DIR, "lore"));
     await this.repo.ensureDir(join(dir, PRIVATE_DIR));
+    await this.repo.ensureDir(join(dir, COVERS_DIR));
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
     await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
@@ -1751,6 +1860,7 @@ ${content.content.trim()}`);
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
     await this.repo.ensureDir(join(dir, SETTING_DIR, "lore"));
     await this.repo.ensureDir(join(dir, PRIVATE_DIR));
+    await this.repo.ensureDir(join(dir, COVERS_DIR));
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
     await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
@@ -1821,6 +1931,23 @@ ${content.content.trim()}`);
     else if (cover) next.cover = cover;
     if (!next.title) throw invalid("title is required");
     await this.writeMeta(input.bookId, next);
+    return next;
+  }
+  /**
+   * Pin (or release) the model this book writes with.
+   *
+   * `null` puts the book back on the default. Never touches the profile default:
+   * that one belongs to the settings page, so a book can be switched for one
+   * difficult chapter without silently changing what the next book starts with.
+   */
+  async setBookModel(bookId, selection) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (sameModelSelection(meta.model ?? null, selection)) return meta;
+    const next = { ...meta, updatedAt: iso() };
+    if (selection === null) delete next.model;
+    else next.model = selection;
+    await this.writeMeta(bookId, next);
     return next;
   }
   async deleteBook(bookId) {
@@ -2168,7 +2295,8 @@ ${content.content.trim()}`);
         order: typeof parsed.order === "number" ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : iso(),
         updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : iso(),
-        ...parsed.volumeTitles && typeof parsed.volumeTitles === "object" ? { volumeTitles: normalizeVolumeTitles(parsed.volumeTitles) } : {}
+        ...parsed.volumeTitles && typeof parsed.volumeTitles === "object" ? { volumeTitles: normalizeVolumeTitles(parsed.volumeTitles) } : {},
+        ...normalizeModelSelection(parsed.model) ? { model: normalizeModelSelection(parsed.model) } : {}
       };
     } catch {
       return null;
@@ -2699,7 +2827,7 @@ function actionCardsOf(get) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.20.0";
+var VERSION = "0.22.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -2707,6 +2835,7 @@ var CAPABILITIES = [
   "storageDomain",
   "tools",
   "sessionController",
+  "agentDefaultModel",
   "subprocess",
   "workspaceRegistry",
   "actionCards",
@@ -2878,6 +3007,116 @@ function apply(ctx) {
   });
   const serviceOf = (name) => typeof ctx.get === "function" ? ctx.get(name) : void 0;
   const bookDirOf = (bookId) => join6(library, bookId);
+  const sessionControllerOf = () => serviceOf("sessionController");
+  const defaultSelection = async () => {
+    const settings = await service.readSettings();
+    if (settings.defaultModel) return settings.defaultModel;
+    return normalizeModelSelection(serviceOf("agentDefaultModel")?.currentSelection?.());
+  };
+  const publishDefault = async (selection) => {
+    const target = serviceOf("agentDefaultModel");
+    if (!target?.saveSelection) return;
+    if (!selection) return;
+    try {
+      await target.saveSelection(selection);
+    } catch (cause) {
+      console.warn("[motai] default model not published:", cause instanceof Error ? cause.message : cause);
+    }
+  };
+  const sessionSelectionOf = async (controller, sessionId) => {
+    if (!controller.projections) return void 0;
+    try {
+      const value = await controller.projections({ sessionId }, AbortSignal.timeout(3e3));
+      const entry = value?.values?.["modelSelection"];
+      return normalizeModelSelection(entry?.next ?? null);
+    } catch {
+      return void 0;
+    }
+  };
+  const catalogFor = async (bookId) => {
+    const meta = bookId ? await service.readBook(bookId) : null;
+    const controller = sessionControllerOf();
+    const fallback = await defaultSelection();
+    let fromHost = null;
+    let groups = [];
+    let failures = [];
+    if (controller?.modelCatalog) {
+      try {
+        const catalog = await controller.modelCatalog();
+        fromHost = normalizeModelSelection(catalog.default ?? null);
+        groups = (catalog.groups ?? []).map((group) => ({
+          id: group.id,
+          name: group.name,
+          models: (group.models ?? []).map((model) => {
+            const efforts = model.reasoning?.efforts ?? [];
+            return {
+              id: model.id,
+              name: model.name,
+              ...model.description ? { description: model.description } : {},
+              ...efforts.length > 0 ? {
+                reasoning: {
+                  efforts: efforts.map((effort) => ({
+                    id: effort.id,
+                    name: effort.name,
+                    ...effort.description ? { description: effort.description } : {}
+                  })),
+                  ...model.reasoning?.defaultEffort ? { defaultEffort: model.reasoning.defaultEffort } : {}
+                }
+              } : {}
+            };
+          })
+        }));
+        failures = (catalog.failures ?? []).map((failure2) => ({
+          id: failure2.id,
+          name: failure2.name,
+          message: failure2.message
+        }));
+      } catch (cause) {
+        failures = [
+          {
+            id: "catalog",
+            name: "model catalog",
+            message: cause instanceof Error ? cause.message : String(cause)
+          }
+        ];
+      }
+    }
+    const fallbackDefault = fallback ?? fromHost;
+    const book = normalizeModelSelection(meta?.model ?? null);
+    return {
+      default: fallbackDefault,
+      book,
+      effective: book ?? fallbackDefault,
+      groups,
+      failures,
+      unavailable: !controller
+    };
+  };
+  const seedBookModel = async (bookId) => {
+    const meta = await service.readBook(bookId);
+    if (meta.model) return;
+    const seed = await defaultSelection();
+    if (!seed) return;
+    await service.setBookModel(bookId, seed);
+  };
+  const assertSessionModel = async (bookId, sessionId) => {
+    const controller = sessionControllerOf();
+    if (!controller?.selectModel) return;
+    const meta = await service.readBook(bookId);
+    const target = normalizeModelSelection(meta.model ?? null) ?? await defaultSelection();
+    if (!target) return;
+    const current = await sessionSelectionOf(controller, sessionId);
+    if (current === void 0) {
+      if (appliedModels.get(sessionId) === modelSignature(target)) return;
+    } else if (current !== null && sameModelSelection(current, target)) {
+      appliedModels.set(sessionId, modelSignature(target));
+      return;
+    }
+    await controller.selectModel({ sessionId, ...target });
+    appliedModels.set(sessionId, modelSignature(target));
+  };
+  const appliedModels = /* @__PURE__ */ new Map();
+  const modelSignature = (selection) => `${selection.provider}\0${selection.model}\0${selection.reasoningEffort ?? ""}`;
   const trySnapshot = async (bookId, subject) => {
     try {
       await commitSnapshot(bookDirOf(bookId), subject);
@@ -2921,12 +3160,16 @@ function apply(ctx) {
     }
     await service.readBook(bookId);
     const stored = await service.sessionFor(bookId);
-    if (stored) return { sessionId: stored, sessionCreated: false };
+    if (stored) {
+      await seedBookModel(bookId);
+      return { sessionId: stored, sessionCreated: false };
+    }
     const created = await controller.create({
       cwd: join6(library, bookId),
       agentPreset: WRITER_PRESET
     });
     await service.bindSession(bookId, created.sessionId);
+    await seedBookModel(bookId);
     return { sessionId: created.sessionId, sessionCreated: true };
   };
   const codeOf = (cause) => {
@@ -2937,15 +3180,45 @@ function apply(ctx) {
     if (body.mode === "review") return "review";
     if (body.mode === "rewrite") return "rewrite";
     if (body.mode === "beats") return "beats";
+    if (body.mode === "cover") return "cover";
     return "continue";
   };
   const MODE_LABEL = {
     continue: "\u63A5\u7740\u5F80\u4E0B\u5199\u8FD9\u4E00\u7AE0",
     review: "\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u7ED9\u95EE\u9898\u6E05\u5355",
     rewrite: "\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5",
-    beats: "\u5148\u628A\u8FD9\u4E00\u7AE0\u7684\u7EC6\u7EB2\u5199\u51FA\u6765"
+    beats: "\u5148\u628A\u8FD9\u4E00\u7AE0\u7684\u7EC6\u7EB2\u5199\u51FA\u6765",
+    cover: "\u7ED9\u8FD9\u672C\u4E66\u8BBE\u8BA1\u4E00\u5F20\u5C01\u9762"
+  };
+  const buildCoverPrompt = async (bookId, instruction) => {
+    const meta = await service.readBook(bookId);
+    const path = `${COVERS_DIR}/cover.svg`;
+    const tags = (meta.tags ?? []).join("\u3001");
+    const lines = [
+      "\u3010\u5C01\u9762\u8BBE\u8BA1\u3011\u7ED9\u8FD9\u672C\u4E66\u753B\u4E00\u5F20\u7AD6\u7248\u5C01\u9762\uFF0C\u5B58\u6210\u4E00\u4E2A\u7EAF SVG \u6587\u4EF6\u3002\u8FD9\u4E00\u6761\u4E0E\u6B63\u6587\u65E0\u5173\uFF0C\u4E0D\u8981\u8BFB\u7AE0\u8282\uFF0C\u4E5F\u4E0D\u8981\u6539\u4EFB\u4F55\u5176\u5B83\u6587\u4EF6\u3002",
+      "",
+      `\u4E66\uFF1A\u300A${meta.title}\u300B`,
+      meta.author.trim() ? `\u4F5C\u8005\uFF1A${meta.author.trim()}` : "",
+      tags ? `\u6807\u7B7E\uFF1A${tags}` : "",
+      meta.summary.trim() ? `\u7B80\u4ECB\uFF1A${meta.summary.trim()}` : "",
+      `\u5B58\u5230\uFF1A${path}`,
+      instruction?.trim() ? `\u4F5C\u8005\u5BF9\u5C01\u9762\u7684\u8981\u6C42\uFF1A${instruction.trim()}` : "",
+      "",
+      "\u786C\u6027\u8981\u6C42\uFF08\u4F1A\u88AB\u7A0B\u5E8F\u68C0\u67E5\uFF0C\u9010\u6761\u7167\u505A\uFF09\uFF1A",
+      `1. \u6839\u5143\u7D20\u5199\u6210 \`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 0 480 640">\`\uFF0C\u53EA\u753B\u4E00\u4E2A\u6587\u4EF6\u3002`,
+      '2. \u53EA\u5141\u8BB8 rect / circle / ellipse / path / line / polyline / polygon / text / tspan / g / defs / linearGradient / radialGradient / stop\u3002\u4E0D\u5141\u8BB8 `<image>`\u3001`<foreignObject>`\u3001`<script>`\u3001\u5916\u90E8\u5B57\u4F53\uFF08font-family \u7528 `Songti SC, STSong, serif`\uFF09\uFF1B\u9664\u4E86\u6839\u5143\u7D20\u5FC5\u987B\u5E26\u7684 `xmlns="http://www.w3.org/2000/svg"`\uFF0C\u4E0D\u8981\u518D\u51FA\u73B0\u4EFB\u4F55 http(s) \u94FE\u63A5\u6216 `@import`\u3002',
+      "3. \u56DB\u5468\u7559 24px \u5B89\u5168\u8FB9\u8DDD\uFF0C\u4EFB\u4F55\u56FE\u5F62\u90FD\u4E0D\u8981\u538B\u5230\u753B\u5E03\u8FB9\u7F18\u4E4B\u5916\u3002",
+      `4. \u4E66\u540D\u5FC5\u987B\u7528 \`<text>\` \u771F\u5B9E\u5199\u5728\u5C01\u9762\u4E0A\uFF0C\u4E0D\u8981\u8F6C\u6210\u8DEF\u5F84\uFF1A\u5B57\u53F7 \u2265 36\uFF0C\u6700\u591A 3 \u884C\uFF0C\u884C\u9AD8 56\uFF0C\u8D77\u70B9 x=54\uFF0C\u6700\u540E\u4E00\u884C\u57FA\u7EBF\u4E0D\u8D85\u8FC7 y=560\uFF1B\u4E2D\u6587\u52A0 \`letter-spacing="6"\`\u3002`,
+      meta.author.trim() ? `5. \u4F5C\u8005\u540D\u7528 16px \u5C0F\u5B57\u653E\u5728\u5DE6\u4E0B\uFF08x=56\uFF0Cy\u2248588\uFF0Copacity 0.7\uFF09\u3002` : "5. \u6CA1\u6709\u4F5C\u8005\uFF0C\u5C31\u4E0D\u8981\u753B\u4F5C\u8005\u540D\u3002",
+      "6. \u5E95\u8272\u4ECE\u4E0B\u9762\u516D\u7EC4\u91CC\u6311\u4E00\u7EC4\uFF0C\u4E0D\u8981\u81EA\u521B\u914D\u8272\uFF1A",
+      paletteHints(),
+      "7. \u98CE\u683C\uFF1A\u5E73\u9762\u3001\u514B\u5236\u3001\u6709\u7559\u767D\uFF0C\u50CF\u6587\u5B66\u4E66\u7684\u5C01\u9762\uFF1B\u4E00\u4E2A\u51E0\u4F55\u4E3B\u4F53\uFF08\u5706 / \u5F27 / \u7AD6\u6761 / \u7EC6\u7F51\u683C\uFF09+ \u4E00\u5904\u5F3A\u8C03\u8272\uFF0C\u53EF\u4EE5\u52A0\u4E00\u4E2A 34\xD734 \u7684\u65B9\u7AE0\uFF08accent \u8272\u5706\u89D2\u65B9\u5757 + \u4E00\u4E2A\u767D\u8272\u6C49\u5B57\uFF09\u3002\u4E0D\u8981\u5199\u5B9E\u63D2\u753B\uFF0C\u4E0D\u8981\u91CD\u9634\u5F71\uFF0C\u603B\u5143\u7D20\u4E0D\u8D85\u8FC7 40 \u4E2A\u3002",
+      "8. \u4E0D\u8981\u52A8\u6B63\u6587\u3001\u8BBE\u5B9A\u3001\u7EC6\u7EB2\u6216\u4EFB\u4F55\u5176\u5B83\u6587\u4EF6\uFF1B\u53EA\u5199\u8FD9\u4E00\u4E2A SVG\u3002\u5199\u5B8C\u53EA\u56DE\u4E00\u884C\uFF1A`\u5DF2\u4FDD\u5B58 " + path + "`\u3002"
+    ];
+    return lines.filter((line) => line !== "").join("\n");
   };
   const buildWritePrompt = async (input) => {
+    if (input.mode === "cover") return buildCoverPrompt(input.bookId, input.instruction);
     const [meta, tree] = await Promise.all([
       service.readBook(input.bookId),
       service.readTree(input.bookId)
@@ -3008,6 +3281,14 @@ ${lore}` : "",
     let sessionId = explicit ?? (await ensureSession(input.bookId)).sessionId;
     const requestId = `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const send = async (target) => {
+      try {
+        await assertSessionModel(input.bookId, target);
+      } catch (cause) {
+        console.warn(
+          "[motai] model not applied to the writing session:",
+          cause instanceof Error ? cause.message : cause
+        );
+      }
       await controller.prompt(
         {
           requestId,
@@ -3063,17 +3344,31 @@ ${lore}` : "",
     route("GET", "/state", async () => service.state()),
     route("POST", "/settings/save", async (request) => {
       const body = await readJson(request);
-      return service.saveSettings({
+      const rawDefault = body.defaultModel;
+      const defaultModel = rawDefault === void 0 ? void 0 : rawDefault === null ? null : normalizeModelSelection(rawDefault);
+      if (defaultModel === null && rawDefault !== null) {
+        throw invalid2("defaultModel needs a provider and a model");
+      }
+      const saved = await service.saveSettings({
         ...body.autosaveMs === void 0 ? {} : { autosaveMs: Number(body.autosaveMs) },
         ...body.contextBudgetBytes === void 0 ? {} : { contextBudgetBytes: Number(body.contextBudgetBytes) },
         ...body.defaultExportFormat === "md" || body.defaultExportFormat === "txt" ? { defaultExportFormat: body.defaultExportFormat } : {},
-        ...typeof body.snapshotPerTurn === "boolean" ? { snapshotPerTurn: body.snapshotPerTurn } : {}
+        ...typeof body.snapshotPerTurn === "boolean" ? { snapshotPerTurn: body.snapshotPerTurn } : {},
+        ...defaultModel === void 0 ? {} : { defaultModel }
       });
+      if (defaultModel !== void 0) await publishDefault(defaultModel);
+      return saved;
     }),
     route(
       "GET",
       "/book/tree",
       async (_request, url) => service.readTree(query(url, "bookId"))
+    ),
+    // Pickup point for a cover the agent drew: the client polls it while it waits.
+    route(
+      "GET",
+      "/book/cover-draft",
+      async (_request, url) => service.readCoverDraft(query(url, "bookId"))
     ),
     route("POST", "/book/open", async (request) => {
       const body = await readJson(request);
@@ -3419,6 +3714,27 @@ ${lore}` : "",
         selection: optionalString(body, "selection", 4e3),
         sessionId: optionalString(body, "sessionId", 120)
       });
+    }),
+    /**
+     * Everything both model pickers need: the catalog, the default, and this book.
+     *
+     * `bookId` is optional so the settings page can read the same shape without
+     * pretending to be a book (its `book` is then always null).
+     */
+    route("GET", "/models", async (_request, url) => catalogFor(url.searchParams.get("bookId") ?? null)),
+    /**
+     * Pin this book to a model, or release it back to the default.
+     *
+     * Only the book is written; the profile default stays where the settings page
+     * put it. The next writing request applies it (v0.3 §12.7).
+     */
+    route("POST", "/models", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      const pinned = body.pin === false ? null : normalizeModelSelection(body);
+      if (body.pin !== false && !pinned) throw invalid2("model pin needs a provider and a model");
+      await service.setBookModel(bookId, pinned);
+      return catalogFor(bookId);
     }),
     /**
      * What the writing session answered last, so the panel can show it in place.
