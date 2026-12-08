@@ -6,6 +6,7 @@ import * as React from 'react'
 import type { HealthReport, MotaiState } from '../core/types'
 import { api, messageOf } from './api'
 import { useTranslate, type ClientContext } from './ctx'
+import { button, spacer } from './styles'
 import { Project } from './views/project'
 import { SettingsView } from './views/settings'
 import { Shelf } from './views/shelf'
@@ -43,17 +44,6 @@ const status: React.CSSProperties = {
   gap: 6,
   fontSize: 12,
   color: 'var(--dsw-alias-label-tertiary)',
-}
-const spacer: React.CSSProperties = { flex: '1 1 auto' }
-const button: React.CSSProperties = {
-  padding: '4px 10px',
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-  fontSize: 12,
-  cursor: 'pointer',
-  font: 'inherit',
 }
 const banner: React.CSSProperties = {
   display: 'flex',

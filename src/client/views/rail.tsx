@@ -16,6 +16,16 @@ import type {
 } from '../../core/types'
 import { api, messageOf } from '../api'
 import type { ClientContext, Translate } from '../ctx'
+import {
+  button,
+  column,
+  hint,
+  input,
+  linkButton,
+  primary,
+  row,
+  textarea,
+} from '../styles'
 
 export type RailTab = 'lore' | 'outline' | 'progress' | 'characterStates' | 'versions'
 
@@ -60,55 +70,7 @@ const body: React.CSSProperties = {
   flexDirection: 'column',
   gap: 8,
 }
-const row: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 6,
-}
-const column: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8 }
-const input: React.CSSProperties = {
-  flex: '1 1 auto',
-  minWidth: 0,
-  height: 28,
-  padding: '0 8px',
-  fontSize: 12,
-  borderRadius: 7,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-}
-const textarea: React.CSSProperties = {
-  width: '100%',
-  minHeight: 160,
-  padding: 8,
-  fontSize: 12.5,
-  lineHeight: 1.7,
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  resize: 'vertical',
-}
-const button: React.CSSProperties = {
-  height: 28,
-  padding: '0 9px',
-  fontSize: 12,
-  borderRadius: 7,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  cursor: 'pointer',
-  flex: '0 0 auto',
-}
-const primary: React.CSSProperties = {
-  ...button,
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-on-color)',
-  borderColor: 'transparent',
-}
+const fieldInput: React.CSSProperties = { ...input, flex: '1 1 auto', minWidth: 0 }
 const groupLabel: React.CSSProperties = {
   fontSize: 11,
   color: 'var(--dsw-alias-label-tertiary)',
@@ -133,11 +95,6 @@ const badge: React.CSSProperties = {
   border: '1px solid var(--dsw-alias-border-l1)',
   borderRadius: 999,
   padding: '0 6px',
-}
-const hint: React.CSSProperties = {
-  fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
-  lineHeight: 1.6,
 }
 
 const LEVELS: readonly LoreLevel[] = ['name', 'brief', 'full']
@@ -211,6 +168,27 @@ export function MotaiRail({
   )
 }
 
+/** A tab that failed to load shows the reason and a retry instead of a blank pane. */
+function LoadError({
+  t,
+  message,
+  onRetry,
+}: {
+  t: Translate
+  message: string
+  onRetry: () => void
+}) {
+  return (
+    <div style={{ ...column, ...hint }}>
+      <span>{t('loadFailed')}</span>
+      <span style={{ wordBreak: 'break-word' }}>{message}</span>
+      <button style={linkButton} onClick={onRetry}>
+        {t('retry')}
+      </button>
+    </div>
+  )
+}
+
 /* ---------------------------------- lore ---------------------------------- */
 
 function LoreTab({
@@ -233,11 +211,14 @@ function LoreTab({
   const [aliases, setAliases] = React.useState('')
   const [draft, setDraft] = React.useState('')
   const [busy, setBusy] = React.useState(false)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
 
   const load = React.useCallback(async () => {
     try {
       setEntries(await api.listLore(bookId))
+      setLoadError(null)
     } catch (cause) {
+      setLoadError(messageOf(cause))
       onError(messageOf(cause))
     }
   }, [bookId, onError])
@@ -339,10 +320,10 @@ function LoreTab({
 
       {title.length > 0 || open ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <input style={input} value={title} onChange={(event) => setTitle(event.target.value)} />
+          <input style={fieldInput} value={title} onChange={(event) => setTitle(event.target.value)} />
           <div style={row}>
             <input
-              style={{ ...input, flex: '0 0 88px' }}
+              style={{ ...fieldInput, flex: '0 0 88px' }}
               value={group}
               list="motai-lore-groups"
               placeholder={t('loreGroup')}
@@ -358,7 +339,7 @@ function LoreTab({
             <select
               value={level}
               onChange={(event) => setLevel(event.target.value as LoreLevel)}
-              style={{ ...input, flex: '0 0 88px' }}
+              style={{ ...fieldInput, flex: '0 0 88px' }}
             >
               {LEVELS.map((item) => (
                 <option key={item} value={item}>
@@ -398,7 +379,9 @@ function LoreTab({
         </div>
       ) : (
         <>
-          {entries === null ? (
+          {loadError ? (
+            <LoadError t={t} message={loadError} onRetry={() => void load()} />
+          ) : entries === null ? (
             <div style={hint}>{t('loading')}</div>
           ) : visible.length === 0 ? (
             <div style={hint}>{t('loreEmpty')}</div>
@@ -448,6 +431,7 @@ function DocTab({
   const [draft, setDraft] = React.useState('')
   const [addition, setAddition] = React.useState('')
   const [busy, setBusy] = React.useState(false)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
   const appendOnly = doc !== 'outline'
 
   const load = React.useCallback(async () => {
@@ -455,7 +439,9 @@ function DocTab({
       const result = await api.readDoc(bookId, doc)
       setContent(result.content)
       setDraft(result.content)
+      setLoadError(null)
     } catch (cause) {
+      setLoadError(messageOf(cause))
       onError(messageOf(cause))
     }
   }, [bookId, doc, onError])
@@ -491,6 +477,7 @@ function DocTab({
     }
   }
 
+  if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void load()} />
   if (content === null) return <div style={hint}>{t('loading')}</div>
 
   return (
@@ -559,6 +546,7 @@ function BeatsPane({
   const [draft, setDraft] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [dirty, setDirty] = React.useState(false)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
 
   const load = React.useCallback(async () => {
     if (!chapterId) {
@@ -571,7 +559,9 @@ function BeatsPane({
       setBeats(result)
       setDraft(result.content)
       setDirty(false)
+      setLoadError(null)
     } catch (cause) {
+      setLoadError(messageOf(cause))
       onError(messageOf(cause))
     }
   }, [bookId, chapterId, onError])
@@ -581,6 +571,7 @@ function BeatsPane({
   }, [load])
 
   if (!chapterId) return <div style={hint}>{t('beatsNoChapter')}</div>
+  if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void load()} />
 
   const save = async (): Promise<void> => {
     setBusy(true)
@@ -640,12 +631,15 @@ function VersionsTab({
 }) {
   const [versions, setVersions] = React.useState<SnapshotEntry[] | null>(null)
   const [busy, setBusy] = React.useState(false)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
 
   const load = React.useCallback(async () => {
     try {
       const result = await api.listVersions(bookId)
       setVersions(result.versions)
+      setLoadError(null)
     } catch (cause) {
+      setLoadError(messageOf(cause))
       onError(messageOf(cause))
     }
   }, [bookId, onError])
@@ -687,7 +681,9 @@ function VersionsTab({
         </button>
         <span style={hint}>{t('versionHint')}</span>
       </div>
-      {versions === null ? (
+      {loadError ? (
+        <LoadError t={t} message={loadError} onRetry={() => void load()} />
+      ) : versions === null ? (
         <div style={hint}>{t('loading')}</div>
       ) : versions.length === 0 ? (
         <div style={hint}>{t('versionEmpty')}</div>

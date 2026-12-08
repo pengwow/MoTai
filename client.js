@@ -396,7 +396,7 @@ function PanelIcon({ size, active }) {
 }
 
 // src/client/panel.tsx
-var React9 = __toESM(require("react"), 1);
+var React10 = __toESM(require("react"), 1);
 
 // src/client/api.ts
 var BASE = "/api/motai";
@@ -441,50 +441,50 @@ var api = {
   state: () => call("/state"),
   tree: (bookId) => call(`/book/tree?bookId=${encodeURIComponent(bookId)}`),
   openBook: (bookId) => post("/book/open", { bookId }),
-  createBook: (input6) => post("/book/create", input6),
-  updateBook: (input6) => post("/book/update", input6),
+  createBook: (input2) => post("/book/create", input2),
+  updateBook: (input2) => post("/book/update", input2),
   deleteBook: (bookId) => post("/book/delete", { bookId }),
   readChapter: (bookId, chapterId) => call(
     `/chapter?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`
   ),
-  saveChapter: (input6) => post("/chapter/save", input6),
-  createChapter: (input6) => post("/chapter/create", input6),
-  renameChapter: (input6) => post("/chapter/rename", input6),
-  deleteChapter: (input6) => post("/chapter/delete", input6),
-  setChapterStatus: (input6) => post("/chapter/status", input6),
+  saveChapter: (input2) => post("/chapter/save", input2),
+  createChapter: (input2) => post("/chapter/create", input2),
+  renameChapter: (input2) => post("/chapter/rename", input2),
+  deleteChapter: (input2) => post("/chapter/delete", input2),
+  setChapterStatus: (input2) => post("/chapter/status", input2),
   listLore: (bookId) => call(`/lore/list?bookId=${encodeURIComponent(bookId)}`),
   searchLore: (bookId, q) => call(`/lore/search?bookId=${encodeURIComponent(bookId)}&q=${encodeURIComponent(q)}`),
   readLore: (bookId, path) => call(`/lore?bookId=${encodeURIComponent(bookId)}&path=${encodeURIComponent(path)}`),
-  saveLore: (input6) => post("/lore/save", input6),
-  deleteLore: (input6) => post("/lore/delete", input6),
+  saveLore: (input2) => post("/lore/save", input2),
+  deleteLore: (input2) => post("/lore/delete", input2),
   readDoc: (bookId, doc2) => call(`/doc?bookId=${encodeURIComponent(bookId)}&doc=${doc2}`),
-  writeDoc: (input6) => post("/doc/save", input6),
-  appendDoc: (input6) => post("/doc/append", input6),
-  exportBook: (input6) => post("/export", input6),
+  writeDoc: (input2) => post("/doc/save", input2),
+  appendDoc: (input2) => post("/doc/append", input2),
+  exportBook: (input2) => post("/export", input2),
   /** Library-wide preferences; the Host clamps out-of-range numbers. */
   saveSettings: (patch) => post("/settings/save", patch),
-  moveChapter: (input6) => post("/chapter/move", input6),
-  renumberChapters: (input6) => post("/chapter/renumber", input6),
-  reorderChapter: (input6) => post("/chapter/reorder", input6),
+  moveChapter: (input2) => post("/chapter/move", input2),
+  renumberChapters: (input2) => post("/chapter/renumber", input2),
+  reorderChapter: (input2) => post("/chapter/reorder", input2),
   /** Beats (细纲) of one chapter; `exists: false` means "not planned yet". */
   readBeats: (bookId, chapterId) => call(
     `/beats?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`
   ),
-  saveBeats: (input6) => post("/beats/save", input6),
+  saveBeats: (input2) => post("/beats/save", input2),
   /** Stage one slice of a manuscript; base64 keeps the transport JSON-only. */
-  uploadChunk: (input6) => post("/import/upload", input6),
+  uploadChunk: (input2) => post("/import/upload", input2),
   /** Drop staged bytes the user walked away from. */
   discardUpload: (uploadId) => post("/import/discard", { uploadId }),
   /** Split a manuscript with a named rule, without writing anything. */
-  previewImport: (input6) => post("/import/preview", input6),
+  previewImport: (input2) => post("/import/preview", input2),
   /** Create a book from the previewed manuscript; the server re-splits with the same rule. */
-  importBook: (input6) => post("/import/commit", input6),
+  importBook: (input2) => post("/import/commit", input2),
   openSession: (bookId) => post("/session/open", { bookId }),
   /** Hand a writing request to the book's `motai-writer` session. */
-  writeRequest: (input6) => post("/write-request", input6),
+  writeRequest: (input2) => post("/write-request", input2),
   listVersions: (bookId, limit = 30) => call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),
-  createVersion: (input6) => post("/version/create", input6),
-  restoreVersion: (input6) => post("/version/restore", input6)
+  createVersion: (input2) => post("/version/create", input2),
+  restoreVersion: (input2) => post("/version/restore", input2)
 };
 function messageOf(cause) {
   if (cause instanceof ApiError) return `[${cause.code}] ${cause.message}`;
@@ -505,8 +505,111 @@ function useLocaleId(ctx) {
   return id2.toLowerCase().startsWith("en") ? "en" : "zh";
 }
 
+// src/client/styles.ts
+var spacer = { flex: "1 1 auto" };
+var row = { display: "flex", alignItems: "center", gap: 8 };
+var column = { display: "flex", flexDirection: "column", gap: 8 };
+var button = {
+  height: 28,
+  padding: "0 11px",
+  fontSize: 12.5,
+  borderRadius: 8,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "transparent",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit",
+  cursor: "pointer"
+};
+var primary = {
+  ...button,
+  background: "var(--dsw-alias-button-primary-fill)",
+  color: "var(--dsw-alias-label-on-color)",
+  borderColor: "transparent"
+};
+var linkButton = {
+  ...button,
+  border: "none",
+  padding: "2px 4px",
+  height: "auto",
+  color: "var(--dsw-alias-label-secondary)"
+};
+var input = {
+  height: 30,
+  padding: "0 10px",
+  fontSize: 12.5,
+  borderRadius: 9,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit"
+};
+var select = { ...input, paddingRight: 6 };
+var textarea = {
+  width: "100%",
+  minHeight: 160,
+  padding: 8,
+  fontSize: 12.5,
+  lineHeight: 1.7,
+  borderRadius: 8,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit"
+};
+var label = {
+  fontSize: 12,
+  color: "var(--dsw-alias-label-secondary)"
+};
+var hint = {
+  fontSize: 11.5,
+  color: "var(--dsw-alias-label-tertiary)",
+  lineHeight: 1.6
+};
+var errorText = {
+  fontSize: 12,
+  color: "var(--dsw-alias-state-error)"
+};
+var metaText = {
+  fontSize: 11.5,
+  color: "var(--dsw-alias-label-tertiary)",
+  display: "flex",
+  gap: 10,
+  alignItems: "center",
+  flexWrap: "wrap"
+};
+var pageTitle = {
+  margin: 0,
+  fontSize: 20,
+  fontWeight: 600,
+  letterSpacing: 0.2
+};
+var dialogOverlay = {
+  position: "fixed",
+  inset: 0,
+  zIndex: 50,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: 24,
+  background: "rgba(0,0,0,0.32)"
+};
+var dialogCard = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 12,
+  width: "min(760px, 100%)",
+  maxHeight: "86vh",
+  overflow: "auto",
+  padding: 20,
+  borderRadius: 14,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-layer-1)",
+  boxShadow: "0 24px 60px rgba(0,0,0,0.28)"
+};
+var dialogTitle = { margin: 0, fontSize: 15, fontWeight: 600 };
+
 // src/client/views/project.tsx
-var React5 = __toESM(require("react"), 1);
+var React6 = __toESM(require("react"), 1);
 
 // node_modules/mdurl/index.mjs
 var mdurl_exports = {};
@@ -943,14 +1046,14 @@ var BASE91_INVERSE = /* @__PURE__ */ (() => {
   }
   return table3;
 })();
-function decodeTrieDict(input6, resultLength, atomCount, dict1AtomCount, ngramCount, dictSize) {
+function decodeTrieDict(input2, resultLength, atomCount, dict1AtomCount, ngramCount, dictSize) {
   const base3 = 91;
-  const inputLength = input6.length;
+  const inputLength = input2.length;
   const twoCharBias = dictSize * (base3 - 1);
   let pos = 0;
   const readSlotCode = () => {
-    const c12 = BASE91_INVERSE[input6.charCodeAt(pos++)];
-    return c12 < dictSize ? c12 : c12 * base3 - twoCharBias + BASE91_INVERSE[input6.charCodeAt(pos++)];
+    const c12 = BASE91_INVERSE[input2.charCodeAt(pos++)];
+    return c12 < dictSize ? c12 : c12 * base3 - twoCharBias + BASE91_INVERSE[input2.charCodeAt(pos++)];
   };
   const dict2AtomCount = atomCount - dict1AtomCount;
   const slotCount = atomCount + ngramCount;
@@ -964,18 +1067,18 @@ function decodeTrieDict(input6, resultLength, atomCount, dict1AtomCount, ngramCo
     let slot = off;
     const end = off + count2;
     while (slot < end) {
-      const code3 = BASE91_INVERSE[input6.charCodeAt(pos++)];
+      const code3 = BASE91_INVERSE[input2.charCodeAt(pos++)];
       if (code3 < 89) {
         previous += code3;
         single[slot++] = previous;
       } else if (code3 === 89) {
-        let runLength = BASE91_INVERSE[input6.charCodeAt(pos++)] + 2;
+        let runLength = BASE91_INVERSE[input2.charCodeAt(pos++)] + 2;
         while (runLength--)
           single[slot++] = ++previous;
       } else {
-        const next = BASE91_INVERSE[input6.charCodeAt(pos++)];
+        const next = BASE91_INVERSE[input2.charCodeAt(pos++)];
         previous += 89 + // eslint-disable-next-line unicorn/prefer-minimal-ternary -- branches read a different number of side-effecting input bytes
-        (next < 90 ? next * base3 + BASE91_INVERSE[input6.charCodeAt(pos++)] : BASE91_INVERSE[input6.charCodeAt(pos++)] * 8281 + BASE91_INVERSE[input6.charCodeAt(pos++)] * base3 + BASE91_INVERSE[input6.charCodeAt(pos++)]);
+        (next < 90 ? next * base3 + BASE91_INVERSE[input2.charCodeAt(pos++)] : BASE91_INVERSE[input2.charCodeAt(pos++)] * 8281 + BASE91_INVERSE[input2.charCodeAt(pos++)] * base3 + BASE91_INVERSE[input2.charCodeAt(pos++)]);
         single[slot++] = previous;
       }
     }
@@ -1020,9 +1123,9 @@ function decodeTrieDict(input6, resultLength, atomCount, dict1AtomCount, ngramCo
   const out = new Uint16Array(resultLength);
   let outIndex = 0;
   while (pos < inputLength) {
-    let slot = BASE91_INVERSE[input6.charCodeAt(pos++)];
+    let slot = BASE91_INVERSE[input2.charCodeAt(pos++)];
     if (slot >= dictSize) {
-      slot = slot * base3 - twoCharBias + BASE91_INVERSE[input6.charCodeAt(pos++)];
+      slot = slot * base3 - twoCharBias + BASE91_INVERSE[input2.charCodeAt(pos++)];
     }
     const value = single[slot];
     if (value < 0) {
@@ -1135,15 +1238,15 @@ function readTrieValue(decodeTree, nodeIndex, valueLength) {
   }
   return String.fromCharCode(decodeTree[nodeIndex + 1], decodeTree[nodeIndex + 2]);
 }
-function parseNumericEntity(input6, numberStart, inputLength) {
+function parseNumericEntity(input2, numberStart, inputLength) {
   let offset = numberStart + 1;
   let cp = 0;
   let digitStart = offset;
-  if (offset < inputLength && (input6.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
+  if (offset < inputLength && (input2.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
     offset += 1;
     digitStart = offset;
     while (offset < inputLength) {
-      const char = input6.charCodeAt(offset);
+      const char = input2.charCodeAt(offset);
       if (isNumber(char)) {
         cp = cp * 16 + (char - CharCodes.ZERO);
       } else if (isHexadecimalCharacter(char)) {
@@ -1155,7 +1258,7 @@ function parseNumericEntity(input6, numberStart, inputLength) {
     }
   } else {
     while (offset < inputLength) {
-      const digit = input6.charCodeAt(offset) - CharCodes.ZERO;
+      const digit = input2.charCodeAt(offset) - CharCodes.ZERO;
       if (digit >>> 0 > 9)
         break;
       cp = cp * 10 + digit;
@@ -1164,7 +1267,7 @@ function parseNumericEntity(input6, numberStart, inputLength) {
   }
   if (offset === digitStart)
     return 0;
-  if (offset < inputLength && input6.charCodeAt(offset) === CharCodes.SEMI) {
+  if (offset < inputLength && input2.charCodeAt(offset) === CharCodes.SEMI) {
     offset += 1;
   }
   if (cp > 1114111)
@@ -1176,12 +1279,12 @@ function parseNumericEntity(input6, numberStart, inputLength) {
   }
   return consumed << CONSUMED_SHIFT | cp;
 }
-function decodeWithTrie(input6, isStrict, isAttribute) {
+function decodeWithTrie(input2, isStrict, isAttribute) {
   const decodeTree = htmlDecodeTree;
-  let offset = input6.indexOf("&");
+  let offset = input2.indexOf("&");
   if (offset < 0)
-    return input6;
-  const inputLength = input6.length;
+    return input2;
+  const inputLength = input2.length;
   let chunkStart = 0;
   let result = "";
   const root = decodeTree[0];
@@ -1189,13 +1292,13 @@ function decodeWithTrie(input6, isStrict, isAttribute) {
   const rootBranchCount = (root & BinTrieFlags.BRANCH_LENGTH) >> 7;
   do {
     const entityStart = offset + 1;
-    const firstChar = input6.charCodeAt(entityStart);
+    const firstChar = input2.charCodeAt(entityStart);
     let consumed;
     let value;
     if (firstChar === CharCodes.NUM) {
-      const packed = parseNumericEntity(input6, entityStart, inputLength);
+      const packed = parseNumericEntity(input2, entityStart, inputLength);
       consumed = unpackConsumed(packed);
-      if (isStrict && consumed > 0 && input6.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI) {
+      if (isStrict && consumed > 0 && input2.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI) {
         consumed = 0;
       }
       value = consumed === 0 ? "" : codePointToString(packed & CODE_POINT_MASK);
@@ -1222,11 +1325,11 @@ function decodeWithTrie(input6, isStrict, isAttribute) {
           const jumpOffset = current & BinTrieFlags.JUMP_TABLE;
           const branchCount = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
           if (branchCount === 0) {
-            if (input6.charCodeAt(index) !== jumpOffset)
+            if (input2.charCodeAt(index) !== jumpOffset)
               break trie;
             nodeIndex += 1;
           } else {
-            const slot = input6.charCodeAt(index) - jumpOffset;
+            const slot = input2.charCodeAt(index) - jumpOffset;
             if (slot >>> 0 >= branchCount)
               break trie;
             const stored = decodeTree[nodeIndex + 1 + slot];
@@ -1241,7 +1344,7 @@ function decodeWithTrie(input6, isStrict, isAttribute) {
         }
         if ((current & (BinTrieFlags.VALUE_LENGTH | BinTrieFlags.FLAG13)) === BinTrieFlags.FLAG13) {
           const runLength = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
-          if (input6.charCodeAt(index) !== (current & BinTrieFlags.JUMP_TABLE)) {
+          if (input2.charCodeAt(index) !== (current & BinTrieFlags.JUMP_TABLE)) {
             break;
           }
           index += 1;
@@ -1250,16 +1353,16 @@ function decodeWithTrie(input6, isStrict, isAttribute) {
           let charIndexInPacked = 0;
           for (; charIndexInPacked + 1 < remaining; charIndexInPacked += 2) {
             const packed = decodeTree[wordIndex];
-            if (input6.charCodeAt(index) !== (packed & 255))
+            if (input2.charCodeAt(index) !== (packed & 255))
               break trie;
             index += 1;
-            if (input6.charCodeAt(index) !== (packed >> 8 & 255))
+            if (input2.charCodeAt(index) !== (packed >> 8 & 255))
               break trie;
             index += 1;
             wordIndex += 1;
           }
           if (charIndexInPacked < remaining) {
-            if (input6.charCodeAt(index) !== (decodeTree[wordIndex] & 255))
+            if (input2.charCodeAt(index) !== (decodeTree[wordIndex] & 255))
               break;
             index += 1;
           }
@@ -1268,7 +1371,7 @@ function decodeWithTrie(input6, isStrict, isAttribute) {
           continue;
         }
         const valueLength = current >>> 14;
-        const char = input6.charCodeAt(index);
+        const char = input2.charCodeAt(index);
         if (valueLength !== 0) {
           if (char === CharCodes.SEMI) {
             consumed = index - entityStart + 1;
@@ -1305,20 +1408,20 @@ function decodeWithTrie(input6, isStrict, isAttribute) {
       consumed = 0;
       value = "";
     }
-    if (consumed === 0 || isAttribute && firstChar !== CharCodes.NUM && input6.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI && entityStart + consumed < inputLength && isEntityInAttributeInvalidEnd(input6.charCodeAt(entityStart + consumed))) {
+    if (consumed === 0 || isAttribute && firstChar !== CharCodes.NUM && input2.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI && entityStart + consumed < inputLength && isEntityInAttributeInvalidEnd(input2.charCodeAt(entityStart + consumed))) {
       offset = entityStart;
     } else {
       if (chunkStart < offset) {
-        result += input6.slice(chunkStart, offset);
+        result += input2.slice(chunkStart, offset);
       }
       result += value;
       offset = chunkStart = entityStart + consumed;
     }
-    if (input6.charCodeAt(offset) !== CharCodes.AMP) {
-      offset = input6.indexOf("&", offset);
+    if (input2.charCodeAt(offset) !== CharCodes.AMP) {
+      offset = input2.indexOf("&", offset);
     }
   } while (offset >= 0);
-  return result + input6.slice(chunkStart);
+  return result + input2.slice(chunkStart);
 }
 function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
@@ -1979,21 +2082,21 @@ var adapt = function(delta, numPoints, firstTime) {
   }
   return floor(k + (baseMinusTMin + 1) * delta / (delta + skew));
 };
-var decode2 = function(input6) {
+var decode2 = function(input2) {
   const output = [];
-  const inputLength = input6.length;
+  const inputLength = input2.length;
   let i2 = 0;
   let n = initialN;
   let bias = initialBias;
-  let basic = input6.lastIndexOf(delimiter);
+  let basic = input2.lastIndexOf(delimiter);
   if (basic < 0) {
     basic = 0;
   }
   for (let j = 0; j < basic; ++j) {
-    if (input6.charCodeAt(j) >= 128) {
+    if (input2.charCodeAt(j) >= 128) {
       error("not-basic");
     }
-    output.push(input6.charCodeAt(j));
+    output.push(input2.charCodeAt(j));
   }
   for (let index = basic > 0 ? basic + 1 : 0; index < inputLength; ) {
     const oldi = i2;
@@ -2001,7 +2104,7 @@ var decode2 = function(input6) {
       if (index >= inputLength) {
         error("invalid-input");
       }
-      const digit = basicToDigit(input6.charCodeAt(index++));
+      const digit = basicToDigit(input2.charCodeAt(index++));
       if (digit >= base) {
         error("invalid-input");
       }
@@ -2030,14 +2133,14 @@ var decode2 = function(input6) {
   }
   return String.fromCodePoint(...output);
 };
-var encode2 = function(input6) {
+var encode2 = function(input2) {
   const output = [];
-  input6 = ucs2decode(input6);
-  const inputLength = input6.length;
+  input2 = ucs2decode(input2);
+  const inputLength = input2.length;
   let n = initialN;
   let delta = 0;
   let bias = initialBias;
-  for (const currentValue of input6) {
+  for (const currentValue of input2) {
     if (currentValue < 128) {
       output.push(stringFromCharCode(currentValue));
     }
@@ -2049,7 +2152,7 @@ var encode2 = function(input6) {
   }
   while (handledCPCount < inputLength) {
     let m = maxInt;
-    for (const currentValue of input6) {
+    for (const currentValue of input2) {
       if (currentValue >= n && currentValue < m) {
         m = currentValue;
       }
@@ -2060,7 +2163,7 @@ var encode2 = function(input6) {
     }
     delta += (m - n) * handledCPCountPlusOne;
     n = m;
-    for (const currentValue of input6) {
+    for (const currentValue of input2) {
       if (currentValue < n && ++delta > maxInt) {
         error("overflow");
       }
@@ -2089,13 +2192,13 @@ var encode2 = function(input6) {
   }
   return output.join("");
 };
-var toUnicode = function(input6) {
-  return mapDomain(input6, function(string2) {
+var toUnicode = function(input2) {
+  return mapDomain(input2, function(string2) {
     return regexPunycode.test(string2) ? decode2(string2.slice(4).toLowerCase()) : string2;
   });
 };
-var toASCII = function(input6) {
-  return mapDomain(input6, function(string2) {
+var toASCII = function(input2) {
+  return mapDomain(input2, function(string2) {
     return regexNonASCII.test(string2) ? "xn--" + encode2(string2) : string2;
   });
 };
@@ -4063,12 +4166,12 @@ function reference(state, startLine, _endLine, silent) {
     max = lineEnd(state, nextLine++);
     titleRes = state.md.helpers.parseLinkTitle(src, pos, max, titleRes);
   }
-  let title4;
+  let title2;
   if (titleStart !== destEndPos && titleRes.ok) {
-    title4 = titleRes.str;
+    title2 = titleRes.str;
     pos = titleRes.pos;
   } else {
-    title4 = "";
+    title2 = "";
     pos = destEndPos;
     max = destEndMax;
     nextLine = destEndLineNo;
@@ -4078,8 +4181,8 @@ function reference(state, startLine, _endLine, silent) {
     pos++;
   }
   if (pos < max && src.charCodeAt(pos) !== 10) {
-    if (title4) {
-      title4 = "";
+    if (title2) {
+      title2 = "";
       pos = destEndPos;
       max = destEndMax;
       nextLine = destEndLineNo;
@@ -4090,20 +4193,20 @@ function reference(state, startLine, _endLine, silent) {
     }
   }
   if (pos < max && src.charCodeAt(pos) !== 10) return false;
-  const label4 = normalizeReference(rawLabel);
-  if (!label4) return false;
+  const label2 = normalizeReference(rawLabel);
+  if (!label2) return false;
   if (silent) return true;
   if (typeof state.env.references === "undefined") state.env.references = {};
-  if (typeof state.env.references[label4] === "undefined") state.env.references[label4] = {
-    title: title4,
+  if (typeof state.env.references[label2] === "undefined") state.env.references[label2] = {
+    title: title2,
     href
   };
   const token = state.push("reference_definition", "", 0);
   token.map = [startLine, nextLine];
   token.hidden = true;
-  const meta4 = /* @__PURE__ */ Object.create(null);
-  meta4.label = label4;
-  token.meta = meta4;
+  const meta2 = /* @__PURE__ */ Object.create(null);
+  meta2.label = label2;
+  token.meta = meta2;
   state.line = nextLine;
   return true;
 }
@@ -4906,9 +5009,9 @@ var emphasis_default = {
   postProcess: emphasis_post_process
 };
 function link(state, silent) {
-  let code3, label4, res, ref;
+  let code3, label2, res, ref;
   let href = "";
-  let title4 = "";
+  let title2 = "";
   let start = state.pos;
   let parseReference = true;
   if (state.src.charCodeAt(state.pos) !== 91) return false;
@@ -4939,7 +5042,7 @@ function link(state, silent) {
       }
       res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
       if (pos < max && start !== pos && res.ok) {
-        title4 = res.str;
+        title2 = res.str;
         pos = res.pos;
         for (; pos < max; pos++) {
           code3 = state.src.charCodeAt(pos);
@@ -4955,18 +5058,18 @@ function link(state, silent) {
     if (pos < max && state.src.charCodeAt(pos) === 91) {
       start = pos + 1;
       pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label4 = state.src.slice(start, pos++);
+      if (pos >= 0) label2 = state.src.slice(start, pos++);
       else pos = labelEnd + 1;
     } else pos = labelEnd + 1;
-    if (!label4) label4 = state.src.slice(labelStart, labelEnd);
-    label4 = normalizeReference(label4);
-    ref = state.env.references[label4];
+    if (!label2) label2 = state.src.slice(labelStart, labelEnd);
+    label2 = normalizeReference(label2);
+    ref = state.env.references[label2];
     if (!ref) {
       state.pos = oldPos;
       return false;
     }
     href = ref.href;
-    title4 = ref.title;
+    title2 = ref.title;
   }
   if (!silent) {
     state.pos = labelStart;
@@ -4974,11 +5077,11 @@ function link(state, silent) {
     const token_o = state.push("link_open", "a", 1);
     const attrs = [["href", href]];
     token_o.attrs = attrs;
-    if (title4) attrs.push(["title", title4]);
-    if (label4) {
-      const meta4 = /* @__PURE__ */ Object.create(null);
-      meta4.label = label4;
-      token_o.meta = meta4;
+    if (title2) attrs.push(["title", title2]);
+    if (label2) {
+      const meta2 = /* @__PURE__ */ Object.create(null);
+      meta2.label = label2;
+      token_o.meta = meta2;
     }
     state.linkLevel++;
     state.md.inline.tokenize(state);
@@ -4990,7 +5093,7 @@ function link(state, silent) {
   return true;
 }
 function image(state, silent) {
-  let code3, content2, label4, pos, ref, res, title4, start;
+  let code3, content2, label2, pos, ref, res, title2, start;
   let href = "";
   const oldPos = state.pos;
   const max = state.posMax;
@@ -5021,13 +5124,13 @@ function image(state, silent) {
     }
     res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
     if (pos < max && start !== pos && res.ok) {
-      title4 = res.str;
+      title2 = res.str;
       pos = res.pos;
       for (; pos < max; pos++) {
         code3 = state.src.charCodeAt(pos);
         if (!isSpace(code3) && code3 !== 10) break;
       }
-    } else title4 = "";
+    } else title2 = "";
     if (pos >= max || state.src.charCodeAt(pos) !== 41) {
       state.pos = oldPos;
       return false;
@@ -5038,18 +5141,18 @@ function image(state, silent) {
     if (pos < max && state.src.charCodeAt(pos) === 91) {
       start = pos + 1;
       pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label4 = state.src.slice(start, pos++);
+      if (pos >= 0) label2 = state.src.slice(start, pos++);
       else pos = labelEnd + 1;
     } else pos = labelEnd + 1;
-    if (!label4) label4 = state.src.slice(labelStart, labelEnd);
-    label4 = normalizeReference(label4);
-    ref = state.env.references[label4];
+    if (!label2) label2 = state.src.slice(labelStart, labelEnd);
+    label2 = normalizeReference(label2);
+    ref = state.env.references[label2];
     if (!ref) {
       state.pos = oldPos;
       return false;
     }
     href = ref.href;
-    title4 = ref.title;
+    title2 = ref.title;
   }
   if (!silent) {
     content2 = state.src.slice(labelStart, labelEnd);
@@ -5060,11 +5163,11 @@ function image(state, silent) {
     token.attrs = attrs;
     token.children = tokens;
     token.content = content2;
-    if (title4) attrs.push(["title", title4]);
-    if (label4) {
-      const meta4 = /* @__PURE__ */ Object.create(null);
-      meta4.label = label4;
-      token.meta = meta4;
+    if (title2) attrs.push(["title", title2]);
+    if (label2) {
+      const meta2 = /* @__PURE__ */ Object.create(null);
+      meta2.label = label2;
+      token.meta = meta2;
     }
   }
   state.pos = pos;
@@ -5846,66 +5949,64 @@ function formatCount(value) {
 }
 
 // src/client/dialog.tsx
+var React3 = __toESM(require("react"), 1);
+
+// src/client/focus.ts
 var React2 = __toESM(require("react"), 1);
+var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function useFocusTrap(active, onEscape) {
+  const ref = React2.useRef(null);
+  const escapeRef = React2.useRef(onEscape);
+  escapeRef.current = onEscape;
+  React2.useEffect(() => {
+    if (!active) return;
+    const node = ref.current;
+    if (!node) return;
+    const previous = document.activeElement;
+    const focusables = () => [...node.querySelectorAll(FOCUSABLE)].filter(
+      (element) => element.offsetParent !== null || element === document.activeElement
+    );
+    const first = focusables()[0] ?? node;
+    if (first === node) node.focus();
+    else first.focus();
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        escapeRef.current?.();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const list2 = focusables();
+      if (list2.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const index = list2.indexOf(document.activeElement);
+      const step = event.shiftKey ? list2.length - 1 : 1;
+      event.preventDefault();
+      const next = list2[(index + step + list2.length) % list2.length] ?? list2[0];
+      next?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      previous?.focus?.();
+    };
+  }, [active]);
+  return ref;
+}
+
+// src/client/dialog.tsx
 var import_jsx_runtime2 = require("react/jsx-runtime");
-var overlay = {
-  position: "fixed",
-  inset: 0,
-  zIndex: 50,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: 24,
-  background: "rgba(0,0,0,0.32)"
-};
-var card = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 10,
+var narrowCard = {
+  ...dialogCard,
   width: "min(360px, 100%)",
-  padding: 18,
-  borderRadius: 14,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-layer-1)",
-  boxShadow: "0 24px 60px rgba(0,0,0,0.28)"
-};
-var title = { margin: 0, fontSize: 14.5, fontWeight: 600 };
-var label = {
-  fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  lineHeight: 1.6
-};
-var input = {
-  height: 32,
-  padding: "0 10px",
-  fontSize: 13,
-  borderRadius: 9,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit"
-};
-var row = { display: "flex", alignItems: "center", gap: 8 };
-var button = {
-  height: 28,
-  padding: "0 11px",
-  fontSize: 12.5,
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit",
-  cursor: "pointer"
-};
-var primary = {
-  ...button,
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
-  borderColor: "transparent"
+  gap: 10,
+  padding: 18
 };
 function PromptDialog({
   title: heading3,
-  label: hint6,
+  label: hintText,
   initial = "",
   placeholder: placeholder2,
   confirmLabel,
@@ -5913,24 +6014,8 @@ function PromptDialog({
   onConfirm,
   onCancel
 }) {
-  const [value, setValue] = React2.useState(initial);
-  const inputRef = React2.useRef(null);
-  React2.useEffect(() => {
-    const field = inputRef.current;
-    if (!field) return;
-    field.focus();
-    field.select();
-  }, []);
-  React2.useEffect(() => {
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
+  const [value, setValue] = React3.useState(initial);
+  const trapped = useFocusTrap(true, onCancel);
   const submit = () => {
     const next = value.trim();
     if (next.length === 0) return;
@@ -5939,63 +6024,40 @@ function PromptDialog({
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
     "div",
     {
-      style: overlay,
+      style: dialogOverlay,
       onClick: (event) => {
         if (event.target === event.currentTarget) onCancel();
       },
-      children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-        "div",
-        {
-          style: card,
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": heading3,
-          onKeyDown: (event) => {
-            if (event.key === "Tab") {
-              event.preventDefault();
-              const focusable = event.currentTarget.querySelectorAll(
-                "input, button"
-              );
-              if (focusable.length === 0) return;
-              const list2 = [...focusable];
-              const index = list2.indexOf(document.activeElement);
-              const next = list2[(index + (event.shiftKey ? list2.length - 1 : 1)) % list2.length];
-              next?.focus();
-            }
-          },
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("h2", { style: title, children: heading3 }),
-            hint6 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: label, children: hint6 }) : null,
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "input",
-              {
-                ref: inputRef,
-                style: input,
-                value,
-                placeholder: placeholder2,
-                onChange: (event) => setValue(event.currentTarget.value),
-                onKeyDown: (event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    submit();
-                  }
-                }
+      children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { ref: trapped, style: narrowCard, role: "dialog", "aria-modal": "true", "aria-label": heading3, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("h2", { style: dialogTitle, children: heading3 }),
+        hintText ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: hint, children: hintText }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: column, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+          "input",
+          {
+            style: input,
+            value,
+            placeholder: placeholder2,
+            onChange: (event) => setValue(event.currentTarget.value),
+            onKeyDown: (event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submit();
               }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: row, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { flex: "1 1 auto" } }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { style: button, onClick: onCancel, children: cancelLabel }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { style: primary, disabled: value.trim().length === 0, onClick: submit, children: confirmLabel })
-            ] })
-          ]
-        }
-      )
+            }
+          }
+        ) }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: row, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: spacer }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { style: button, onClick: onCancel, children: cancelLabel }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { style: primary, disabled: value.trim().length === 0, onClick: submit, children: confirmLabel })
+        ] })
+      ] })
     }
   );
 }
 
 // src/client/editor.tsx
-var React3 = __toESM(require("react"), 1);
+var React4 = __toESM(require("react"), 1);
 
 // node_modules/@marijn/find-cluster-break/src/index.js
 var rangeFrom = [];
@@ -14318,9 +14380,9 @@ function textFilter(state, facet, text2) {
     text2 = filter(text2, state);
   return text2;
 }
-function doPaste(view, input6) {
-  input6 = textFilter(view.state, clipboardInputFilter, input6);
-  let { state } = view, changes, i2 = 1, text2 = state.toText(input6);
+function doPaste(view, input2) {
+  input2 = textFilter(view.state, clipboardInputFilter, input2);
+  let { state } = view, changes, i2 = 1, text2 = state.toText(input2);
   let byLine = text2.lines == state.selection.ranges.length;
   let linewise = lastLinewiseCopy != null && state.selection.ranges.every((r) => r.empty) && lastLinewiseCopy == text2.toString();
   if (linewise) {
@@ -14330,7 +14392,7 @@ function doPaste(view, input6) {
       if (line.from == lastLine)
         return { range };
       lastLine = line.from;
-      let insert2 = state.toText((byLine ? text2.line(i2++).text : input6) + state.lineBreak);
+      let insert2 = state.toText((byLine ? text2.line(i2++).text : input2) + state.lineBreak);
       return {
         changes: { from: line.from, insert: insert2 },
         range: EditorSelection.cursor(range.from + insert2.length, -1)
@@ -17204,8 +17266,8 @@ var EditorView = class _EditorView {
         this.requestMeasure();
       });
   }
-  dispatch(...input6) {
-    let trs = input6.length == 1 && input6[0] instanceof Transaction ? input6 : input6.length == 1 && Array.isArray(input6[0]) ? input6[0] : [this.state.update(...input6)];
+  dispatch(...input2) {
+    let trs = input2.length == 1 && input2[0] instanceof Transaction ? input2 : input2.length == 1 && Array.isArray(input2[0]) ? input2[0] : [this.state.update(...input2)];
     this.dispatchTransactions(trs, this);
   }
   /**
@@ -18106,11 +18168,11 @@ function normalizeKeyName(name2, platform) {
   let result = parts[parts.length - 1];
   if (result == "Space")
     result = " ";
-  let alt, ctrl, shift2, meta4;
+  let alt, ctrl, shift2, meta2;
   for (let i2 = 0; i2 < parts.length - 1; ++i2) {
     const mod = parts[i2];
     if (/^(cmd|meta|m)$/i.test(mod))
-      meta4 = true;
+      meta2 = true;
     else if (/^a(lt)?$/i.test(mod))
       alt = true;
     else if (/^(c|ctrl|control)$/i.test(mod))
@@ -18119,7 +18181,7 @@ function normalizeKeyName(name2, platform) {
       shift2 = true;
     else if (/^mod$/i.test(mod)) {
       if (platform == "mac")
-        meta4 = true;
+        meta2 = true;
       else
         ctrl = true;
     } else
@@ -18129,7 +18191,7 @@ function normalizeKeyName(name2, platform) {
     result = "Alt-" + result;
   if (ctrl)
     result = "Ctrl-" + result;
-  if (meta4)
+  if (meta2)
     result = "Meta-" + result;
   if (shift2)
     result = "Shift-" + result;
@@ -19173,9 +19235,9 @@ var lineNumberGutter = /* @__PURE__ */ activeGutters.compute([lineNumberConfig],
   initialSpacer(view) {
     return new NumberMarker(formatNumber(view, maxLineNumber(view.state.doc.lines)));
   },
-  updateSpacer(spacer6, update) {
+  updateSpacer(spacer2, update) {
     let max = formatNumber(update.view, maxLineNumber(update.view.state.doc.lines));
-    return max == spacer6.number ? spacer6 : new NumberMarker(max);
+    return max == spacer2.number ? spacer2 : new NumberMarker(max);
   },
   domEventHandlers: state.facet(lineNumberConfig).domEventHandlers,
   side: "before"
@@ -19247,9 +19309,9 @@ NodeProp.contextHash = new NodeProp({ perNode: true });
 NodeProp.lookAhead = new NodeProp({ perNode: true });
 NodeProp.mounted = new NodeProp({ perNode: true });
 var MountedTree = class {
-  constructor(tree, overlay3, parser5, bracketed = false) {
+  constructor(tree, overlay, parser5, bracketed = false) {
     this.tree = tree;
-    this.overlay = overlay3;
+    this.overlay = overlay;
     this.parser = parser5;
     this.bracketed = bracketed;
   }
@@ -20842,17 +20904,17 @@ var Parser = class {
   ranges, to parse only those ranges. The tree returned in that
   case will start at `ranges[0].from`.
   */
-  startParse(input6, fragments, ranges) {
-    if (typeof input6 == "string")
-      input6 = new StringInput(input6);
-    ranges = !ranges ? [new Range2(0, input6.length)] : ranges.length ? ranges.map((r) => new Range2(r.from, r.to)) : [new Range2(0, 0)];
-    return this.createParse(input6, fragments || [], ranges);
+  startParse(input2, fragments, ranges) {
+    if (typeof input2 == "string")
+      input2 = new StringInput(input2);
+    ranges = !ranges ? [new Range2(0, input2.length)] : ranges.length ? ranges.map((r) => new Range2(r.from, r.to)) : [new Range2(0, 0)];
+    return this.createParse(input2, fragments || [], ranges);
   }
   /**
   Run a full parse, returning the resulting tree.
   */
-  parse(input6, fragments, ranges) {
-    let parse = this.startParse(input6, fragments, ranges);
+  parse(input2, fragments, ranges) {
+    let parse = this.startParse(input2, fragments, ranges);
     for (; ; ) {
       let done = parse.advance();
       if (done)
@@ -20878,13 +20940,13 @@ var StringInput = class {
   }
 };
 function parseMixed(nest) {
-  return (parse, input6, fragments, ranges) => new MixedParse(parse, nest, input6, fragments, ranges);
+  return (parse, input2, fragments, ranges) => new MixedParse(parse, nest, input2, fragments, ranges);
 }
 var InnerParse = class {
-  constructor(parser5, parse, overlay3, bracketed, target, from) {
+  constructor(parser5, parse, overlay, bracketed, target, from) {
     this.parser = parser5;
     this.parse = parse;
-    this.overlay = overlay3;
+    this.overlay = overlay;
     this.bracketed = bracketed;
     this.target = target;
     this.from = from;
@@ -20918,9 +20980,9 @@ var InnerScan = class {
   }
 };
 var MixedParse = class {
-  constructor(base3, nest, input6, fragments, ranges) {
+  constructor(base3, nest, input2, fragments, ranges) {
     this.nest = nest;
-    this.input = input6;
+    this.input = input2;
     this.fragments = fragments;
     this.ranges = ranges;
     this.inner = [];
@@ -20989,11 +21051,11 @@ var MixedParse = class {
   // it's done, false when it stopped to let advance() return.
   scanInner() {
     let scan = this.scan, { fragmentCursor, cursor } = scan;
-    let { overlay: overlay3, covered } = scan;
+    let { overlay, covered } = scan;
     let work = 0;
     walk: for (let nest, isCovered; ; ) {
       if (work >= 2e3) {
-        scan.overlay = overlay3;
+        scan.overlay = overlay;
         scan.covered = covered;
         return false;
       }
@@ -21002,13 +21064,13 @@ var MixedParse = class {
       if (this.stoppedAt != null && cursor.from >= this.stoppedAt) {
         enter = false;
       } else if (fragmentCursor.hasNode(cursor)) {
-        if (overlay3) {
-          let match = overlay3.mounts.find((m) => m.frag.from <= cursor.from && m.frag.to >= cursor.to && m.mount.overlay);
+        if (overlay) {
+          let match = overlay.mounts.find((m) => m.frag.from <= cursor.from && m.frag.to >= cursor.to && m.mount.overlay);
           if (match)
             for (let r of match.mount.overlay) {
               let from = r.from + match.pos, to = r.to + match.pos;
-              if (from >= cursor.from && to <= cursor.to && !overlay3.ranges.some((r2) => r2.from < to && r2.to > from))
-                overlay3.ranges.push({ from, to });
+              if (from >= cursor.from && to <= cursor.to && !overlay.ranges.some((r2) => r2.from < to && r2.to > from))
+                overlay.ranges.push({ from, to });
             }
         }
         enter = false;
@@ -21017,14 +21079,14 @@ var MixedParse = class {
       } else if (!cursor.type.isAnonymous && (nest = this.nest(cursor, this.input)) && (cursor.from < cursor.to || !nest.overlay)) {
         if (!cursor.tree) {
           materialize(cursor);
-          if (overlay3)
-            overlay3.depth++;
+          if (overlay)
+            overlay.depth++;
           if (covered)
             covered.depth++;
         }
         let oldMounts = fragmentCursor.findMounts(cursor.from, nest.parser);
         if (typeof nest.overlay == "function") {
-          overlay3 = new ActiveOverlay(nest.parser, nest.overlay, oldMounts, this.inner.length, cursor.from, !!nest.bracketed, cursor.tree, overlay3);
+          overlay = new ActiveOverlay(nest.parser, nest.overlay, oldMounts, this.inner.length, cursor.from, !!nest.bracketed, cursor.tree, overlay);
         } else {
           let ranges = punchRanges(this.ranges, nest.overlay || (cursor.from < cursor.to ? [new Range2(cursor.from, cursor.to)] : []));
           if (ranges.length) {
@@ -21038,20 +21100,20 @@ var MixedParse = class {
           else if (ranges.length)
             covered = { ranges, depth: 0, prev: covered };
         }
-      } else if (overlay3 && (range = overlay3.predicate(cursor))) {
+      } else if (overlay && (range = overlay.predicate(cursor))) {
         if (range === true)
           range = new Range2(cursor.from, cursor.to);
         if (range.from < range.to) {
-          let last2 = overlay3.ranges.length - 1;
-          if (last2 >= 0 && overlay3.ranges[last2].to == range.from)
-            overlay3.ranges[last2] = { from: overlay3.ranges[last2].from, to: range.to };
+          let last2 = overlay.ranges.length - 1;
+          if (last2 >= 0 && overlay.ranges[last2].to == range.from)
+            overlay.ranges[last2] = { from: overlay.ranges[last2].from, to: range.to };
           else
-            overlay3.ranges.push(range);
+            overlay.ranges.push(range);
         }
       }
       if (enter && cursor.firstChild()) {
-        if (overlay3)
-          overlay3.depth++;
+        if (overlay)
+          overlay.depth++;
         if (covered)
           covered.depth++;
       } else {
@@ -21060,14 +21122,14 @@ var MixedParse = class {
             break;
           if (!cursor.parent())
             break walk;
-          if (overlay3 && !--overlay3.depth) {
-            let ranges = punchRanges(this.ranges, overlay3.ranges);
+          if (overlay && !--overlay.depth) {
+            let ranges = punchRanges(this.ranges, overlay.ranges);
             if (ranges.length) {
               checkRanges(ranges);
               work += 20;
-              this.inner.splice(overlay3.index, 0, new InnerParse(overlay3.parser, overlay3.parser.startParse(this.input, enterFragments(overlay3.mounts, ranges), ranges), overlay3.ranges.map((r) => new Range2(r.from - overlay3.start, r.to - overlay3.start)), overlay3.bracketed, overlay3.target, ranges[0].from));
+              this.inner.splice(overlay.index, 0, new InnerParse(overlay.parser, overlay.parser.startParse(this.input, enterFragments(overlay.mounts, ranges), ranges), overlay.ranges.map((r) => new Range2(r.from - overlay.start, r.to - overlay.start)), overlay.bracketed, overlay.target, ranges[0].from));
             }
-            overlay3 = overlay3.prev;
+            overlay = overlay.prev;
           }
           if (covered && !--covered.depth)
             covered = covered.prev;
@@ -21275,8 +21337,8 @@ function enterFragments(mounts, ranges) {
     let startPos = pos + (mount.overlay ? mount.overlay[0].from : 0), endPos = startPos + mount.tree.length;
     let from = Math.max(frag.from, startPos), to = Math.min(frag.to, endPos);
     if (mount.overlay) {
-      let overlay3 = mount.overlay.map((r) => new Range2(r.from + pos, r.to + pos));
-      let changes = findCoverChanges(ranges, overlay3, from, to);
+      let overlay = mount.overlay.map((r) => new Range2(r.from + pos, r.to + pos));
+      let changes = findCoverChanges(ranges, overlay, from, to);
       for (let i2 = 0, pos2 = from; ; i2++) {
         let last2 = i2 == changes.length, end = last2 ? to : changes[i2].from;
         if (end > pos2)
@@ -22352,7 +22414,7 @@ var ParseContext = class _ParseContext {
   */
   static getSkippingParser(until) {
     return new class extends Parser {
-      createParse(input6, fragments, ranges) {
+      createParse(input2, fragments, ranges) {
         let from = ranges[0].from, to = ranges[ranges.length - 1].to;
         let parser5 = {
           parsedPos: from,
@@ -24402,10 +24464,10 @@ function toSet(chars) {
 }
 function prefixMatch(options) {
   let first = /* @__PURE__ */ Object.create(null), rest = /* @__PURE__ */ Object.create(null);
-  for (let { label: label4 } of options) {
-    first[label4[0]] = true;
-    for (let i2 = 1; i2 < label4.length; i2++)
-      rest[label4[i2]] = true;
+  for (let { label: label2 } of options) {
+    first[label2[0]] = true;
+    for (let i2 = 1; i2 < label2.length; i2++)
+      rest[label2[i2]] = true;
   }
   let source = toSet(first) + toSet(rest) + "*$";
   return [new RegExp("^" + source), new RegExp(source)];
@@ -25364,11 +25426,11 @@ var LinkReferenceParser = class {
       } else if (this.stage == 2) {
         let skip = skipSpace(content2, this.pos), end = 0;
         if (skip > this.pos) {
-          let title4 = parseLinkTitle2(content2, skip, this.start);
-          if (title4) {
-            let titleEnd = lineEnd2(content2, title4.to - this.start);
+          let title2 = parseLinkTitle2(content2, skip, this.start);
+          if (title2) {
+            let titleEnd = lineEnd2(content2, title2.to - this.start);
             if (titleEnd > 0) {
-              this.nextStage(title4);
+              this.nextStage(title2);
               end = titleEnd;
             }
           }
@@ -25434,9 +25496,9 @@ var BlockContext = class {
   /**
   @internal
   */
-  constructor(parser5, input6, fragments, ranges) {
+  constructor(parser5, input2, fragments, ranges) {
     this.parser = parser5;
-    this.input = input6;
+    this.input = input2;
     this.ranges = ranges;
     this.line = new Line2();
     this.atEnd = false;
@@ -25447,7 +25509,7 @@ var BlockContext = class {
     this.lineStart = this.absoluteLineStart = this.absoluteLineEnd = ranges[0].from;
     this.block = CompositeBlock.create(Type.Document, 0, this.lineStart, 0, 0);
     this.stack = [this.block];
-    this.fragments = fragments.length ? new FragmentCursor2(fragments, input6) : null;
+    this.fragments = fragments.length ? new FragmentCursor2(fragments, input2) : null;
     this.readLine();
   }
   get parsedPos() {
@@ -25776,10 +25838,10 @@ var MarkdownParser = class _MarkdownParser extends Parser {
     for (let t2 of nodeSet.types)
       this.nodeTypes[t2.name] = t2.id;
   }
-  createParse(input6, fragments, ranges) {
-    let parse = new BlockContext(this, input6, fragments, ranges);
+  createParse(input2, fragments, ranges) {
+    let parse = new BlockContext(this, input2, fragments, ranges);
     for (let w of this.wrappers)
-      parse = w(parse, input6, fragments, ranges);
+      parse = w(parse, input2, fragments, ranges);
     return parse;
   }
   /**
@@ -25916,7 +25978,7 @@ function resolveConfig(spec) {
     parseBlock: conc2(conf.parseBlock, rest.parseBlock),
     parseInline: conc2(conf.parseInline, rest.parseInline),
     remove: conc2(conf.remove, rest.remove),
-    wrap: !wrapA ? wrapB : !wrapB ? wrapA : (inner, input6, fragments, ranges) => wrapA(wrapB(inner, input6, fragments, ranges), input6, fragments, ranges)
+    wrap: !wrapA ? wrapB : !wrapB ? wrapA : (inner, input2, fragments, ranges) => wrapA(wrapB(inner, input2, fragments, ranges), input2, fragments, ranges)
   };
 }
 function findName(names, name2) {
@@ -26165,13 +26227,13 @@ function finishLink(cx, content2, type, start, startPos) {
   content2.push(elt(Type.LinkMark, startPos - 1, startPos));
   if (next == 40) {
     let pos = cx.skipSpace(startPos + 1);
-    let dest = parseURL(text2, pos - cx.offset, cx.offset), title4;
+    let dest = parseURL(text2, pos - cx.offset, cx.offset), title2;
     if (dest) {
       pos = cx.skipSpace(dest.to);
       if (pos != dest.to) {
-        title4 = parseLinkTitle2(text2, pos - cx.offset, cx.offset);
-        if (title4)
-          pos = cx.skipSpace(title4.to);
+        title2 = parseLinkTitle2(text2, pos - cx.offset, cx.offset);
+        if (title2)
+          pos = cx.skipSpace(title2.to);
       }
     }
     if (cx.char(pos) == 41) {
@@ -26179,15 +26241,15 @@ function finishLink(cx, content2, type, start, startPos) {
       endPos = pos + 1;
       if (dest)
         content2.push(dest);
-      if (title4)
-        content2.push(title4);
+      if (title2)
+        content2.push(title2);
       content2.push(elt(Type.LinkMark, pos, endPos));
     }
   } else if (next == 91) {
-    let label4 = parseLinkLabel2(text2, startPos - cx.offset, cx.offset, false);
-    if (label4) {
-      content2.push(label4);
-      endPos = label4.to;
+    let label2 = parseLinkLabel2(text2, startPos - cx.offset, cx.offset, false);
+    if (label2) {
+      content2.push(label2);
+      endPos = label2.to;
     }
   }
   return elt(type, start, endPos, content2);
@@ -26450,10 +26512,10 @@ function injectMarks(elements, marks2) {
   }
   return elts;
 }
-function findBlankLine(from, to, input6) {
+function findBlankLine(from, to, input2) {
   for (let pos = to, inBlank = false; pos > from; ) {
     let start = Math.max(from, pos - 256);
-    let chunk = input6.read(start, pos);
+    let chunk = input2.read(start, pos);
     for (let i2 = chunk.length - 1; i2 >= 0; i2--) {
       let ch = chunk.charCodeAt(i2);
       if (ch == 10) {
@@ -26470,9 +26532,9 @@ function findBlankLine(from, to, input6) {
 }
 var NotLast = [Type.CodeBlock, Type.ListItem, Type.OrderedList, Type.BulletList];
 var FragmentCursor2 = class {
-  constructor(fragments, input6) {
+  constructor(fragments, input2) {
     this.fragments = fragments;
-    this.input = input6;
+    this.input = input2;
     this.i = 0;
     this.fragment = null;
     this.fragmentEnd = -1;
@@ -26618,14 +26680,14 @@ function leftOverSpace(node, from, to) {
 }
 function parseCode(config2) {
   let { codeParser, htmlParser } = config2;
-  let wrap = parseMixed((node, input6) => {
+  let wrap = parseMixed((node, input2) => {
     let id2 = node.type.id;
     if (codeParser && (id2 == Type.CodeBlock || id2 == Type.FencedCode)) {
       let info = "";
       if (id2 == Type.FencedCode) {
         let infoNode = node.node.getChild(Type.CodeInfo);
         if (infoNode)
-          info = input6.read(infoNode.from, infoNode.to);
+          info = input2.read(infoNode.from, infoNode.to);
       }
       let parser5 = codeParser(info);
       if (parser5)
@@ -27449,14 +27511,14 @@ var StackBufferCursor = class _StackBufferCursor {
     return new _StackBufferCursor(this.stack, this.pos, this.index);
   }
 };
-function decodeArray(input6, Type2 = Uint16Array) {
-  if (typeof input6 != "string")
-    return input6;
+function decodeArray(input2, Type2 = Uint16Array) {
+  if (typeof input2 != "string")
+    return input2;
   let array = null;
-  for (let pos = 0, out = 0; pos < input6.length; ) {
+  for (let pos = 0, out = 0; pos < input2.length; ) {
     let value = 0;
     for (; ; ) {
-      let next = input6.charCodeAt(pos++), stop = false;
+      let next = input2.charCodeAt(pos++), stop = false;
       if (next == 126) {
         value = 65535;
         break;
@@ -27498,8 +27560,8 @@ var InputStream = class {
   /**
   @internal
   */
-  constructor(input6, ranges) {
-    this.input = input6;
+  constructor(input2, ranges) {
+    this.input = input2;
     this.ranges = ranges;
     this.chunk = "";
     this.chunkOff = 0;
@@ -27709,9 +27771,9 @@ var TokenGroup = class {
     this.data = data2;
     this.id = id2;
   }
-  token(input6, stack) {
+  token(input2, stack) {
     let { parser: parser5 } = stack.p;
-    readToken(this.data, input6, stack, this.id, parser5.data, parser5.tokenPrecTable);
+    readToken(this.data, input2, stack, this.id, parser5.data, parser5.tokenPrecTable);
   }
 };
 TokenGroup.prototype.contextual = TokenGroup.prototype.fallback = TokenGroup.prototype.extend = false;
@@ -27721,12 +27783,12 @@ var LocalTokenGroup = class {
     this.elseToken = elseToken;
     this.data = typeof data2 == "string" ? decodeArray(data2) : data2;
   }
-  token(input6, stack) {
-    let start = input6.pos, skipped = 0;
+  token(input2, stack) {
+    let start = input2.pos, skipped = 0;
     for (; ; ) {
-      let atEof = input6.next < 0, nextPos = input6.resolveOffset(1, 1);
-      readToken(this.data, input6, stack, 0, this.data, this.precTable);
-      if (input6.token.value > -1)
+      let atEof = input2.next < 0, nextPos = input2.resolveOffset(1, 1);
+      readToken(this.data, input2, stack, 0, this.data, this.precTable);
+      if (input2.token.value > -1)
         break;
       if (this.elseToken == null)
         return;
@@ -27734,11 +27796,11 @@ var LocalTokenGroup = class {
         skipped++;
       if (nextPos == null)
         break;
-      input6.reset(nextPos, input6.token);
+      input2.reset(nextPos, input2.token);
     }
     if (skipped) {
-      input6.reset(start, input6.token);
-      input6.acceptToken(this.elseToken, skipped);
+      input2.reset(start, input2.token);
+      input2.acceptToken(this.elseToken, skipped);
     }
   }
 };
@@ -27758,7 +27820,7 @@ var ExternalTokenizer = class {
     this.extend = !!options.extend;
   }
 };
-function readToken(data2, input6, stack, group, precTable, precOffset) {
+function readToken(data2, input2, stack, group, precTable, precOffset) {
   let state = 0, groupMask = 1 << group, { dialect } = stack.p.parser;
   scan: for (; ; ) {
     if ((groupMask & data2[state]) == 0)
@@ -27767,13 +27829,13 @@ function readToken(data2, input6, stack, group, precTable, precOffset) {
     for (let i2 = state + 3; i2 < accEnd; i2 += 2)
       if ((data2[i2 + 1] & groupMask) > 0) {
         let term = data2[i2];
-        if (dialect.allows(term) && (input6.token.value == -1 || input6.token.value == term || overrides(term, input6.token.value, precTable, precOffset))) {
-          input6.acceptToken(term);
+        if (dialect.allows(term) && (input2.token.value == -1 || input2.token.value == term || overrides(term, input2.token.value, precTable, precOffset))) {
+          input2.acceptToken(term);
           break;
         }
       }
-    let next = input6.next, low = 0, high = data2[state + 2];
-    if (input6.next < 0 && high > low && data2[accEnd + high * 3 - 3] == 65535) {
+    let next = input2.next, low = 0, high = data2[state + 2];
+    if (input2.next < 0 && high > low && data2[accEnd + high * 3 - 3] == 65535) {
       state = data2[accEnd + high * 3 - 1];
       continue scan;
     }
@@ -27787,7 +27849,7 @@ function readToken(data2, input6, stack, group, precTable, precOffset) {
         low = mid + 1;
       else {
         state = data2[index + 2];
-        input6.advance();
+        input2.advance();
         continue scan;
       }
     }
@@ -28038,9 +28100,9 @@ var TokenCache = class {
   }
 };
 var Parse = class {
-  constructor(parser5, input6, fragments, ranges) {
+  constructor(parser5, input2, fragments, ranges) {
     this.parser = parser5;
-    this.input = input6;
+    this.input = input2;
     this.ranges = ranges;
     this.recovering = 0;
     this.nextStackID = 9812;
@@ -28050,7 +28112,7 @@ var Parse = class {
     this.lastBigReductionStart = -1;
     this.lastBigReductionSize = 0;
     this.bigReductionCount = 0;
-    this.stream = new InputStream(input6, ranges);
+    this.stream = new InputStream(input2, ranges);
     this.tokens = new TokenCache(parser5, this.stream);
     this.topTerm = parser5.top[1];
     let { from } = ranges[0];
@@ -28349,7 +28411,7 @@ function wrapContextOp(op) {
     return id;
   if (op.length < 3)
     return op;
-  return (context, arg, stack, input6, pos) => op(context, arg, stack, input6.reset(pos));
+  return (context, arg, stack, input2, pos) => op(context, arg, stack, input2.reset(pos));
 }
 var ContextTracker = class {
   /**
@@ -28434,10 +28496,10 @@ var LRParser = class _LRParser extends Parser {
     this.dialect = this.parseDialect();
     this.top = this.topRules[Object.keys(this.topRules)[0]];
   }
-  createParse(input6, fragments, ranges) {
-    let parse = new Parse(this, input6, fragments, ranges);
+  createParse(input2, fragments, ranges) {
+    let parse = new Parse(this, input2, fragments, ranges);
     for (let w of this.wrappers)
-      parse = w(parse, input6, fragments, ranges);
+      parse = w(parse, input2, fragments, ranges);
     return parse;
   }
   /**
@@ -28804,16 +28866,16 @@ function nameChar(ch) {
 var cachedName = null;
 var cachedInput = null;
 var cachedPos = 0;
-function tagNameAfter(input6, offset) {
-  let pos = input6.pos + offset;
-  if (cachedPos == pos && cachedInput == input6) return cachedName;
-  let next = input6.peek(offset), name2 = "";
+function tagNameAfter(input2, offset) {
+  let pos = input2.pos + offset;
+  if (cachedPos == pos && cachedInput == input2) return cachedName;
+  let next = input2.peek(offset), name2 = "";
   for (; ; ) {
     if (!nameChar(next)) break;
     name2 += String.fromCharCode(next);
-    next = input6.peek(++offset);
+    next = input2.peek(++offset);
   }
-  cachedInput = input6;
+  cachedInput = input2;
   cachedPos = pos;
   return cachedName = name2 ? name2.toLowerCase() : next == question || next == bang ? void 0 : null;
 }
@@ -28830,60 +28892,60 @@ function ElementContext(name2, parent) {
 var startTagTerms = [StartTag, StartSelfClosingTag, StartScriptTag, StartStyleTag, StartTextareaTag];
 var elementContext = new ContextTracker({
   start: null,
-  shift(context, term, stack, input6) {
-    return startTagTerms.indexOf(term) > -1 ? new ElementContext(tagNameAfter(input6, 1) || "", context) : context;
+  shift(context, term, stack, input2) {
+    return startTagTerms.indexOf(term) > -1 ? new ElementContext(tagNameAfter(input2, 1) || "", context) : context;
   },
   reduce(context, term) {
     return term == Element2 && context ? context.parent : context;
   },
-  reuse(context, node, stack, input6) {
+  reuse(context, node, stack, input2) {
     let type = node.type.id;
-    return type == StartTag || type == OpenTag ? new ElementContext(tagNameAfter(input6, 1) || "", context) : context;
+    return type == StartTag || type == OpenTag ? new ElementContext(tagNameAfter(input2, 1) || "", context) : context;
   },
   strict: false
 });
-var tagStart = new ExternalTokenizer((input6, stack) => {
-  if (input6.next != lessThan) {
-    if (input6.next < 0 && stack.context) input6.acceptToken(missingCloseTag);
+var tagStart = new ExternalTokenizer((input2, stack) => {
+  if (input2.next != lessThan) {
+    if (input2.next < 0 && stack.context) input2.acceptToken(missingCloseTag);
     return;
   }
-  input6.advance();
-  let close = input6.next == slash;
-  if (close) input6.advance();
-  let name2 = tagNameAfter(input6, 0);
+  input2.advance();
+  let close = input2.next == slash;
+  if (close) input2.advance();
+  let name2 = tagNameAfter(input2, 0);
   if (name2 === void 0) return;
-  if (!name2) return input6.acceptToken(close ? IncompleteCloseTag : IncompleteTag);
+  if (!name2) return input2.acceptToken(close ? IncompleteCloseTag : IncompleteTag);
   let parent = stack.context ? stack.context.name : null;
   if (close) {
-    if (name2 == parent) return input6.acceptToken(StartCloseTag);
-    if (parent && implicitlyClosed[parent]) return input6.acceptToken(missingCloseTag, -2);
-    if (stack.dialectEnabled(Dialect_noMatch)) return input6.acceptToken(NoMatchStartCloseTag);
+    if (name2 == parent) return input2.acceptToken(StartCloseTag);
+    if (parent && implicitlyClosed[parent]) return input2.acceptToken(missingCloseTag, -2);
+    if (stack.dialectEnabled(Dialect_noMatch)) return input2.acceptToken(NoMatchStartCloseTag);
     for (let cx = stack.context; cx; cx = cx.parent) if (cx.name == name2) return;
-    input6.acceptToken(MismatchedStartCloseTag);
+    input2.acceptToken(MismatchedStartCloseTag);
   } else {
-    if (name2 == "script") return input6.acceptToken(StartScriptTag);
-    if (name2 == "style") return input6.acceptToken(StartStyleTag);
-    if (name2 == "textarea") return input6.acceptToken(StartTextareaTag);
-    if (selfClosers.hasOwnProperty(name2)) return input6.acceptToken(StartSelfClosingTag);
-    if (parent && closeOnOpen[parent] && closeOnOpen[parent][name2]) input6.acceptToken(missingCloseTag, -1);
-    else input6.acceptToken(StartTag);
+    if (name2 == "script") return input2.acceptToken(StartScriptTag);
+    if (name2 == "style") return input2.acceptToken(StartStyleTag);
+    if (name2 == "textarea") return input2.acceptToken(StartTextareaTag);
+    if (selfClosers.hasOwnProperty(name2)) return input2.acceptToken(StartSelfClosingTag);
+    if (parent && closeOnOpen[parent] && closeOnOpen[parent][name2]) input2.acceptToken(missingCloseTag, -1);
+    else input2.acceptToken(StartTag);
   }
 }, { contextual: true });
-var commentContent = new ExternalTokenizer((input6) => {
+var commentContent = new ExternalTokenizer((input2) => {
   for (let dashes = 0, i2 = 0; ; i2++) {
-    if (input6.next < 0) {
-      if (i2) input6.acceptToken(commentContent$1);
+    if (input2.next < 0) {
+      if (i2) input2.acceptToken(commentContent$1);
       break;
     }
-    if (input6.next == dash) {
+    if (input2.next == dash) {
       dashes++;
-    } else if (input6.next == greaterThan && dashes >= 2) {
-      if (i2 >= 3) input6.acceptToken(commentContent$1, -2);
+    } else if (input2.next == greaterThan && dashes >= 2) {
+      if (i2 >= 3) input2.acceptToken(commentContent$1, -2);
       break;
     } else {
       dashes = 0;
     }
-    input6.advance();
+    input2.advance();
   }
 });
 function inForeignElement(context) {
@@ -28891,38 +28953,38 @@ function inForeignElement(context) {
     if (context.name == "svg" || context.name == "math") return true;
   return false;
 }
-var endTag = new ExternalTokenizer((input6, stack) => {
-  if (input6.next == slash && input6.peek(1) == greaterThan) {
+var endTag = new ExternalTokenizer((input2, stack) => {
+  if (input2.next == slash && input2.peek(1) == greaterThan) {
     let selfClosing = stack.dialectEnabled(Dialect_selfClosing) || inForeignElement(stack.context);
-    input6.acceptToken(selfClosing ? SelfClosingEndTag : EndTag, 2);
-  } else if (input6.next == greaterThan) {
-    input6.acceptToken(EndTag, 1);
+    input2.acceptToken(selfClosing ? SelfClosingEndTag : EndTag, 2);
+  } else if (input2.next == greaterThan) {
+    input2.acceptToken(EndTag, 1);
   }
 });
 function contentTokenizer(tag, textToken, endToken) {
   let lastState = 2 + tag.length;
-  return new ExternalTokenizer((input6) => {
+  return new ExternalTokenizer((input2) => {
     for (let state = 0, matchedLen = 0, i2 = 0; ; i2++) {
-      if (input6.next < 0) {
-        if (i2) input6.acceptToken(textToken);
+      if (input2.next < 0) {
+        if (i2) input2.acceptToken(textToken);
         break;
       }
-      if (state == 0 && input6.next == lessThan || state == 1 && input6.next == slash || state >= 2 && state < lastState && input6.next == tag.charCodeAt(state - 2)) {
+      if (state == 0 && input2.next == lessThan || state == 1 && input2.next == slash || state >= 2 && state < lastState && input2.next == tag.charCodeAt(state - 2)) {
         state++;
         matchedLen++;
-      } else if (state == lastState && input6.next == greaterThan) {
+      } else if (state == lastState && input2.next == greaterThan) {
         if (i2 > matchedLen)
-          input6.acceptToken(textToken, -matchedLen);
+          input2.acceptToken(textToken, -matchedLen);
         else
-          input6.acceptToken(endToken, -(matchedLen - 2));
+          input2.acceptToken(endToken, -(matchedLen - 2));
         break;
-      } else if ((input6.next == 10 || input6.next == 13) && i2) {
-        input6.acceptToken(textToken, 1);
+      } else if ((input2.next == 10 || input2.next == 13) && i2) {
+        input2.acceptToken(textToken, 1);
         break;
       } else {
         state = matchedLen = 0;
       }
-      input6.advance();
+      input2.advance();
     }
   });
 }
@@ -28965,22 +29027,22 @@ var parser2 = LRParser.deserialize({
   dialects: { noMatch: 0, selfClosing: 515 },
   tokenPrec: 517
 });
-function getAttrs2(openTag, input6) {
+function getAttrs2(openTag, input2) {
   let attrs = /* @__PURE__ */ Object.create(null);
   for (let att of openTag.getChildren(Attribute)) {
     let name2 = att.getChild(AttributeName), value = att.getChild(AttributeValue) || att.getChild(UnquotedAttributeValue);
-    if (name2) attrs[input6.read(name2.from, name2.to)] = !value ? "" : value.type.id == AttributeValue ? input6.read(value.from + 1, value.to - 1) : input6.read(value.from, value.to);
+    if (name2) attrs[input2.read(name2.from, name2.to)] = !value ? "" : value.type.id == AttributeValue ? input2.read(value.from + 1, value.to - 1) : input2.read(value.from, value.to);
   }
   return attrs;
 }
-function findTagName(openTag, input6) {
+function findTagName(openTag, input2) {
   let tagNameNode = openTag.getChild(TagName);
-  return tagNameNode ? input6.read(tagNameNode.from, tagNameNode.to) : " ";
+  return tagNameNode ? input2.read(tagNameNode.from, tagNameNode.to) : " ";
 }
-function maybeNest(node, input6, tags3) {
+function maybeNest(node, input2, tags3) {
   let attrs;
   for (let tag of tags3) {
-    if (!tag.attrs || tag.attrs(attrs || (attrs = getAttrs2(node.node.parent.firstChild, input6))))
+    if (!tag.attrs || tag.attrs(attrs || (attrs = getAttrs2(node.node.parent.firstChild, input2))))
       return { parser: tag.parser, bracketed: true };
   }
   return null;
@@ -28993,15 +29055,15 @@ function configureNesting(tags3 = [], attributes = []) {
   }
   let attrs = attributes.length ? /* @__PURE__ */ Object.create(null) : null;
   for (let attr of attributes) (attrs[attr.name] || (attrs[attr.name] = [])).push(attr);
-  return parseMixed((node, input6) => {
+  return parseMixed((node, input2) => {
     let id2 = node.type.id;
-    if (id2 == ScriptText) return maybeNest(node, input6, script);
-    if (id2 == StyleText) return maybeNest(node, input6, style);
-    if (id2 == TextareaText) return maybeNest(node, input6, textarea2);
+    if (id2 == ScriptText) return maybeNest(node, input2, script);
+    if (id2 == StyleText) return maybeNest(node, input2, style);
+    if (id2 == TextareaText) return maybeNest(node, input2, textarea2);
     if (id2 == Element2 && other.length) {
-      let n = node.node, open = n.firstChild, tagName = open && findTagName(open, input6), attrs2;
+      let n = node.node, open = n.firstChild, tagName = open && findTagName(open, input2), attrs2;
       if (tagName) for (let tag of other) {
-        if (tag.tag == tagName && (!tag.attrs || tag.attrs(attrs2 || (attrs2 = getAttrs2(open, input6))))) {
+        if (tag.tag == tagName && (!tag.attrs || tag.attrs(attrs2 || (attrs2 = getAttrs2(open, input2))))) {
           let close = n.lastChild;
           let to = close.type.id == CloseTag ? close.from : n.to;
           if (to > open.to)
@@ -29012,9 +29074,9 @@ function configureNesting(tags3 = [], attributes = []) {
     if (attrs && id2 == Attribute) {
       let n = node.node, nameNode;
       if (nameNode = n.firstChild) {
-        let matches = attrs[input6.read(nameNode.from, nameNode.to)];
+        let matches = attrs[input2.read(nameNode.from, nameNode.to)];
         if (matches) for (let attr of matches) {
-          if (attr.tagName && attr.tagName != findTagName(n.parent, input6)) continue;
+          if (attr.tagName && attr.tagName != findTagName(n.parent, input2)) continue;
           let value = n.lastChild;
           if (value.type.id == AttributeValue) {
             let from = value.from + 1;
@@ -29088,26 +29150,26 @@ function isDigit(ch) {
 function isHex(ch) {
   return isDigit(ch) || ch >= 97 && ch <= 102 || ch >= 65 && ch <= 70;
 }
-var identifierTokens = (id2, varName, callee2) => (input6, stack) => {
+var identifierTokens = (id2, varName, callee2) => (input2, stack) => {
   for (let inside = false, dashes = 0, i2 = 0; ; i2++) {
-    let { next } = input6;
+    let { next } = input2;
     if (isAlpha2(next) || next == dash2 || next == underscore || inside && isDigit(next)) {
       if (!inside && (next != dash2 || i2 > 0)) inside = true;
       if (dashes === i2 && next == dash2) dashes++;
-      input6.advance();
-    } else if (next == backslash && input6.peek(1) != newline2) {
-      input6.advance();
-      if (isHex(input6.next)) {
+      input2.advance();
+    } else if (next == backslash && input2.peek(1) != newline2) {
+      input2.advance();
+      if (isHex(input2.next)) {
         do {
-          input6.advance();
-        } while (isHex(input6.next));
-        if (input6.next == 32) input6.advance();
-      } else if (input6.next > -1) {
-        input6.advance();
+          input2.advance();
+        } while (isHex(input2.next));
+        if (input2.next == 32) input2.advance();
+      } else if (input2.next > -1) {
+        input2.advance();
       }
       inside = true;
     } else {
-      if (inside) input6.acceptToken(
+      if (inside) input2.acceptToken(
         dashes >= 2 && stack.canShift(VariableName) ? varName : next == parenL ? callee2 : id2
       );
       break;
@@ -29122,25 +29184,25 @@ var queryIdentifiers = new ExternalTokenizer(
   identifierTokens(queryIdentifier, queryVariableName, QueryCallee),
   { contextual: true }
 );
-var descendant = new ExternalTokenizer((input6) => {
-  if (space2.includes(input6.peek(-1))) {
-    let { next } = input6;
-    if (isAlpha2(next) || next == underscore || next == hash || next == period || next == asterisk || next == bracketL || next == colon && isAlpha2(input6.peek(1)) || next == dash2 || next == ampersand)
-      input6.acceptToken(descendantOp);
+var descendant = new ExternalTokenizer((input2) => {
+  if (space2.includes(input2.peek(-1))) {
+    let { next } = input2;
+    if (isAlpha2(next) || next == underscore || next == hash || next == period || next == asterisk || next == bracketL || next == colon && isAlpha2(input2.peek(1)) || next == dash2 || next == ampersand)
+      input2.acceptToken(descendantOp);
   }
 });
-var unitToken = new ExternalTokenizer((input6) => {
-  if (!space2.includes(input6.peek(-1))) {
-    let { next } = input6;
+var unitToken = new ExternalTokenizer((input2) => {
+  if (!space2.includes(input2.peek(-1))) {
+    let { next } = input2;
     if (next == percent) {
-      input6.advance();
-      input6.acceptToken(Unit);
+      input2.advance();
+      input2.acceptToken(Unit);
     }
     if (isAlpha2(next)) {
       do {
-        input6.advance();
-      } while (isAlpha2(input6.next) || isDigit(input6.next));
-      input6.acceptToken(Unit);
+        input2.advance();
+      } while (isAlpha2(input2.next) || isDigit(input2.next));
+      input2.acceptToken(Unit);
     }
   }
 });
@@ -29959,7 +30021,7 @@ var atRules = /* @__PURE__ */ [
   "@starting-style",
   "@supports",
   "@view-transition"
-].map((label4) => ({ type: "keyword", label: label4 }));
+].map((label2) => ({ type: "keyword", label: label2 }));
 var identifier2 = /^(\w[\w-]*|-\w[\w-]*|)$/;
 var variable = /^-(-[\w-]*)?$/;
 function isVarArg(node, doc2) {
@@ -30129,72 +30191,72 @@ var trackNewline = new ContextTracker({
   },
   strict: false
 });
-var insertSemicolon = new ExternalTokenizer((input6, stack) => {
-  let { next } = input6;
+var insertSemicolon = new ExternalTokenizer((input2, stack) => {
+  let { next } = input2;
   if (next == braceR || next == -1 || stack.context)
-    input6.acceptToken(insertSemi);
+    input2.acceptToken(insertSemi);
 }, { contextual: true, fallback: true });
-var noSemicolon = new ExternalTokenizer((input6, stack) => {
-  let { next } = input6, after;
+var noSemicolon = new ExternalTokenizer((input2, stack) => {
+  let { next } = input2, after;
   if (space3.indexOf(next) > -1) return;
-  if (next == slash2 && ((after = input6.peek(1)) == slash2 || after == star)) return;
+  if (next == slash2 && ((after = input2.peek(1)) == slash2 || after == star)) return;
   if (next != braceR && next != semicolon && next != -1 && !stack.context)
-    input6.acceptToken(noSemi);
+    input2.acceptToken(noSemi);
 }, { contextual: true });
-var noSemicolonType = new ExternalTokenizer((input6, stack) => {
-  if (input6.next == bracketL2 && !stack.context) input6.acceptToken(noSemiType);
+var noSemicolonType = new ExternalTokenizer((input2, stack) => {
+  if (input2.next == bracketL2 && !stack.context) input2.acceptToken(noSemiType);
 }, { contextual: true });
-var operatorToken = new ExternalTokenizer((input6, stack) => {
-  let { next } = input6;
+var operatorToken = new ExternalTokenizer((input2, stack) => {
+  let { next } = input2;
   if (next == plus || next == minus) {
-    input6.advance();
-    if (next == input6.next) {
-      input6.advance();
+    input2.advance();
+    if (next == input2.next) {
+      input2.advance();
       let mayPostfix = !stack.context && stack.canShift(incdec);
-      input6.acceptToken(mayPostfix ? incdec : incdecPrefix);
+      input2.acceptToken(mayPostfix ? incdec : incdecPrefix);
     }
-  } else if (next == question2 && input6.peek(1) == dot) {
-    input6.advance();
-    input6.advance();
-    if (input6.next < 48 || input6.next > 57)
-      input6.acceptToken(questionDot);
+  } else if (next == question2 && input2.peek(1) == dot) {
+    input2.advance();
+    input2.advance();
+    if (input2.next < 48 || input2.next > 57)
+      input2.acceptToken(questionDot);
   }
 }, { contextual: true });
 function identifierChar(ch, start) {
   return ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122 || ch == 95 || ch >= 192 || !start && ch >= 48 && ch <= 57;
 }
-var jsx3 = new ExternalTokenizer((input6, stack) => {
-  if (input6.next != lt || !stack.dialectEnabled(Dialect_jsx)) return;
-  input6.advance();
-  if (input6.next == slash2) return;
+var jsx3 = new ExternalTokenizer((input2, stack) => {
+  if (input2.next != lt || !stack.dialectEnabled(Dialect_jsx)) return;
+  input2.advance();
+  if (input2.next == slash2) return;
   let back = 0;
-  while (space3.indexOf(input6.next) > -1) {
-    input6.advance();
+  while (space3.indexOf(input2.next) > -1) {
+    input2.advance();
     back++;
   }
-  if (identifierChar(input6.next, true)) {
-    input6.advance();
+  if (identifierChar(input2.next, true)) {
+    input2.advance();
     back++;
-    while (identifierChar(input6.next, false)) {
-      input6.advance();
+    while (identifierChar(input2.next, false)) {
+      input2.advance();
       back++;
     }
-    while (space3.indexOf(input6.next) > -1) {
-      input6.advance();
+    while (space3.indexOf(input2.next) > -1) {
+      input2.advance();
       back++;
     }
-    if (input6.next == comma) return;
+    if (input2.next == comma) return;
     for (let i2 = 0; ; i2++) {
       if (i2 == 7) {
-        if (!identifierChar(input6.next, true)) return;
+        if (!identifierChar(input2.next, true)) return;
         break;
       }
-      if (input6.next != "extends".charCodeAt(i2)) break;
-      input6.advance();
+      if (input2.next != "extends".charCodeAt(i2)) break;
+      input2.advance();
       back++;
     }
   }
-  input6.acceptToken(JSXStartTag, -back);
+  input2.acceptToken(JSXStartTag, -back);
 });
 var jsHighlight = styleTags({
   "get set async static": tags.modifier,
@@ -31813,12 +31875,12 @@ function MarkdownEditor({
   onCompositionChange,
   onSelectionChange
 }) {
-  const host = React3.useRef(null);
-  const view = React3.useRef(null);
-  const initialValue = React3.useRef(value);
-  const handlers2 = React3.useRef({ onChange, onCompositionChange, onSelectionChange });
+  const host = React4.useRef(null);
+  const view = React4.useRef(null);
+  const initialValue = React4.useRef(value);
+  const handlers2 = React4.useRef({ onChange, onCompositionChange, onSelectionChange });
   handlers2.current = { onChange, onCompositionChange, onSelectionChange };
-  React3.useEffect(() => {
+  React4.useEffect(() => {
     const parent = host.current;
     if (!parent) return;
     const extensions = [
@@ -31861,7 +31923,7 @@ function MarkdownEditor({
       view.current = null;
     };
   }, []);
-  React3.useEffect(() => {
+  React4.useEffect(() => {
     const instance = view.current;
     if (!instance) return;
     const current = instance.state.doc.toString();
@@ -31876,7 +31938,7 @@ function MarkdownEditor({
 }
 
 // src/client/views/rail.tsx
-var React4 = __toESM(require("react"), 1);
+var React5 = __toESM(require("react"), 1);
 var import_jsx_runtime4 = require("react/jsx-runtime");
 var RAIL_TABS = [
   { id: "lore", icon: "\u8D44" },
@@ -31918,55 +31980,7 @@ var body = {
   flexDirection: "column",
   gap: 8
 };
-var row2 = {
-  display: "flex",
-  alignItems: "center",
-  gap: 6
-};
-var column = { display: "flex", flexDirection: "column", gap: 8 };
-var input2 = {
-  flex: "1 1 auto",
-  minWidth: 0,
-  height: 28,
-  padding: "0 8px",
-  fontSize: 12,
-  borderRadius: 7,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit"
-};
-var textarea = {
-  width: "100%",
-  minHeight: 160,
-  padding: 8,
-  fontSize: 12.5,
-  lineHeight: 1.7,
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit",
-  resize: "vertical"
-};
-var button2 = {
-  height: 28,
-  padding: "0 9px",
-  fontSize: 12,
-  borderRadius: 7,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit",
-  cursor: "pointer",
-  flex: "0 0 auto"
-};
-var primary2 = {
-  ...button2,
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
-  borderColor: "transparent"
-};
+var fieldInput = { ...input, flex: "1 1 auto", minWidth: 0 };
 var groupLabel = {
   fontSize: 11,
   color: "var(--dsw-alias-label-tertiary)",
@@ -31991,11 +32005,6 @@ var badge = {
   border: "1px solid var(--dsw-alias-border-l1)",
   borderRadius: 999,
   padding: "0 6px"
-};
-var hint = {
-  fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  lineHeight: 1.6
 };
 var LEVELS = ["name", "brief", "full"];
 function MotaiRail({
@@ -32044,29 +32053,43 @@ function MotaiRail({
     ) })
   ] });
 }
+function LoadError({
+  t: t2,
+  message,
+  onRetry
+}) {
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...column, ...hint }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: t2("loadFailed") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { wordBreak: "break-word" }, children: message }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: onRetry, children: t2("retry") })
+  ] });
+}
 function LoreTab({
   bookId,
   t: t2,
   onError,
   onChanged
 }) {
-  const [entries, setEntries] = React4.useState(null);
-  const [query, setQuery] = React4.useState("");
-  const [open, setOpen] = React4.useState(null);
-  const [group, setGroup] = React4.useState(t2("loreGroupDefault"));
-  const [title4, setTitle] = React4.useState("");
-  const [level, setLevel] = React4.useState("brief");
-  const [aliases, setAliases] = React4.useState("");
-  const [draft, setDraft] = React4.useState("");
-  const [busy, setBusy] = React4.useState(false);
-  const load = React4.useCallback(async () => {
+  const [entries, setEntries] = React5.useState(null);
+  const [query, setQuery] = React5.useState("");
+  const [open, setOpen] = React5.useState(null);
+  const [group, setGroup] = React5.useState(t2("loreGroupDefault"));
+  const [title2, setTitle] = React5.useState("");
+  const [level, setLevel] = React5.useState("brief");
+  const [aliases, setAliases] = React5.useState("");
+  const [draft, setDraft] = React5.useState("");
+  const [busy, setBusy] = React5.useState(false);
+  const [loadError, setLoadError] = React5.useState(null);
+  const load = React5.useCallback(async () => {
     try {
       setEntries(await api.listLore(bookId));
+      setLoadError(null);
     } catch (cause) {
+      setLoadError(messageOf(cause));
       onError(messageOf(cause));
     }
   }, [bookId, onError]);
-  React4.useEffect(() => {
+  React5.useEffect(() => {
     void load();
   }, [load]);
   const startCreate = () => {
@@ -32091,14 +32114,14 @@ function LoreTab({
     }
   };
   const save = async () => {
-    if (title4.trim().length === 0) return;
+    if (title2.trim().length === 0) return;
     setBusy(true);
     try {
       await api.saveLore({
         bookId,
         ...open ? { path: open.path } : {},
         group: group.trim(),
-        title: title4.trim(),
+        title: title2.trim(),
         level,
         aliases: aliases.split(/[,，]/).map((part) => part.trim()).filter(Boolean),
         content: draft
@@ -32139,25 +32162,25 @@ function LoreTab({
     groups.set(key, [...groups.get(key) ?? [], item]);
   }
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row2, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row, children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "input",
         {
-          style: input2,
+          style: input,
           value: query,
           placeholder: t2("loreSearch"),
           onChange: (event) => setQuery(event.target.value)
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, title: t2("loreNew"), onClick: startCreate, children: "\uFF0B" })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button, title: t2("loreNew"), onClick: startCreate, children: "\uFF0B" })
     ] }),
-    title4.length > 0 || open ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { style: input2, value: title4, onChange: (event) => setTitle(event.target.value) }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row2, children: [
+    title2.length > 0 || open ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { style: fieldInput, value: title2, onChange: (event) => setTitle(event.target.value) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row, children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "input",
           {
-            style: { ...input2, flex: "0 0 88px" },
+            style: { ...fieldInput, flex: "0 0 88px" },
             value: group,
             list: "motai-lore-groups",
             placeholder: t2("loreGroup"),
@@ -32172,14 +32195,14 @@ function LoreTab({
           {
             value: level,
             onChange: (event) => setLevel(event.target.value),
-            style: { ...input2, flex: "0 0 88px" },
+            style: { ...fieldInput, flex: "0 0 88px" },
             children: LEVELS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: item, children: item }, item))
           }
         ),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "input",
           {
-            style: input2,
+            style: input,
             value: aliases,
             placeholder: t2("loreAliases"),
             onChange: (event) => setAliases(event.target.value)
@@ -32195,14 +32218,14 @@ function LoreTab({
           onChange: (event) => setDraft(event.target.value)
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row2, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: primary2, disabled: busy, onClick: () => void save(), children: t2("save") }),
-        open ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, disabled: busy, onClick: () => void remove2(), children: t2("deleteEntry") }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: startCreate, children: t2("cancel") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: primary, disabled: busy, onClick: () => void save(), children: t2("save") }),
+        open ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button, disabled: busy, onClick: () => void remove2(), children: t2("deleteEntry") }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button, onClick: startCreate, children: t2("cancel") }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { ...hint, marginLeft: "auto" }, children: open ? open.path : t2("loreCreateHint") })
       ] })
     ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-      entries === null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("loading") }) : visible.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("loreEmpty") }) : [...groups].map(([group2, items]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+      loadError ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LoadError, { t: t2, message: loadError, onRetry: () => void load() }) : entries === null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("loading") }) : visible.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("loreEmpty") }) : [...groups].map(([group2, items]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: groupLabel, children: group2 }),
         items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
           "div",
@@ -32230,21 +32253,24 @@ function DocTab({
   onError,
   onChanged
 }) {
-  const [content2, setContent] = React4.useState(null);
-  const [draft, setDraft] = React4.useState("");
-  const [addition, setAddition] = React4.useState("");
-  const [busy, setBusy] = React4.useState(false);
+  const [content2, setContent] = React5.useState(null);
+  const [draft, setDraft] = React5.useState("");
+  const [addition, setAddition] = React5.useState("");
+  const [busy, setBusy] = React5.useState(false);
+  const [loadError, setLoadError] = React5.useState(null);
   const appendOnly = doc2 !== "outline";
-  const load = React4.useCallback(async () => {
+  const load = React5.useCallback(async () => {
     try {
       const result = await api.readDoc(bookId, doc2);
       setContent(result.content);
       setDraft(result.content);
+      setLoadError(null);
     } catch (cause) {
+      setLoadError(messageOf(cause));
       onError(messageOf(cause));
     }
   }, [bookId, doc2, onError]);
-  React4.useEffect(() => {
+  React5.useEffect(() => {
     void load();
   }, [load]);
   const save = async () => {
@@ -32272,6 +32298,7 @@ function DocTab({
       setBusy(false);
     }
   };
+  if (loadError) return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LoadError, { t: t2, message: loadError, onRetry: () => void load() });
   if (content2 === null) return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("loading") });
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_jsx_runtime4.Fragment, { children: appendOnly ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { ...hint, whiteSpace: "pre-wrap", maxHeight: 220, overflowY: "auto" }, children: content2.trim().length > 0 ? content2 : t2("docEmpty") }),
@@ -32284,11 +32311,11 @@ function DocTab({
         onChange: (event) => setAddition(event.target.value)
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row2, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row, children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "button",
         {
-          style: primary2,
+          style: primary,
           disabled: busy || addition.trim().length === 0,
           onClick: () => void save(),
           children: t2("docAppend")
@@ -32305,8 +32332,8 @@ function DocTab({
         onChange: (event) => setDraft(event.target.value)
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row2, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: primary2, disabled: busy, onClick: () => void saveFull(), children: t2("save") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: primary, disabled: busy, onClick: () => void saveFull(), children: t2("save") }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: hint, children: t2("docEditHint") })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(BeatsPane, { bookId, chapterId, t: t2, onError })
@@ -32318,11 +32345,12 @@ function BeatsPane({
   t: t2,
   onError
 }) {
-  const [beats, setBeats] = React4.useState(null);
-  const [draft, setDraft] = React4.useState("");
-  const [busy, setBusy] = React4.useState(false);
-  const [dirty, setDirty] = React4.useState(false);
-  const load = React4.useCallback(async () => {
+  const [beats, setBeats] = React5.useState(null);
+  const [draft, setDraft] = React5.useState("");
+  const [busy, setBusy] = React5.useState(false);
+  const [dirty, setDirty] = React5.useState(false);
+  const [loadError, setLoadError] = React5.useState(null);
+  const load = React5.useCallback(async () => {
     if (!chapterId) {
       setBeats(null);
       setDraft("");
@@ -32333,14 +32361,17 @@ function BeatsPane({
       setBeats(result);
       setDraft(result.content);
       setDirty(false);
+      setLoadError(null);
     } catch (cause) {
+      setLoadError(messageOf(cause));
       onError(messageOf(cause));
     }
   }, [bookId, chapterId, onError]);
-  React4.useEffect(() => {
+  React5.useEffect(() => {
     void load();
   }, [load]);
   if (!chapterId) return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("beatsNoChapter") });
+  if (loadError) return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LoadError, { t: t2, message: loadError, onRetry: () => void load() });
   const save = async () => {
     setBusy(true);
     try {
@@ -32354,14 +32385,14 @@ function BeatsPane({
     }
   };
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...column, borderTop: "1px solid var(--dsw-alias-border-l1)", paddingTop: 10 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row2, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row, children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { fontSize: 12.5, fontWeight: 600 }, children: t2("beatsTitle") }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: hint, children: beats?.exists ? beats.path : t2("beatsEmpty") }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { flex: "1 1 auto" } }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "button",
         {
-          style: primary2,
+          style: primary,
           disabled: busy || !dirty,
           onClick: () => void save(),
           children: busy ? t2("loading") : t2("save")
@@ -32390,17 +32421,20 @@ function VersionsTab({
   onError,
   onChanged
 }) {
-  const [versions, setVersions] = React4.useState(null);
-  const [busy, setBusy] = React4.useState(false);
-  const load = React4.useCallback(async () => {
+  const [versions, setVersions] = React5.useState(null);
+  const [busy, setBusy] = React5.useState(false);
+  const [loadError, setLoadError] = React5.useState(null);
+  const load = React5.useCallback(async () => {
     try {
       const result = await api.listVersions(bookId);
       setVersions(result.versions);
+      setLoadError(null);
     } catch (cause) {
+      setLoadError(messageOf(cause));
       onError(messageOf(cause));
     }
   }, [bookId, onError]);
-  React4.useEffect(() => {
+  React5.useEffect(() => {
     void load();
   }, [load]);
   const snapshot = async () => {
@@ -32427,11 +32461,11 @@ function VersionsTab({
     }
   };
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row2, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, disabled: busy, onClick: () => void snapshot(), children: t2("snapshotNow") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: row, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button, disabled: busy, onClick: () => void snapshot(), children: t2("snapshotNow") }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: hint, children: t2("versionHint") })
     ] }),
-    versions === null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("loading") }) : versions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("versionEmpty") }) : versions.map((version) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...entry(false), cursor: "default" }, children: [
+    loadError ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LoadError, { t: t2, message: loadError, onRetry: () => void load() }) : versions === null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("loading") }) : versions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: hint, children: t2("versionEmpty") }) : versions.map((version) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...entry(false), cursor: "default" }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { fontSize: 11, color: "var(--dsw-alias-label-tertiary)" }, children: new Date(version.time).toLocaleString(locale === "en" ? "en-US" : "zh-CN") }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "span",
@@ -32446,7 +32480,7 @@ function VersionsTab({
           children: version.subject
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, disabled: busy, onClick: () => void restore(version.ref), children: t2("restore") })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button, disabled: busy, onClick: () => void restore(version.ref), children: t2("restore") })
     ] }, version.ref))
   ] });
 }
@@ -32455,8 +32489,8 @@ function VersionsTab({
 var import_jsx_runtime5 = require("react/jsx-runtime");
 var md = new MarkdownItCallable({ html: false, linkify: true, breaks: true });
 function useMedia(query) {
-  const [matches, setMatches] = React5.useState(false);
-  React5.useEffect(() => {
+  const [matches, setMatches] = React6.useState(false);
+  React6.useEffect(() => {
     const mql = window.matchMedia(query);
     const update = () => setMatches(mql.matches);
     update();
@@ -32531,36 +32565,6 @@ var bookTitle = {
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap"
-};
-var meta2 = {
-  fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  display: "flex",
-  gap: 10,
-  alignItems: "center"
-};
-var spacer = { flex: "1 1 auto" };
-var button3 = {
-  padding: "4px 10px",
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  fontSize: 12,
-  cursor: "pointer",
-  font: "inherit"
-};
-var primary3 = {
-  ...button3,
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
-  borderColor: "transparent"
-};
-var linkButton = {
-  ...button3,
-  border: "none",
-  padding: "2px 4px",
-  color: "var(--dsw-alias-label-secondary)"
 };
 var volumeTitle = {
   margin: "8px 0 2px",
@@ -32696,10 +32700,6 @@ var pill = {
   cursor: "pointer",
   font: "inherit"
 };
-var hint2 = {
-  fontSize: 11,
-  color: "var(--dsw-alias-label-tertiary)"
-};
 var banner = (tone) => ({
   margin: "8px 16px 0",
   padding: "8px 12px",
@@ -32744,41 +32744,43 @@ function firstChapter(tree) {
 function Project({ ctx, bookId, settings, onBack, onError }) {
   const t2 = useTranslate(ctx);
   const locale = useLocaleId(ctx);
-  const [tree, setTree] = React5.useState(null);
-  const [chapterId, setChapterId] = React5.useState(null);
-  const [content2, setContent] = React5.useState("");
-  const [etag, setEtag] = React5.useState(null);
-  const [saveState, setSaveState] = React5.useState("idle");
-  const [preview, setPreview] = React5.useState(false);
-  const previewRef = React5.useRef(false);
-  React5.useEffect(() => {
+  const [tree, setTree] = React6.useState(null);
+  const [chapterId, setChapterId] = React6.useState(null);
+  const [content2, setContent] = React6.useState("");
+  const [etag, setEtag] = React6.useState(null);
+  const [saveState, setSaveState] = React6.useState("idle");
+  const [preview, setPreview] = React6.useState(false);
+  const previewRef = React6.useRef(false);
+  React6.useEffect(() => {
     previewRef.current = preview;
   }, [preview]);
-  const [sessionBusy, setSessionBusy] = React5.useState(false);
-  const [aiBusy, setAiBusy] = React5.useState(null);
-  const [selection, setSelection] = React5.useState("");
-  const [instruction, setInstruction] = React5.useState("");
-  const [railOpen, setRailOpen] = React5.useState(false);
-  const [railTab, setRailTab] = React5.useState("lore");
+  const [sessionBusy, setSessionBusy] = React6.useState(false);
+  const [aiBusy, setAiBusy] = React6.useState(null);
+  const [selection, setSelection] = React6.useState("");
+  const [instruction, setInstruction] = React6.useState("");
+  const [railOpen, setRailOpen] = React6.useState(false);
+  const [railTab, setRailTab] = React6.useState("lore");
   const narrow = useMedia("(max-width: 900px)");
   const narrowRail = useMedia("(max-width: 1080px)");
-  const [treeOpen, setTreeOpen] = React5.useState(false);
-  const [loadFailed, setLoadFailed] = React5.useState(false);
-  const [asking, setAsking] = React5.useState(null);
-  const [menuChapter, setMenuChapter] = React5.useState(null);
-  const [confirmDelete, setConfirmDelete] = React5.useState(false);
-  const [exportMenu, setExportMenu] = React5.useState(false);
-  const dirty = React5.useRef(false);
-  const composing = React5.useRef(false);
-  const contentRef = React5.useRef(content2);
+  const [treeOpen, setTreeOpen] = React6.useState(false);
+  const treeDrawer = useFocusTrap(narrow && treeOpen, () => setTreeOpen(false));
+  const railDrawer = useFocusTrap(railOpen && narrowRail, () => setRailOpen(false));
+  const [loadFailed, setLoadFailed] = React6.useState(false);
+  const [asking, setAsking] = React6.useState(null);
+  const [menuChapter, setMenuChapter] = React6.useState(null);
+  const [confirmDelete, setConfirmDelete] = React6.useState(false);
+  const [exportMenu, setExportMenu] = React6.useState(false);
+  const dirty = React6.useRef(false);
+  const composing = React6.useRef(false);
+  const contentRef = React6.useRef(content2);
   contentRef.current = content2;
-  const etagRef = React5.useRef(etag);
+  const etagRef = React6.useRef(etag);
   etagRef.current = etag;
-  const chapterRef = React5.useRef(chapterId);
+  const chapterRef = React6.useRef(chapterId);
   chapterRef.current = chapterId;
-  const saveStateRef = React5.useRef(saveState);
+  const saveStateRef = React6.useRef(saveState);
   saveStateRef.current = saveState;
-  const refreshTree = React5.useCallback(async () => {
+  const refreshTree = React6.useCallback(async () => {
     try {
       const next = await api.tree(bookId);
       setTree(next);
@@ -32790,7 +32792,7 @@ function Project({ ctx, bookId, settings, onBack, onError }) {
       return null;
     }
   }, [bookId, onError]);
-  const openBook = React5.useCallback(async () => {
+  const openBook = React6.useCallback(async () => {
     try {
       const next = await api.openBook(bookId);
       setTree(next);
@@ -32801,10 +32803,10 @@ function Project({ ctx, bookId, settings, onBack, onError }) {
       onError(messageOf(cause));
     }
   }, [bookId, onError]);
-  React5.useEffect(() => {
+  React6.useEffect(() => {
     void openBook();
   }, [openBook]);
-  React5.useEffect(() => {
+  React6.useEffect(() => {
     if (!chapterId) {
       setContent("");
       setEtag(null);
@@ -32828,7 +32830,7 @@ function Project({ ctx, bookId, settings, onBack, onError }) {
       cancelled = true;
     };
   }, [bookId, chapterId, onError]);
-  const save = React5.useCallback(
+  const save = React6.useCallback(
     async (force = false) => {
       const id2 = chapterRef.current;
       if (!id2) return;
@@ -32855,7 +32857,7 @@ function Project({ ctx, bookId, settings, onBack, onError }) {
     },
     [bookId]
   );
-  const reloadChapter = React5.useCallback(async () => {
+  const reloadChapter = React6.useCallback(async () => {
     const id2 = chapterRef.current;
     if (!id2) return;
     try {
@@ -32868,7 +32870,7 @@ function Project({ ctx, bookId, settings, onBack, onError }) {
       onError(messageOf(cause));
     }
   }, [bookId, onError]);
-  const requestWriting = React5.useCallback(
+  const requestWriting = React6.useCallback(
     async (mode) => {
       if (!chapterRef.current) return;
       setAiBusy(mode);
@@ -32900,7 +32902,7 @@ ${extra}` : base3,
     },
     [bookId, ctx, instruction, onError, save, selection, t2]
   );
-  React5.useEffect(() => {
+  React6.useEffect(() => {
     if (!chapterId || !dirty.current || composing.current) return;
     if (saveState === "saving" || saveState === "conflict") return;
     const handle = window.setTimeout(() => {
@@ -32908,7 +32910,7 @@ ${extra}` : base3,
     }, settings?.autosaveMs ?? 800);
     return () => window.clearTimeout(handle);
   }, [content2, chapterId, saveState, save, settings?.autosaveMs]);
-  React5.useEffect(() => {
+  React6.useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key !== "Escape") return;
       setMenuChapter(null);
@@ -32918,7 +32920,7 @@ ${extra}` : base3,
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-  React5.useEffect(() => {
+  React6.useEffect(() => {
     const onKeyDown = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -32971,10 +32973,10 @@ ${extra}` : base3,
       onError(messageOf(cause));
     }
   };
-  const applyRename = async (id2, title4, previous) => {
-    if (title4 === previous) return;
+  const applyRename = async (id2, title2, previous) => {
+    if (title2 === previous) return;
     try {
-      await api.renameChapter({ bookId, chapterId: id2, title: title4 });
+      await api.renameChapter({ bookId, chapterId: id2, title: title2 });
       await refreshTree();
       dirty.current = false;
       setChapterId(id2);
@@ -33104,6 +33106,7 @@ ${extra}` : base3,
   const openRail = (tab) => {
     setRailTab(tab);
     setRailOpen(true);
+    setTreeOpen(false);
   };
   const volumeLabel = (volume) => {
     if (volume.id === "") return t2("ungrouped");
@@ -33121,18 +33124,18 @@ ${extra}` : base3,
     conflict: t2("conflictTitle")
   };
   const chapterMenu = (id2) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: rowMenu, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void renameChapter(id2), children: t2("renameChapter") }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void toggleStatus(id2), children: findChapter(tree, id2)?.status === "done" ? t2("markDraft") : t2("markDone") }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button3, onClick: () => void reorderChapter(id2, -1), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void renameChapter(id2), children: t2("renameChapter") }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void toggleStatus(id2), children: findChapter(tree, id2)?.status === "done" ? t2("markDraft") : t2("markDone") }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button, onClick: () => void reorderChapter(id2, -1), children: [
       "\u2191 ",
       t2("moveUp")
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button3, onClick: () => void reorderChapter(id2, 1), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button, onClick: () => void reorderChapter(id2, 1), children: [
       "\u2193 ",
       t2("moveDown")
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void moveChapter(id2), children: t2("moveChapter") }),
-    confirmDelete && menuChapter === id2 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void deleteChapter(id2), children: t2("deleteChapterConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => setConfirmDelete(true), children: t2("deleteChapter") })
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void moveChapter(id2), children: t2("moveChapter") }),
+    confirmDelete && menuChapter === id2 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void deleteChapter(id2), children: t2("deleteChapterConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => setConfirmDelete(true), children: t2("deleteChapter") })
   ] });
   const treeBody = /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: linkButton, onClick: onBack, children: [
@@ -33142,7 +33145,7 @@ ${extra}` : base3,
     tree ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { padding: "4px 6px 8px" }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 13.5, fontWeight: 600 }, children: tree.book.title }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { ...hint2, marginTop: 2 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { ...hint, marginTop: 2 }, children: [
           tree.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0),
           " ",
           t2("chaptersUnit"),
@@ -33197,19 +33200,19 @@ ${extra}` : base3,
         menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter) ? chapterMenu(menuChapter) : null
       ] }, volume.id || "ungrouped")),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", gap: 4, marginTop: 8 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: { ...button3, flex: "1 1 0" }, onClick: () => void addChapter(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: { ...button, flex: "1 1 0" }, onClick: () => void addChapter(), children: [
           "+ ",
           t2("newChapter")
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button3, title: t2("newVolume"), onClick: () => void addVolume(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button, title: t2("newVolume"), onClick: () => void addVolume(), children: [
           "\uFF0B",
           t2("volumeWord")
         ] })
       ] })
     ] }) : loadFailed ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: meta2, children: t2("loadFailed") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: metaText, children: t2("loadFailed") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: linkButton, onClick: () => void refreshTree(), children: t2("retry") })
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { style: meta2, children: t2("loading") }),
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { style: metaText, children: t2("loading") }),
     /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer }),
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", gap: 4, paddingTop: 8 }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: linkButton, onClick: () => openRail("outline"), children: t2("rail_outline") }),
@@ -33237,7 +33240,7 @@ ${extra}` : base3,
     narrow ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("aside", { style: treePane, children: treeBody }),
     narrow && treeOpen ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: backdrop, onClick: () => setTreeOpen(false) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("aside", { style: { ...treePane, ...drawerTree }, children: treeBody })
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("aside", { ref: treeDrawer, style: { ...treePane, ...drawerTree }, children: treeBody })
     ] }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: mainPane, children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: chapterBar, children: [
@@ -33246,12 +33249,15 @@ ${extra}` : base3,
           {
             style: linkButton,
             title: t2("treeToggle"),
-            onClick: () => setTreeOpen(true),
+            onClick: () => {
+              setRailOpen(false);
+              setTreeOpen(true);
+            },
             children: "\u2630"
           }
         ) : null,
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { style: bookTitle, title: current?.title, children: current ? current.title : t2("untitledChapter") }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: meta2, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: metaText, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: statusText[saveState] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
             words,
@@ -33261,9 +33267,9 @@ ${extra}` : base3,
           current ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: current.status === "done" ? t2("chapterDone") : t2("chapterDraft") }) : null
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => setPreview((value) => !value), children: preview ? t2("editorLabel") : t2("previewLabel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => setPreview((value) => !value), children: preview ? t2("editorLabel") : t2("previewLabel") }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { position: "relative" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button3, onClick: () => setExportMenu((open) => !open), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: button, onClick: () => setExportMenu((open) => !open), children: [
             t2("exportBook"),
             " \u25BE"
           ] }),
@@ -33285,9 +33291,9 @@ ${extra}` : base3,
                 boxShadow: "0 8px 20px rgba(0,0,0,0.12)"
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void exportBook("book"), children: t2("exportWhole") }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void exportBook("volume"), children: t2("exportVolume") }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void exportBook("chapter"), children: t2("exportChapter") })
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("book"), children: t2("exportWhole") }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("volume"), children: t2("exportVolume") }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void exportBook("chapter"), children: t2("exportChapter") })
               ]
             }
           ) : null
@@ -33295,7 +33301,7 @@ ${extra}` : base3,
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
           "button",
           {
-            style: sessionBusy ? button3 : primary3,
+            style: sessionBusy ? button : primary,
             disabled: sessionBusy,
             onClick: () => void openWritingSession(),
             children: sessionBusy ? t2("sessionOpening") : t2("openSession")
@@ -33304,12 +33310,12 @@ ${extra}` : base3,
       ] }),
       saveState === "conflict" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: banner("warn"), children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: t2("conflictTitle") }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void reloadChapter(), children: t2("conflictReload") }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void save(true), children: t2("conflictOverwrite") })
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void reloadChapter(), children: t2("conflictReload") }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void save(true), children: t2("conflictOverwrite") })
       ] }) : null,
       saveState === "error" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: banner("error"), children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: t2("saveError") }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void save(), children: t2("retrySave") })
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void save(), children: t2("retrySave") })
       ] }) : null,
       preview ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: previewWrap, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
         "div",
@@ -33342,7 +33348,7 @@ ${extra}` : base3,
           },
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: t2("noChapter") }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: primary3, onClick: () => void addChapter(), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: primary, onClick: () => void addChapter(), children: [
               "\uFF0B ",
               t2("newChapter")
             ] })
@@ -33405,7 +33411,7 @@ ${extra}` : base3,
               children: aiBusy === "rewrite" ? t2("aiSending") : t2("aiRewrite")
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { ...hint2, marginLeft: "auto" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { ...hint, marginLeft: "auto" }, children: [
             "\u2318J ",
             t2("aiContinue"),
             " \xB7 \u2318S ",
@@ -33438,7 +33444,7 @@ ${extra}` : base3,
     ] }),
     railOpen && narrowRail ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: backdrop, onClick: () => setRailOpen(false) }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("aside", { style: { ...railPane, ...drawerRail }, children: railBody })
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("aside", { ref: railDrawer, style: { ...railPane, ...drawerRail }, children: railBody })
     ] }) : null,
     asking ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
       PromptDialog,
@@ -33477,7 +33483,7 @@ async function openSessionById(bookId, ctx, onError, t2, setBusy) {
 }
 
 // src/client/views/settings.tsx
-var React6 = __toESM(require("react"), 1);
+var React7 = __toESM(require("react"), 1);
 var import_jsx_runtime6 = require("react/jsx-runtime");
 var page2 = {
   display: "flex",
@@ -33486,7 +33492,6 @@ var page2 = {
   padding: "22px 26px 36px",
   maxWidth: 720
 };
-var h1 = { margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: 0.2 };
 var section = {
   display: "flex",
   flexDirection: "column",
@@ -33500,44 +33505,7 @@ var SETTINGS_CSS = `
 .motai-set-field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
 @media (max-width: 640px) { .motai-set-field { grid-template-columns: 1fr; gap: 6px; } }
 `;
-var label2 = { fontSize: 12.5, fontWeight: 600, paddingTop: 6 };
-var hint3 = {
-  fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  lineHeight: 1.7
-};
 var control = { display: "flex", flexDirection: "column", gap: 5 };
-var input3 = {
-  width: 110,
-  height: 30,
-  padding: "0 10px",
-  fontSize: 12.5,
-  borderRadius: 9,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit"
-};
-var select = { ...input3, width: 190, paddingRight: 6 };
-var row3 = { display: "flex", alignItems: "center", gap: 8 };
-var spacer2 = { flex: "1 1 auto" };
-var button4 = {
-  height: 28,
-  padding: "0 11px",
-  fontSize: 12.5,
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit",
-  cursor: "pointer"
-};
-var primary4 = {
-  ...button4,
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
-  borderColor: "transparent"
-};
 var mono = {
   fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
   fontSize: 12,
@@ -33546,13 +33514,13 @@ var mono = {
 };
 function SettingsView({ ctx, settings, health, onSaved, onError }) {
   const t2 = useTranslate(ctx);
-  const [autosave, setAutosave] = React6.useState("");
-  const [budgetKb, setBudgetKb] = React6.useState("");
-  const [format2, setFormat] = React6.useState("md");
-  const [perTurn, setPerTurn] = React6.useState(true);
-  const [busy, setBusy] = React6.useState(false);
-  const [saved, setSaved] = React6.useState(false);
-  React6.useEffect(() => {
+  const [autosave, setAutosave] = React7.useState("");
+  const [budgetKb, setBudgetKb] = React7.useState("");
+  const [format2, setFormat] = React7.useState("md");
+  const [perTurn, setPerTurn] = React7.useState(true);
+  const [busy, setBusy] = React7.useState(false);
+  const [saved, setSaved] = React7.useState(false);
+  React7.useEffect(() => {
     if (!settings) return;
     setAutosave(String(settings.autosaveMs));
     setBudgetKb(String(Math.round(settings.contextBudgetBytes / 1024)));
@@ -33577,18 +33545,18 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
       setBusy(false);
     }
   };
-  if (!settings) return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { ...hint3, padding: "22px 26px" }, children: t2("loading") });
+  if (!settings) return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { ...hint, padding: "22px 26px" }, children: t2("loading") });
   return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: page2, children: [
     /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("style", { children: SETTINGS_CSS }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h1", { style: h1, children: t2("settingsTitle") }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h1", { style: pageTitle, children: t2("settingsTitle") }),
     /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: section, children: [
       /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "motai-set-field", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label2, children: t2("settingsAutosave") }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label, children: t2("settingsAutosave") }),
         /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             "input",
             {
-              style: input3,
+              style: input,
               inputMode: "numeric",
               value: autosave,
               onChange: (event) => {
@@ -33597,16 +33565,16 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
               }
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint3, children: t2("settingsAutosaveHint") })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint, children: t2("settingsAutosaveHint") })
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "motai-set-field", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label2, children: t2("settingsBudget") }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label, children: t2("settingsBudget") }),
         /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             "input",
             {
-              style: input3,
+              style: input,
               inputMode: "numeric",
               value: budgetKb,
               onChange: (event) => {
@@ -33615,11 +33583,11 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
               }
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint3, children: t2("settingsBudgetHint") })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint, children: t2("settingsBudgetHint") })
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "motai-set-field", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label2, children: t2("settingsExportFormat") }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label, children: t2("settingsExportFormat") }),
         /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
             "select",
@@ -33636,12 +33604,12 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
               ]
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint3, children: t2("settingsFormatHint") })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint, children: t2("settingsFormatHint") })
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "motai-set-field", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label2, children: t2("settingsSnapshotPerTurn") }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: control, children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("label", { style: row3, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label, children: t2("settingsSnapshotPerTurn") }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: control, children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("label", { style: row, children: [
           /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             "input",
             {
@@ -33653,28 +33621,28 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
               }
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint3, children: t2("settingsSnapshotPerTurnHint") })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint, children: t2("settingsSnapshotPerTurnHint") })
         ] }) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: row3, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: spacer2 }),
-        saved ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint3, children: t2("settingsSaved") }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: primary4, disabled: busy, onClick: () => void save(), children: busy ? t2("loading") : t2("settingsSave") })
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: row, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: spacer }),
+        saved ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint, children: t2("settingsSaved") }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: primary, disabled: busy, onClick: () => void save(), children: busy ? t2("loading") : t2("settingsSave") })
       ] })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: section, children: [
       /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "motai-set-field", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label2, children: t2("settingsLibraryRoot") }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label, children: t2("settingsLibraryRoot") }),
         /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: mono, children: health?.libraryRoot ?? "\u2014" }),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint3, children: t2("settingsLibraryHint") })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: hint, children: t2("settingsLibraryHint") })
         ] })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "motai-set-field", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label2, children: t2("settingsVersion") }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: label, children: t2("settingsVersion") }),
         /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: control, children: [
           /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: mono, children: health ? `v${health.version}` : "\u2014" }),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { style: hint3, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { style: hint, children: [
             t2("settingsCapabilities"),
             ":",
             " ",
@@ -33687,10 +33655,10 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
 }
 
 // src/client/views/shelf.tsx
-var React8 = __toESM(require("react"), 1);
+var React9 = __toESM(require("react"), 1);
 
 // src/client/views/import.tsx
-var React7 = __toESM(require("react"), 1);
+var React8 = __toESM(require("react"), 1);
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -33700,32 +33668,8 @@ var REQUEST_MAX_BYTES = 4 * 1024 * 1024;
 
 // src/client/views/import.tsx
 var import_jsx_runtime7 = require("react/jsx-runtime");
-var overlay2 = {
-  position: "fixed",
-  inset: 0,
-  zIndex: 40,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: 24,
-  background: "rgba(0,0,0,0.32)"
-};
-var card2 = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 12,
-  width: "min(760px, 100%)",
-  maxHeight: "86vh",
-  overflow: "auto",
-  padding: 20,
-  borderRadius: 14,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-layer-1)",
-  boxShadow: "0 24px 60px rgba(0,0,0,0.28)"
-};
 var head = { display: "flex", alignItems: "center", gap: 10 };
-var title2 = { margin: 0, fontSize: 15.5, fontWeight: 600 };
-var spacer3 = { flex: "1 1 auto" };
+var wrapRow = { ...row, flexWrap: "wrap" };
 var closeStyle = {
   border: "none",
   background: "transparent",
@@ -33747,48 +33691,6 @@ var drop = {
   background: "var(--dsw-alias-bg-base)",
   cursor: "pointer",
   textAlign: "center"
-};
-var hint4 = {
-  fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  lineHeight: 1.7
-};
-var row4 = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" };
-var label3 = { fontSize: 12, color: "var(--dsw-alias-label-secondary)" };
-var input4 = {
-  height: 30,
-  padding: "0 10px",
-  fontSize: 12.5,
-  borderRadius: 9,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit"
-};
-var select2 = { ...input4, height: 30, paddingRight: 6 };
-var button5 = {
-  height: 28,
-  padding: "0 11px",
-  fontSize: 12.5,
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit",
-  cursor: "pointer"
-};
-var primary5 = {
-  ...button5,
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
-  borderColor: "transparent"
-};
-var metaLine = {
-  fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  display: "flex",
-  gap: 10,
-  flexWrap: "wrap"
 };
 var warn = {
   fontSize: 11.5,
@@ -33820,7 +33722,6 @@ var cellMuted = {
   textOverflow: "ellipsis",
   whiteSpace: "nowrap"
 };
-var errorLine = { fontSize: 12, color: "var(--dsw-alias-state-error)" };
 function titleFromFileName(name2) {
   const base3 = name2.split(/[\\/]/).pop() ?? name2;
   const stripped = base3.replace(/\.(txt|md|markdown|text)$/i, "").trim();
@@ -33851,19 +33752,19 @@ function sizeLabel(bytes, locale) {
 function ImportDialog({ ctx, onClose, onDone, onError }) {
   const t2 = useTranslate(ctx);
   const locale = useLocaleId(ctx);
-  const [file, setFile] = React7.useState(null);
-  const [uploadId, setUploadId] = React7.useState(null);
-  const [progress, setProgress] = React7.useState(null);
-  const committed = React7.useRef(false);
-  const [preview, setPreview] = React7.useState(null);
-  const [patternId, setPatternId] = React7.useState("cn");
-  const [volumes, setVolumes] = React7.useState(true);
-  const [bookTitle2, setBookTitle] = React7.useState("");
-  const [author, setAuthor] = React7.useState("");
-  const [busy, setBusy] = React7.useState(false);
-  const [reading, setReading] = React7.useState(false);
-  const [error2, setError] = React7.useState(null);
-  React7.useEffect(() => {
+  const [file, setFile] = React8.useState(null);
+  const [uploadId, setUploadId] = React8.useState(null);
+  const [progress, setProgress] = React8.useState(null);
+  const committed = React8.useRef(false);
+  const [preview, setPreview] = React8.useState(null);
+  const [patternId, setPatternId] = React8.useState("cn");
+  const [volumes, setVolumes] = React8.useState(true);
+  const [bookTitle2, setBookTitle] = React8.useState("");
+  const [author, setAuthor] = React8.useState("");
+  const [busy, setBusy] = React8.useState(false);
+  const [reading, setReading] = React8.useState(false);
+  const [error2, setError] = React8.useState(null);
+  React8.useEffect(() => {
     if (!file || !uploadId) return;
     let cancelled = false;
     setReading(true);
@@ -33951,38 +33852,30 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
       setBusy(false);
     }
   };
-  React7.useEffect(() => {
-    const onKeyDown = (event) => {
-      if (event.key !== "Escape") return;
-      if (busy) return;
-      event.preventDefault();
-      close();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+  const trapped = useFocusTrap(true, () => {
+    if (!busy) close();
   });
   const pid = `motai-import-file`;
   return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
     "div",
     {
-      style: overlay2,
+      style: dialogOverlay,
       onClick: () => {
         if (!busy) close();
       },
       children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
         "div",
         {
-          style: card2,
+          style: { ...dialogCard, width: "min(760px, 100%)" },
           role: "dialog",
           "aria-modal": "true",
           "aria-labelledby": "motai-import-title",
-          tabIndex: -1,
-          ref: (element) => element?.focus(),
+          ref: trapped,
           onClick: (event) => event.stopPropagation(),
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: head, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h2", { id: "motai-import-title", style: title2, children: t2("importTitle") }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: spacer3 }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h2", { id: "motai-import-title", style: dialogTitle, children: t2("importTitle") }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: spacer }),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { style: closeStyle, onClick: close, "aria-label": t2("cancel"), disabled: busy, children: "\xD7" })
             ] }),
             file === null ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
@@ -34000,7 +33893,7 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
                     "\uFF0B ",
                     t2("importPick")
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: hint4, children: t2("importHint") }),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: hint, children: t2("importHint") }),
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                     "input",
                     {
@@ -34017,17 +33910,17 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
                   )
                 ]
               }
-            ) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: row4, children: [
+            ) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: wrapRow, children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: { fontSize: 12.5 }, children: file.name }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: metaLine, children: sizeLabel(file.size, locale) }),
-              progress ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: metaLine, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: metaText, children: sizeLabel(file.size, locale) }),
+              progress ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: metaText, children: [
                 t2("importUploading"),
                 " ",
                 progress.done,
                 "/",
                 progress.total
               ] }) : null,
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { style: { ...button5, display: "inline-flex", alignItems: "center" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { style: { ...button, display: "inline-flex", alignItems: "center" }, children: [
                 t2("importRepick"),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                   "input",
@@ -34043,11 +33936,11 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
                   }
                 )
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: spacer3 }),
-              reading ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: metaLine, children: t2("loading") }) : null
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: spacer }),
+              reading ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: metaText, children: t2("loading") }) : null
             ] }),
             preview ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: metaLine, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: metaText, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
                   t2("importEncoding"),
                   " ",
@@ -34070,12 +33963,12 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
                 ] }),
                 preview.truncated ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: t2("importPreviewTruncated") }) : null
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: row4, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: label3, children: t2("importPattern") }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: wrapRow, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: label, children: t2("importPattern") }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                   "select",
                   {
-                    style: select2,
+                    style: select,
                     value: patternId,
                     onChange: (event) => setPatternId(event.currentTarget.value),
                     children: preview.patterns.map((option) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("option", { value: option.id, children: [
@@ -34086,7 +33979,7 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
                     ] }, option.id))
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { style: { ...label3, display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { style: { ...label, display: "inline-flex", alignItems: "center", gap: 5 }, children: [
                   /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                     "input",
                     {
@@ -34098,22 +33991,22 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
                   t2("importVolumes")
                 ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: row4, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: label3, children: t2("bookTitleLabel") }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: wrapRow, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: label, children: t2("bookTitleLabel") }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                   "input",
                   {
-                    style: { ...input4, width: 220 },
+                    style: { ...input, width: 220 },
                     value: bookTitle2,
                     placeholder: t2("bookTitlePlaceholder"),
                     onChange: (event) => setBookTitle(event.currentTarget.value)
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: label3, children: t2("authorLabel") }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: label, children: t2("authorLabel") }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                   "input",
                   {
-                    style: { ...input4, width: 140 },
+                    style: { ...input, width: 140 },
                     value: author,
                     placeholder: t2("authorPlaceholder"),
                     onChange: (event) => setAuthor(event.currentTarget.value)
@@ -34136,16 +34029,16 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
                 ),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: cellMuted, children: chapter.volume.length > 0 ? chapter.volume : "\u2014" }),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: cellMuted, title: chapter.excerpt, children: chapter.excerpt })
-              ] }, chapter.index)) }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: hint4, children: t2("importNoChapters") })
-            ] }) : file ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: hint4, children: t2("importEmpty") }),
-            error2 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: errorLine, children: error2 }) : null,
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: row4, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: spacer3 }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { style: button5, onClick: close, disabled: busy, children: t2("cancel") }),
+              ] }, chapter.index)) }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: hint, children: t2("importNoChapters") })
+            ] }) : file ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: hint, children: t2("importEmpty") }),
+            error2 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: errorText, children: error2 }) : null,
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: wrapRow, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: spacer }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { style: button, onClick: close, disabled: busy, children: t2("cancel") }),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                 "button",
                 {
-                  style: primary5,
+                  style: primary,
                   disabled: busy || !uploadId || !preview || preview.chapterCount === 0,
                   onClick: () => void commit(),
                   children: busy ? t2("importing") : t2("importSubmit")
@@ -34174,7 +34067,6 @@ var header = {
   gap: 10,
   flexWrap: "wrap"
 };
-var h12 = { margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: 0.2 };
 var chip = {
   fontSize: 11.5,
   color: "var(--dsw-alias-label-tertiary)",
@@ -34182,23 +34074,12 @@ var chip = {
   borderRadius: 999,
   padding: "2px 9px"
 };
-var spacer4 = { flex: "1 1 auto" };
-var input5 = {
-  height: 30,
-  padding: "0 10px",
-  fontSize: 12.5,
-  borderRadius: 9,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit"
-};
 var grid = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
   gap: 14
 };
-var card3 = {
+var card = {
   position: "relative",
   display: "flex",
   flexDirection: "column",
@@ -34231,30 +34112,7 @@ var cardTitle = {
   textOverflow: "ellipsis",
   whiteSpace: "nowrap"
 };
-var meta3 = {
-  fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  display: "flex",
-  gap: 10
-};
-var row5 = { display: "flex", alignItems: "center", gap: 8, marginTop: 2 };
-var button6 = {
-  height: 28,
-  padding: "0 11px",
-  fontSize: 12.5,
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  font: "inherit",
-  cursor: "pointer"
-};
-var primary6 = {
-  ...button6,
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
-  borderColor: "transparent"
-};
+var row2 = { display: "flex", alignItems: "center", gap: 8, marginTop: 2 };
 var menu = {
   position: "absolute",
   top: 10,
@@ -34270,15 +34128,10 @@ var menu = {
   boxShadow: "0 8px 20px rgba(0,0,0,0.12)"
 };
 var createCard = {
-  ...card3,
+  ...card,
   cursor: "default",
   borderStyle: "dashed",
   gap: 8
-};
-var hint5 = {
-  fontSize: 12,
-  color: "var(--dsw-alias-label-tertiary)",
-  lineHeight: 1.7
 };
 var SHELF_CSS = `
 .motai-book .motai-more { opacity: 0; transition: opacity .12s ease; }
@@ -34299,16 +34152,16 @@ function updatedLabel(iso, locale) {
 function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
   const t2 = useTranslate(ctx);
   const locale = useLocaleId(ctx);
-  const [query, setQuery] = React8.useState("");
-  const [creating, setCreating] = React8.useState(false);
-  const [title4, setTitle] = React8.useState("");
-  const [author, setAuthor] = React8.useState("");
-  const [busy, setBusy] = React8.useState(false);
-  const [menuFor, setMenuFor] = React8.useState(null);
-  const [confirmFor, setConfirmFor] = React8.useState(null);
-  const [importOpen, setImportOpen] = React8.useState(false);
-  const [renaming, setRenaming] = React8.useState(null);
-  React8.useEffect(() => {
+  const [query, setQuery] = React9.useState("");
+  const [creating, setCreating] = React9.useState(false);
+  const [title2, setTitle] = React9.useState("");
+  const [author, setAuthor] = React9.useState("");
+  const [busy, setBusy] = React9.useState(false);
+  const [menuFor, setMenuFor] = React9.useState(null);
+  const [confirmFor, setConfirmFor] = React9.useState(null);
+  const [importOpen, setImportOpen] = React9.useState(false);
+  const [renaming, setRenaming] = React9.useState(null);
+  React9.useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key !== "Escape") return;
       setMenuFor(null);
@@ -34325,11 +34178,11 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
   });
   const totalWords = books.reduce((sum, book) => sum + book.words, 0);
   const create = async () => {
-    if (title4.trim().length === 0) return;
+    if (title2.trim().length === 0) return;
     setBusy(true);
     try {
       const created = await api.createBook({
-        title: title4.trim(),
+        title: title2.trim(),
         author: author.trim() || void 0,
         locale
       });
@@ -34344,10 +34197,10 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
       setBusy(false);
     }
   };
-  const rename = async (book, title5) => {
-    if (title5 === book.title) return;
+  const rename = async (book, title3) => {
+    if (title3 === book.title) return;
     try {
-      await api.updateBook({ bookId: book.id, title: title5 });
+      await api.updateBook({ bookId: book.id, title: title3 });
       await onRefresh();
     } catch (cause) {
       onError(messageOf(cause));
@@ -34369,7 +34222,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
   return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: page3, children: [
     /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("style", { children: SHELF_CSS }),
     /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: header, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h1", { style: h12, children: t2("shelfTitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h1", { style: pageTitle, children: t2("shelfTitle") }),
       /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { style: chip, children: [
         books.length,
         " ",
@@ -34379,21 +34232,21 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
         " ",
         t2("wordsUnit")
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: spacer4 }),
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: spacer }),
       /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "input",
         {
-          style: { ...input5, width: 200 },
+          style: { ...input, width: 200 },
           value: query,
           placeholder: t2("shelfSearch"),
           onChange: (event) => setQuery(event.target.value)
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { style: button6, onClick: () => setImportOpen(true), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { style: button, onClick: () => setImportOpen(true), children: [
         "\u21A5 ",
         t2("importBook")
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { style: primary6, onClick: () => setCreating(true), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("button", { style: primary, onClick: () => setCreating(true), children: [
         "\uFF0B ",
         t2("newBook")
       ] })
@@ -34403,7 +34256,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
         "div",
         {
           className: "motai-book",
-          style: card3,
+          style: card,
           role: "button",
           tabIndex: 0,
           onClick: () => onOpen(book.id),
@@ -34413,7 +34266,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { style: cover(book.coverColor), children: book.title }),
             /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h3", { style: cardTitle, children: book.title }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: meta3, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: metaText, children: [
               book.author.trim().length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: book.author }) : null,
               /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
                 book.chapterCount,
@@ -34427,12 +34280,12 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
               ] }),
               /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: updatedLabel(book.updatedAt, locale) })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: row5, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: spacer4 }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: row2, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: spacer }),
               /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
                 "button",
                 {
-                  style: primary6,
+                  style: primary,
                   onClick: (event) => {
                     event.stopPropagation();
                     onOpen(book.id);
@@ -34445,7 +34298,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
               "button",
               {
                 className: "motai-more",
-                style: { ...button6, position: "absolute", top: 8, right: 8 },
+                style: { ...button, position: "absolute", top: 8, right: 8 },
                 onClick: (event) => {
                   event.stopPropagation();
                   setMenuFor(menuFor === book.id ? null : book.id);
@@ -34459,7 +34312,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
               /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
                 "button",
                 {
-                  style: button6,
+                  style: button,
                   onClick: () => {
                     setMenuFor(null);
                     setRenaming(book);
@@ -34467,7 +34320,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
                   children: t2("renameBook")
                 }
               ),
-              confirmFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { style: button6, disabled: busy, onClick: () => void remove2(book), children: t2("deleteBookConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { style: button6, onClick: () => setConfirmFor(book.id), children: t2("deleteBook") })
+              confirmFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { style: button, disabled: busy, onClick: () => void remove2(book), children: t2("deleteBookConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { style: button, onClick: () => setConfirmFor(book.id), children: t2("deleteBook") })
             ] }) : null
           ]
         },
@@ -34478,9 +34331,9 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           "input",
           {
-            style: input5,
+            style: input,
             autoFocus: true,
-            value: title4,
+            value: title2,
             placeholder: t2("bookTitlePlaceholder"),
             onChange: (event) => setTitle(event.target.value),
             onKeyDown: (event) => {
@@ -34492,27 +34345,27 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           "input",
           {
-            style: input5,
+            style: input,
             value: author,
             placeholder: t2("authorPlaceholder"),
             onChange: (event) => setAuthor(event.target.value)
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: row5, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: row2, children: [
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
             "button",
             {
-              style: primary6,
-              disabled: busy || title4.trim().length === 0,
+              style: primary,
+              disabled: busy || title2.trim().length === 0,
               onClick: () => void create(),
               children: t2("createBook")
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { style: button6, onClick: () => setCreating(false), children: t2("cancel") })
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { style: button, onClick: () => setCreating(false), children: t2("cancel") })
         ] })
       ] }) : null
     ] }),
-    books.length === 0 && !creating ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { style: hint5, children: t2("emptyShelfHint") }) : null,
+    books.length === 0 && !creating ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { style: hint, children: t2("emptyShelfHint") }) : null,
     renaming ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
       PromptDialog,
       {
@@ -34564,7 +34417,7 @@ var topbar = {
   borderBottom: "1px solid var(--dsw-alias-border-l1)",
   background: "var(--dsw-alias-bg-base)"
 };
-var title3 = { margin: 0, fontSize: 14, fontWeight: 600 };
+var title = { margin: 0, fontSize: 14, fontWeight: 600 };
 var subtitle = {
   fontSize: 12,
   color: "var(--dsw-alias-label-tertiary)"
@@ -34575,17 +34428,6 @@ var status = {
   gap: 6,
   fontSize: 12,
   color: "var(--dsw-alias-label-tertiary)"
-};
-var spacer5 = { flex: "1 1 auto" };
-var button7 = {
-  padding: "4px 10px",
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  fontSize: 12,
-  cursor: "pointer",
-  font: "inherit"
 };
 var banner2 = {
   display: "flex",
@@ -34602,11 +34444,11 @@ var banner2 = {
 var body2 = { flex: "1 1 auto", minHeight: 0, overflow: "auto" };
 function MotaiPanel({ ctx }) {
   const t2 = useTranslate(ctx);
-  const [state, setState] = React9.useState(null);
-  const [view, setView] = React9.useState({ kind: "shelf" });
-  const [error2, setError] = React9.useState(null);
-  const [health, setHealth] = React9.useState(null);
-  const refresh = React9.useCallback(async () => {
+  const [state, setState] = React10.useState(null);
+  const [view, setView] = React10.useState({ kind: "shelf" });
+  const [error2, setError] = React10.useState(null);
+  const [health, setHealth] = React10.useState(null);
+  const refresh = React10.useCallback(async () => {
     try {
       setState(await api.state());
       setError(null);
@@ -34614,7 +34456,7 @@ function MotaiPanel({ ctx }) {
       setError(messageOf(cause));
     }
   }, []);
-  React9.useEffect(() => {
+  React10.useEffect(() => {
     void refresh();
     void api.health().then((report) => setHealth(report)).catch(() => setHealth(null));
   }, [refresh]);
@@ -34629,9 +34471,9 @@ function MotaiPanel({ ctx }) {
   };
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: page4, children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: topbar, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h1", { style: title3, children: t2("title") }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h1", { style: title, children: t2("title") }),
       /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: subtitle, children: t2("subtitle") }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: spacer5 }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: spacer }),
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: status, children: [
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           "span",
@@ -34649,7 +34491,7 @@ function MotaiPanel({ ctx }) {
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
         "button",
         {
-          style: button7,
+          style: button,
           title: t2("settingsTitle"),
           onClick: () => setView({ kind: "settings" }),
           children: [
@@ -34658,7 +34500,7 @@ function MotaiPanel({ ctx }) {
           ]
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { style: button7, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { style: button, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
     ] }),
     error2 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: banner2, children: [
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
@@ -34666,8 +34508,8 @@ function MotaiPanel({ ctx }) {
         ": ",
         error2
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { style: button7, onClick: () => void refresh(), children: t2("retry") }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { style: button7, onClick: () => setError(null), children: t2("cancel") })
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { style: button, onClick: () => void refresh(), children: t2("retry") }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { style: button, onClick: () => setError(null), children: t2("cancel") })
     ] }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: body2, children: view.kind === "settings" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
       SettingsView,
