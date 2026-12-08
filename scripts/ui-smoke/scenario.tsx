@@ -130,6 +130,40 @@ const cases: Record<string, Case> = {
     expect('从项目页返回书架', true)
   },
 
+  /** A layered (v2) book: the six layers, the docs pane and the state refresh. */
+  layers: async () => {
+    await openFirstBook()
+
+    // The strip is the closed rail: its labels are the layout's tab set.
+    for (const tab of ['设定', '人物', '情节', '细纲', '状态', '版本']) {
+      expect(`书是 v2 布局，页签有「${tab}」`, byExact(tab) !== undefined)
+    }
+    expect('v1 的「资料」页签不出现', byExact('资料') === undefined)
+
+    await press('设定', true)
+    await until(() => text().includes('世界观规则'), '设定层的文档列表')
+    expect('设定页列出 world/ 的文档', text().includes('线索账本') && text().includes('永安公寓'))
+    // The document body lives in a textarea, so it is a value, not innerText.
+    const railEditor = (): HTMLTextAreaElement | undefined =>
+      Array.from(document.querySelectorAll('textarea')).find((node) =>
+        node.value.includes('这一层是真相'),
+      )
+    await until(() => railEditor() !== undefined, '选中文档的正文')
+    expect('选中的文档读出了内容', (railEditor()?.value ?? '').includes('每一盏灯都要有人守'))
+    await press('状态', true)
+    await until(
+      () => text().includes('让墨台刷新状态') && text().includes('桥段记录'),
+      '状态页的文档列表',
+    )
+    expect('状态页列出五份活文件', text().includes('已确立事实') && text().includes('桥段记录'))
+
+    await press('让墨台刷新状态', true)
+    await until(() => calls.writeRequest.length === 1, '状态刷新请求')
+    const sent = calls.writeRequest[0] as Record<string, unknown>
+    expect('刷新状态投递为 state 模式', sent.mode === 'state' && sent.bookId === 'b_0001')
+    expect('刷新状态不改正文', sent.chapterId !== undefined && sent.content === undefined)
+  },
+
   /** Agent hand-off: 续写 / 审稿 / 拟细纲 all deliver without leaving the page. */
   write: async () => {
     await openFirstBook()

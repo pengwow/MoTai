@@ -72,13 +72,19 @@
 
 ```
 <库根>/b_xxxxxxxx/
-├── book.json               # 书名 / 作者 / 封面色
-├── chapters/vol-01/        # ch-0001-第一章.md（正文，可直接用编辑器打开）
-├── setting/                # outline.md、progress.md、character-states.md、style.md
-│   ├── lore/               # 资料条目（按分组分子目录）
-│   └── beats/              # 每章细纲，路径与章节镜像
-└── .motai/                 # stats.json（字数/状态）、state.json（上次打开的书、设置）
+├── book.json            # 书名 / 作者 / 封面色 / schemaVersion
+├── README.md            # 工程导航：六层各放什么，Agent 先读这页
+├── world/               # ① 真相层：rules.md、timeline.md、clues.md、arcs/*.md（A 面 / B 面）
+├── cast/                # ② 人物：index.md 分层索引 + 一人一卡（frontmatter 带 tier）
+├── plot/                # ③ 骨架：outline.md、state-machine.md、beats/（每章细纲，与章节镜像）
+├── state/               # ④ 活文件：facts、cast-state、foreshadowing、hooks、tropes
+├── chapters/            # ⑤ 正文：_template.md + vol-01/ch-0001-第一章.md
+├── craft/               # ⑥ 规范：style.md（文风纪律）
+└── .motai/              # 派生：stats.json、state.json、covers（可删）
 ```
+
+新建书按这套骨架生成（`schemaVersion: 2`）。早先建的书仍是旧布局（`setting/` 下的
+outline / progress / character-states / style + `lore/` + `beats/`），插件两套并存，不做隐式迁移。
 
 ## 边界
 

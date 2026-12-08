@@ -91,13 +91,20 @@ Default library root is `~/Documents/MoTai` (`MOTAI_LIBRARY` overrides it; resta
 
 ```
 <library>/b_xxxxxxxx/
-├── book.json               # title / author / cover colour
-├── chapters/vol-01/        # ch-0001-chapter-one.md (the prose, editable elsewhere)
-├── setting/                # outline.md, progress.md, character-states.md, style.md
-│   ├── lore/               # lore entries, grouped in subdirectories
-│   └── beats/              # per-chapter beats, mirrored by path
-└── .motai/                 # stats.json (words/status), state.json (last book, settings)
+├── book.json            # title / author / cover colour / schemaVersion
+├── README.md            # project map: what each of the six layers holds
+├── world/               # ① truth: rules.md, timeline.md, clues.md, arcs/*.md (side A / side B)
+├── cast/                # ② people: index.md by tier + one card per character
+├── plot/                # ③ skeleton: outline.md, state-machine.md, beats/ (mirrored by chapter)
+├── state/               # ④ live state: facts, cast-state, foreshadowing, hooks, tropes
+├── chapters/            # ⑤ prose: _template.md + vol-01/ch-0001-chapter-one.md
+├── craft/               # ⑥ discipline: style.md
+└── .motai/              # derived: stats.json, state.json, covers (safe to delete)
 ```
+
+New books are seeded with this skeleton (`schemaVersion: 2`). Books created before it keep the old
+`setting/` tree (outline / progress / character-states / style + `lore/` + `beats/`); both layouts
+are read, and nothing is migrated behind your back.
 
 ## Limits
 

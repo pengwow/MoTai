@@ -88,7 +88,8 @@
 2. 写 14 份模板文件（空骨架 + 斜杠提示，见 §4）：`README.md`、`world/{rules,timeline,clues}.md`、
    `cast/index.md`、`plot/{state-machine,outline}.md`、`state/{facts,cast-state,foreshadowing,hooks,tropes}.md`、
    `craft/style.md`、`chapters/_template.md`。
-3. 用 `chapters/_template.md` 渲染出第一章 `chapters/vol-01/ch-0001-第一章.md`。
+3. 建第一章 `chapters/vol-01/ch-0001-第一章.md`（正文留空，和 v1 一致；`chapters/_template.md`
+   是给作者和 Agent 复制的骨架，不往正文里塞提示）。
 4. `book.json` 写 `schemaVersion: 2` 与既有字段（封面、顺序、模型……）。
 5. `.gitignore` 同 v1（`.motai/`、`*.tmp`、`.DS_Store`）。
 

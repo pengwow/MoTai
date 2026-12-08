@@ -10,6 +10,8 @@ import * as React from 'react'
 import type {
   BeatsContent,
   BeatsOverview,
+  BookDocLayer,
+  BookDocRef,
   LoreContent,
   LoreEntry,
   LoreLevel,
@@ -36,7 +38,13 @@ export type RailTab =
   | 'progress'
   | 'characterStates'
   | 'versions'
+  // v2 layers: 设定 / 人物 / 情节 / 状态
+  | 'world'
+  | 'cast'
+  | 'plot'
+  | 'state'
 
+/** v1 books: the tabs before the layered layout existed. */
 export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
   { id: 'lore', icon: '资' },
   { id: 'outline', icon: '纲' },
@@ -45,6 +53,29 @@ export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
   { id: 'characterStates', icon: '角' },
   { id: 'versions', icon: '版' },
 ]
+
+/** v2 books: config sheets, people, plot, beats, live state, versions. */
+export const RAIL_TABS_V2: ReadonlyArray<{ id: RailTab; icon: string }> = [
+  { id: 'world', icon: '设' },
+  { id: 'cast', icon: '人' },
+  { id: 'plot', icon: '节' },
+  { id: 'beats', icon: '细' },
+  { id: 'state', icon: '态' },
+  { id: 'versions', icon: '版' },
+]
+
+/** The tabs a book shows, by its on-disk layout generation. */
+export function railTabsFor(layout: 1 | 2): ReadonlyArray<{ id: RailTab; icon: string }> {
+  return layout === 2 ? RAIL_TABS_V2 : RAIL_TABS
+}
+
+/** Layers the docs tab can show; the rest of the tabs have their own views. */
+const DOC_TAB_LAYERS: Partial<Record<RailTab, BookDocLayer['layer']>> = {
+  world: 'world',
+  cast: 'cast',
+  plot: 'plot',
+  state: 'state',
+}
 
 const panel: React.CSSProperties = {
   display: 'flex',
@@ -129,6 +160,10 @@ export interface RailProps {
   onClose: () => void
   /** Jump the editor to a chapter (beats overview rows). */
   onOpenChapter: (chapterId: string) => void
+  /** 1 = a `setting/` book, 2 = a layered book; picks the tab set. */
+  layout: 1 | 2
+  /** v2 only: ask the writing session to bring the five state files up to date. */
+  onRefreshState?: () => void
 }
 
 export function MotaiRail({
@@ -142,11 +177,13 @@ export function MotaiRail({
   onChanged,
   onClose,
   onOpenChapter,
+  layout,
+  onRefreshState,
 }: RailProps) {
   return (
     <div style={panel}>
       <div style={tabs}>
-        {RAIL_TABS.map((item) => (
+        {railTabsFor(layout).map((item) => (
           <button key={item.id} style={tabStyle(tab === item.id)} onClick={() => onTab(item.id)}>
             {t(`rail_${item.id}`)}
           </button>
@@ -177,10 +214,22 @@ export function MotaiRail({
             onError={onError}
             onChanged={onChanged}
           />
+        ) : DOC_TAB_LAYERS[tab] !== undefined ? (
+          <DocsTab
+            // Remount per layer: the pane keeps its own selection and textarea, and
+            // reusing the instance would flash the previous layer's documents.
+            key={DOC_TAB_LAYERS[tab]}
+            bookId={bookId}
+            layer={DOC_TAB_LAYERS[tab]!}
+            t={t}
+            onError={onError}
+            onChanged={onChanged}
+            {...(tab === 'state' && onRefreshState ? { onRefreshState } : {})}
+          />
         ) : (
           <DocTab
             bookId={bookId}
-            doc={tab}
+            doc={tab as 'outline' | 'progress' | 'characterStates'}
             chapterId={chapterId}
             t={t}
             onError={onError}
@@ -453,6 +502,157 @@ function LoreTab({
 }
 
 /* ---------------------------------- docs ---------------------------------- */
+
+/**
+ * One v2 layer: its documents on top, an editor for the selected one below.
+ *
+ * Everything here is ordinary Markdown on disk, so the view stays a list plus a
+ * textarea: the value is that the six layers are distinguishable at a glance, not
+ * that the panel can do anything clever with them.
+ */
+function DocsTab({
+  bookId,
+  layer,
+  t,
+  onError,
+  onChanged,
+  onRefreshState,
+}: {
+  bookId: string
+  layer: BookDocLayer['layer']
+  t: Translate
+  onError: (message: string) => void
+  onChanged: () => void
+  onRefreshState?: () => void
+}) {
+  const [docs, setDocs] = React.useState<BookDocRef[] | null>(null)
+  const [selected, setSelected] = React.useState<string | null>(null)
+  const [content, setContent] = React.useState<string | null>(null)
+  const [draft, setDraft] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
+
+  const keyOf = (doc: BookDocRef): string => doc.slot ?? doc.path
+
+  const loadList = React.useCallback(async (): Promise<void> => {
+    try {
+      const view = await api.listDocs(bookId)
+      const found = view.layers.find((entry) => entry.layer === layer)?.docs ?? []
+      setDocs(found)
+      setSelected((current) => {
+        if (current !== null && found.some((doc) => keyOf(doc) === current)) return current
+        const first = found[0]
+        return first ? keyOf(first) : null
+      })
+      setLoadError(null)
+    } catch (cause) {
+      setLoadError(messageOf(cause))
+      onError(messageOf(cause))
+    }
+  }, [bookId, layer, onError])
+
+  React.useEffect(() => {
+    void loadList()
+  }, [loadList])
+
+  const current = docs?.find((doc) => keyOf(doc) === selected) ?? null
+  const currentKey = current ? keyOf(current) : null
+
+  const loadDoc = React.useCallback(
+    async (doc: BookDocRef): Promise<void> => {
+      try {
+        const result = await api.readBookDoc({
+          bookId,
+          ...(doc.slot !== undefined ? { slot: doc.slot } : { path: doc.path }),
+        })
+        setContent(result.content)
+        setDraft(result.content)
+      } catch (cause) {
+        onError(messageOf(cause))
+      }
+    },
+    [bookId, onError],
+  )
+
+  React.useEffect(() => {
+    if (current) void loadDoc(current)
+    else setContent(null)
+    // `currentKey` is the identity; the object itself changes on every list reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentKey, loadDoc])
+
+  const save = async (): Promise<void> => {
+    if (!current) return
+    setBusy(true)
+    try {
+      await api.saveBookDoc({
+        bookId,
+        content: draft,
+        ...(current.slot !== undefined ? { slot: current.slot } : { path: current.path }),
+      })
+      await loadDoc(current)
+      await loadList()
+      onChanged()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void loadList()} />
+  if (docs === null) return <div style={hint}>{t('loading')}</div>
+
+  return (
+    <>
+      <div style={{ ...row, justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <span style={hint}>{t('docsCount').replace('{n}', String(docs.length))}</span>
+        {onRefreshState ? (
+          <button style={button} title={t('stateRefreshHint')} onClick={onRefreshState}>
+            {t('stateRefresh')}
+          </button>
+        ) : null}
+      </div>
+      {docs.length === 0 ? (
+        <div style={hint}>{t('docsEmpty')}</div>
+      ) : (
+        <div style={{ ...column, maxHeight: 140, overflowY: 'auto', flex: '0 0 auto' }}>
+          {docs.map((doc) => {
+            const key = keyOf(doc)
+            return (
+              <button
+                key={key}
+                style={entry(key === selected)}
+                title={doc.path}
+                onClick={() => setSelected(key)}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {doc.title}
+                </span>
+                {doc.exists ? null : <span style={{ ...hint, flex: '0 0 auto' }}>{t('docMissing')}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {content === null ? null : (
+        <>
+          <textarea
+            style={{ ...textarea, minHeight: 210 }}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <div style={row}>
+            <button style={primary} disabled={busy} onClick={() => void save()}>
+              {t('save')}
+            </button>
+            <span style={hint}>{t('docLayerHint')}</span>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
 
 function DocTab({
   bookId,

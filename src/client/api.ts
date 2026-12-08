@@ -11,6 +11,8 @@ import type {
   BeatsOverview,
   BookMeta,
   BookTree,
+  BookDocContent,
+  BookDocsView,
   ChapterContent,
   ChapterNode,
   ChapterStatus,
@@ -184,6 +186,21 @@ export const api = {
   appendDoc: (
     input: { bookId: string; doc: 'outline' | 'progress' | 'characterStates' | 'style'; text: string },
   ): Promise<{ doc: string; path: string; words: number }> => post('/doc/append', input),
+  /** The layered documents of a v2 book; a v1 book answers with no layers. */
+  listDocs: (bookId: string): Promise<BookDocsView> =>
+    call(`/docs?bookId=${encodeURIComponent(bookId)}`),
+  readBookDoc: (
+    input: { bookId: string; slot?: string; path?: string },
+  ): Promise<{ ref: BookDocContent['ref'] | null; found: boolean; content: string; words: number }> => {
+    const query = input.slot !== undefined
+      ? `slot=${encodeURIComponent(input.slot)}`
+      : `path=${encodeURIComponent(input.path ?? '')}`
+    return call(`/doc?bookId=${encodeURIComponent(input.bookId)}&${query}`)
+  },
+  saveBookDoc: (
+    input: { bookId: string; slot?: string; path?: string; content: string },
+  ): Promise<{ ref: BookDocContent['ref']; path: string; words: number }> =>
+    post('/doc/save', input),
   exportBook: (input: {
     bookId: string
     scope?: ExportScope
