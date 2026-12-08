@@ -38,7 +38,7 @@ const wrapRow: React.CSSProperties = { ...row, flexWrap: 'wrap' }
 const closeStyle: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
   fontSize: 16,
   lineHeight: 1,
   cursor: 'pointer',
@@ -52,23 +52,23 @@ const drop: React.CSSProperties = {
   gap: 6,
   padding: '30px 20px',
   borderRadius: 12,
-  border: '1px dashed var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
+  border: '1px dashed var(--mt-line-2)',
+  background: 'var(--mt-bg)',
   cursor: 'pointer',
   textAlign: 'center',
 }
 const warn: React.CSSProperties = {
   fontSize: 11.5,
   lineHeight: 1.6,
-  color: 'var(--dsw-alias-label-secondary)',
-  borderLeft: '2px solid var(--dsw-alias-border-l2)',
+  color: 'var(--mt-text-2)',
+  borderLeft: '2px solid var(--mt-line-2)',
   paddingLeft: 8,
 }
 const table: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   borderRadius: 10,
-  border: '1px solid var(--dsw-alias-border-l1)',
+  border: '1px solid var(--mt-line)',
   overflow: 'hidden',
 }
 const tr = (index: number): React.CSSProperties => ({
@@ -78,10 +78,10 @@ const tr = (index: number): React.CSSProperties => ({
   alignItems: 'baseline',
   padding: '7px 10px',
   fontSize: 12,
-  background: index % 2 === 1 ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+  background: index % 2 === 1 ? 'var(--mt-surface-2)' : 'transparent',
 })
 const cellMuted: React.CSSProperties = {
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
   fontSize: 11.5,
   overflow: 'hidden',
   textOverflow: 'ellipsis',

@@ -1,10 +1,14 @@
 /**
- * Shared visual tokens for the Client half.
+ * Shared visual primitives for the Client half.
  *
  * Six views each used to carry their own copy of "button", "input" and "hint", with
  * drifting heights and font sizes (28 vs 30px, 12 vs 12.5). One source keeps the
  * panel looking like one product; anything view-specific (grids, panes, the
  * composer) stays next to the view that owns it.
+ *
+ * Colours and faces resolve to the `--mt-*` tokens in `theme.ts`, never to the
+ * host's `--dsw-alias-*`: the panel is its own surface (warm paper / warm ink) and
+ * follows the host only through the dark-mode attribute.
  */
 import type * as React from 'react'
 
@@ -19,36 +23,45 @@ export const button: React.CSSProperties = {
   padding: '0 11px',
   fontSize: 12.5,
   borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text-2)',
   font: 'inherit',
   cursor: 'pointer',
 }
 
 export const primary: React.CSSProperties = {
   ...button,
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-on-color)',
+  background: 'var(--mt-accent)',
+  color: 'var(--mt-on-accent)',
   borderColor: 'transparent',
 }
 
 export const linkButton: React.CSSProperties = {
   ...button,
   border: 'none',
+  background: 'transparent',
   padding: '2px 4px',
   height: 'auto',
-  color: 'var(--dsw-alias-label-secondary)',
+  color: 'var(--mt-text-2)',
+}
+
+/** Outlined-but-quiet: for "+ 新建章节" style affordances inside the tree. */
+export const dashedButton: React.CSSProperties = {
+  ...button,
+  borderStyle: 'dashed',
+  background: 'transparent',
+  color: 'var(--mt-text-3)',
 }
 
 export const input: React.CSSProperties = {
   height: 30,
   padding: '0 10px',
   fontSize: 12.5,
-  borderRadius: 9,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
+  borderRadius: 8,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text)',
   font: 'inherit',
 }
 
@@ -61,42 +74,47 @@ export const textarea: React.CSSProperties = {
   fontSize: 12.5,
   lineHeight: 1.7,
   borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-bg)',
+  color: 'var(--mt-text)',
   font: 'inherit',
 }
 
 export const label: React.CSSProperties = {
   fontSize: 12,
-  color: 'var(--dsw-alias-label-secondary)',
+  color: 'var(--mt-text-2)',
 }
 
 export const hint: React.CSSProperties = {
   fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
   lineHeight: 1.6,
 }
 
 export const errorText: React.CSSProperties = {
   fontSize: 12,
-  color: 'var(--dsw-alias-state-error)',
+  color: 'var(--mt-error)',
 }
 
 export const metaText: React.CSSProperties = {
   fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
   display: 'flex',
   gap: 10,
   alignItems: 'center',
   flexWrap: 'wrap',
 }
 
+/**
+ * Shelf / settings heading. The accent rule under it comes from `.motai-title`
+ * (see `theme.ts`) — `::after` cannot be expressed inline.
+ */
 export const pageTitle: React.CSSProperties = {
   margin: 0,
-  fontSize: 20,
+  fontFamily: 'var(--mt-serif)',
+  fontSize: 23,
   fontWeight: 600,
-  letterSpacing: 0.2,
+  letterSpacing: '0.08em',
 }
 
 export const dialogOverlay: React.CSSProperties = {
@@ -107,7 +125,7 @@ export const dialogOverlay: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   padding: 24,
-  background: 'rgba(0,0,0,0.32)',
+  background: 'var(--mt-scrim)',
 }
 
 export const dialogCard: React.CSSProperties = {
@@ -119,9 +137,9 @@ export const dialogCard: React.CSSProperties = {
   overflow: 'auto',
   padding: 20,
   borderRadius: 14,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-  boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  boxShadow: 'var(--mt-shadow-lift)',
 }
 
 export const dialogTitle: React.CSSProperties = { margin: 0, fontSize: 15, fontWeight: 600 }

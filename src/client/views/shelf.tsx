@@ -25,59 +25,60 @@ export interface ShelfProps {
 const page: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: 14,
-  padding: '22px 26px 36px',
-  maxWidth: 1060,
+  gap: 16,
 }
 
 const header: React.CSSProperties = {
   display: 'flex',
-  alignItems: 'center',
-  gap: 10,
+  alignItems: 'flex-end',
+  gap: 12,
   flexWrap: 'wrap',
 }
 
+/** Sits next to the heading, baseline-aligned, no pill (proposal v1). */
 const chip: React.CSSProperties = {
+  paddingBottom: 4,
   fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
-  border: '1px solid var(--dsw-alias-border-l1)',
-  borderRadius: 999,
-  padding: '2px 9px',
+  color: 'var(--mt-text-3)',
 }
 const grid: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-  gap: 14,
+  gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+  gap: 16,
 }
 const card: React.CSSProperties = {
   position: 'relative',
   display: 'flex',
   flexDirection: 'column',
-  gap: 9,
-  padding: 14,
+  gap: 11,
+  padding: 12,
   borderRadius: 12,
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-layer-1)',
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface)',
+  boxShadow: 'var(--mt-shadow)',
   cursor: 'pointer',
   textAlign: 'left',
-}
-const cover = (color: string): React.CSSProperties => ({
-  height: 72,
-  borderRadius: 9,
-  background: `linear-gradient(135deg, ${color}, ${color}bb 60%, ${color}77)`,
-  display: 'flex',
-  alignItems: 'flex-end',
-  padding: 9,
-  color: '#fff',
-  fontSize: 11.5,
-  letterSpacing: 0.6,
-  opacity: 0.94,
   overflow: 'hidden',
+}
+/** Full-bleed cloth cover: the card's own padding is cancelled at the top. */
+const cover = (color: string): React.CSSProperties => ({
+  height: 100,
+  margin: '-12px -12px 0',
+  background: `linear-gradient(140deg, ${color}, ${color}cc 70%, ${color}88)`,
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'flex-end',
+  padding: '0 13px 12px',
+  color: '#fff',
+  overflow: 'hidden',
+  boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.16)',
 })
 const cardTitle: React.CSSProperties = {
   margin: 0,
+  fontFamily: 'var(--mt-serif)',
   fontSize: 14.5,
   fontWeight: 600,
+  letterSpacing: '0.03em',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
@@ -92,22 +93,39 @@ const menu: React.CSSProperties = {
   flexDirection: 'column',
   gap: 2,
   padding: 4,
-  borderRadius: 9,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
+  borderRadius: 10,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  boxShadow: 'var(--mt-shadow-lift)',
 }
 const createCard: React.CSSProperties = {
   ...card,
   cursor: 'default',
   borderStyle: 'dashed',
+  boxShadow: 'none',
+  background: 'transparent',
   gap: 8,
+}
+/** Trailing dashed tile: gives the grid a visible "add" slot instead of a hole. */
+const newTile: React.CSSProperties = {
+  ...card,
+  alignItems: 'center',
+  justifyContent: 'center',
+  minHeight: 140,
+  borderStyle: 'dashed',
+  borderColor: 'var(--mt-line-2)',
+  background: 'transparent',
+  boxShadow: 'none',
+  color: 'var(--mt-text-3)',
+  fontSize: 13,
+  letterSpacing: '0.06em',
+  fontFamily: 'var(--mt-sans)',
 }
 
 const SHELF_CSS = `
 .motai-book .motai-more { opacity: 0; transition: opacity .12s ease; }
 .motai-book:hover .motai-more, .motai-book .motai-more:focus-visible { opacity: 1; }
-.motai-book:hover { border-color: var(--dsw-alias-border-l2); }
+.motai-book:hover { border-color: var(--mt-line-2); }
 `
 
 function updatedLabel(iso: string, locale: 'zh' | 'en'): string {
@@ -199,10 +217,12 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
   }
 
   return (
-    <div style={page}>
+    <div className="motai-page" style={page}>
       <style>{SHELF_CSS}</style>
       <div style={header}>
-        <h1 style={pageTitle}>{t('shelfTitle')}</h1>
+        <h1 className="motai-title" style={pageTitle}>
+          {t('shelfTitle')}
+        </h1>
         <span style={chip}>
           {books.length} {t('bookCount')} · {formatCount(totalWords)} {t('wordsUnit')}
         </span>
@@ -234,7 +254,18 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
               if (event.key === 'Enter' || event.key === ' ') onOpen(book.id)
             }}
           >
-            <div style={cover(book.coverColor)}>{book.title}</div>
+            <div style={cover(book.coverColor)}>
+              <span
+                style={{
+                  fontFamily: 'var(--mt-serif)',
+                  fontSize: 15.5,
+                  fontWeight: 600,
+                  letterSpacing: '0.2em',
+                }}
+              >
+                {book.title}
+              </span>
+            </div>
             <h3 style={cardTitle}>{book.title}</h3>
             <div style={metaText}>
               {book.author.trim().length > 0 ? <span>{book.author}</span> : null}
@@ -249,7 +280,7 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
             <div style={row}>
               <span style={spacer} />
               <button
-                style={primary}
+                style={{ ...primary, height: 25, padding: '0 9px', fontSize: 12 }}
                 onClick={(event) => {
                   event.stopPropagation()
                   onOpen(book.id)
@@ -261,7 +292,15 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
 
             <button
               className="motai-more"
-              style={{ ...button, position: 'absolute', top: 8, right: 8 }}
+              style={{
+                ...button,
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                background: 'rgba(255,255,255,0.16)',
+                borderColor: 'transparent',
+                color: '#fff',
+              }}
               onClick={(event) => {
                 event.stopPropagation()
                 setMenuFor(menuFor === book.id ? null : book.id)
@@ -295,6 +334,12 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
             ) : null}
           </div>
         ))}
+
+        {!creating ? (
+          <button style={newTile} onClick={() => setCreating(true)}>
+            ＋ {t('newBook')}
+          </button>
+        ) : null}
 
         {creating ? (
           <div style={createCard} onClick={(event) => event.stopPropagation()}>

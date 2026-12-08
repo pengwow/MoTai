@@ -40,7 +40,7 @@ export function PanelIcon({ size, active }: PanelIconProps) {
         strokeLinecap="round"
         opacity={0.6}
       />
-      <circle cx={24} cy={27} r={3} fill="var(--dsw-alias-brand-primary, #247bbf)" />
+      <circle cx={24} cy={27} r={3} fill="var(--mt-accent, #247bbf)" />
     </svg>
   )
 }

@@ -1,0 +1,222 @@
+/**
+ * MoTai's own design tokens (proposal v1: one design, light + dark).
+ *
+ * Before this file the client half referenced `--dsw-alias-*` directly in ~105
+ * places, which meant the panel always looked like a generic slice of the host
+ * console and had no typographic opinion of its own. Here the panel gets a named
+ * token layer:
+ *
+ * - **Shared**: type faces, manuscript size/leading, measure, tree width. These do
+ *   NOT change between modes — the whole point of the proposal is that light and
+ *   dark are the same design.
+ * - **Per mode**: only colour, shadows and selection. Light is warm paper; dark is
+ *   warm ink. Dark is keyed off the host's own switch (`body[data-ds-dark-theme]`),
+ *   so the panel follows the theme picker in Settings with no separate option.
+ *
+ * Everything is scoped under `.motai-root` so nothing leaks into the host console.
+ * Values live in CSS rather than inline styles because the manifest cannot ship a
+ * stylesheet: the client half is a single JS artifact.
+ */
+export const MT_ROOT_CLASS = 'motai-root'
+
+const SHARED = `
+  --mt-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+  --mt-sans: system-ui, -apple-system, "Hiragino Sans GB", "Heiti SC", "Noto Sans CJK SC", sans-serif;
+  --mt-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+
+  --mt-body: 17.5px;
+  --mt-lh: 2.05;
+  --mt-measure: 604px;
+  --mt-indent: 2em;
+  --mt-tree-w: 234px;
+`
+
+const LIGHT = `
+  --mt-bg: #fcfaf5;
+  --mt-surface: #fffdf8;
+  --mt-surface-2: #f4efe3;
+  --mt-surface-3: #f1ebdf;
+  --mt-tree-bg: #f8f4ea;
+  --mt-doc-bg: #fffdf9;
+
+  --mt-text: #262119;
+  --mt-text-2: #6b6355;
+  --mt-text-3: #9a9182;
+
+  --mt-line: #eae3d4;
+  --mt-line-2: #dcd3bf;
+  --mt-line-3: #cdc2aa;
+
+  --mt-accent: #a8452f;
+  --mt-on-accent: #fff8f3;
+  --mt-accent-line: #d9b3a7;
+  --mt-sel: rgba(168, 69, 47, 0.16);
+
+  --mt-error: #b0342a;
+  --mt-warn: #96681d;
+  --mt-warn-bg: #fbf1dc;
+  --mt-warn-line: #ebd9b4;
+  --mt-ok: #4b7a5e;
+
+  --mt-shadow: 0 1px 2px rgba(70, 52, 26, 0.04);
+  --mt-shadow-lift: 0 16px 40px rgba(70, 52, 26, 0.14);
+  --mt-scrim: rgba(48, 36, 20, 0.3);
+`
+
+const DARK = `
+  --mt-bg: #14110e;
+  --mt-surface: #1b1713;
+  --mt-surface-2: #221d18;
+  --mt-surface-3: #251f19;
+  --mt-tree-bg: #17130f;
+  --mt-doc-bg: #1a1612;
+
+  --mt-text: #ede4d4;
+  --mt-text-2: #a99d8b;
+  --mt-text-3: #70675b;
+
+  --mt-line: rgba(238, 226, 202, 0.085);
+  --mt-line-2: rgba(238, 226, 202, 0.155);
+  --mt-line-3: rgba(238, 226, 202, 0.24);
+
+  --mt-accent: #c75b41;
+  --mt-on-accent: #fff3ed;
+  --mt-accent-line: rgba(199, 91, 65, 0.42);
+  --mt-sel: rgba(199, 91, 65, 0.22);
+
+  --mt-error: #d2685c;
+  --mt-warn: #c99a4e;
+  --mt-warn-bg: rgba(201, 154, 78, 0.1);
+  --mt-warn-line: rgba(201, 154, 78, 0.26);
+  --mt-ok: #6f9d78;
+
+  --mt-shadow: none;
+  --mt-shadow-lift: 0 18px 46px rgba(0, 0, 0, 0.55);
+  --mt-scrim: rgba(0, 0, 0, 0.42);
+`
+
+/**
+ * The dark block is deliberately written twice (`:root[...]` and `body[...]`): the
+ * host sets `data-ds-dark-theme` on one of them depending on how the shell mounts,
+ * and missing the attribute would silently leave the panel in light mode.
+ */
+export const MT_THEME_CSS = `
+.motai-root {
+${SHARED}
+${LIGHT}
+  background: var(--mt-bg);
+  color: var(--mt-text);
+  font-family: var(--mt-sans);
+}
+
+:root[data-ds-dark-theme] .motai-root,
+body[data-ds-dark-theme] .motai-root {
+${DARK}
+}
+
+/* Top bar: same 48px in both modes, padding collapses on a narrow panel. */
+.motai-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  min-height: 48px;
+  padding: 6px 52px;
+  border-bottom: 1px solid var(--mt-line);
+  background: var(--mt-bg);
+}
+
+.motai-page {
+  padding: 32px 52px 40px;
+}
+
+/* Brand square and the hairline after it, as in the proposal's top bar. */
+.motai-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  flex: 0 0 auto;
+  background: var(--mt-accent);
+}
+.motai-sep {
+  width: 1px;
+  height: 15px;
+  margin: 0 3px;
+  background: var(--mt-line-2);
+}
+
+/* Bookshelf heading: serif title with the seal-colour rule under it. */
+.motai-title {
+  margin: 0;
+  font-family: var(--mt-serif);
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--mt-text);
+}
+.motai-title::after {
+  content: '';
+  display: block;
+  width: 26px;
+  height: 2px;
+  margin-top: 9px;
+  background: var(--mt-accent);
+  opacity: 0.6;
+}
+
+/* The manuscript: one typographic rule for editor, preview and导出. */
+.motai-prose {
+  max-width: var(--mt-measure);
+  margin: 0 auto;
+  font-family: var(--mt-serif);
+  font-size: var(--mt-body);
+  line-height: var(--mt-lh);
+  letter-spacing: 0.015em;
+  color: var(--mt-text);
+}
+.motai-prose > p {
+  margin: 0 0 0.58em;
+  text-indent: var(--mt-indent);
+  text-align: justify;
+}
+.motai-prose h1,
+.motai-prose h2,
+.motai-prose h3 {
+  font-family: var(--mt-serif);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.45;
+}
+.motai-prose h1 {
+  font-size: 25px;
+  /* Double hairline under the chapter title: the one editorial flourish. */
+  padding-bottom: 15px;
+  position: relative;
+}
+.motai-prose h1::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--mt-line-2);
+}
+.motai-prose h1::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1px;
+  background: var(--mt-line);
+}
+.motai-prose h2 { font-size: 21px; }
+.motai-prose h3 { font-size: 18px; }
+
+@media (max-width: 900px) {
+  .motai-bar { padding: 0 20px; }
+  .motai-page { padding: 20px 20px 32px; }
+}
+`

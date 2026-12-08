@@ -13,7 +13,6 @@ import {
   drawSelection,
   highlightActiveLine,
   keymap,
-  lineNumbers,
   placeholder,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
@@ -23,38 +22,39 @@ import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
 const theme = EditorView.theme({
   '&': {
     height: '100%',
-    fontSize: '15px',
-    color: 'var(--dsw-alias-label-primary)',
+    fontSize: 'var(--mt-body)',
+    color: 'var(--mt-text)',
     backgroundColor: 'transparent',
   },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': {
     overflow: 'auto',
-    fontFamily: 'ui-serif, "Songti SC", "Noto Serif CJK SC", Georgia, serif',
-    lineHeight: '1.95',
+    fontFamily: 'var(--mt-serif)',
+    lineHeight: 'var(--mt-lh)',
+    letterSpacing: '0.015em',
   },
   '.cm-content': {
-    padding: '28px 8px 45vh',
-    maxWidth: '46rem',
+    padding: '52px 8px 45vh',
+    maxWidth: 'var(--mt-measure)',
     margin: '0 auto',
-    caretColor: 'var(--dsw-alias-brand-primary)',
+    caretColor: 'var(--mt-accent)',
   },
   '.cm-gutters': {
     backgroundColor: 'transparent',
     border: 'none',
-    color: 'var(--dsw-alias-label-tertiary)',
+    color: 'var(--mt-text-3)',
     fontSize: '12px',
   },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-activeLineGutter': {
     backgroundColor: 'transparent',
-    color: 'var(--dsw-alias-label-secondary)',
+    color: 'var(--mt-text-2)',
   },
-  '.cm-cursor': { borderLeftColor: 'var(--dsw-alias-brand-primary)' },
+  '.cm-cursor': { borderLeftColor: 'var(--mt-accent)' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-    backgroundColor: 'var(--dsw-alias-bg-layer-3)',
+    backgroundColor: 'var(--mt-sel)',
   },
-  '.cm-placeholder': { color: 'var(--dsw-alias-label-tertiary)' },
+  '.cm-placeholder': { color: 'var(--mt-text-3)' },
 })
 
 const container: React.CSSProperties = { height: '100%', minHeight: 0 }
@@ -85,7 +85,6 @@ export function MarkdownEditor({
     const parent = host.current
     if (!parent) return
     const extensions = [
-      lineNumbers(),
       history(),
       drawSelection(),
       highlightActiveLine(),
