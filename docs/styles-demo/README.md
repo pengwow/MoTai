@@ -6,8 +6,7 @@
 - 单图（1440×900 @2x）：
   [浅色书架](./png/light-shelf.png) · [浅色编辑](./png/light-project.png) · [浅色预览](./png/light-preview.png)
   · [深色书架](./png/dark-shelf.png) · [深色编辑](./png/dark-project.png) · [深色预览](./png/dark-preview.png)
-- 封面与表单：[编辑书籍](./png/light-book.png) · [AI 画封面（等待）](./png/light-book-ai.png)
-  · [AI 画封面（已取回）](./png/light-book-ai-done.png)
+- 封面与表单：[编辑书籍](./png/light-book.png)（AI 封面按钮当前置灰，见 README 说明）
 - 选中文字：[浅色](./png/light-select.png) · [深色](./png/dark-select.png)
 - 首次打开：[空书架](./png/light-shelf-empty.png) · [深色空书架](./png/dark-shelf-empty.png)
 - 目录修复：[打不开的书目录](./png/light-shelf-broken.png)

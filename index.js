@@ -2061,10 +2061,9 @@ ${content.content.trim()}`);
     if (previous && previous.id !== dir) {
       await this.updateState((current) => {
         const oldId = previous.id;
-        const bound = current.sessions[oldId];
-        if (!bound) return current;
-        const sessions = { ...current.sessions, [dir]: bound };
+        const sessions = { ...current.sessions };
         delete sessions[oldId];
+        delete sessions[dir];
         return {
           ...current,
           sessions,
@@ -2419,7 +2418,7 @@ ${content.content.trim()}`);
         title: parsed.title,
         author: typeof parsed.author === "string" ? parsed.author : "",
         summary: typeof parsed.summary === "string" ? parsed.summary : "",
-        tags,
+        ...tags.length > 0 ? { tags } : {},
         ...cover ? { cover } : {},
         coverColor: typeof parsed.coverColor === "string" ? parsed.coverColor : COVER_COLORS[0],
         order: typeof parsed.order === "number" ? parsed.order : 0,

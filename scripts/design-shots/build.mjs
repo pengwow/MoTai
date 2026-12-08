@@ -80,9 +80,9 @@ const variants = [
   // Selected text, both palettes: the dark one has to stay readable.
   { id: 'light-select', query: 'view=project&select=1', width: 1180, height: 720 },
   { id: 'dark-select', query: 'view=project&select=1&dark=1', width: 1180, height: 720 },
-  // AI cover: the wait, and the draft arriving.
-  { id: 'light-book-ai', query: 'view=shelf&dialog=edit&ai=wait', width: 1180, height: 880 },
-  { id: 'light-book-ai-done', query: 'view=shelf&dialog=edit&ai=done', width: 1180, height: 880 },
+  // AI cover (waiting / done) is paused behind `AI_COVER_READY` in the editor; the
+  // harness and the stub still support it — re-add these two when it is released:
+  //   view=shelf&dialog=edit&ai=wait   /   view=shelf&dialog=edit&ai=done
 ]
 
 for (const v of variants) {

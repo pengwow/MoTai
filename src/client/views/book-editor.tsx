@@ -237,11 +237,11 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
   /**
    * Release switch for 「让 AI 画封面」.
    *
-   * It was held back while covers did not survive a save (`readMeta` dropped the
-   * field, so every chapter write erased the artwork). That is fixed and covered by
-   * the smoke check, so the button is live again; set this to `false` to hide it.
+   * Off at the author's request. The feature itself works — the reason it was held
+   * back (covers not surviving a save) is fixed and covered by the smoke check — so
+   * flipping this to `true` is the whole release, no other code reads it.
    */
-  const AI_COVER_READY = true
+  const AI_COVER_READY = false
 
   /** Ask the writing agent to design a cover, then wait for the file it writes. */
   const runAi = async (): Promise<void> => {
@@ -523,7 +523,7 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
                   style={{ ...input, flex: '1 1 auto' }}
                   value={note}
                   maxLength={80}
-                  disabled={creating || ai === 'waiting'}
+                  disabled={!AI_COVER_READY || creating || ai === 'waiting'}
                   aria-label={t('bookFormAiNote')}
                   placeholder={t('bookFormAiNote')}
                   onChange={(event) => setNote(event.target.value)}
@@ -537,7 +537,9 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
                   {ai === 'waiting' ? t('bookFormAiBusy') : t('bookFormAi')}
                 </button>
               </div>
-              {creating ? (
+              {!AI_COVER_READY ? (
+                <span style={hint}>{t('bookFormAiHold')}</span>
+              ) : creating ? (
                 <span style={hint}>{t('bookFormAiCreateFirst')}</span>
               ) : ai === 'waiting' ? (
                 <div style={noteLine}>
