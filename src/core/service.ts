@@ -14,6 +14,7 @@ import type {
   LoreContent,
   LoreEntry,
   LoreLevel,
+  ImportResult,
   BookMeta,
   BookTree,
   ChapterContent,
@@ -24,9 +25,10 @@ import type {
   SaveChapterResult,
   VolumeNode,
 } from './types'
-import { CHAPTER_MAX_BYTES } from './types'
+import { CHAPTER_MAX_BYTES, IMPORT_MAX_CHAPTERS } from './types'
 import { conflict, invalid, limitExceeded, notFound } from './errors'
 import { countWords } from './words'
+import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
 import {
   BOOK_META_FILE,
   CHAPTERS_DIR,
@@ -150,6 +152,18 @@ export interface CreateBookInput {
   locale?: 'zh' | 'en'
 }
 
+export interface ImportBookInput {
+  title: string
+  author?: string
+  locale?: 'zh' | 'en'
+  fileName: string
+  /** Raw file bytes: the service owns decoding so the client never guesses. */
+  bytes: Uint8Array
+  patternId?: string
+  /** Honour volume headings in the manuscript (default true). */
+  volumes?: boolean
+}
+
 export interface CreateChapterInput {
   bookId: string
   volume?: string
@@ -170,6 +184,36 @@ export interface UpdateBookInput {
   title?: string
   author?: string
   summary?: string
+}
+
+/** An outline skeleton that mirrors the imported structure, so step ① of the writing pipeline has something to read. */
+function outlineFromImport(
+  title: string,
+  chapters: { title: string; volume: string }[],
+  locale: 'zh' | 'en',
+): string {
+  const head = locale === 'en' ? '# Outline' : '# 大纲'
+  const note =
+    locale === 'en'
+      ? `(imported from \`${title}\`; fill in the main line and subplots)`
+      : `（导入自《${title}》，主线与支线待补写）`
+  const structure = locale === 'en' ? '## Structure' : '## 结构'
+  const lines: string[] = [head, '', note, '', structure, '']
+  let volume = ''
+  let shown = 0
+  for (const chapter of chapters) {
+    if (shown >= 200) {
+      lines.push(locale === 'en' ? '- …' : '- ……')
+      break
+    }
+    if (chapter.volume !== volume) {
+      volume = chapter.volume
+      lines.push(`- ${volume.length > 0 ? volume : locale === 'en' ? 'Unfiled' : '未分卷'}`)
+    }
+    lines.push(`  - ${chapter.title}`)
+    shown += 1
+  }
+  return `${lines.join('\n')}\n`
 }
 
 export class MotaiService {
@@ -678,6 +722,105 @@ export class MotaiService {
     await this.writeState({ ...(await this.readState()), lastBookId: id })
     const tree = await this.readTree(id)
     return { book: meta, tree }
+  }
+
+  /**
+   * Create a book from an existing manuscript (v0.3 §7.5). The split was previewed
+   * by the client with the same rule; this call is the single write, so a failed
+   * import leaves nothing behind but an incomplete directory the shelf ignores.
+   */
+  async importBook(input: ImportBookInput): Promise<ImportResult> {
+    await this.ready()
+    const title = input.title?.trim()
+    if (!title) throw invalid('title is required')
+    const locale = input.locale === 'en' ? 'en' : 'zh'
+    const decoded = decodeManuscript(input.bytes)
+    const split = splitManuscript(
+      decoded.text,
+      importPattern(input.patternId),
+      input.volumes !== false,
+      titleFromFileName(input.fileName),
+    )
+    if (split.chapters.length === 0) throw invalid('the manuscript is empty')
+    if (split.chapters.length > IMPORT_MAX_CHAPTERS) {
+      throw limitExceeded(`import exceeds ${IMPORT_MAX_CHAPTERS} chapters`)
+    }
+    for (const chapter of split.chapters) {
+      if (byteLength(chapter.body) > CHAPTER_MAX_BYTES) {
+        throw limitExceeded(`chapter is larger than ${CHAPTER_MAX_BYTES} bytes: ${chapter.title}`)
+      }
+    }
+
+    const id = newBookId()
+    const dir = this.bookDir(id)
+    const now = iso()
+    const order = (await this.allMetas()).reduce((max, meta) => Math.max(max, meta.order), 0) + 1
+    const meta: BookMeta = {
+      schemaVersion: 1,
+      id,
+      title,
+      author: (input.author ?? '').trim(),
+      summary: '',
+      coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0]!,
+      order,
+      createdAt: now,
+      updatedAt: now,
+    }
+    await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME))
+    await this.repo.ensureDir(join(dir, SETTING_DIR, 'lore'))
+    await this.repo.ensureDir(join(dir, PRIVATE_DIR))
+    await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
+    await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
+    const template = TEMPLATES[locale]
+    await this.repo.writeText(
+      join(dir, SETTING_DIR, 'outline.md'),
+      outlineFromImport(title, split.chapters, locale),
+    )
+    await this.repo.writeText(join(dir, SETTING_DIR, 'progress.md'), template.progress)
+    await this.repo.writeText(
+      join(dir, SETTING_DIR, 'character-states.md'),
+      template.characterStates,
+    )
+
+    // Chapters outside any volume heading land in vol-01, so real volumes start after it.
+    const unfiled = split.chapters.some((chapter) => chapter.volume.length === 0)
+    let nextVolume = unfiled ? 2 : 1
+    const volumeIds = new Map<string, string>()
+    const counters = new Map<string, number>()
+    for (const chapter of split.chapters) {
+      let volumeId = DEFAULT_VOLUME
+      if (chapter.volume.length > 0) {
+        const known = volumeIds.get(chapter.volume)
+        if (known) {
+          volumeId = known
+        } else {
+          volumeId = `vol-${String(nextVolume).padStart(2, '0')}`
+          nextVolume += 1
+          volumeIds.set(chapter.volume, volumeId)
+          await this.repo.ensureDir(join(dir, CHAPTERS_DIR, volumeId))
+        }
+      }
+      const number = (counters.get(volumeId) ?? 0) + 1
+      counters.set(volumeId, number)
+      const rel = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(number, chapter.title)}`
+      const body = chapter.body.length > 0 ? `${chapter.body}\n` : ''
+      // Written directly: `saveChapter` would bump `updatedAt` and re-lock per chapter.
+      await this.repo.writeText(this.absolute(id, rel), body)
+      const stat = await this.repo.stat(this.absolute(id, rel))
+      await this.patchStats(id, rel, { words: chapter.words, mtimeMs: stat?.mtimeMs ?? Date.now() })
+    }
+
+    await this.writeMeta(id, meta)
+    await this.writeState({ ...(await this.readState()), lastBookId: id })
+    await this.readTree(id)
+    return {
+      book: meta,
+      chapterCount: split.chapters.length,
+      volumeCount: volumeIds.size,
+      words: split.words,
+      encoding: decoded.encoding,
+      warnings: [...decoded.warnings, ...split.warnings],
+    }
   }
 
   async updateBook(input: UpdateBookInput): Promise<BookMeta> {

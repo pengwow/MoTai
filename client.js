@@ -140,7 +140,22 @@ var zh = {
   save: "\u4FDD\u5B58",
   untitledChapter: "\u672A\u547D\u540D\u7AE0\u8282",
   renamePrompt: "\u65B0\u7684\u7AE0\u8282\u6807\u9898",
-  bookMissing: "\u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u4E0D\u89C1\u4E86"
+  bookMissing: "\u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u4E0D\u89C1\u4E86",
+  importBook: "\u5BFC\u5165\u4E66\u7A3F",
+  importTitle: "\u5BFC\u5165\u65E2\u6709\u4E66\u7A3F",
+  importPick: "\u9009\u62E9\u6587\u4EF6",
+  importRepick: "\u6362\u4E00\u4E2A\u6587\u4EF6",
+  importHint: "\u62D6\u5165\u6216\u70B9\u9009 .txt / .md\uFF0C\u5355\u4E2A\u6587\u4EF6\u4E0D\u8D85\u8FC7 2 MB\uFF1B\u5148\u9884\u89C8\u600E\u4E48\u5206\u7AE0\uFF0C\u786E\u8BA4\u540E\u518D\u5199\u5165\u3002",
+  importEmpty: "\u8FD8\u6CA1\u6709\u9009\u62E9\u6587\u4EF6\u3002",
+  importEncoding: "\u7F16\u7801",
+  importPattern: "\u5206\u7AE0\u89C4\u5219",
+  importVolumes: "\u6309\u300C\u7B2CX\u5377\u300D\u5206\u5377",
+  importVolumesUnit: "\u5377",
+  importPreviewTruncated: "\u9884\u89C8\u53EA\u663E\u793A\u524D 12 \u7AE0",
+  importSubmit: "\u5BFC\u5165",
+  importing: "\u5BFC\u5165\u4E2D\u2026",
+  importNoChapters: "\u8FD9\u4E2A\u6587\u4EF6\u91CC\u6CA1\u6709\u6587\u5B57\uFF0C\u6362\u4E2A\u6587\u4EF6\u6216\u6362\u4E00\u6761\u5206\u7AE0\u89C4\u5219\u3002",
+  importTooBig: "\u6587\u4EF6\u8D85\u8FC7 2 MB\uFF1A\u5148\u62C6\u5206\uFF0C\u6216\u6539\u7528\u66F4\u5927\u7684\u5206\u7AE0\u89C4\u5219\u5BFC\u5165\u3002"
 };
 var en = {
   title: "MoTai",
@@ -240,7 +255,22 @@ var en = {
   save: "Save",
   untitledChapter: "Untitled chapter",
   renamePrompt: "New chapter title",
-  bookMissing: "This book directory is missing"
+  bookMissing: "This book directory is missing",
+  importBook: "Import",
+  importTitle: "Import a manuscript",
+  importPick: "Choose a file",
+  importRepick: "Choose another",
+  importHint: "Drop or pick a .txt / .md up to 2 MB; preview the split before anything is written.",
+  importEmpty: "No file chosen yet.",
+  importEncoding: "Encoding",
+  importPattern: "Split rule",
+  importVolumes: "Split on \u7B2CX\u5377 headings",
+  importVolumesUnit: "vol.",
+  importPreviewTruncated: "Preview shows the first 12 chapters",
+  importSubmit: "Import",
+  importing: "Importing\u2026",
+  importNoChapters: "No text matched; try another file or another split rule.",
+  importTooBig: "File is larger than 2 MB: split it first, or import a smaller file."
 };
 var dict = { zh, en };
 
@@ -292,7 +322,7 @@ function PanelIcon({ size, active }) {
 }
 
 // src/client/panel.tsx
-var React6 = __toESM(require("react"), 1);
+var React7 = __toESM(require("react"), 1);
 
 // src/client/api.ts
 var BASE = "/api/motai";
@@ -337,35 +367,39 @@ var api = {
   state: () => call("/state"),
   tree: (bookId) => call(`/book/tree?bookId=${encodeURIComponent(bookId)}`),
   openBook: (bookId) => post("/book/open", { bookId }),
-  createBook: (input3) => post("/book/create", input3),
-  updateBook: (input3) => post("/book/update", input3),
+  createBook: (input4) => post("/book/create", input4),
+  updateBook: (input4) => post("/book/update", input4),
   deleteBook: (bookId) => post("/book/delete", { bookId }),
   readChapter: (bookId, chapterId) => call(
     `/chapter?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`
   ),
-  saveChapter: (input3) => post("/chapter/save", input3),
-  createChapter: (input3) => post("/chapter/create", input3),
-  renameChapter: (input3) => post("/chapter/rename", input3),
-  deleteChapter: (input3) => post("/chapter/delete", input3),
-  setChapterStatus: (input3) => post("/chapter/status", input3),
+  saveChapter: (input4) => post("/chapter/save", input4),
+  createChapter: (input4) => post("/chapter/create", input4),
+  renameChapter: (input4) => post("/chapter/rename", input4),
+  deleteChapter: (input4) => post("/chapter/delete", input4),
+  setChapterStatus: (input4) => post("/chapter/status", input4),
   listLore: (bookId) => call(`/lore/list?bookId=${encodeURIComponent(bookId)}`),
   searchLore: (bookId, q) => call(`/lore/search?bookId=${encodeURIComponent(bookId)}&q=${encodeURIComponent(q)}`),
   readLore: (bookId, path) => call(`/lore?bookId=${encodeURIComponent(bookId)}&path=${encodeURIComponent(path)}`),
-  saveLore: (input3) => post("/lore/save", input3),
-  deleteLore: (input3) => post("/lore/delete", input3),
+  saveLore: (input4) => post("/lore/save", input4),
+  deleteLore: (input4) => post("/lore/delete", input4),
   readDoc: (bookId, doc2) => call(`/doc?bookId=${encodeURIComponent(bookId)}&doc=${doc2}`),
-  writeDoc: (input3) => post("/doc/save", input3),
-  appendDoc: (input3) => post("/doc/append", input3),
-  exportBook: (input3) => post("/export", input3),
-  moveChapter: (input3) => post("/chapter/move", input3),
-  renumberChapters: (input3) => post("/chapter/renumber", input3),
-  reorderChapter: (input3) => post("/chapter/reorder", input3),
+  writeDoc: (input4) => post("/doc/save", input4),
+  appendDoc: (input4) => post("/doc/append", input4),
+  exportBook: (input4) => post("/export", input4),
+  moveChapter: (input4) => post("/chapter/move", input4),
+  renumberChapters: (input4) => post("/chapter/renumber", input4),
+  reorderChapter: (input4) => post("/chapter/reorder", input4),
+  /** Split a manuscript with a named rule, without writing anything. */
+  previewImport: (input4) => post("/import/preview", input4),
+  /** Create a book from the previewed manuscript; the server re-splits with the same rule. */
+  importBook: (input4) => post("/import/commit", input4),
   openSession: (bookId) => post("/session/open", { bookId }),
   /** Hand a writing request to the book's `motai-writer` session. */
-  writeRequest: (input3) => post("/write-request", input3),
+  writeRequest: (input4) => post("/write-request", input4),
   listVersions: (bookId, limit = 30) => call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),
-  createVersion: (input3) => post("/version/create", input3),
-  restoreVersion: (input3) => post("/version/restore", input3)
+  createVersion: (input4) => post("/version/create", input4),
+  restoreVersion: (input4) => post("/version/restore", input4)
 };
 function messageOf(cause) {
   if (cause instanceof ApiError) return `[${cause.code}] ${cause.message}`;
@@ -815,23 +849,23 @@ function codePointToString(codePoint) {
 
 // node_modules/entities/dist/internal/decode-shared.js
 var BASE91_INVERSE = /* @__PURE__ */ (() => {
-  const table2 = new Uint8Array(127);
+  const table3 = new Uint8Array(127);
   let code3 = 0;
   for (let char = 33; char <= 126; char++) {
     if (char !== 34 && char !== 36 && char !== 92) {
-      table2[char] = code3++;
+      table3[char] = code3++;
     }
   }
-  return table2;
+  return table3;
 })();
-function decodeTrieDict(input3, resultLength, atomCount, dict1AtomCount, ngramCount, dictSize) {
+function decodeTrieDict(input4, resultLength, atomCount, dict1AtomCount, ngramCount, dictSize) {
   const base3 = 91;
-  const inputLength = input3.length;
+  const inputLength = input4.length;
   const twoCharBias = dictSize * (base3 - 1);
   let pos = 0;
   const readSlotCode = () => {
-    const c12 = BASE91_INVERSE[input3.charCodeAt(pos++)];
-    return c12 < dictSize ? c12 : c12 * base3 - twoCharBias + BASE91_INVERSE[input3.charCodeAt(pos++)];
+    const c12 = BASE91_INVERSE[input4.charCodeAt(pos++)];
+    return c12 < dictSize ? c12 : c12 * base3 - twoCharBias + BASE91_INVERSE[input4.charCodeAt(pos++)];
   };
   const dict2AtomCount = atomCount - dict1AtomCount;
   const slotCount = atomCount + ngramCount;
@@ -845,18 +879,18 @@ function decodeTrieDict(input3, resultLength, atomCount, dict1AtomCount, ngramCo
     let slot = off;
     const end = off + count2;
     while (slot < end) {
-      const code3 = BASE91_INVERSE[input3.charCodeAt(pos++)];
+      const code3 = BASE91_INVERSE[input4.charCodeAt(pos++)];
       if (code3 < 89) {
         previous += code3;
         single[slot++] = previous;
       } else if (code3 === 89) {
-        let runLength = BASE91_INVERSE[input3.charCodeAt(pos++)] + 2;
+        let runLength = BASE91_INVERSE[input4.charCodeAt(pos++)] + 2;
         while (runLength--)
           single[slot++] = ++previous;
       } else {
-        const next = BASE91_INVERSE[input3.charCodeAt(pos++)];
+        const next = BASE91_INVERSE[input4.charCodeAt(pos++)];
         previous += 89 + // eslint-disable-next-line unicorn/prefer-minimal-ternary -- branches read a different number of side-effecting input bytes
-        (next < 90 ? next * base3 + BASE91_INVERSE[input3.charCodeAt(pos++)] : BASE91_INVERSE[input3.charCodeAt(pos++)] * 8281 + BASE91_INVERSE[input3.charCodeAt(pos++)] * base3 + BASE91_INVERSE[input3.charCodeAt(pos++)]);
+        (next < 90 ? next * base3 + BASE91_INVERSE[input4.charCodeAt(pos++)] : BASE91_INVERSE[input4.charCodeAt(pos++)] * 8281 + BASE91_INVERSE[input4.charCodeAt(pos++)] * base3 + BASE91_INVERSE[input4.charCodeAt(pos++)]);
         single[slot++] = previous;
       }
     }
@@ -901,9 +935,9 @@ function decodeTrieDict(input3, resultLength, atomCount, dict1AtomCount, ngramCo
   const out = new Uint16Array(resultLength);
   let outIndex = 0;
   while (pos < inputLength) {
-    let slot = BASE91_INVERSE[input3.charCodeAt(pos++)];
+    let slot = BASE91_INVERSE[input4.charCodeAt(pos++)];
     if (slot >= dictSize) {
-      slot = slot * base3 - twoCharBias + BASE91_INVERSE[input3.charCodeAt(pos++)];
+      slot = slot * base3 - twoCharBias + BASE91_INVERSE[input4.charCodeAt(pos++)];
     }
     const value = single[slot];
     if (value < 0) {
@@ -1016,15 +1050,15 @@ function readTrieValue(decodeTree, nodeIndex, valueLength) {
   }
   return String.fromCharCode(decodeTree[nodeIndex + 1], decodeTree[nodeIndex + 2]);
 }
-function parseNumericEntity(input3, numberStart, inputLength) {
+function parseNumericEntity(input4, numberStart, inputLength) {
   let offset = numberStart + 1;
   let cp = 0;
   let digitStart = offset;
-  if (offset < inputLength && (input3.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
+  if (offset < inputLength && (input4.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
     offset += 1;
     digitStart = offset;
     while (offset < inputLength) {
-      const char = input3.charCodeAt(offset);
+      const char = input4.charCodeAt(offset);
       if (isNumber(char)) {
         cp = cp * 16 + (char - CharCodes.ZERO);
       } else if (isHexadecimalCharacter(char)) {
@@ -1036,7 +1070,7 @@ function parseNumericEntity(input3, numberStart, inputLength) {
     }
   } else {
     while (offset < inputLength) {
-      const digit = input3.charCodeAt(offset) - CharCodes.ZERO;
+      const digit = input4.charCodeAt(offset) - CharCodes.ZERO;
       if (digit >>> 0 > 9)
         break;
       cp = cp * 10 + digit;
@@ -1045,7 +1079,7 @@ function parseNumericEntity(input3, numberStart, inputLength) {
   }
   if (offset === digitStart)
     return 0;
-  if (offset < inputLength && input3.charCodeAt(offset) === CharCodes.SEMI) {
+  if (offset < inputLength && input4.charCodeAt(offset) === CharCodes.SEMI) {
     offset += 1;
   }
   if (cp > 1114111)
@@ -1057,12 +1091,12 @@ function parseNumericEntity(input3, numberStart, inputLength) {
   }
   return consumed << CONSUMED_SHIFT | cp;
 }
-function decodeWithTrie(input3, isStrict, isAttribute) {
+function decodeWithTrie(input4, isStrict, isAttribute) {
   const decodeTree = htmlDecodeTree;
-  let offset = input3.indexOf("&");
+  let offset = input4.indexOf("&");
   if (offset < 0)
-    return input3;
-  const inputLength = input3.length;
+    return input4;
+  const inputLength = input4.length;
   let chunkStart = 0;
   let result = "";
   const root = decodeTree[0];
@@ -1070,13 +1104,13 @@ function decodeWithTrie(input3, isStrict, isAttribute) {
   const rootBranchCount = (root & BinTrieFlags.BRANCH_LENGTH) >> 7;
   do {
     const entityStart = offset + 1;
-    const firstChar = input3.charCodeAt(entityStart);
+    const firstChar = input4.charCodeAt(entityStart);
     let consumed;
     let value;
     if (firstChar === CharCodes.NUM) {
-      const packed = parseNumericEntity(input3, entityStart, inputLength);
+      const packed = parseNumericEntity(input4, entityStart, inputLength);
       consumed = unpackConsumed(packed);
-      if (isStrict && consumed > 0 && input3.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI) {
+      if (isStrict && consumed > 0 && input4.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI) {
         consumed = 0;
       }
       value = consumed === 0 ? "" : codePointToString(packed & CODE_POINT_MASK);
@@ -1103,11 +1137,11 @@ function decodeWithTrie(input3, isStrict, isAttribute) {
           const jumpOffset = current & BinTrieFlags.JUMP_TABLE;
           const branchCount = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
           if (branchCount === 0) {
-            if (input3.charCodeAt(index) !== jumpOffset)
+            if (input4.charCodeAt(index) !== jumpOffset)
               break trie;
             nodeIndex += 1;
           } else {
-            const slot = input3.charCodeAt(index) - jumpOffset;
+            const slot = input4.charCodeAt(index) - jumpOffset;
             if (slot >>> 0 >= branchCount)
               break trie;
             const stored = decodeTree[nodeIndex + 1 + slot];
@@ -1122,7 +1156,7 @@ function decodeWithTrie(input3, isStrict, isAttribute) {
         }
         if ((current & (BinTrieFlags.VALUE_LENGTH | BinTrieFlags.FLAG13)) === BinTrieFlags.FLAG13) {
           const runLength = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
-          if (input3.charCodeAt(index) !== (current & BinTrieFlags.JUMP_TABLE)) {
+          if (input4.charCodeAt(index) !== (current & BinTrieFlags.JUMP_TABLE)) {
             break;
           }
           index += 1;
@@ -1131,16 +1165,16 @@ function decodeWithTrie(input3, isStrict, isAttribute) {
           let charIndexInPacked = 0;
           for (; charIndexInPacked + 1 < remaining; charIndexInPacked += 2) {
             const packed = decodeTree[wordIndex];
-            if (input3.charCodeAt(index) !== (packed & 255))
+            if (input4.charCodeAt(index) !== (packed & 255))
               break trie;
             index += 1;
-            if (input3.charCodeAt(index) !== (packed >> 8 & 255))
+            if (input4.charCodeAt(index) !== (packed >> 8 & 255))
               break trie;
             index += 1;
             wordIndex += 1;
           }
           if (charIndexInPacked < remaining) {
-            if (input3.charCodeAt(index) !== (decodeTree[wordIndex] & 255))
+            if (input4.charCodeAt(index) !== (decodeTree[wordIndex] & 255))
               break;
             index += 1;
           }
@@ -1149,7 +1183,7 @@ function decodeWithTrie(input3, isStrict, isAttribute) {
           continue;
         }
         const valueLength = current >>> 14;
-        const char = input3.charCodeAt(index);
+        const char = input4.charCodeAt(index);
         if (valueLength !== 0) {
           if (char === CharCodes.SEMI) {
             consumed = index - entityStart + 1;
@@ -1186,20 +1220,20 @@ function decodeWithTrie(input3, isStrict, isAttribute) {
       consumed = 0;
       value = "";
     }
-    if (consumed === 0 || isAttribute && firstChar !== CharCodes.NUM && input3.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI && entityStart + consumed < inputLength && isEntityInAttributeInvalidEnd(input3.charCodeAt(entityStart + consumed))) {
+    if (consumed === 0 || isAttribute && firstChar !== CharCodes.NUM && input4.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI && entityStart + consumed < inputLength && isEntityInAttributeInvalidEnd(input4.charCodeAt(entityStart + consumed))) {
       offset = entityStart;
     } else {
       if (chunkStart < offset) {
-        result += input3.slice(chunkStart, offset);
+        result += input4.slice(chunkStart, offset);
       }
       result += value;
       offset = chunkStart = entityStart + consumed;
     }
-    if (input3.charCodeAt(offset) !== CharCodes.AMP) {
-      offset = input3.indexOf("&", offset);
+    if (input4.charCodeAt(offset) !== CharCodes.AMP) {
+      offset = input4.indexOf("&", offset);
     }
   } while (offset >= 0);
-  return result + input3.slice(chunkStart);
+  return result + input4.slice(chunkStart);
 }
 function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
@@ -1255,9 +1289,9 @@ var REBuilder = class {
   escapeRE(str) {
     return str.replace(/[.?*+^$[\]\\(){}|-]/g, "\\$&");
   }
-  nestedPairRE(open, close, depth = 4) {
+  nestedPairRE(open, close2, depth = 4) {
     const openRE = this.escapeRE(open);
-    const closeRE = this.escapeRE(close);
+    const closeRE = this.escapeRE(close2);
     const atom = `(?:(?!${this.src_ZCc}|${openRE}|${closeRE}).)`;
     let pair2 = `${openRE}${atom}{0,1000}${closeRE}`;
     for (let level = 2; level <= depth; level++) pair2 = `${openRE}(?:${atom}|${pair2}){0,1000}${closeRE}`;
@@ -1860,21 +1894,21 @@ var adapt = function(delta, numPoints, firstTime) {
   }
   return floor(k + (baseMinusTMin + 1) * delta / (delta + skew));
 };
-var decode2 = function(input3) {
+var decode2 = function(input4) {
   const output = [];
-  const inputLength = input3.length;
+  const inputLength = input4.length;
   let i2 = 0;
   let n = initialN;
   let bias = initialBias;
-  let basic = input3.lastIndexOf(delimiter);
+  let basic = input4.lastIndexOf(delimiter);
   if (basic < 0) {
     basic = 0;
   }
   for (let j = 0; j < basic; ++j) {
-    if (input3.charCodeAt(j) >= 128) {
+    if (input4.charCodeAt(j) >= 128) {
       error("not-basic");
     }
-    output.push(input3.charCodeAt(j));
+    output.push(input4.charCodeAt(j));
   }
   for (let index = basic > 0 ? basic + 1 : 0; index < inputLength; ) {
     const oldi = i2;
@@ -1882,7 +1916,7 @@ var decode2 = function(input3) {
       if (index >= inputLength) {
         error("invalid-input");
       }
-      const digit = basicToDigit(input3.charCodeAt(index++));
+      const digit = basicToDigit(input4.charCodeAt(index++));
       if (digit >= base) {
         error("invalid-input");
       }
@@ -1911,14 +1945,14 @@ var decode2 = function(input3) {
   }
   return String.fromCodePoint(...output);
 };
-var encode2 = function(input3) {
+var encode2 = function(input4) {
   const output = [];
-  input3 = ucs2decode(input3);
-  const inputLength = input3.length;
+  input4 = ucs2decode(input4);
+  const inputLength = input4.length;
   let n = initialN;
   let delta = 0;
   let bias = initialBias;
-  for (const currentValue of input3) {
+  for (const currentValue of input4) {
     if (currentValue < 128) {
       output.push(stringFromCharCode(currentValue));
     }
@@ -1930,7 +1964,7 @@ var encode2 = function(input3) {
   }
   while (handledCPCount < inputLength) {
     let m = maxInt;
-    for (const currentValue of input3) {
+    for (const currentValue of input4) {
       if (currentValue >= n && currentValue < m) {
         m = currentValue;
       }
@@ -1941,7 +1975,7 @@ var encode2 = function(input3) {
     }
     delta += (m - n) * handledCPCountPlusOne;
     n = m;
-    for (const currentValue of input3) {
+    for (const currentValue of input4) {
       if (currentValue < n && ++delta > maxInt) {
         error("overflow");
       }
@@ -1970,13 +2004,13 @@ var encode2 = function(input3) {
   }
   return output.join("");
 };
-var toUnicode = function(input3) {
-  return mapDomain(input3, function(string2) {
+var toUnicode = function(input4) {
+  return mapDomain(input4, function(string2) {
     return regexPunycode.test(string2) ? decode2(string2.slice(4).toLowerCase()) : string2;
   });
 };
-var toASCII = function(input3) {
-  return mapDomain(input3, function(string2) {
+var toASCII = function(input4) {
+  return mapDomain(input4, function(string2) {
     return regexNonASCII.test(string2) ? "xn--" + encode2(string2) : string2;
   });
 };
@@ -3944,12 +3978,12 @@ function reference(state, startLine, _endLine, silent) {
     max = lineEnd(state, nextLine++);
     titleRes = state.md.helpers.parseLinkTitle(src, pos, max, titleRes);
   }
-  let title2;
+  let title3;
   if (titleStart !== destEndPos && titleRes.ok) {
-    title2 = titleRes.str;
+    title3 = titleRes.str;
     pos = titleRes.pos;
   } else {
-    title2 = "";
+    title3 = "";
     pos = destEndPos;
     max = destEndMax;
     nextLine = destEndLineNo;
@@ -3959,8 +3993,8 @@ function reference(state, startLine, _endLine, silent) {
     pos++;
   }
   if (pos < max && src.charCodeAt(pos) !== 10) {
-    if (title2) {
-      title2 = "";
+    if (title3) {
+      title3 = "";
       pos = destEndPos;
       max = destEndMax;
       nextLine = destEndLineNo;
@@ -3971,19 +4005,19 @@ function reference(state, startLine, _endLine, silent) {
     }
   }
   if (pos < max && src.charCodeAt(pos) !== 10) return false;
-  const label = normalizeReference(rawLabel);
-  if (!label) return false;
+  const label2 = normalizeReference(rawLabel);
+  if (!label2) return false;
   if (silent) return true;
   if (typeof state.env.references === "undefined") state.env.references = {};
-  if (typeof state.env.references[label] === "undefined") state.env.references[label] = {
-    title: title2,
+  if (typeof state.env.references[label2] === "undefined") state.env.references[label2] = {
+    title: title3,
     href
   };
   const token = state.push("reference_definition", "", 0);
   token.map = [startLine, nextLine];
   token.hidden = true;
   const meta4 = /* @__PURE__ */ Object.create(null);
-  meta4.label = label;
+  meta4.label = label2;
   token.meta = meta4;
   state.line = nextLine;
   return true;
@@ -4787,9 +4821,9 @@ var emphasis_default = {
   postProcess: emphasis_post_process
 };
 function link(state, silent) {
-  let code3, label, res, ref;
+  let code3, label2, res, ref;
   let href = "";
-  let title2 = "";
+  let title3 = "";
   let start = state.pos;
   let parseReference = true;
   if (state.src.charCodeAt(state.pos) !== 91) return false;
@@ -4820,7 +4854,7 @@ function link(state, silent) {
       }
       res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
       if (pos < max && start !== pos && res.ok) {
-        title2 = res.str;
+        title3 = res.str;
         pos = res.pos;
         for (; pos < max; pos++) {
           code3 = state.src.charCodeAt(pos);
@@ -4836,18 +4870,18 @@ function link(state, silent) {
     if (pos < max && state.src.charCodeAt(pos) === 91) {
       start = pos + 1;
       pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label = state.src.slice(start, pos++);
+      if (pos >= 0) label2 = state.src.slice(start, pos++);
       else pos = labelEnd + 1;
     } else pos = labelEnd + 1;
-    if (!label) label = state.src.slice(labelStart, labelEnd);
-    label = normalizeReference(label);
-    ref = state.env.references[label];
+    if (!label2) label2 = state.src.slice(labelStart, labelEnd);
+    label2 = normalizeReference(label2);
+    ref = state.env.references[label2];
     if (!ref) {
       state.pos = oldPos;
       return false;
     }
     href = ref.href;
-    title2 = ref.title;
+    title3 = ref.title;
   }
   if (!silent) {
     state.pos = labelStart;
@@ -4855,10 +4889,10 @@ function link(state, silent) {
     const token_o = state.push("link_open", "a", 1);
     const attrs = [["href", href]];
     token_o.attrs = attrs;
-    if (title2) attrs.push(["title", title2]);
-    if (label) {
+    if (title3) attrs.push(["title", title3]);
+    if (label2) {
       const meta4 = /* @__PURE__ */ Object.create(null);
-      meta4.label = label;
+      meta4.label = label2;
       token_o.meta = meta4;
     }
     state.linkLevel++;
@@ -4871,7 +4905,7 @@ function link(state, silent) {
   return true;
 }
 function image(state, silent) {
-  let code3, content2, label, pos, ref, res, title2, start;
+  let code3, content2, label2, pos, ref, res, title3, start;
   let href = "";
   const oldPos = state.pos;
   const max = state.posMax;
@@ -4902,13 +4936,13 @@ function image(state, silent) {
     }
     res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
     if (pos < max && start !== pos && res.ok) {
-      title2 = res.str;
+      title3 = res.str;
       pos = res.pos;
       for (; pos < max; pos++) {
         code3 = state.src.charCodeAt(pos);
         if (!isSpace(code3) && code3 !== 10) break;
       }
-    } else title2 = "";
+    } else title3 = "";
     if (pos >= max || state.src.charCodeAt(pos) !== 41) {
       state.pos = oldPos;
       return false;
@@ -4919,18 +4953,18 @@ function image(state, silent) {
     if (pos < max && state.src.charCodeAt(pos) === 91) {
       start = pos + 1;
       pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label = state.src.slice(start, pos++);
+      if (pos >= 0) label2 = state.src.slice(start, pos++);
       else pos = labelEnd + 1;
     } else pos = labelEnd + 1;
-    if (!label) label = state.src.slice(labelStart, labelEnd);
-    label = normalizeReference(label);
-    ref = state.env.references[label];
+    if (!label2) label2 = state.src.slice(labelStart, labelEnd);
+    label2 = normalizeReference(label2);
+    ref = state.env.references[label2];
     if (!ref) {
       state.pos = oldPos;
       return false;
     }
     href = ref.href;
-    title2 = ref.title;
+    title3 = ref.title;
   }
   if (!silent) {
     content2 = state.src.slice(labelStart, labelEnd);
@@ -4941,10 +4975,10 @@ function image(state, silent) {
     token.attrs = attrs;
     token.children = tokens;
     token.content = content2;
-    if (title2) attrs.push(["title", title2]);
-    if (label) {
+    if (title3) attrs.push(["title", title3]);
+    if (label2) {
       const meta4 = /* @__PURE__ */ Object.create(null);
-      meta4.label = label;
+      meta4.label = label2;
       token.meta = meta4;
     }
   }
@@ -7041,8 +7075,8 @@ var SelectionRange = class _SelectionRange {
   extend(from, to = from, assoc = 0) {
     if (from <= this.anchor && to >= this.anchor)
       return EditorSelection.range(from, to, void 0, void 0, assoc);
-    let head = Math.abs(from - this.anchor) > Math.abs(to - this.anchor) ? from : to;
-    return EditorSelection.range(this.anchor, head, void 0, void 0, assoc);
+    let head2 = Math.abs(from - this.anchor) > Math.abs(to - this.anchor) ? from : to;
+    return EditorSelection.range(this.anchor, head2, void 0, void 0, assoc);
   }
   /**
   Compare this range to another range.
@@ -7148,8 +7182,8 @@ var EditorSelection = class _EditorSelection {
   /**
   Create a selection holding a single range.
   */
-  static single(anchor, head = anchor) {
-    return new _EditorSelection([_EditorSelection.range(anchor, head)], 0);
+  static single(anchor, head2 = anchor) {
+    return new _EditorSelection([_EditorSelection.range(anchor, head2)], 0);
   }
   /**
   Sort and merge the given set of ranges, creating a valid
@@ -7176,13 +7210,13 @@ var EditorSelection = class _EditorSelection {
   /**
   Create a selection range.
   */
-  static range(anchor, head, goalColumn, bidiLevel, assoc) {
+  static range(anchor, head2, goalColumn, bidiLevel, assoc) {
     let flags = bidiLevel == null ? 7 : Math.min(6, bidiLevel);
-    if (!assoc && anchor != head)
-      assoc = head < anchor ? 1 : -1;
+    if (!assoc && anchor != head2)
+      assoc = head2 < anchor ? 1 : -1;
     if (assoc)
       flags |= assoc < 0 ? 8 : 16;
-    return head < anchor ? SelectionRange.create(head, anchor, flags | 32, goalColumn) : SelectionRange.create(anchor, head, flags, goalColumn);
+    return head2 < anchor ? SelectionRange.create(head2, anchor, flags | 32, goalColumn) : SelectionRange.create(anchor, head2, flags, goalColumn);
   }
   /**
   Create an [undirectional](https://codemirror.net/6/docs/ref/#state.SelectionRange.undirectional)
@@ -7304,8 +7338,8 @@ var FacetProvider = class {
         state.values[idx] = getter(state);
         return 1;
       },
-      update(state, tr) {
-        if (depDoc && tr.docChanged || depSel && (tr.docChanged || tr.selection) || ensureAll(state, depAddrs)) {
+      update(state, tr2) {
+        if (depDoc && tr2.docChanged || depSel && (tr2.docChanged || tr2.selection) || ensureAll(state, depAddrs)) {
           let newVal = getter(state);
           if (multi ? !compareArray(newVal, state.values[idx], compare2) : !compare2(newVal, state.values[idx])) {
             state.values[idx] = newVal;
@@ -7375,7 +7409,7 @@ function dynamicFacetSlot(addresses, facet, providers) {
       state.values[idx] = get(state);
       return 1;
     },
-    update(state, tr) {
+    update(state, tr2) {
       if (!ensureAll(state, dynamic))
         return 0;
       let value = get(state);
@@ -7434,9 +7468,9 @@ var StateField = class _StateField {
         state.values[idx] = this.create(state);
         return 1;
       },
-      update: (state, tr) => {
+      update: (state, tr2) => {
         let oldVal = state.values[idx];
-        let value = this.updateF(oldVal, tr);
+        let value = this.updateF(oldVal, tr2);
         if (this.compareF(oldVal, value))
           return 0;
         state.values[idx] = value;
@@ -7931,14 +7965,14 @@ function resolveTransaction(state, specs, filter) {
     let seq = !!specs[i2].sequential;
     s = mergeTransaction(s, resolveTransactionInner(state, specs[i2], seq ? s.changes.newLength : state.doc.length), seq);
   }
-  let tr = Transaction.create(state, s.changes, s.selection, s.effects, s.annotations, s.scrollIntoView);
-  return extendTransaction(filter ? filterTransaction(tr) : tr);
+  let tr2 = Transaction.create(state, s.changes, s.selection, s.effects, s.annotations, s.scrollIntoView);
+  return extendTransaction(filter ? filterTransaction(tr2) : tr2);
 }
-function filterTransaction(tr) {
-  let state = tr.startState;
+function filterTransaction(tr2) {
+  let state = tr2.startState;
   let result = true;
   for (let filter of state.facet(changeFilter)) {
-    let value = filter(tr);
+    let value = filter(tr2);
     if (value === false) {
       result = false;
       break;
@@ -7949,35 +7983,35 @@ function filterTransaction(tr) {
   if (result !== true) {
     let changes, back;
     if (result === false) {
-      back = tr.changes.invertedDesc;
+      back = tr2.changes.invertedDesc;
       changes = ChangeSet.empty(state.doc.length);
     } else {
-      let filtered = tr.changes.filter(result);
+      let filtered = tr2.changes.filter(result);
       changes = filtered.changes;
       back = filtered.filtered.mapDesc(filtered.changes).invertedDesc;
     }
-    tr = Transaction.create(state, changes, tr.selection && tr.selection.map(back), StateEffect.mapEffects(tr.effects, back), tr.annotations, tr.scrollIntoView);
+    tr2 = Transaction.create(state, changes, tr2.selection && tr2.selection.map(back), StateEffect.mapEffects(tr2.effects, back), tr2.annotations, tr2.scrollIntoView);
   }
   let filters = state.facet(transactionFilter);
   for (let i2 = filters.length - 1; i2 >= 0; i2--) {
-    let filtered = filters[i2](tr);
+    let filtered = filters[i2](tr2);
     if (filtered instanceof Transaction)
-      tr = filtered;
+      tr2 = filtered;
     else if (Array.isArray(filtered) && filtered.length == 1 && filtered[0] instanceof Transaction)
-      tr = filtered[0];
+      tr2 = filtered[0];
     else
-      tr = resolveTransaction(state, asArray(filtered), false);
+      tr2 = resolveTransaction(state, asArray(filtered), false);
   }
-  return tr;
+  return tr2;
 }
-function extendTransaction(tr) {
-  let state = tr.startState, extenders = state.facet(transactionExtender), spec = tr;
+function extendTransaction(tr2) {
+  let state = tr2.startState, extenders = state.facet(transactionExtender), spec = tr2;
   for (let i2 = extenders.length - 1; i2 >= 0; i2--) {
-    let extension = extenders[i2](tr);
+    let extension = extenders[i2](tr2);
     if (extension && Object.keys(extension).length)
-      spec = mergeTransaction(spec, resolveTransactionInner(state, extension, tr.changes.newLength), true);
+      spec = mergeTransaction(spec, resolveTransactionInner(state, extension, tr2.changes.newLength), true);
   }
-  return spec == tr ? tr : Transaction.create(state, tr.changes, tr.selection, spec.effects, spec.annotations, spec.scrollIntoView);
+  return spec == tr2 ? tr2 : Transaction.create(state, tr2.changes, tr2.selection, spec.effects, spec.annotations, spec.scrollIntoView);
 }
 var none = [];
 function asArray(value) {
@@ -8018,15 +8052,15 @@ function makeCategorizer(wordChars) {
   };
 }
 var EditorState = class _EditorState {
-  constructor(config2, doc2, selection, values2, computeSlot, tr) {
+  constructor(config2, doc2, selection, values2, computeSlot, tr2) {
     this.config = config2;
     this.doc = doc2;
     this.selection = selection;
     this.values = values2;
     this.status = config2.statusTemplate.slice();
     this.computeSlot = computeSlot;
-    if (tr)
-      tr._state = this;
+    if (tr2)
+      tr2._state = this;
     for (let i2 = 0; i2 < this.config.dynamicSlots.length; i2++)
       ensureAddr(this, i2 << 1);
     this.computeSlot = null;
@@ -8062,9 +8096,9 @@ var EditorState = class _EditorState {
   /**
   @internal
   */
-  applyTransaction(tr) {
+  applyTransaction(tr2) {
     let conf = this.config, { base: base3, compartments } = conf;
-    for (let effect of tr.effects) {
+    for (let effect of tr2.effects) {
       if (effect.is(Compartment.reconfigure)) {
         if (conf) {
           compartments = /* @__PURE__ */ new Map();
@@ -8086,10 +8120,10 @@ var EditorState = class _EditorState {
       let intermediateState = new _EditorState(conf, this.doc, this.selection, conf.dynamicSlots.map(() => null), (state, slot) => slot.reconfigure(state, this), null);
       startValues = intermediateState.values;
     } else {
-      startValues = tr.startState.values.slice();
+      startValues = tr2.startState.values.slice();
     }
-    let selection = tr.startState.facet(allowMultipleSelections) ? tr.newSelection : tr.newSelection.asSingle();
-    new _EditorState(conf, tr.newDoc, selection, startValues, (state, slot) => slot.update(state, tr), tr);
+    let selection = tr2.startState.facet(allowMultipleSelections) ? tr2.newSelection : tr2.newSelection.asSingle();
+    new _EditorState(conf, tr2.newDoc, selection, startValues, (state, slot) => slot.update(state, tr2), tr2);
   }
   /**
   Create a [transaction spec](https://codemirror.net/6/docs/ref/#state.TransactionSpec) that
@@ -10933,8 +10967,8 @@ var ViewUpdate = class _ViewUpdate {
     this.flags = 0;
     this.startState = view.state;
     this.changes = ChangeSet.empty(this.startState.doc.length);
-    for (let tr of transactions)
-      this.changes = this.changes.compose(tr.changes);
+    for (let tr2 of transactions)
+      this.changes = this.changes.compose(tr2.changes);
     let changedRanges = [];
     this.changes.iterChangedRanges((fromA, toA, fromB, toB) => changedRanges.push(new ChangedRange(fromA, toA, fromB, toB)));
     this.changedRanges = changedRanges;
@@ -10992,7 +11026,7 @@ var ViewUpdate = class _ViewUpdate {
   Whether the selection was explicitly set in this update.
   */
   get selectionSet() {
-    return this.transactions.some((tr) => tr.selection);
+    return this.transactions.some((tr2) => tr2.selection);
   }
   /**
   @internal
@@ -11609,14 +11643,14 @@ var TileBuilder = class {
         /* Reused.DOM */
       );
     }
-    let head = line;
+    let head2 = line;
     for (let i2 = context.marks.length - 1; i2 >= 0; i2--) {
       let mark = context.marks[i2];
-      let last2 = head.lastChild;
+      let last2 = head2.lastChild;
       if (last2 instanceof MarkTile && last2.mark.eq(mark.mark)) {
         if (last2.dom != mark.dom)
           last2.setDOM(freeNode(mark.dom));
-        head = last2;
+        head2 = last2;
       } else {
         let { dom } = mark;
         if (this.cache.reused.get(mark)) {
@@ -11625,8 +11659,8 @@ var TileBuilder = class {
             dom = freeNode(mark.dom);
         }
         let nw = MarkTile.of(mark.mark, dom);
-        head.append(nw);
-        head = nw;
+        head2.append(nw);
+        head2 = nw;
       }
       this.cache.reused.set(
         mark,
@@ -11644,7 +11678,7 @@ var TileBuilder = class {
     let text2 = new TextTile(composition.text, composition.text.nodeValue);
     text2.flags |= 8;
     this.pos = composition.range.toB;
-    head.append(text2);
+    head2.append(text2);
   }
   addInlineWidget(widget, marks2, openStart) {
     let noSpace = this.afterWidget && widget.flags & 48 && (this.afterWidget.flags & 48) == (widget.flags & 48);
@@ -12325,8 +12359,8 @@ var DocView = class {
   }
   updateEditContextFormatting(update) {
     this.editContextFormatting = this.editContextFormatting.map(update.changes);
-    for (let tr of update.transactions)
-      for (let effect of tr.effects)
+    for (let tr2 of update.transactions)
+      for (let effect of tr2.effects)
         if (effect.is(setEditContextFormatting)) {
           this.editContextFormatting = effect.value;
         }
@@ -12347,21 +12381,21 @@ var DocView = class {
     }
     let force = this.forceSelection;
     this.forceSelection = false;
-    let main = view.state.selection.main, anchor, head;
+    let main = view.state.selection.main, anchor, head2;
     if (main.empty) {
-      head = anchor = this.inlineDOMNearPos(main.anchor, main.assoc || 1);
+      head2 = anchor = this.inlineDOMNearPos(main.anchor, main.assoc || 1);
     } else {
-      head = this.inlineDOMNearPos(main.head, main.head == main.from ? 1 : -1);
+      head2 = this.inlineDOMNearPos(main.head, main.head == main.from ? 1 : -1);
       anchor = this.inlineDOMNearPos(main.anchor, main.anchor == main.from ? 1 : -1);
     }
     if (browser.gecko && main.empty && !this.hasComposition && betweenUneditable(anchor)) {
       let dummy = document.createTextNode("");
       view.observer.ignore(() => anchor.node.insertBefore(dummy, anchor.node.childNodes[anchor.offset] || null));
-      anchor = head = new DOMPos(dummy, 0);
+      anchor = head2 = new DOMPos(dummy, 0);
       force = true;
     }
     let domSel = view.observer.selectionRange;
-    if (force || !domSel.focusNode || (!isEquivalentPosition(anchor.node, anchor.offset, domSel.anchorNode, domSel.anchorOffset) || !isEquivalentPosition(head.node, head.offset, domSel.focusNode, domSel.focusOffset)) && !this.suppressWidgetCursorChange(domSel, main)) {
+    if (force || !domSel.focusNode || (!isEquivalentPosition(anchor.node, anchor.offset, domSel.anchorNode, domSel.anchorOffset) || !isEquivalentPosition(head2.node, head2.offset, domSel.focusNode, domSel.focusOffset)) && !this.suppressWidgetCursorChange(domSel, main)) {
       view.observer.ignore(() => {
         if (browser.android && browser.chrome && dom.contains(domSel.focusNode) && inUneditable(domSel.focusNode, dom)) {
           dom.blur();
@@ -12384,14 +12418,14 @@ var DocView = class {
         } else if (rawSel.extend) {
           rawSel.collapse(anchor.node, anchor.offset);
           try {
-            rawSel.extend(head.node, head.offset);
+            rawSel.extend(head2.node, head2.offset);
           } catch (_) {
           }
         } else {
           let range = document.createRange();
           if (main.anchor > main.head)
-            [anchor, head] = [head, anchor];
-          range.setEnd(head.node, head.offset);
+            [anchor, head2] = [head2, anchor];
+          range.setEnd(head2.node, head2.offset);
           range.setStart(anchor.node, anchor.offset);
           rawSel.removeAllRanges();
           rawSel.addRange(range);
@@ -12402,10 +12436,10 @@ var DocView = class {
             activeElt.focus();
         }
       });
-      view.observer.setSelectionRange(anchor, head);
+      view.observer.setSelectionRange(anchor, head2);
     }
     this.impreciseAnchor = anchor.precise ? null : new DOMPos(domSel.anchorNode, domSel.anchorOffset);
-    this.impreciseHead = head.precise ? null : new DOMPos(domSel.focusNode, domSel.focusOffset);
+    this.impreciseHead = head2.precise ? null : new DOMPos(domSel.focusNode, domSel.focusOffset);
   }
   // If a zero-length widget is inserted next to the cursor during
   // composition, avoid moving it across it and disrupting the
@@ -13424,26 +13458,26 @@ var DOMChange = class {
       this.newSel = selectionFromPoints(selPoints, this.bounds.from);
     } else {
       let domSel = view.observer.selectionRange;
-      let head = iHead && iHead.node == domSel.focusNode && iHead.offset == domSel.focusOffset || !contains(view.contentDOM, domSel.focusNode) ? curSel.main.head : view.docView.posFromDOM(domSel.focusNode, domSel.focusOffset);
+      let head2 = iHead && iHead.node == domSel.focusNode && iHead.offset == domSel.focusOffset || !contains(view.contentDOM, domSel.focusNode) ? curSel.main.head : view.docView.posFromDOM(domSel.focusNode, domSel.focusOffset);
       let anchor = iAnchor && iAnchor.node == domSel.anchorNode && iAnchor.offset == domSel.anchorOffset || !contains(view.contentDOM, domSel.anchorNode) ? curSel.main.anchor : view.docView.posFromDOM(domSel.anchorNode, domSel.anchorOffset);
       let vp = view.viewport;
-      if ((browser.ios || browser.chrome) && head != anchor && Math.min(head, anchor) <= curSel.main.from && Math.max(head, anchor) >= curSel.main.to && (vp.from > 0 || vp.to < view.state.doc.length)) {
-        let from = Math.min(head, anchor), to = Math.max(head, anchor);
+      if ((browser.ios || browser.chrome) && head2 != anchor && Math.min(head2, anchor) <= curSel.main.from && Math.max(head2, anchor) >= curSel.main.to && (vp.from > 0 || vp.to < view.state.doc.length)) {
+        let from = Math.min(head2, anchor), to = Math.max(head2, anchor);
         let offFrom = vp.from - from, offTo = vp.to - to;
         if ((offFrom == 0 || offFrom == 1 || from == 0) && (offTo == 0 || offTo == -1 || to == view.state.doc.length)) {
-          head = 0;
+          head2 = 0;
           anchor = view.state.doc.length;
         }
       }
       if (view.inputState.composing > -1 && curSel.ranges.length > 1) {
-        this.newSel = curSel.replaceRange(EditorSelection.range(anchor, head));
-      } else if (view.lineWrapping && anchor == head && !(curSel.main.empty && curSel.main.head == head) && view.inputState.lastTouchTime > Date.now() - 100) {
-        let before = view.coordsAtPos(head, -1), assoc = 0;
+        this.newSel = curSel.replaceRange(EditorSelection.range(anchor, head2));
+      } else if (view.lineWrapping && anchor == head2 && !(curSel.main.empty && curSel.main.head == head2) && view.inputState.lastTouchTime > Date.now() - 100) {
+        let before = view.coordsAtPos(head2, -1), assoc = 0;
         if (before)
           assoc = view.inputState.lastTouchY <= before.bottom ? -1 : 1;
-        this.newSel = EditorSelection.create([EditorSelection.cursor(head, assoc)]);
+        this.newSel = EditorSelection.create([EditorSelection.cursor(head2, assoc)]);
       } else {
-        this.newSel = EditorSelection.single(anchor, head);
+        this.newSel = EditorSelection.single(anchor, head2);
       }
     }
   }
@@ -13554,7 +13588,7 @@ function applyDOMChangeInner(view, change, newSel, lastKey = -1) {
   return true;
 }
 function applyDefaultInsert(view, change, newSel) {
-  let tr, startState = view.state, sel = startState.selection.main, inAtomic = -1;
+  let tr2, startState = view.state, sel = startState.selection.main, inAtomic = -1;
   if (change.from == change.to && change.from < sel.from || change.from > sel.to) {
     let side = change.from < sel.from ? -1 : 1, pos = side < 0 ? sel.from : sel.to;
     let moved = skipAtomicRanges(startState.facet(atomicRanges).map((f) => f(view)), pos, side);
@@ -13562,14 +13596,14 @@ function applyDefaultInsert(view, change, newSel) {
       inAtomic = moved;
   }
   if (inAtomic > -1) {
-    tr = {
+    tr2 = {
       changes: change,
       selection: EditorSelection.cursor(change.from + change.insert.length, -1)
     };
   } else if (change.from >= sel.from && change.to <= sel.to && change.to - change.from >= (sel.to - sel.from) / 3 && (!newSel || newSel.main.empty && newSel.main.from == change.from + change.insert.length) && view.inputState.composing < 0) {
     let before = sel.from < change.from ? startState.sliceDoc(sel.from, change.from) : "";
     let after = sel.to > change.to ? startState.sliceDoc(change.to, sel.to) : "";
-    tr = startState.replaceSelection(view.state.toText(before + change.insert.sliceString(0, void 0, view.state.lineBreak) + after));
+    tr2 = startState.replaceSelection(view.state.toText(before + change.insert.sliceString(0, void 0, view.state.lineBreak) + after));
   } else {
     let changes = startState.changes(change);
     let mainSel = newSel && newSel.main.to <= changes.newLength ? newSel.main : void 0;
@@ -13583,7 +13617,7 @@ function applyDefaultInsert(view, change, newSel) {
         compositionRange = view.state.doc.lineAt(sel.head);
       }
       let offset = sel.to - change.to;
-      tr = startState.changeByRange((range) => {
+      tr2 = startState.changeByRange((range) => {
         if (range.from == sel.from && range.to == sel.to)
           return { changes, range: mainSel || range.map(changes) };
         let to = range.to - offset, from = to - replaced.length;
@@ -13600,7 +13634,7 @@ function applyDefaultInsert(view, change, newSel) {
         };
       });
     } else {
-      tr = {
+      tr2 = {
         changes,
         selection: mainSel && startState.selection.replaceRange(mainSel)
       };
@@ -13615,7 +13649,7 @@ function applyDefaultInsert(view, change, newSel) {
       view.inputState.compositionFirstChange = false;
     }
   }
-  return startState.update(tr, { userEvent, scrollIntoView: true });
+  return startState.update(tr2, { userEvent, scrollIntoView: true });
 }
 function findDiff(a, b, preferredPos, preferredSide) {
   let minLen = Math.min(a.length, b.length);
@@ -13661,8 +13695,8 @@ function selectionPoints(view) {
 function selectionFromPoints(points, base3) {
   if (points.length == 0)
     return null;
-  let anchor = points[0].pos, head = points.length == 2 ? points[1].pos : anchor;
-  return anchor < 0 || head < 0 ? null : anchor == head ? EditorSelection.create([EditorSelection.cursor(head + base3, -1)]) : EditorSelection.single(anchor + base3, head + base3);
+  let anchor = points[0].pos, head2 = points.length == 2 ? points[1].pos : anchor;
+  return anchor < 0 || head2 < 0 ? null : anchor == head2 ? EditorSelection.create([EditorSelection.cursor(head2 + base3, -1)]) : EditorSelection.single(anchor + base3, head2 + base3);
 }
 function sameSelPos(selection, range) {
   return range.head == selection.main.head && range.anchor == selection.main.anchor;
@@ -13990,7 +14024,7 @@ var MouseSelection = class {
     this.mustSelect = false;
   }
   update(update) {
-    if (update.transactions.some((tr) => tr.isUserEvent("input.type")))
+    if (update.transactions.some((tr2) => tr2.isUserEvent("input.type")))
       this.destroy();
     else if (this.style.update(update))
       setTimeout(() => this.select(this.lastEvent), 20);
@@ -14050,9 +14084,9 @@ function textFilter(state, facet, text2) {
     text2 = filter(text2, state);
   return text2;
 }
-function doPaste(view, input3) {
-  input3 = textFilter(view.state, clipboardInputFilter, input3);
-  let { state } = view, changes, i2 = 1, text2 = state.toText(input3);
+function doPaste(view, input4) {
+  input4 = textFilter(view.state, clipboardInputFilter, input4);
+  let { state } = view, changes, i2 = 1, text2 = state.toText(input4);
   let byLine = text2.lines == state.selection.ranges.length;
   let linewise = lastLinewiseCopy != null && state.selection.ranges.every((r) => r.empty) && lastLinewiseCopy == text2.toString();
   if (linewise) {
@@ -14062,7 +14096,7 @@ function doPaste(view, input3) {
       if (line.from == lastLine)
         return { range };
       lastLine = line.from;
-      let insert2 = state.toText((byLine ? text2.line(i2++).text : input3) + state.lineBreak);
+      let insert2 = state.toText((byLine ? text2.line(i2++).text : input4) + state.lineBreak);
       return {
         changes: { from: line.from, insert: insert2 },
         range: EditorSelection.cursor(range.from + insert2.length, -1)
@@ -14372,9 +14406,9 @@ function updateForFocusChange(view) {
   setTimeout(() => {
     let focus = view.hasFocus;
     if (focus != view.inputState.notifiedFocused) {
-      let tr = focusChangeTransaction(view.state, focus);
-      if (tr)
-        view.dispatch(tr);
+      let tr2 = focusChangeTransaction(view.state, focus);
+      if (tr2)
+        view.dispatch(tr2);
       else
         view.update([]);
     }
@@ -15519,13 +15553,13 @@ var ViewState = class {
     let { visibleTop, visibleBottom } = this;
     let viewport = new Viewport(map2.lineAt(visibleTop - marginTop * 1e3, QueryType.ByHeight, oracle, 0, 0).from, map2.lineAt(visibleBottom + (1 - marginTop) * 1e3, QueryType.ByHeight, oracle, 0, 0).to);
     if (scrollTarget) {
-      let { head } = scrollTarget.range;
-      if (head < viewport.from || head > viewport.to) {
+      let { head: head2 } = scrollTarget.range;
+      if (head2 < viewport.from || head2 > viewport.to) {
         let viewHeight = Math.min(this.editorHeight, this.pixelViewport.bottom - this.pixelViewport.top);
-        let block2 = map2.lineAt(head, QueryType.ByPos, oracle, 0, 0), topPos;
+        let block2 = map2.lineAt(head2, QueryType.ByPos, oracle, 0, 0), topPos;
         if (scrollTarget.y == "center")
           topPos = (block2.top + block2.bottom) / 2 - viewHeight / 2;
-        else if (scrollTarget.y == "start" || scrollTarget.y == "nearest" && head < viewport.from)
+        else if (scrollTarget.y == "start" || scrollTarget.y == "nearest" && head2 < viewport.from)
           topPos = block2.top;
         else
           topPos = block2.bottom - viewHeight;
@@ -16332,8 +16366,8 @@ var DOMObserver = class {
       this.selectionChanged = true;
     return true;
   }
-  setSelectionRange(anchor, head) {
-    this.selectionRange.set(anchor.node, anchor.offset, head.node, head.offset);
+  setSelectionRange(anchor, head2) {
+    this.selectionRange.set(anchor.node, anchor.offset, head2.node, head2.offset);
     this.selectionChanged = false;
   }
   clearSelectionRange() {
@@ -16638,7 +16672,7 @@ var EditContextManager = class {
       selectionEnd: this.toContextPos(view.state.selection.main.head)
     });
     this.handlers.textupdate = (e) => {
-      let main = view.state.selection.main, { anchor, head } = main;
+      let main = view.state.selection.main, { anchor, head: head2 } = main;
       let from = this.toEditorPos(e.updateRangeStart), to = this.toEditorPos(e.updateRangeEnd);
       if (view.inputState.composing >= 0 && !this.composing)
         this.composing = { contextBase: e.updateRangeStart, editorBase: from, drifted: false };
@@ -16659,7 +16693,7 @@ var EditContextManager = class {
         to: diff.toA + from,
         insert: Text.of(e.text.slice(diff.from, diff.toB).split("\n"))
       };
-      if ((browser.mac || browser.android) && change.from == head - 1 && /^\. ?$/.test(e.text) && view.contentDOM.getAttribute("autocorrect") == "off")
+      if ((browser.mac || browser.android) && change.from == head2 - 1 && /^\. ?$/.test(e.text) && view.contentDOM.getAttribute("autocorrect") == "off")
         change = { from, to, insert: Text.of([e.text.replace(".", " ")]) };
       this.pendingContextChange = change;
       if (!view.state.readOnly) {
@@ -16758,7 +16792,7 @@ var EditContextManager = class {
   }
   update(update) {
     let reverted = this.pendingContextChange, startSel = update.startState.selection.main;
-    if (this.composing && (this.composing.drifted || !update.changes.touchesRange(startSel.from, startSel.to) && update.transactions.some((tr) => !tr.isUserEvent("input.type") && tr.changes.touchesRange(this.from, this.to)))) {
+    if (this.composing && (this.composing.drifted || !update.changes.touchesRange(startSel.from, startSel.to) && update.transactions.some((tr2) => !tr2.isUserEvent("input.type") && tr2.changes.touchesRange(this.from, this.to)))) {
       this.composing.drifted = true;
       this.composing.editorBase = update.changes.mapPos(this.composing.editorBase);
     } else if (!this.applyEdits(update) || !this.rangeIsValid(update.state)) {
@@ -16771,15 +16805,15 @@ var EditContextManager = class {
       update.view.requestMeasure(this.measureReq);
   }
   resetRange(state) {
-    let { head } = state.selection.main;
+    let { head: head2 } = state.selection.main;
     this.from = Math.max(
       0,
-      head - 1e4
+      head2 - 1e4
       /* CxVp.Margin */
     );
     this.to = Math.min(
       state.doc.length,
-      head + 1e4
+      head2 + 1e4
       /* CxVp.Margin */
     );
   }
@@ -16801,8 +16835,8 @@ var EditContextManager = class {
       this.editContext.updateSelection(start, end);
   }
   rangeIsValid(state) {
-    let { head } = state.selection.main;
-    return !(this.from > 0 && head - this.from < 500 || this.to < state.doc.length && this.to - head < 500 || this.to - this.from > 1e4 * 3);
+    let { head: head2 } = state.selection.main;
+    return !(this.from > 0 && head2 - this.from < 500 || this.to < state.doc.length && this.to - head2 < 500 || this.to - this.from > 1e4 * 3);
   }
   toEditorPos(contextPos, clipLen = this.to - this.from) {
     contextPos = Math.min(contextPos, clipLen);
@@ -16913,7 +16947,7 @@ var EditorView = class _EditorView {
     if (config2.parent)
       config2.parent.appendChild(this.dom);
     let { dispatch } = config2;
-    this.dispatchTransactions = config2.dispatchTransactions || dispatch && ((trs) => trs.forEach((tr) => dispatch(tr, this))) || ((trs) => this.update(trs));
+    this.dispatchTransactions = config2.dispatchTransactions || dispatch && ((trs) => trs.forEach((tr2) => dispatch(tr2, this))) || ((trs) => this.update(trs));
     this.dispatch = this.dispatch.bind(this);
     this._root = config2.root || getRoot(config2.parent) || document;
     this.viewState = new ViewState(this, config2.state || EditorState.create(config2));
@@ -16936,8 +16970,8 @@ var EditorView = class _EditorView {
         this.requestMeasure();
       });
   }
-  dispatch(...input3) {
-    let trs = input3.length == 1 && input3[0] instanceof Transaction ? input3 : input3.length == 1 && Array.isArray(input3[0]) ? input3[0] : [this.state.update(...input3)];
+  dispatch(...input4) {
+    let trs = input4.length == 1 && input4[0] instanceof Transaction ? input4 : input4.length == 1 && Array.isArray(input4[0]) ? input4[0] : [this.state.update(...input4)];
     this.dispatchTransactions(trs, this);
   }
   /**
@@ -16953,17 +16987,17 @@ var EditorView = class _EditorView {
       throw new Error("Calls to EditorView.update are not allowed while an update is in progress");
     let redrawn = false, attrsChanged = false, update;
     let state = this.state;
-    for (let tr of transactions) {
-      if (tr.startState != state)
+    for (let tr2 of transactions) {
+      if (tr2.startState != state)
         throw new RangeError("Trying to update state with a transaction that doesn't start from the previous state.");
-      state = tr.state;
+      state = tr2.state;
     }
     if (this.destroyed) {
       this.viewState.state = state;
       return;
     }
     let focus = this.hasFocus, focusFlag = 0, dispatchFocus = null;
-    if (transactions.some((tr) => tr.annotation(isFocusChange))) {
+    if (transactions.some((tr2) => tr2.annotation(isFocusChange))) {
       this.inputState.notifiedFocused = focus;
       focusFlag = 1;
     } else if (focus != this.inputState.notifiedFocused) {
@@ -16991,15 +17025,15 @@ var EditorView = class _EditorView {
     let scrollTarget = this.viewState.scrollTarget;
     try {
       this.updateState = 2;
-      for (let tr of transactions) {
+      for (let tr2 of transactions) {
         if (scrollTarget)
-          scrollTarget = scrollTarget.map(tr.changes);
-        if (tr.scrollIntoView) {
-          let { main } = tr.state.selection;
+          scrollTarget = scrollTarget.map(tr2.changes);
+        if (tr2.scrollIntoView) {
+          let { main } = tr2.state.selection;
           let { x, y } = this.state.facet(_EditorView.cursorScrollMargin);
           scrollTarget = new ScrollTarget(main.empty ? main : EditorSelection.cursor(main.head, main.head > main.anchor ? -1 : 1), "nearest", "nearest", y, x);
         }
-        for (let e of tr.effects)
+        for (let e of tr2.effects)
           if (e.is(scrollIntoView))
             scrollTarget = e.value.clip(this.state);
       }
@@ -17014,7 +17048,7 @@ var EditorView = class _EditorView {
         this.mountStyles();
       attrsChanged = this.updateAttrs();
       this.showAnnouncements(transactions);
-      this.docView.updateSelection(redrawn, transactions.some((tr) => tr.isUserEvent("select.pointer")));
+      this.docView.updateSelection(redrawn, transactions.some((tr2) => tr2.isUserEvent("select.pointer")));
     } finally {
       this.updateState = 0;
     }
@@ -17270,8 +17304,8 @@ var EditorView = class _EditorView {
   }
   showAnnouncements(trs) {
     let first = true;
-    for (let tr of trs)
-      for (let effect of tr.effects)
+    for (let tr2 of trs)
+      for (let effect of tr2.effects)
         if (effect.is(_EditorView.announce)) {
           if (first) {
             this.announceDOM.textContent = "";
@@ -18295,7 +18329,7 @@ var cursorLayer = /* @__PURE__ */ layer({
     return cursors;
   },
   update(update, dom) {
-    if (update.transactions.some((tr) => tr.selection))
+    if (update.transactions.some((tr2) => tr2.selection))
       dom.style.animationName = dom.style.animationName == "cm-blink" ? "cm-blink2" : "cm-blink";
     let confChange = configChanged(update);
     if (confChange)
@@ -18905,9 +18939,9 @@ var lineNumberGutter = /* @__PURE__ */ activeGutters.compute([lineNumberConfig],
   initialSpacer(view) {
     return new NumberMarker(formatNumber(view, maxLineNumber(view.state.doc.lines)));
   },
-  updateSpacer(spacer4, update) {
+  updateSpacer(spacer5, update) {
     let max = formatNumber(update.view, maxLineNumber(update.view.state.doc.lines));
-    return max == spacer4.number ? spacer4 : new NumberMarker(max);
+    return max == spacer5.number ? spacer5 : new NumberMarker(max);
   },
   domEventHandlers: state.facet(lineNumberConfig).domEventHandlers,
   side: "before"
@@ -18979,9 +19013,9 @@ NodeProp.contextHash = new NodeProp({ perNode: true });
 NodeProp.lookAhead = new NodeProp({ perNode: true });
 NodeProp.mounted = new NodeProp({ perNode: true });
 var MountedTree = class {
-  constructor(tree, overlay, parser5, bracketed = false) {
+  constructor(tree, overlay2, parser5, bracketed = false) {
     this.tree = tree;
-    this.overlay = overlay;
+    this.overlay = overlay2;
     this.parser = parser5;
     this.bracketed = bracketed;
   }
@@ -20574,17 +20608,17 @@ var Parser = class {
   ranges, to parse only those ranges. The tree returned in that
   case will start at `ranges[0].from`.
   */
-  startParse(input3, fragments, ranges) {
-    if (typeof input3 == "string")
-      input3 = new StringInput(input3);
-    ranges = !ranges ? [new Range2(0, input3.length)] : ranges.length ? ranges.map((r) => new Range2(r.from, r.to)) : [new Range2(0, 0)];
-    return this.createParse(input3, fragments || [], ranges);
+  startParse(input4, fragments, ranges) {
+    if (typeof input4 == "string")
+      input4 = new StringInput(input4);
+    ranges = !ranges ? [new Range2(0, input4.length)] : ranges.length ? ranges.map((r) => new Range2(r.from, r.to)) : [new Range2(0, 0)];
+    return this.createParse(input4, fragments || [], ranges);
   }
   /**
   Run a full parse, returning the resulting tree.
   */
-  parse(input3, fragments, ranges) {
-    let parse = this.startParse(input3, fragments, ranges);
+  parse(input4, fragments, ranges) {
+    let parse = this.startParse(input4, fragments, ranges);
     for (; ; ) {
       let done = parse.advance();
       if (done)
@@ -20610,13 +20644,13 @@ var StringInput = class {
   }
 };
 function parseMixed(nest) {
-  return (parse, input3, fragments, ranges) => new MixedParse(parse, nest, input3, fragments, ranges);
+  return (parse, input4, fragments, ranges) => new MixedParse(parse, nest, input4, fragments, ranges);
 }
 var InnerParse = class {
-  constructor(parser5, parse, overlay, bracketed, target, from) {
+  constructor(parser5, parse, overlay2, bracketed, target, from) {
     this.parser = parser5;
     this.parse = parse;
-    this.overlay = overlay;
+    this.overlay = overlay2;
     this.bracketed = bracketed;
     this.target = target;
     this.from = from;
@@ -20650,9 +20684,9 @@ var InnerScan = class {
   }
 };
 var MixedParse = class {
-  constructor(base3, nest, input3, fragments, ranges) {
+  constructor(base3, nest, input4, fragments, ranges) {
     this.nest = nest;
-    this.input = input3;
+    this.input = input4;
     this.fragments = fragments;
     this.ranges = ranges;
     this.inner = [];
@@ -20721,11 +20755,11 @@ var MixedParse = class {
   // it's done, false when it stopped to let advance() return.
   scanInner() {
     let scan = this.scan, { fragmentCursor, cursor } = scan;
-    let { overlay, covered } = scan;
+    let { overlay: overlay2, covered } = scan;
     let work = 0;
     walk: for (let nest, isCovered; ; ) {
       if (work >= 2e3) {
-        scan.overlay = overlay;
+        scan.overlay = overlay2;
         scan.covered = covered;
         return false;
       }
@@ -20734,13 +20768,13 @@ var MixedParse = class {
       if (this.stoppedAt != null && cursor.from >= this.stoppedAt) {
         enter = false;
       } else if (fragmentCursor.hasNode(cursor)) {
-        if (overlay) {
-          let match = overlay.mounts.find((m) => m.frag.from <= cursor.from && m.frag.to >= cursor.to && m.mount.overlay);
+        if (overlay2) {
+          let match = overlay2.mounts.find((m) => m.frag.from <= cursor.from && m.frag.to >= cursor.to && m.mount.overlay);
           if (match)
             for (let r of match.mount.overlay) {
               let from = r.from + match.pos, to = r.to + match.pos;
-              if (from >= cursor.from && to <= cursor.to && !overlay.ranges.some((r2) => r2.from < to && r2.to > from))
-                overlay.ranges.push({ from, to });
+              if (from >= cursor.from && to <= cursor.to && !overlay2.ranges.some((r2) => r2.from < to && r2.to > from))
+                overlay2.ranges.push({ from, to });
             }
         }
         enter = false;
@@ -20749,14 +20783,14 @@ var MixedParse = class {
       } else if (!cursor.type.isAnonymous && (nest = this.nest(cursor, this.input)) && (cursor.from < cursor.to || !nest.overlay)) {
         if (!cursor.tree) {
           materialize(cursor);
-          if (overlay)
-            overlay.depth++;
+          if (overlay2)
+            overlay2.depth++;
           if (covered)
             covered.depth++;
         }
         let oldMounts = fragmentCursor.findMounts(cursor.from, nest.parser);
         if (typeof nest.overlay == "function") {
-          overlay = new ActiveOverlay(nest.parser, nest.overlay, oldMounts, this.inner.length, cursor.from, !!nest.bracketed, cursor.tree, overlay);
+          overlay2 = new ActiveOverlay(nest.parser, nest.overlay, oldMounts, this.inner.length, cursor.from, !!nest.bracketed, cursor.tree, overlay2);
         } else {
           let ranges = punchRanges(this.ranges, nest.overlay || (cursor.from < cursor.to ? [new Range2(cursor.from, cursor.to)] : []));
           if (ranges.length) {
@@ -20770,20 +20804,20 @@ var MixedParse = class {
           else if (ranges.length)
             covered = { ranges, depth: 0, prev: covered };
         }
-      } else if (overlay && (range = overlay.predicate(cursor))) {
+      } else if (overlay2 && (range = overlay2.predicate(cursor))) {
         if (range === true)
           range = new Range2(cursor.from, cursor.to);
         if (range.from < range.to) {
-          let last2 = overlay.ranges.length - 1;
-          if (last2 >= 0 && overlay.ranges[last2].to == range.from)
-            overlay.ranges[last2] = { from: overlay.ranges[last2].from, to: range.to };
+          let last2 = overlay2.ranges.length - 1;
+          if (last2 >= 0 && overlay2.ranges[last2].to == range.from)
+            overlay2.ranges[last2] = { from: overlay2.ranges[last2].from, to: range.to };
           else
-            overlay.ranges.push(range);
+            overlay2.ranges.push(range);
         }
       }
       if (enter && cursor.firstChild()) {
-        if (overlay)
-          overlay.depth++;
+        if (overlay2)
+          overlay2.depth++;
         if (covered)
           covered.depth++;
       } else {
@@ -20792,14 +20826,14 @@ var MixedParse = class {
             break;
           if (!cursor.parent())
             break walk;
-          if (overlay && !--overlay.depth) {
-            let ranges = punchRanges(this.ranges, overlay.ranges);
+          if (overlay2 && !--overlay2.depth) {
+            let ranges = punchRanges(this.ranges, overlay2.ranges);
             if (ranges.length) {
               checkRanges(ranges);
               work += 20;
-              this.inner.splice(overlay.index, 0, new InnerParse(overlay.parser, overlay.parser.startParse(this.input, enterFragments(overlay.mounts, ranges), ranges), overlay.ranges.map((r) => new Range2(r.from - overlay.start, r.to - overlay.start)), overlay.bracketed, overlay.target, ranges[0].from));
+              this.inner.splice(overlay2.index, 0, new InnerParse(overlay2.parser, overlay2.parser.startParse(this.input, enterFragments(overlay2.mounts, ranges), ranges), overlay2.ranges.map((r) => new Range2(r.from - overlay2.start, r.to - overlay2.start)), overlay2.bracketed, overlay2.target, ranges[0].from));
             }
-            overlay = overlay.prev;
+            overlay2 = overlay2.prev;
           }
           if (covered && !--covered.depth)
             covered = covered.prev;
@@ -21007,8 +21041,8 @@ function enterFragments(mounts, ranges) {
     let startPos = pos + (mount.overlay ? mount.overlay[0].from : 0), endPos = startPos + mount.tree.length;
     let from = Math.max(frag.from, startPos), to = Math.min(frag.to, endPos);
     if (mount.overlay) {
-      let overlay = mount.overlay.map((r) => new Range2(r.from + pos, r.to + pos));
-      let changes = findCoverChanges(ranges, overlay, from, to);
+      let overlay2 = mount.overlay.map((r) => new Range2(r.from + pos, r.to + pos));
+      let changes = findCoverChanges(ranges, overlay2, from, to);
       for (let i2 = 0, pos2 = from; ; i2++) {
         let last2 = i2 == changes.length, end = last2 ? to : changes[i2].from;
         if (end > pos2)
@@ -22084,7 +22118,7 @@ var ParseContext = class _ParseContext {
   */
   static getSkippingParser(until) {
     return new class extends Parser {
-      createParse(input3, fragments, ranges) {
+      createParse(input4, fragments, ranges) {
         let from = ranges[0].from, to = ranges[ranges.length - 1].to;
         let parser5 = {
           parsedPos: from,
@@ -22131,11 +22165,11 @@ var LanguageState = class _LanguageState {
     this.context = context;
     this.tree = context.tree;
   }
-  apply(tr) {
-    if (!tr.docChanged && this.tree == this.context.tree)
+  apply(tr2) {
+    if (!tr2.docChanged && this.tree == this.context.tree)
       return this;
-    let newCx = this.context.changes(tr.changes, tr.state);
-    let upto = this.context.treeLen == tr.startState.doc.length ? void 0 : Math.max(tr.changes.mapPos(this.context.treeLen), newCx.viewport.to);
+    let newCx = this.context.changes(tr2.changes, tr2.state);
+    let upto = this.context.treeLen == tr2.startState.doc.length ? void 0 : Math.max(tr2.changes.mapPos(this.context.treeLen), newCx.viewport.to);
     if (!newCx.work(20, upto))
       newCx.takeTree();
     return new _LanguageState(newCx);
@@ -22150,13 +22184,13 @@ var LanguageState = class _LanguageState {
 };
 Language.state = /* @__PURE__ */ StateField.define({
   create: LanguageState.init,
-  update(value, tr) {
-    for (let e of tr.effects)
+  update(value, tr2) {
+    for (let e of tr2.effects)
       if (e.is(Language.setState))
         return e.value;
-    if (tr.startState.facet(language) != tr.state.facet(language))
-      return LanguageState.init(tr.state);
-    return value.apply(tr);
+    if (tr2.startState.facet(language) != tr2.state.facet(language))
+      return LanguageState.init(tr2.state);
+    return value.apply(tr2);
   }
 });
 var requestIdle = (callback) => {
@@ -22502,9 +22536,9 @@ function indentStrategy(tree) {
   let strategy = tree.type.prop(indentNodeProp);
   if (strategy)
     return strategy;
-  let first = tree.firstChild, close;
-  if (first && (close = first.type.prop(NodeProp.closedBy))) {
-    let last2 = tree.lastChild, closed = last2 && close.indexOf(last2.name) > -1;
+  let first = tree.firstChild, close2;
+  if (first && (close2 = first.type.prop(NodeProp.closedBy))) {
+    let last2 = tree.lastChild, closed = last2 && close2.indexOf(last2.name) > -1;
     return (cx) => delimitedStrategy(cx, true, 1, void 0, closed && !ignoreClosed(cx) ? last2.from : void 0);
   }
   return tree.parent == null ? topIndent : null;
@@ -22971,10 +23005,10 @@ function command(f, option) {
   return ({ state, dispatch }) => {
     if (state.readOnly)
       return false;
-    let tr = f(option, state);
-    if (!tr)
+    let tr2 = f(option, state);
+    if (!tr2)
       return false;
-    dispatch(state.update(tr));
+    dispatch(state.update(tr2));
     return true;
   };
 }
@@ -22998,12 +23032,12 @@ function getConfig(state, pos) {
   return data2.length ? data2[0] : {};
 }
 var SearchMargin = 50;
-function findBlockComment(state, { open, close }, from, to) {
+function findBlockComment(state, { open, close: close2 }, from, to) {
   let textBefore = state.sliceDoc(from - SearchMargin, from);
   let textAfter = state.sliceDoc(to, to + SearchMargin);
   let spaceBefore = /\s*$/.exec(textBefore)[0].length, spaceAfter = /^\s*/.exec(textAfter)[0].length;
   let beforeOff = textBefore.length - spaceBefore;
-  if (textBefore.slice(beforeOff - open.length, beforeOff) == open && textAfter.slice(spaceAfter, spaceAfter + close.length) == close) {
+  if (textBefore.slice(beforeOff - open.length, beforeOff) == open && textAfter.slice(spaceAfter, spaceAfter + close2.length) == close2) {
     return {
       open: { pos: from - spaceBefore, margin: spaceBefore && 1 },
       close: { pos: to + spaceAfter, margin: spaceAfter && 1 }
@@ -23017,15 +23051,15 @@ function findBlockComment(state, { open, close }, from, to) {
     endText = state.sliceDoc(to - SearchMargin, to);
   }
   let startSpace = /^\s*/.exec(startText)[0].length, endSpace = /\s*$/.exec(endText)[0].length;
-  let endOff = endText.length - endSpace - close.length;
-  if (startText.slice(startSpace, startSpace + open.length) == open && endText.slice(endOff, endOff + close.length) == close) {
+  let endOff = endText.length - endSpace - close2.length;
+  if (startText.slice(startSpace, startSpace + open.length) == open && endText.slice(endOff, endOff + close2.length) == close2) {
     return {
       open: {
         pos: from + startSpace + open.length,
         margin: /\s/.test(startText.charAt(startSpace + open.length)) ? 1 : 0
       },
       close: {
-        pos: to - endSpace - close.length,
+        pos: to - endSpace - close2.length,
         margin: /\s/.test(endText.charAt(endOff - 1)) ? 1 : 0
       }
     };
@@ -23062,8 +23096,8 @@ function changeBlockComment(option, state, ranges = state.selection.ranges) {
     let changes = [];
     for (let i2 = 0, comment2; i2 < comments.length; i2++)
       if (comment2 = comments[i2]) {
-        let token = tokens[i2], { open, close } = comment2;
-        changes.push({ from: open.pos - token.open.length, to: open.pos + open.margin }, { from: close.pos - close.margin, to: close.pos + token.close.length });
+        let token = tokens[i2], { open, close: close2 } = comment2;
+        changes.push({ from: open.pos - token.open.length, to: open.pos + open.margin }, { from: close2.pos - close2.margin, to: close2.pos + token.close.length });
       }
     return { changes };
   }
@@ -23132,7 +23166,7 @@ var historyConfig = /* @__PURE__ */ Facet.define({
     }, {
       minDepth: Math.max,
       newGroupDelay: Math.min,
-      joinToEvent: (a, b) => (tr, adj) => a(tr, adj) || b(tr, adj)
+      joinToEvent: (a, b) => (tr2, adj) => a(tr2, adj) || b(tr2, adj)
     });
   }
 });
@@ -23140,29 +23174,29 @@ var historyField_ = /* @__PURE__ */ StateField.define({
   create() {
     return HistoryState.empty;
   },
-  update(state, tr) {
-    let config2 = tr.state.facet(historyConfig);
-    let fromHist = tr.annotation(fromHistory);
+  update(state, tr2) {
+    let config2 = tr2.state.facet(historyConfig);
+    let fromHist = tr2.annotation(fromHistory);
     if (fromHist) {
-      let item = HistEvent.fromTransaction(tr, fromHist.selection), from = fromHist.side;
+      let item = HistEvent.fromTransaction(tr2, fromHist.selection), from = fromHist.side;
       let other = from == 0 ? state.undone : state.done;
       if (item)
         other = updateBranch(other, other.length, config2.minDepth, item);
       else
-        other = addSelection(other, tr.startState.selection);
+        other = addSelection(other, tr2.startState.selection);
       return new HistoryState(from == 0 ? fromHist.rest : other, from == 0 ? other : fromHist.rest);
     }
-    let isolate = tr.annotation(isolateHistory);
+    let isolate = tr2.annotation(isolateHistory);
     if (isolate == "full" || isolate == "before")
       state = state.isolate();
-    if (tr.annotation(Transaction.addToHistory) === false)
-      return !tr.changes.empty ? state.addMapping(tr.changes.desc) : state;
-    let event = HistEvent.fromTransaction(tr);
-    let time = tr.annotation(Transaction.time), userEvent = tr.annotation(Transaction.userEvent);
+    if (tr2.annotation(Transaction.addToHistory) === false)
+      return !tr2.changes.empty ? state.addMapping(tr2.changes.desc) : state;
+    let event = HistEvent.fromTransaction(tr2);
+    let time = tr2.annotation(Transaction.time), userEvent = tr2.annotation(Transaction.userEvent);
     if (event)
-      state = state.addChanges(event, time, userEvent, config2, tr);
-    else if (tr.selection)
-      state = state.addSelection(tr.startState.selection, time, userEvent, config2.newGroupDelay);
+      state = state.addChanges(event, time, userEvent, config2, tr2);
+    else if (tr2.selection)
+      state = state.addSelection(tr2.startState.selection, time, userEvent, config2.newGroupDelay);
     if (isolate == "full" || isolate == "after")
       state = state.isolate();
     return state;
@@ -23196,10 +23230,10 @@ function cmd(side, selection) {
     let historyState = state.field(historyField_, false);
     if (!historyState)
       return false;
-    let tr = historyState.pop(side, state, selection);
-    if (!tr)
+    let tr2 = historyState.pop(side, state, selection);
+    if (!tr2)
       return false;
-    dispatch(tr);
+    dispatch(tr2);
     return true;
   };
 }
@@ -23233,16 +23267,16 @@ var HistEvent = class _HistEvent {
   // This does not check `addToHistory` and such, it assumes the
   // transaction needs to be converted to an item. Returns null when
   // there are no changes or effects in the transaction.
-  static fromTransaction(tr, selection) {
+  static fromTransaction(tr2, selection) {
     let effects = none2;
-    for (let invert of tr.startState.facet(invertedEffects)) {
-      let result = invert(tr);
+    for (let invert of tr2.startState.facet(invertedEffects)) {
+      let result = invert(tr2);
       if (result.length)
         effects = effects.concat(result);
     }
-    if (!effects.length && tr.changes.empty)
+    if (!effects.length && tr2.changes.empty)
       return null;
-    return new _HistEvent(tr.changes.invert(tr.startState.doc), effects, void 0, selection || tr.startState.selection, none2);
+    return new _HistEvent(tr2.changes.invert(tr2.startState.doc), effects, void 0, selection || tr2.startState.selection, none2);
   }
   static selection(selections) {
     return new _HistEvent(void 0, none2, void 0, void 0, selections);
@@ -23329,9 +23363,9 @@ var HistoryState = class _HistoryState {
   isolate() {
     return this.prevTime ? new _HistoryState(this.done, this.undone) : this;
   }
-  addChanges(event, time, userEvent, config2, tr) {
+  addChanges(event, time, userEvent, config2, tr2) {
     let done = this.done, lastEvent = done[done.length - 1];
-    if (lastEvent && lastEvent.changes && !lastEvent.changes.empty && event.changes && (!userEvent || joinableUserEvent.test(userEvent)) && (!lastEvent.selectionsAfter.length && time - this.prevTime < config2.newGroupDelay && config2.joinToEvent(tr, isAdjacent(lastEvent.changes, event.changes)) || // For compose (but not compose.start) events, always join with previous event
+    if (lastEvent && lastEvent.changes && !lastEvent.changes.empty && event.changes && (!userEvent || joinableUserEvent.test(userEvent)) && (!lastEvent.selectionsAfter.length && time - this.prevTime < config2.newGroupDelay && config2.joinToEvent(tr2, isAdjacent(lastEvent.changes, event.changes)) || // For compose (but not compose.start) events, always join with previous event
     userEvent == "input.type.compose")) {
       done = updateBranch(done, done.length - 1, config2.minDepth, new HistEvent(event.changes.compose(lastEvent.changes), conc(StateEffect.mapEffects(event.effects, lastEvent.changes), lastEvent.effects), lastEvent.mapped, lastEvent.startSelection, none2));
     } else {
@@ -23518,8 +23552,8 @@ function toMatchingBracket(state, dispatch, extend) {
     if (!matching || !matching.end)
       return range;
     found = true;
-    let head = matching.start.from == range.head ? matching.end.to : matching.end.from;
-    return extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head);
+    let head2 = matching.start.from == range.head ? matching.end.to : matching.end.from;
+    return extend ? EditorSelection.range(range.anchor, head2) : EditorSelection.cursor(head2);
   });
   if (!found)
     return false;
@@ -23531,8 +23565,8 @@ function extendSel(target, forward, how) {
   let selection = updateSel(target.state.selection, (range) => {
     if (range.undirectional && range.head >= range.anchor != forward)
       range = EditorSelection.range(range.head, range.anchor);
-    let head = how(range);
-    return EditorSelection.range(range.anchor, head.head, head.goalColumn, head.bidiLevel || void 0, head.assoc);
+    let head2 = how(range);
+    return EditorSelection.range(range.anchor, head2.head, head2.goalColumn, head2.bidiLevel || void 0, head2.assoc);
   });
   if (selection.eq(target.state.selection))
     return false;
@@ -23706,8 +23740,8 @@ var deleteByChar = (target, forward, byIndentUnit) => deleteBy(target, (range) =
   if (byIndentUnit && !forward && pos > line.from && pos < line.from + 200 && !/[^ \t]/.test(before = line.text.slice(0, pos - line.from))) {
     if (before[before.length - 1] == "	")
       return pos - 1;
-    let col = countColumn(before, state.tabSize), drop = col % getIndentUnit(state) || getIndentUnit(state);
-    for (let i2 = 0; i2 < drop && before[before.length - 1 - i2] == " "; i2++)
+    let col = countColumn(before, state.tabSize), drop2 = col % getIndentUnit(state) || getIndentUnit(state);
+    for (let i2 = 0; i2 < drop2 && before[before.length - 1 - i2] == " "; i2++)
       pos--;
     targetPos = pos;
   } else {
@@ -24134,10 +24168,10 @@ function toSet(chars) {
 }
 function prefixMatch(options) {
   let first = /* @__PURE__ */ Object.create(null), rest = /* @__PURE__ */ Object.create(null);
-  for (let { label } of options) {
-    first[label[0]] = true;
-    for (let i2 = 1; i2 < label.length; i2++)
-      rest[label[i2]] = true;
+  for (let { label: label2 } of options) {
+    first[label2[0]] = true;
+    for (let i2 = 1; i2 < label2.length; i2++)
+      rest[label2[i2]] = true;
   }
   let source = toSet(first) + toSet(rest) + "*$";
   return [new RegExp("^" + source), new RegExp(source)];
@@ -24424,16 +24458,16 @@ var snippetState = /* @__PURE__ */ StateField.define({
   create() {
     return null;
   },
-  update(value, tr) {
-    for (let effect of tr.effects) {
+  update(value, tr2) {
+    for (let effect of tr2.effects) {
       if (effect.is(setActive))
         return effect.value;
       if (effect.is(moveToField) && value)
         return new ActiveSnippet(value.ranges, effect.value);
     }
-    if (value && tr.docChanged)
-      value = value.map(tr.changes);
-    if (value && tr.selection && !value.selectionInsideField(tr.selection))
+    if (value && tr2.docChanged)
+      value = value.map(tr2.changes);
+    if (value && tr2.selection && !value.selectionInsideField(tr2.selection))
       value = null;
     return value;
   },
@@ -25096,11 +25130,11 @@ var LinkReferenceParser = class {
       } else if (this.stage == 2) {
         let skip = skipSpace(content2, this.pos), end = 0;
         if (skip > this.pos) {
-          let title2 = parseLinkTitle2(content2, skip, this.start);
-          if (title2) {
-            let titleEnd = lineEnd2(content2, title2.to - this.start);
+          let title3 = parseLinkTitle2(content2, skip, this.start);
+          if (title3) {
+            let titleEnd = lineEnd2(content2, title3.to - this.start);
             if (titleEnd > 0) {
-              this.nextStage(title2);
+              this.nextStage(title3);
               end = titleEnd;
             }
           }
@@ -25166,9 +25200,9 @@ var BlockContext = class {
   /**
   @internal
   */
-  constructor(parser5, input3, fragments, ranges) {
+  constructor(parser5, input4, fragments, ranges) {
     this.parser = parser5;
-    this.input = input3;
+    this.input = input4;
     this.ranges = ranges;
     this.line = new Line2();
     this.atEnd = false;
@@ -25179,7 +25213,7 @@ var BlockContext = class {
     this.lineStart = this.absoluteLineStart = this.absoluteLineEnd = ranges[0].from;
     this.block = CompositeBlock.create(Type.Document, 0, this.lineStart, 0, 0);
     this.stack = [this.block];
-    this.fragments = fragments.length ? new FragmentCursor2(fragments, input3) : null;
+    this.fragments = fragments.length ? new FragmentCursor2(fragments, input4) : null;
     this.readLine();
   }
   get parsedPos() {
@@ -25508,10 +25542,10 @@ var MarkdownParser = class _MarkdownParser extends Parser {
     for (let t2 of nodeSet.types)
       this.nodeTypes[t2.name] = t2.id;
   }
-  createParse(input3, fragments, ranges) {
-    let parse = new BlockContext(this, input3, fragments, ranges);
+  createParse(input4, fragments, ranges) {
+    let parse = new BlockContext(this, input4, fragments, ranges);
     for (let w of this.wrappers)
-      parse = w(parse, input3, fragments, ranges);
+      parse = w(parse, input4, fragments, ranges);
     return parse;
   }
   /**
@@ -25648,7 +25682,7 @@ function resolveConfig(spec) {
     parseBlock: conc2(conf.parseBlock, rest.parseBlock),
     parseInline: conc2(conf.parseInline, rest.parseInline),
     remove: conc2(conf.remove, rest.remove),
-    wrap: !wrapA ? wrapB : !wrapB ? wrapA : (inner, input3, fragments, ranges) => wrapA(wrapB(inner, input3, fragments, ranges), input3, fragments, ranges)
+    wrap: !wrapA ? wrapB : !wrapB ? wrapA : (inner, input4, fragments, ranges) => wrapA(wrapB(inner, input4, fragments, ranges), input4, fragments, ranges)
   };
 }
 function findName(names, name2) {
@@ -25897,13 +25931,13 @@ function finishLink(cx, content2, type, start, startPos) {
   content2.push(elt(Type.LinkMark, startPos - 1, startPos));
   if (next == 40) {
     let pos = cx.skipSpace(startPos + 1);
-    let dest = parseURL(text2, pos - cx.offset, cx.offset), title2;
+    let dest = parseURL(text2, pos - cx.offset, cx.offset), title3;
     if (dest) {
       pos = cx.skipSpace(dest.to);
       if (pos != dest.to) {
-        title2 = parseLinkTitle2(text2, pos - cx.offset, cx.offset);
-        if (title2)
-          pos = cx.skipSpace(title2.to);
+        title3 = parseLinkTitle2(text2, pos - cx.offset, cx.offset);
+        if (title3)
+          pos = cx.skipSpace(title3.to);
       }
     }
     if (cx.char(pos) == 41) {
@@ -25911,15 +25945,15 @@ function finishLink(cx, content2, type, start, startPos) {
       endPos = pos + 1;
       if (dest)
         content2.push(dest);
-      if (title2)
-        content2.push(title2);
+      if (title3)
+        content2.push(title3);
       content2.push(elt(Type.LinkMark, pos, endPos));
     }
   } else if (next == 91) {
-    let label = parseLinkLabel2(text2, startPos - cx.offset, cx.offset, false);
-    if (label) {
-      content2.push(label);
-      endPos = label.to;
+    let label2 = parseLinkLabel2(text2, startPos - cx.offset, cx.offset, false);
+    if (label2) {
+      content2.push(label2);
+      endPos = label2.to;
     }
   }
   return elt(type, start, endPos, content2);
@@ -26034,8 +26068,8 @@ var InlineContext = class {
   or both. Returns the end of the delimiter, for convenient
   returning from [parse functions](#InlineParser.parse).
   */
-  addDelimiter(type, from, to, open, close) {
-    return this.append(new InlineDelimiter(type, from, to, (open ? 1 : 0) | (close ? 2 : 0)));
+  addDelimiter(type, from, to, open, close2) {
+    return this.append(new InlineDelimiter(type, from, to, (open ? 1 : 0) | (close2 ? 2 : 0)));
   }
   /**
   Returns true when there is an unmatched link or image opening
@@ -26061,28 +26095,28 @@ var InlineContext = class {
   */
   resolveMarkers(from) {
     for (let i2 = from; i2 < this.parts.length; i2++) {
-      let close = this.parts[i2];
-      if (!(close instanceof InlineDelimiter && close.type.resolve && close.side & 2))
+      let close2 = this.parts[i2];
+      if (!(close2 instanceof InlineDelimiter && close2.type.resolve && close2.side & 2))
         continue;
-      let emp = close.type == EmphasisUnderscore || close.type == EmphasisAsterisk;
-      let closeSize = close.to - close.from;
+      let emp = close2.type == EmphasisUnderscore || close2.type == EmphasisAsterisk;
+      let closeSize = close2.to - close2.from;
       let open, j = i2 - 1;
       for (; j >= from; j--) {
         let part = this.parts[j];
-        if (part instanceof InlineDelimiter && part.side & 1 && part.type == close.type && // Ignore emphasis delimiters where the character count doesn't match
-        !(emp && (close.side & 1 || part.side & 2) && (part.size + close.size) % 3 == 0 && (part.size % 3 || close.size % 3))) {
+        if (part instanceof InlineDelimiter && part.side & 1 && part.type == close2.type && // Ignore emphasis delimiters where the character count doesn't match
+        !(emp && (close2.side & 1 || part.side & 2) && (part.size + close2.size) % 3 == 0 && (part.size % 3 || close2.size % 3))) {
           open = part;
           break;
         }
       }
       if (!open)
         continue;
-      let type = close.type.resolve, content2 = [];
-      let start = open.from, end = close.to;
+      let type = close2.type.resolve, content2 = [];
+      let start = open.from, end = close2.to;
       if (emp) {
         let size = Math.min(2, open.to - open.from, closeSize);
         start = open.to - size;
-        end = close.from + size;
+        end = close2.from + size;
         type = size == 1 ? "Emphasis" : "StrongEmphasis";
       }
       if (open.type.mark)
@@ -26092,11 +26126,11 @@ var InlineContext = class {
           content2.push(this.parts[k]);
         this.parts[k] = null;
       }
-      if (close.type.mark)
-        content2.push(this.elt(close.type.mark, close.from, end));
+      if (close2.type.mark)
+        content2.push(this.elt(close2.type.mark, close2.from, end));
       let element = this.elt(type, start, end, content2);
       this.parts[j] = emp && open.from != start ? new InlineDelimiter(open.type, open.from, start, open.side, open.size) : null;
-      let keep = this.parts[i2] = emp && close.to != end ? new InlineDelimiter(close.type, end, close.to, close.side, close.size) : null;
+      let keep = this.parts[i2] = emp && close2.to != end ? new InlineDelimiter(close2.type, end, close2.to, close2.side, close2.size) : null;
       if (keep)
         this.parts.splice(i2, 0, element);
       else
@@ -26182,10 +26216,10 @@ function injectMarks(elements, marks2) {
   }
   return elts;
 }
-function findBlankLine(from, to, input3) {
+function findBlankLine(from, to, input4) {
   for (let pos = to, inBlank = false; pos > from; ) {
     let start = Math.max(from, pos - 256);
-    let chunk = input3.read(start, pos);
+    let chunk = input4.read(start, pos);
     for (let i2 = chunk.length - 1; i2 >= 0; i2--) {
       let ch = chunk.charCodeAt(i2);
       if (ch == 10) {
@@ -26202,9 +26236,9 @@ function findBlankLine(from, to, input3) {
 }
 var NotLast = [Type.CodeBlock, Type.ListItem, Type.OrderedList, Type.BulletList];
 var FragmentCursor2 = class {
-  constructor(fragments, input3) {
+  constructor(fragments, input4) {
     this.fragments = fragments;
-    this.input = input3;
+    this.input = input4;
     this.i = 0;
     this.fragment = null;
     this.fragmentEnd = -1;
@@ -26350,14 +26384,14 @@ function leftOverSpace(node, from, to) {
 }
 function parseCode(config2) {
   let { codeParser, htmlParser } = config2;
-  let wrap = parseMixed((node, input3) => {
+  let wrap = parseMixed((node, input4) => {
     let id2 = node.type.id;
     if (codeParser && (id2 == Type.CodeBlock || id2 == Type.FencedCode)) {
       let info = "";
       if (id2 == Type.FencedCode) {
         let infoNode = node.node.getChild(Type.CodeInfo);
         if (infoNode)
-          info = input3.read(infoNode.from, infoNode.to);
+          info = input4.read(infoNode.from, infoNode.to);
       }
       let parser5 = codeParser(info);
       if (parser5)
@@ -27181,14 +27215,14 @@ var StackBufferCursor = class _StackBufferCursor {
     return new _StackBufferCursor(this.stack, this.pos, this.index);
   }
 };
-function decodeArray(input3, Type2 = Uint16Array) {
-  if (typeof input3 != "string")
-    return input3;
+function decodeArray(input4, Type2 = Uint16Array) {
+  if (typeof input4 != "string")
+    return input4;
   let array = null;
-  for (let pos = 0, out = 0; pos < input3.length; ) {
+  for (let pos = 0, out = 0; pos < input4.length; ) {
     let value = 0;
     for (; ; ) {
-      let next = input3.charCodeAt(pos++), stop = false;
+      let next = input4.charCodeAt(pos++), stop = false;
       if (next == 126) {
         value = 65535;
         break;
@@ -27230,8 +27264,8 @@ var InputStream = class {
   /**
   @internal
   */
-  constructor(input3, ranges) {
-    this.input = input3;
+  constructor(input4, ranges) {
+    this.input = input4;
     this.ranges = ranges;
     this.chunk = "";
     this.chunkOff = 0;
@@ -27441,9 +27475,9 @@ var TokenGroup = class {
     this.data = data2;
     this.id = id2;
   }
-  token(input3, stack) {
+  token(input4, stack) {
     let { parser: parser5 } = stack.p;
-    readToken(this.data, input3, stack, this.id, parser5.data, parser5.tokenPrecTable);
+    readToken(this.data, input4, stack, this.id, parser5.data, parser5.tokenPrecTable);
   }
 };
 TokenGroup.prototype.contextual = TokenGroup.prototype.fallback = TokenGroup.prototype.extend = false;
@@ -27453,12 +27487,12 @@ var LocalTokenGroup = class {
     this.elseToken = elseToken;
     this.data = typeof data2 == "string" ? decodeArray(data2) : data2;
   }
-  token(input3, stack) {
-    let start = input3.pos, skipped = 0;
+  token(input4, stack) {
+    let start = input4.pos, skipped = 0;
     for (; ; ) {
-      let atEof = input3.next < 0, nextPos = input3.resolveOffset(1, 1);
-      readToken(this.data, input3, stack, 0, this.data, this.precTable);
-      if (input3.token.value > -1)
+      let atEof = input4.next < 0, nextPos = input4.resolveOffset(1, 1);
+      readToken(this.data, input4, stack, 0, this.data, this.precTable);
+      if (input4.token.value > -1)
         break;
       if (this.elseToken == null)
         return;
@@ -27466,11 +27500,11 @@ var LocalTokenGroup = class {
         skipped++;
       if (nextPos == null)
         break;
-      input3.reset(nextPos, input3.token);
+      input4.reset(nextPos, input4.token);
     }
     if (skipped) {
-      input3.reset(start, input3.token);
-      input3.acceptToken(this.elseToken, skipped);
+      input4.reset(start, input4.token);
+      input4.acceptToken(this.elseToken, skipped);
     }
   }
 };
@@ -27490,7 +27524,7 @@ var ExternalTokenizer = class {
     this.extend = !!options.extend;
   }
 };
-function readToken(data2, input3, stack, group, precTable, precOffset) {
+function readToken(data2, input4, stack, group, precTable, precOffset) {
   let state = 0, groupMask = 1 << group, { dialect } = stack.p.parser;
   scan: for (; ; ) {
     if ((groupMask & data2[state]) == 0)
@@ -27499,13 +27533,13 @@ function readToken(data2, input3, stack, group, precTable, precOffset) {
     for (let i2 = state + 3; i2 < accEnd; i2 += 2)
       if ((data2[i2 + 1] & groupMask) > 0) {
         let term = data2[i2];
-        if (dialect.allows(term) && (input3.token.value == -1 || input3.token.value == term || overrides(term, input3.token.value, precTable, precOffset))) {
-          input3.acceptToken(term);
+        if (dialect.allows(term) && (input4.token.value == -1 || input4.token.value == term || overrides(term, input4.token.value, precTable, precOffset))) {
+          input4.acceptToken(term);
           break;
         }
       }
-    let next = input3.next, low = 0, high = data2[state + 2];
-    if (input3.next < 0 && high > low && data2[accEnd + high * 3 - 3] == 65535) {
+    let next = input4.next, low = 0, high = data2[state + 2];
+    if (input4.next < 0 && high > low && data2[accEnd + high * 3 - 3] == 65535) {
       state = data2[accEnd + high * 3 - 1];
       continue scan;
     }
@@ -27519,7 +27553,7 @@ function readToken(data2, input3, stack, group, precTable, precOffset) {
         low = mid + 1;
       else {
         state = data2[index + 2];
-        input3.advance();
+        input4.advance();
         continue scan;
       }
     }
@@ -27770,9 +27804,9 @@ var TokenCache = class {
   }
 };
 var Parse = class {
-  constructor(parser5, input3, fragments, ranges) {
+  constructor(parser5, input4, fragments, ranges) {
     this.parser = parser5;
-    this.input = input3;
+    this.input = input4;
     this.ranges = ranges;
     this.recovering = 0;
     this.nextStackID = 9812;
@@ -27782,7 +27816,7 @@ var Parse = class {
     this.lastBigReductionStart = -1;
     this.lastBigReductionSize = 0;
     this.bigReductionCount = 0;
-    this.stream = new InputStream(input3, ranges);
+    this.stream = new InputStream(input4, ranges);
     this.tokens = new TokenCache(parser5, this.stream);
     this.topTerm = parser5.top[1];
     let { from } = ranges[0];
@@ -28081,7 +28115,7 @@ function wrapContextOp(op) {
     return id;
   if (op.length < 3)
     return op;
-  return (context, arg, stack, input3, pos) => op(context, arg, stack, input3.reset(pos));
+  return (context, arg, stack, input4, pos) => op(context, arg, stack, input4.reset(pos));
 }
 var ContextTracker = class {
   /**
@@ -28166,26 +28200,26 @@ var LRParser = class _LRParser extends Parser {
     this.dialect = this.parseDialect();
     this.top = this.topRules[Object.keys(this.topRules)[0]];
   }
-  createParse(input3, fragments, ranges) {
-    let parse = new Parse(this, input3, fragments, ranges);
+  createParse(input4, fragments, ranges) {
+    let parse = new Parse(this, input4, fragments, ranges);
     for (let w of this.wrappers)
-      parse = w(parse, input3, fragments, ranges);
+      parse = w(parse, input4, fragments, ranges);
     return parse;
   }
   /**
   Get a goto table entry @internal
   */
   getGoto(state, term, loose = false) {
-    let table2 = this.goto;
-    if (term >= table2[0])
+    let table3 = this.goto;
+    if (term >= table3[0])
       return -1;
-    for (let pos = table2[term + 1]; ; ) {
-      let groupTag = table2[pos++], last2 = groupTag & 1;
-      let target = table2[pos++];
+    for (let pos = table3[term + 1]; ; ) {
+      let groupTag = table3[pos++], last2 = groupTag & 1;
+      let target = table3[pos++];
       if (last2 && loose)
         return target;
       for (let end = pos + (groupTag >> 1); pos < end; pos++)
-        if (table2[pos] == state)
+        if (table3[pos] == state)
           return target;
       if (last2)
         return -1;
@@ -28536,16 +28570,16 @@ function nameChar(ch) {
 var cachedName = null;
 var cachedInput = null;
 var cachedPos = 0;
-function tagNameAfter(input3, offset) {
-  let pos = input3.pos + offset;
-  if (cachedPos == pos && cachedInput == input3) return cachedName;
-  let next = input3.peek(offset), name2 = "";
+function tagNameAfter(input4, offset) {
+  let pos = input4.pos + offset;
+  if (cachedPos == pos && cachedInput == input4) return cachedName;
+  let next = input4.peek(offset), name2 = "";
   for (; ; ) {
     if (!nameChar(next)) break;
     name2 += String.fromCharCode(next);
-    next = input3.peek(++offset);
+    next = input4.peek(++offset);
   }
-  cachedInput = input3;
+  cachedInput = input4;
   cachedPos = pos;
   return cachedName = name2 ? name2.toLowerCase() : next == question || next == bang ? void 0 : null;
 }
@@ -28562,60 +28596,60 @@ function ElementContext(name2, parent) {
 var startTagTerms = [StartTag, StartSelfClosingTag, StartScriptTag, StartStyleTag, StartTextareaTag];
 var elementContext = new ContextTracker({
   start: null,
-  shift(context, term, stack, input3) {
-    return startTagTerms.indexOf(term) > -1 ? new ElementContext(tagNameAfter(input3, 1) || "", context) : context;
+  shift(context, term, stack, input4) {
+    return startTagTerms.indexOf(term) > -1 ? new ElementContext(tagNameAfter(input4, 1) || "", context) : context;
   },
   reduce(context, term) {
     return term == Element2 && context ? context.parent : context;
   },
-  reuse(context, node, stack, input3) {
+  reuse(context, node, stack, input4) {
     let type = node.type.id;
-    return type == StartTag || type == OpenTag ? new ElementContext(tagNameAfter(input3, 1) || "", context) : context;
+    return type == StartTag || type == OpenTag ? new ElementContext(tagNameAfter(input4, 1) || "", context) : context;
   },
   strict: false
 });
-var tagStart = new ExternalTokenizer((input3, stack) => {
-  if (input3.next != lessThan) {
-    if (input3.next < 0 && stack.context) input3.acceptToken(missingCloseTag);
+var tagStart = new ExternalTokenizer((input4, stack) => {
+  if (input4.next != lessThan) {
+    if (input4.next < 0 && stack.context) input4.acceptToken(missingCloseTag);
     return;
   }
-  input3.advance();
-  let close = input3.next == slash;
-  if (close) input3.advance();
-  let name2 = tagNameAfter(input3, 0);
+  input4.advance();
+  let close2 = input4.next == slash;
+  if (close2) input4.advance();
+  let name2 = tagNameAfter(input4, 0);
   if (name2 === void 0) return;
-  if (!name2) return input3.acceptToken(close ? IncompleteCloseTag : IncompleteTag);
+  if (!name2) return input4.acceptToken(close2 ? IncompleteCloseTag : IncompleteTag);
   let parent = stack.context ? stack.context.name : null;
-  if (close) {
-    if (name2 == parent) return input3.acceptToken(StartCloseTag);
-    if (parent && implicitlyClosed[parent]) return input3.acceptToken(missingCloseTag, -2);
-    if (stack.dialectEnabled(Dialect_noMatch)) return input3.acceptToken(NoMatchStartCloseTag);
+  if (close2) {
+    if (name2 == parent) return input4.acceptToken(StartCloseTag);
+    if (parent && implicitlyClosed[parent]) return input4.acceptToken(missingCloseTag, -2);
+    if (stack.dialectEnabled(Dialect_noMatch)) return input4.acceptToken(NoMatchStartCloseTag);
     for (let cx = stack.context; cx; cx = cx.parent) if (cx.name == name2) return;
-    input3.acceptToken(MismatchedStartCloseTag);
+    input4.acceptToken(MismatchedStartCloseTag);
   } else {
-    if (name2 == "script") return input3.acceptToken(StartScriptTag);
-    if (name2 == "style") return input3.acceptToken(StartStyleTag);
-    if (name2 == "textarea") return input3.acceptToken(StartTextareaTag);
-    if (selfClosers.hasOwnProperty(name2)) return input3.acceptToken(StartSelfClosingTag);
-    if (parent && closeOnOpen[parent] && closeOnOpen[parent][name2]) input3.acceptToken(missingCloseTag, -1);
-    else input3.acceptToken(StartTag);
+    if (name2 == "script") return input4.acceptToken(StartScriptTag);
+    if (name2 == "style") return input4.acceptToken(StartStyleTag);
+    if (name2 == "textarea") return input4.acceptToken(StartTextareaTag);
+    if (selfClosers.hasOwnProperty(name2)) return input4.acceptToken(StartSelfClosingTag);
+    if (parent && closeOnOpen[parent] && closeOnOpen[parent][name2]) input4.acceptToken(missingCloseTag, -1);
+    else input4.acceptToken(StartTag);
   }
 }, { contextual: true });
-var commentContent = new ExternalTokenizer((input3) => {
+var commentContent = new ExternalTokenizer((input4) => {
   for (let dashes = 0, i2 = 0; ; i2++) {
-    if (input3.next < 0) {
-      if (i2) input3.acceptToken(commentContent$1);
+    if (input4.next < 0) {
+      if (i2) input4.acceptToken(commentContent$1);
       break;
     }
-    if (input3.next == dash) {
+    if (input4.next == dash) {
       dashes++;
-    } else if (input3.next == greaterThan && dashes >= 2) {
-      if (i2 >= 3) input3.acceptToken(commentContent$1, -2);
+    } else if (input4.next == greaterThan && dashes >= 2) {
+      if (i2 >= 3) input4.acceptToken(commentContent$1, -2);
       break;
     } else {
       dashes = 0;
     }
-    input3.advance();
+    input4.advance();
   }
 });
 function inForeignElement(context) {
@@ -28623,38 +28657,38 @@ function inForeignElement(context) {
     if (context.name == "svg" || context.name == "math") return true;
   return false;
 }
-var endTag = new ExternalTokenizer((input3, stack) => {
-  if (input3.next == slash && input3.peek(1) == greaterThan) {
+var endTag = new ExternalTokenizer((input4, stack) => {
+  if (input4.next == slash && input4.peek(1) == greaterThan) {
     let selfClosing = stack.dialectEnabled(Dialect_selfClosing) || inForeignElement(stack.context);
-    input3.acceptToken(selfClosing ? SelfClosingEndTag : EndTag, 2);
-  } else if (input3.next == greaterThan) {
-    input3.acceptToken(EndTag, 1);
+    input4.acceptToken(selfClosing ? SelfClosingEndTag : EndTag, 2);
+  } else if (input4.next == greaterThan) {
+    input4.acceptToken(EndTag, 1);
   }
 });
 function contentTokenizer(tag, textToken, endToken) {
   let lastState = 2 + tag.length;
-  return new ExternalTokenizer((input3) => {
+  return new ExternalTokenizer((input4) => {
     for (let state = 0, matchedLen = 0, i2 = 0; ; i2++) {
-      if (input3.next < 0) {
-        if (i2) input3.acceptToken(textToken);
+      if (input4.next < 0) {
+        if (i2) input4.acceptToken(textToken);
         break;
       }
-      if (state == 0 && input3.next == lessThan || state == 1 && input3.next == slash || state >= 2 && state < lastState && input3.next == tag.charCodeAt(state - 2)) {
+      if (state == 0 && input4.next == lessThan || state == 1 && input4.next == slash || state >= 2 && state < lastState && input4.next == tag.charCodeAt(state - 2)) {
         state++;
         matchedLen++;
-      } else if (state == lastState && input3.next == greaterThan) {
+      } else if (state == lastState && input4.next == greaterThan) {
         if (i2 > matchedLen)
-          input3.acceptToken(textToken, -matchedLen);
+          input4.acceptToken(textToken, -matchedLen);
         else
-          input3.acceptToken(endToken, -(matchedLen - 2));
+          input4.acceptToken(endToken, -(matchedLen - 2));
         break;
-      } else if ((input3.next == 10 || input3.next == 13) && i2) {
-        input3.acceptToken(textToken, 1);
+      } else if ((input4.next == 10 || input4.next == 13) && i2) {
+        input4.acceptToken(textToken, 1);
         break;
       } else {
         state = matchedLen = 0;
       }
-      input3.advance();
+      input4.advance();
     }
   });
 }
@@ -28697,22 +28731,22 @@ var parser2 = LRParser.deserialize({
   dialects: { noMatch: 0, selfClosing: 515 },
   tokenPrec: 517
 });
-function getAttrs2(openTag, input3) {
+function getAttrs2(openTag, input4) {
   let attrs = /* @__PURE__ */ Object.create(null);
   for (let att of openTag.getChildren(Attribute)) {
     let name2 = att.getChild(AttributeName), value = att.getChild(AttributeValue) || att.getChild(UnquotedAttributeValue);
-    if (name2) attrs[input3.read(name2.from, name2.to)] = !value ? "" : value.type.id == AttributeValue ? input3.read(value.from + 1, value.to - 1) : input3.read(value.from, value.to);
+    if (name2) attrs[input4.read(name2.from, name2.to)] = !value ? "" : value.type.id == AttributeValue ? input4.read(value.from + 1, value.to - 1) : input4.read(value.from, value.to);
   }
   return attrs;
 }
-function findTagName(openTag, input3) {
+function findTagName(openTag, input4) {
   let tagNameNode = openTag.getChild(TagName);
-  return tagNameNode ? input3.read(tagNameNode.from, tagNameNode.to) : " ";
+  return tagNameNode ? input4.read(tagNameNode.from, tagNameNode.to) : " ";
 }
-function maybeNest(node, input3, tags3) {
+function maybeNest(node, input4, tags3) {
   let attrs;
   for (let tag of tags3) {
-    if (!tag.attrs || tag.attrs(attrs || (attrs = getAttrs2(node.node.parent.firstChild, input3))))
+    if (!tag.attrs || tag.attrs(attrs || (attrs = getAttrs2(node.node.parent.firstChild, input4))))
       return { parser: tag.parser, bracketed: true };
   }
   return null;
@@ -28725,17 +28759,17 @@ function configureNesting(tags3 = [], attributes = []) {
   }
   let attrs = attributes.length ? /* @__PURE__ */ Object.create(null) : null;
   for (let attr of attributes) (attrs[attr.name] || (attrs[attr.name] = [])).push(attr);
-  return parseMixed((node, input3) => {
+  return parseMixed((node, input4) => {
     let id2 = node.type.id;
-    if (id2 == ScriptText) return maybeNest(node, input3, script);
-    if (id2 == StyleText) return maybeNest(node, input3, style);
-    if (id2 == TextareaText) return maybeNest(node, input3, textarea2);
+    if (id2 == ScriptText) return maybeNest(node, input4, script);
+    if (id2 == StyleText) return maybeNest(node, input4, style);
+    if (id2 == TextareaText) return maybeNest(node, input4, textarea2);
     if (id2 == Element2 && other.length) {
-      let n = node.node, open = n.firstChild, tagName = open && findTagName(open, input3), attrs2;
+      let n = node.node, open = n.firstChild, tagName = open && findTagName(open, input4), attrs2;
       if (tagName) for (let tag of other) {
-        if (tag.tag == tagName && (!tag.attrs || tag.attrs(attrs2 || (attrs2 = getAttrs2(open, input3))))) {
-          let close = n.lastChild;
-          let to = close.type.id == CloseTag ? close.from : n.to;
+        if (tag.tag == tagName && (!tag.attrs || tag.attrs(attrs2 || (attrs2 = getAttrs2(open, input4))))) {
+          let close2 = n.lastChild;
+          let to = close2.type.id == CloseTag ? close2.from : n.to;
           if (to > open.to)
             return { parser: tag.parser, overlay: [{ from: open.to, to }] };
         }
@@ -28744,9 +28778,9 @@ function configureNesting(tags3 = [], attributes = []) {
     if (attrs && id2 == Attribute) {
       let n = node.node, nameNode;
       if (nameNode = n.firstChild) {
-        let matches = attrs[input3.read(nameNode.from, nameNode.to)];
+        let matches = attrs[input4.read(nameNode.from, nameNode.to)];
         if (matches) for (let attr of matches) {
-          if (attr.tagName && attr.tagName != findTagName(n.parent, input3)) continue;
+          if (attr.tagName && attr.tagName != findTagName(n.parent, input4)) continue;
           let value = n.lastChild;
           if (value.type.id == AttributeValue) {
             let from = value.from + 1;
@@ -28820,26 +28854,26 @@ function isDigit(ch) {
 function isHex(ch) {
   return isDigit(ch) || ch >= 97 && ch <= 102 || ch >= 65 && ch <= 70;
 }
-var identifierTokens = (id2, varName, callee2) => (input3, stack) => {
+var identifierTokens = (id2, varName, callee2) => (input4, stack) => {
   for (let inside = false, dashes = 0, i2 = 0; ; i2++) {
-    let { next } = input3;
+    let { next } = input4;
     if (isAlpha2(next) || next == dash2 || next == underscore || inside && isDigit(next)) {
       if (!inside && (next != dash2 || i2 > 0)) inside = true;
       if (dashes === i2 && next == dash2) dashes++;
-      input3.advance();
-    } else if (next == backslash && input3.peek(1) != newline2) {
-      input3.advance();
-      if (isHex(input3.next)) {
+      input4.advance();
+    } else if (next == backslash && input4.peek(1) != newline2) {
+      input4.advance();
+      if (isHex(input4.next)) {
         do {
-          input3.advance();
-        } while (isHex(input3.next));
-        if (input3.next == 32) input3.advance();
-      } else if (input3.next > -1) {
-        input3.advance();
+          input4.advance();
+        } while (isHex(input4.next));
+        if (input4.next == 32) input4.advance();
+      } else if (input4.next > -1) {
+        input4.advance();
       }
       inside = true;
     } else {
-      if (inside) input3.acceptToken(
+      if (inside) input4.acceptToken(
         dashes >= 2 && stack.canShift(VariableName) ? varName : next == parenL ? callee2 : id2
       );
       break;
@@ -28854,25 +28888,25 @@ var queryIdentifiers = new ExternalTokenizer(
   identifierTokens(queryIdentifier, queryVariableName, QueryCallee),
   { contextual: true }
 );
-var descendant = new ExternalTokenizer((input3) => {
-  if (space2.includes(input3.peek(-1))) {
-    let { next } = input3;
-    if (isAlpha2(next) || next == underscore || next == hash || next == period || next == asterisk || next == bracketL || next == colon && isAlpha2(input3.peek(1)) || next == dash2 || next == ampersand)
-      input3.acceptToken(descendantOp);
+var descendant = new ExternalTokenizer((input4) => {
+  if (space2.includes(input4.peek(-1))) {
+    let { next } = input4;
+    if (isAlpha2(next) || next == underscore || next == hash || next == period || next == asterisk || next == bracketL || next == colon && isAlpha2(input4.peek(1)) || next == dash2 || next == ampersand)
+      input4.acceptToken(descendantOp);
   }
 });
-var unitToken = new ExternalTokenizer((input3) => {
-  if (!space2.includes(input3.peek(-1))) {
-    let { next } = input3;
+var unitToken = new ExternalTokenizer((input4) => {
+  if (!space2.includes(input4.peek(-1))) {
+    let { next } = input4;
     if (next == percent) {
-      input3.advance();
-      input3.acceptToken(Unit);
+      input4.advance();
+      input4.acceptToken(Unit);
     }
     if (isAlpha2(next)) {
       do {
-        input3.advance();
-      } while (isAlpha2(input3.next) || isDigit(input3.next));
-      input3.acceptToken(Unit);
+        input4.advance();
+      } while (isAlpha2(input4.next) || isDigit(input4.next));
+      input4.acceptToken(Unit);
     }
   }
 });
@@ -29691,7 +29725,7 @@ var atRules = /* @__PURE__ */ [
   "@starting-style",
   "@supports",
   "@view-transition"
-].map((label) => ({ type: "keyword", label }));
+].map((label2) => ({ type: "keyword", label: label2 }));
 var identifier2 = /^(\w[\w-]*|-\w[\w-]*|)$/;
 var variable = /^-(-[\w-]*)?$/;
 function isVarArg(node, doc2) {
@@ -29861,72 +29895,72 @@ var trackNewline = new ContextTracker({
   },
   strict: false
 });
-var insertSemicolon = new ExternalTokenizer((input3, stack) => {
-  let { next } = input3;
+var insertSemicolon = new ExternalTokenizer((input4, stack) => {
+  let { next } = input4;
   if (next == braceR || next == -1 || stack.context)
-    input3.acceptToken(insertSemi);
+    input4.acceptToken(insertSemi);
 }, { contextual: true, fallback: true });
-var noSemicolon = new ExternalTokenizer((input3, stack) => {
-  let { next } = input3, after;
+var noSemicolon = new ExternalTokenizer((input4, stack) => {
+  let { next } = input4, after;
   if (space3.indexOf(next) > -1) return;
-  if (next == slash2 && ((after = input3.peek(1)) == slash2 || after == star)) return;
+  if (next == slash2 && ((after = input4.peek(1)) == slash2 || after == star)) return;
   if (next != braceR && next != semicolon && next != -1 && !stack.context)
-    input3.acceptToken(noSemi);
+    input4.acceptToken(noSemi);
 }, { contextual: true });
-var noSemicolonType = new ExternalTokenizer((input3, stack) => {
-  if (input3.next == bracketL2 && !stack.context) input3.acceptToken(noSemiType);
+var noSemicolonType = new ExternalTokenizer((input4, stack) => {
+  if (input4.next == bracketL2 && !stack.context) input4.acceptToken(noSemiType);
 }, { contextual: true });
-var operatorToken = new ExternalTokenizer((input3, stack) => {
-  let { next } = input3;
+var operatorToken = new ExternalTokenizer((input4, stack) => {
+  let { next } = input4;
   if (next == plus || next == minus) {
-    input3.advance();
-    if (next == input3.next) {
-      input3.advance();
+    input4.advance();
+    if (next == input4.next) {
+      input4.advance();
       let mayPostfix = !stack.context && stack.canShift(incdec);
-      input3.acceptToken(mayPostfix ? incdec : incdecPrefix);
+      input4.acceptToken(mayPostfix ? incdec : incdecPrefix);
     }
-  } else if (next == question2 && input3.peek(1) == dot) {
-    input3.advance();
-    input3.advance();
-    if (input3.next < 48 || input3.next > 57)
-      input3.acceptToken(questionDot);
+  } else if (next == question2 && input4.peek(1) == dot) {
+    input4.advance();
+    input4.advance();
+    if (input4.next < 48 || input4.next > 57)
+      input4.acceptToken(questionDot);
   }
 }, { contextual: true });
 function identifierChar(ch, start) {
   return ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122 || ch == 95 || ch >= 192 || !start && ch >= 48 && ch <= 57;
 }
-var jsx2 = new ExternalTokenizer((input3, stack) => {
-  if (input3.next != lt || !stack.dialectEnabled(Dialect_jsx)) return;
-  input3.advance();
-  if (input3.next == slash2) return;
+var jsx2 = new ExternalTokenizer((input4, stack) => {
+  if (input4.next != lt || !stack.dialectEnabled(Dialect_jsx)) return;
+  input4.advance();
+  if (input4.next == slash2) return;
   let back = 0;
-  while (space3.indexOf(input3.next) > -1) {
-    input3.advance();
+  while (space3.indexOf(input4.next) > -1) {
+    input4.advance();
     back++;
   }
-  if (identifierChar(input3.next, true)) {
-    input3.advance();
+  if (identifierChar(input4.next, true)) {
+    input4.advance();
     back++;
-    while (identifierChar(input3.next, false)) {
-      input3.advance();
+    while (identifierChar(input4.next, false)) {
+      input4.advance();
       back++;
     }
-    while (space3.indexOf(input3.next) > -1) {
-      input3.advance();
+    while (space3.indexOf(input4.next) > -1) {
+      input4.advance();
       back++;
     }
-    if (input3.next == comma) return;
+    if (input4.next == comma) return;
     for (let i2 = 0; ; i2++) {
       if (i2 == 7) {
-        if (!identifierChar(input3.next, true)) return;
+        if (!identifierChar(input4.next, true)) return;
         break;
       }
-      if (input3.next != "extends".charCodeAt(i2)) break;
-      input3.advance();
+      if (input4.next != "extends".charCodeAt(i2)) break;
+      input4.advance();
       back++;
     }
   }
-  input3.acceptToken(JSXStartTag, -back);
+  input4.acceptToken(JSXStartTag, -back);
 });
 var jsHighlight = styleTags({
   "get set async static": tags.modifier,
@@ -30227,15 +30261,15 @@ var javascriptLanguage = /* @__PURE__ */ LRLanguage.define({
           let open = tree.firstChild;
           if (!open || open.name == "JSXSelfClosingTag")
             return null;
-          let close = tree.lastChild;
-          return { from: open.to, to: close.type.isError ? tree.to : close.from };
+          let close2 = tree.lastChild;
+          return { from: open.to, to: close2.type.isError ? tree.to : close2.from };
         },
         "JSXSelfClosingTag JSXOpenTag"(tree) {
           var _a2;
-          let name2 = (_a2 = tree.firstChild) === null || _a2 === void 0 ? void 0 : _a2.nextSibling, close = tree.lastChild;
+          let name2 = (_a2 = tree.firstChild) === null || _a2 === void 0 ? void 0 : _a2.nextSibling, close2 = tree.lastChild;
           if (!name2 || name2.type.isError)
             return null;
-          return { from: name2.to, to: close.type.isError ? tree.to : close.from };
+          return { from: name2.to, to: close2.type.isError ? tree.to : close2.from };
         }
       })
     ]
@@ -30299,22 +30333,22 @@ var autoCloseTags = /* @__PURE__ */ EditorView.inputHandler.of((view, from, to, 
   let base3 = defaultInsert(), { state } = base3;
   let closeTags = state.changeByRange((range) => {
     var _a2;
-    let { head } = range, around = syntaxTree(state).resolveInner(head - 1, -1), name2;
+    let { head: head2 } = range, around = syntaxTree(state).resolveInner(head2 - 1, -1), name2;
     if (around.name == "JSXStartTag")
       around = around.parent;
-    if (state.doc.sliceString(head - 1, head) != text2 || around.name == "JSXAttributeValue" && around.to > head) ;
+    if (state.doc.sliceString(head2 - 1, head2) != text2 || around.name == "JSXAttributeValue" && around.to > head2) ;
     else if (text2 == ">" && around.name == "JSXFragmentTag") {
-      return { range, changes: { from: head, insert: `</>` } };
+      return { range, changes: { from: head2, insert: `</>` } };
     } else if (text2 == "/" && around.name == "JSXStartCloseTag") {
       let empty = around.parent, base4 = empty.parent;
-      if (base4 && empty.from == head - 2 && ((name2 = elementName(state.doc, base4.firstChild, head)) || ((_a2 = base4.firstChild) === null || _a2 === void 0 ? void 0 : _a2.name) == "JSXFragmentTag")) {
+      if (base4 && empty.from == head2 - 2 && ((name2 = elementName(state.doc, base4.firstChild, head2)) || ((_a2 = base4.firstChild) === null || _a2 === void 0 ? void 0 : _a2.name) == "JSXFragmentTag")) {
         let insert2 = `${name2}>`;
-        return { range: EditorSelection.cursor(head + insert2.length, -1), changes: { from: head, insert: insert2 } };
+        return { range: EditorSelection.cursor(head2 + insert2.length, -1), changes: { from: head2, insert: insert2 } };
       }
     } else if (text2 == ">") {
       let openTag = findOpenTag(around);
-      if (openTag && openTag.name == "JSXOpenTag" && !/^\/?>|^<\//.test(state.doc.sliceString(head, head + 2)) && (name2 = elementName(state.doc, openTag, head)))
-        return { range, changes: { from: head, insert: `</${name2}>` } };
+      if (openTag && openTag.name == "JSXOpenTag" && !/^\/?>|^<\//.test(state.doc.sliceString(head2, head2 + 2)) && (name2 = elementName(state.doc, openTag, head2)))
+        return { range, changes: { from: head2, insert: `</${name2}>` } };
     }
     return { range };
   });
@@ -30965,14 +30999,14 @@ var htmlPlain = /* @__PURE__ */ LRLanguage.define({
         Document(context) {
           if (context.pos + /\s*/.exec(context.textAfter)[0].length < context.node.to)
             return context.continue();
-          let endElt = null, close;
+          let endElt = null, close2;
           for (let cur = context.node; ; ) {
             let last2 = cur.lastChild;
             if (!last2 || last2.name != "Element" || last2.to != cur.to)
               break;
             endElt = cur = last2;
           }
-          if (endElt && !((close = endElt.lastChild) && (close.name == "CloseTag" || close.name == "SelfClosingTag")))
+          if (endElt && !((close2 = endElt.lastChild) && (close2.name == "CloseTag" || close2.name == "SelfClosingTag")))
             return context.lineIndent(endElt.from) + context.unit;
           return null;
         }
@@ -31034,22 +31068,22 @@ var autoCloseTags2 = /* @__PURE__ */ EditorView.inputHandler.of((view, from, to,
   let closeTags = state.changeByRange((range) => {
     var _a2;
     let didType = state.doc.sliceString(range.from - 1, range.to) == text2;
-    let { head } = range, after = syntaxTree(state).resolveInner(head, -1), name2;
+    let { head: head2 } = range, after = syntaxTree(state).resolveInner(head2, -1), name2;
     if (didType && text2 == ">" && after.name == "EndTag") {
       let tag = after.parent;
-      if ((name2 = elementName2(state.doc, tag.parent, head)) && !selfClosers2.has(name2) && !isClosed(state.doc, tag.parent, name2)) {
-        let to2 = head + (state.doc.sliceString(head, head + 1) === ">" ? 1 : 0);
+      if ((name2 = elementName2(state.doc, tag.parent, head2)) && !selfClosers2.has(name2) && !isClosed(state.doc, tag.parent, name2)) {
+        let to2 = head2 + (state.doc.sliceString(head2, head2 + 1) === ">" ? 1 : 0);
         let insert2 = `</${name2}>`;
-        return { range, changes: { from: head, to: to2, insert: insert2 } };
+        return { range, changes: { from: head2, to: to2, insert: insert2 } };
       }
     } else if (didType && text2 == "/" && after.name == "IncompleteCloseTag") {
       let tag = after.parent;
-      if (after.from == head - 2 && ((_a2 = tag.lastChild) === null || _a2 === void 0 ? void 0 : _a2.name) != "CloseTag" && (name2 = elementName2(state.doc, tag, head)) && !selfClosers2.has(name2)) {
-        let to2 = head + (state.doc.sliceString(head, head + 1) === ">" ? 1 : 0);
+      if (after.from == head2 - 2 && ((_a2 = tag.lastChild) === null || _a2 === void 0 ? void 0 : _a2.name) != "CloseTag" && (name2 = elementName2(state.doc, tag, head2)) && !selfClosers2.has(name2)) {
+        let to2 = head2 + (state.doc.sliceString(head2, head2 + 1) === ">" ? 1 : 0);
         let insert2 = `${name2}>`;
         return {
-          range: EditorSelection.cursor(head + insert2.length, -1),
-          changes: { from: head, to: to2, insert: insert2 }
+          range: EditorSelection.cursor(head2 + insert2.length, -1),
+          changes: { from: head2, to: to2, insert: insert2 }
         };
       }
     }
@@ -31774,7 +31808,7 @@ function LoreTab({
   const [query, setQuery] = React3.useState("");
   const [open, setOpen] = React3.useState(null);
   const [group, setGroup] = React3.useState("\u4EBA\u7269");
-  const [title2, setTitle] = React3.useState("");
+  const [title3, setTitle] = React3.useState("");
   const [level, setLevel] = React3.useState("brief");
   const [aliases, setAliases] = React3.useState("");
   const [draft, setDraft] = React3.useState("");
@@ -31811,14 +31845,14 @@ function LoreTab({
     }
   };
   const save = async () => {
-    if (title2.trim().length === 0) return;
+    if (title3.trim().length === 0) return;
     setBusy(true);
     try {
       await api.saveLore({
         bookId,
         ...open ? { path: open.path } : {},
         group: group.trim(),
-        title: title2.trim(),
+        title: title3.trim(),
         level,
         aliases: aliases.split(/[,，]/).map((part) => part.trim()).filter(Boolean),
         content: draft
@@ -31871,8 +31905,8 @@ function LoreTab({
       ),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, title: t2("loreNew"), onClick: startCreate, children: "\uFF0B" })
     ] }),
-    title2.length > 0 || open ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { style: input, value: title2, onChange: (event) => setTitle(event.target.value) }),
+    title3.length > 0 || open ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { style: input, value: title3, onChange: (event) => setTitle(event.target.value) }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
           "input",
@@ -32959,8 +32993,411 @@ async function openSessionById(bookId, ctx, onError, t2, setBusy) {
 }
 
 // src/client/views/shelf.tsx
+var React6 = __toESM(require("react"), 1);
+
+// src/client/views/import.tsx
 var React5 = __toESM(require("react"), 1);
+
+// src/core/types.ts
+var IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
+var REQUEST_MAX_BYTES = 4 * 1024 * 1024;
+
+// src/client/views/import.tsx
 var import_jsx_runtime5 = require("react/jsx-runtime");
+var overlay = {
+  position: "fixed",
+  inset: 0,
+  zIndex: 40,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: 24,
+  background: "rgba(0,0,0,0.32)"
+};
+var card = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 12,
+  width: "min(760px, 100%)",
+  maxHeight: "86vh",
+  overflow: "auto",
+  padding: 20,
+  borderRadius: 14,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-layer-1)",
+  boxShadow: "0 24px 60px rgba(0,0,0,0.28)"
+};
+var head = { display: "flex", alignItems: "center", gap: 10 };
+var title = { margin: 0, fontSize: 15.5, fontWeight: 600 };
+var spacer2 = { flex: "1 1 auto" };
+var close = {
+  border: "none",
+  background: "transparent",
+  color: "var(--dsw-alias-label-tertiary)",
+  fontSize: 16,
+  lineHeight: 1,
+  cursor: "pointer",
+  padding: 4
+};
+var drop = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+  padding: "30px 20px",
+  borderRadius: 12,
+  border: "1px dashed var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  cursor: "pointer",
+  textAlign: "center"
+};
+var hint3 = {
+  fontSize: 11.5,
+  color: "var(--dsw-alias-label-tertiary)",
+  lineHeight: 1.7
+};
+var row2 = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" };
+var label = { fontSize: 12, color: "var(--dsw-alias-label-secondary)" };
+var input2 = {
+  height: 30,
+  padding: "0 10px",
+  fontSize: 12.5,
+  borderRadius: 9,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit"
+};
+var select = { ...input2, height: 30, paddingRight: 6 };
+var button3 = {
+  height: 28,
+  padding: "0 11px",
+  fontSize: 12.5,
+  borderRadius: 8,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "transparent",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit",
+  cursor: "pointer"
+};
+var primary3 = {
+  ...button3,
+  background: "var(--dsw-alias-button-primary-fill)",
+  color: "var(--dsw-alias-label-on-color)",
+  borderColor: "transparent"
+};
+var metaLine = {
+  fontSize: 11.5,
+  color: "var(--dsw-alias-label-tertiary)",
+  display: "flex",
+  gap: 10,
+  flexWrap: "wrap"
+};
+var warn = {
+  fontSize: 11.5,
+  lineHeight: 1.6,
+  color: "var(--dsw-alias-label-secondary)",
+  borderLeft: "2px solid var(--dsw-alias-border-l2)",
+  paddingLeft: 8
+};
+var table2 = {
+  display: "flex",
+  flexDirection: "column",
+  borderRadius: 10,
+  border: "1px solid var(--dsw-alias-border-l1)",
+  overflow: "hidden"
+};
+var tr = (index) => ({
+  display: "grid",
+  gridTemplateColumns: "46px minmax(120px, 1fr) 64px 2fr",
+  gap: 10,
+  alignItems: "baseline",
+  padding: "7px 10px",
+  fontSize: 12,
+  background: index % 2 === 1 ? "var(--dsw-alias-bg-layer-2)" : "transparent"
+});
+var cellMuted = {
+  color: "var(--dsw-alias-label-tertiary)",
+  fontSize: 11.5,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap"
+};
+var errorLine = { fontSize: 12, color: "var(--dsw-alias-label-error)" };
+function titleFromFileName(name2) {
+  const base3 = name2.split(/[\\/]/).pop() ?? name2;
+  const stripped = base3.replace(/\.(txt|md|markdown|text)$/i, "").trim();
+  return stripped.length > 0 ? stripped.slice(0, 60) : "\u5BFC\u5165\u4E66\u7A3F";
+}
+function readBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma2 = result.indexOf(",");
+      resolve(comma2 >= 0 ? result.slice(comma2 + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function ImportDialog({ ctx, onClose, onDone, onError }) {
+  const t2 = useTranslate(ctx);
+  const locale = useLocaleId(ctx);
+  const [file, setFile] = React5.useState(null);
+  const [preview, setPreview] = React5.useState(null);
+  const [patternId, setPatternId] = React5.useState("cn");
+  const [volumes, setVolumes] = React5.useState(true);
+  const [bookTitle2, setBookTitle] = React5.useState("");
+  const [author, setAuthor] = React5.useState("");
+  const [busy, setBusy] = React5.useState(false);
+  const [reading, setReading] = React5.useState(false);
+  const [error2, setError] = React5.useState(null);
+  React5.useEffect(() => {
+    if (!file) return;
+    let cancelled = false;
+    setReading(true);
+    setError(null);
+    api.previewImport({
+      fileName: file.name,
+      contentBase64: file.base64,
+      patternId,
+      volumes
+    }).then((result) => {
+      if (cancelled) return;
+      setPreview(result);
+    }).catch((cause) => {
+      if (cancelled) return;
+      setPreview(null);
+      setError(messageOf(cause));
+    }).finally(() => {
+      if (!cancelled) setReading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [file, patternId, volumes]);
+  const take = async (picked) => {
+    if (!picked) return;
+    if (picked.size > IMPORT_MAX_BYTES) {
+      setError(t2("importTooBig"));
+      return;
+    }
+    setError(null);
+    try {
+      const base64 = await readBase64(picked);
+      setFile({ name: picked.name, base64 });
+      setPreview(null);
+      setBookTitle(titleFromFileName(picked.name));
+      setPatternId("cn");
+      setVolumes(true);
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  };
+  const commit = async () => {
+    if (!file || !preview || preview.chapterCount === 0) return;
+    setBusy(true);
+    try {
+      const result = await api.importBook({
+        title: bookTitle2.trim().length > 0 ? bookTitle2.trim() : preview.fileName,
+        author: author.trim() || void 0,
+        fileName: file.name,
+        contentBase64: file.base64,
+        patternId: preview.patternId,
+        volumes,
+        locale
+      });
+      onDone(result.book.id);
+    } catch (cause) {
+      setError(messageOf(cause));
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pid = `motai-import-file`;
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    "div",
+    {
+      style: overlay,
+      onClick: () => {
+        if (!busy) onClose();
+      },
+      children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: card, onClick: (event) => event.stopPropagation(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: head, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { style: title, children: t2("importTitle") }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: close, onClick: onClose, "aria-label": t2("cancel"), disabled: busy, children: "\xD7" })
+        ] }),
+        file === null ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "label",
+          {
+            style: drop,
+            htmlFor: pid,
+            onDragOver: (event) => event.preventDefault(),
+            onDrop: (event) => {
+              event.preventDefault();
+              void take(event.dataTransfer.files?.[0]);
+            },
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { fontSize: 13.5, fontWeight: 600 }, children: [
+                "\uFF0B ",
+                t2("importPick")
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: hint3, children: t2("importHint") }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "input",
+                {
+                  id: pid,
+                  type: "file",
+                  accept: ".txt,.md,.markdown,.text,text/plain,text/markdown",
+                  style: { display: "none" },
+                  onChange: (event) => {
+                    const picked = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    void take(picked);
+                  }
+                }
+              )
+            ]
+          }
+        ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontSize: 12.5 }, children: file.name }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { style: { ...button3, display: "inline-flex", alignItems: "center" }, children: [
+            t2("importRepick"),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "input",
+              {
+                type: "file",
+                accept: ".txt,.md,.markdown,.text,text/plain,text/markdown",
+                style: { display: "none" },
+                onChange: (event) => {
+                  const picked = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  void take(picked);
+                }
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
+          reading ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: metaLine, children: t2("loading") }) : null
+        ] }),
+        preview ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: metaLine, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              t2("importEncoding"),
+              " ",
+              preview.encoding
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              preview.chapterCount,
+              " ",
+              t2("chaptersUnit")
+            ] }),
+            preview.volumeCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              preview.volumeCount,
+              " ",
+              t2("importVolumesUnit")
+            ] }) : null,
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              formatCount(preview.words),
+              " ",
+              t2("wordsUnit")
+            ] }),
+            preview.truncated ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: t2("importPreviewTruncated") }) : null
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("importPattern") }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "select",
+              {
+                style: select,
+                value: patternId,
+                onChange: (event) => setPatternId(event.currentTarget.value),
+                children: preview.patterns.map((option) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("option", { value: option.id, children: [
+                  option.label[locale],
+                  "\uFF08",
+                  option.sample,
+                  "\uFF09"
+                ] }, option.id))
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { style: { ...label, display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "input",
+                {
+                  type: "checkbox",
+                  checked: volumes,
+                  onChange: (event) => setVolumes(event.currentTarget.checked)
+                }
+              ),
+              t2("importVolumes")
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("bookTitleLabel") }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "input",
+              {
+                style: { ...input2, width: 220 },
+                value: bookTitle2,
+                placeholder: t2("bookTitlePlaceholder"),
+                onChange: (event) => setBookTitle(event.currentTarget.value)
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: label, children: t2("authorLabel") }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "input",
+              {
+                style: { ...input2, width: 140 },
+                value: author,
+                placeholder: t2("authorPlaceholder"),
+                onChange: (event) => setAuthor(event.currentTarget.value)
+              }
+            )
+          ] }),
+          preview.warnings.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: warn, children: preview.warnings.map((line) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+            "\xB7 ",
+            line
+          ] }, line)) }) : null,
+          preview.chapters.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: table2, children: preview.chapters.map((chapter) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: tr(chapter.index), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: cellMuted, children: chapter.index }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "span",
+              {
+                style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+                title: chapter.title,
+                children: chapter.title
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: cellMuted, children: chapter.volume.length > 0 ? chapter.volume : "\u2014" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: cellMuted, title: chapter.excerpt, children: chapter.excerpt })
+          ] }, chapter.index)) }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: hint3, children: t2("importNoChapters") })
+        ] }) : file ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: hint3, children: t2("importEmpty") }),
+        error2 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: errorLine, children: error2 }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: onClose, disabled: busy, children: t2("cancel") }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "button",
+            {
+              style: primary3,
+              disabled: busy || !preview || preview.chapterCount === 0,
+              onClick: () => void commit(),
+              children: busy ? t2("importing") : t2("importSubmit")
+            }
+          )
+        ] })
+      ] })
+    }
+  );
+}
+
+// src/client/views/shelf.tsx
+var import_jsx_runtime6 = require("react/jsx-runtime");
 var page2 = {
   display: "flex",
   flexDirection: "column",
@@ -32981,8 +33418,8 @@ var chip = {
   borderRadius: 999,
   padding: "2px 9px"
 };
-var spacer2 = { flex: "1 1 auto" };
-var input2 = {
+var spacer3 = { flex: "1 1 auto" };
+var input3 = {
   height: 30,
   padding: "0 10px",
   fontSize: 12.5,
@@ -32997,7 +33434,7 @@ var grid = {
   gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
   gap: 14
 };
-var card = {
+var card2 = {
   position: "relative",
   display: "flex",
   flexDirection: "column",
@@ -33036,8 +33473,8 @@ var meta3 = {
   display: "flex",
   gap: 10
 };
-var row2 = { display: "flex", alignItems: "center", gap: 8, marginTop: 2 };
-var button3 = {
+var row3 = { display: "flex", alignItems: "center", gap: 8, marginTop: 2 };
+var button4 = {
   height: 28,
   padding: "0 11px",
   fontSize: 12.5,
@@ -33048,8 +33485,8 @@ var button3 = {
   font: "inherit",
   cursor: "pointer"
 };
-var primary3 = {
-  ...button3,
+var primary4 = {
+  ...button4,
   background: "var(--dsw-alias-button-primary-fill)",
   color: "var(--dsw-alias-label-on-color)",
   borderColor: "transparent"
@@ -33069,12 +33506,12 @@ var menu = {
   boxShadow: "0 8px 20px rgba(0,0,0,0.12)"
 };
 var createCard = {
-  ...card,
+  ...card2,
   cursor: "default",
   borderStyle: "dashed",
   gap: 8
 };
-var hint3 = {
+var hint4 = {
   fontSize: 12,
   color: "var(--dsw-alias-label-tertiary)",
   lineHeight: 1.7
@@ -33098,13 +33535,14 @@ function updatedLabel(iso, locale) {
 function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
   const t2 = useTranslate(ctx);
   const locale = useLocaleId(ctx);
-  const [query, setQuery] = React5.useState("");
-  const [creating, setCreating] = React5.useState(false);
-  const [title2, setTitle] = React5.useState("");
-  const [author, setAuthor] = React5.useState("");
-  const [busy, setBusy] = React5.useState(false);
-  const [menuFor, setMenuFor] = React5.useState(null);
-  const [confirmFor, setConfirmFor] = React5.useState(null);
+  const [query, setQuery] = React6.useState("");
+  const [creating, setCreating] = React6.useState(false);
+  const [title3, setTitle] = React6.useState("");
+  const [author, setAuthor] = React6.useState("");
+  const [busy, setBusy] = React6.useState(false);
+  const [menuFor, setMenuFor] = React6.useState(null);
+  const [confirmFor, setConfirmFor] = React6.useState(null);
+  const [importOpen, setImportOpen] = React6.useState(false);
   const books = state?.books ?? [];
   const visible = books.filter((book) => {
     const needle = query.trim().toLowerCase();
@@ -33113,11 +33551,11 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
   });
   const totalWords = books.reduce((sum, book) => sum + book.words, 0);
   const create = async () => {
-    if (title2.trim().length === 0) return;
+    if (title3.trim().length === 0) return;
     setBusy(true);
     try {
       const created = await api.createBook({
-        title: title2.trim(),
+        title: title3.trim(),
         author: author.trim() || void 0,
         locale
       });
@@ -33156,11 +33594,11 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: page2, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("style", { children: SHELF_CSS }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: header, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h1", { style: h1, children: t2("shelfTitle") }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: chip, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: page2, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("style", { children: SHELF_CSS }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: header, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h1", { style: h1, children: t2("shelfTitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { style: chip, children: [
         books.length,
         " ",
         t2("bookCount"),
@@ -33169,27 +33607,31 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
         " ",
         t2("wordsUnit")
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: spacer3 }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         "input",
         {
-          style: { ...input2, width: 200 },
+          style: { ...input3, width: 200 },
           value: query,
           placeholder: t2("shelfSearch"),
           onChange: (event) => setQuery(event.target.value)
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: primary3, onClick: () => setCreating(true), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { style: button4, onClick: () => setImportOpen(true), children: [
+        "\u21A5 ",
+        t2("importBook")
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { style: primary4, onClick: () => setCreating(true), children: [
         "\uFF0B ",
         t2("newBook")
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: grid, children: [
-      visible.map((book) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: grid, children: [
+      visible.map((book) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
         "div",
         {
           className: "motai-book",
-          style: card,
+          style: card2,
           role: "button",
           tabIndex: 0,
           onClick: () => onOpen(book.id),
@@ -33197,28 +33639,28 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
             if (event.key === "Enter" || event.key === " ") onOpen(book.id);
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: cover(book.coverColor), children: book.title }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h3", { style: cardTitle, children: book.title }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: meta3, children: [
-              book.author.trim().length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: book.author }) : null,
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: cover(book.coverColor), children: book.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h3", { style: cardTitle, children: book.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: meta3, children: [
+              book.author.trim().length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: book.author }) : null,
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { children: [
                 book.chapterCount,
                 " ",
                 t2("chaptersUnit")
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { children: [
                 formatCount(book.words),
                 " ",
                 t2("wordsUnit")
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: updatedLabel(book.updatedAt, locale) })
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: updatedLabel(book.updatedAt, locale) })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: row3, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: spacer3 }),
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                 "button",
                 {
-                  style: primary3,
+                  style: primary4,
                   onClick: (event) => {
                     event.stopPropagation();
                     onOpen(book.id);
@@ -33227,7 +33669,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
                 }
               )
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
               "span",
               {
                 className: "motai-more",
@@ -33238,25 +33680,25 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
                 },
                 role: "button",
                 "aria-label": t2("more"),
-                children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: button3, children: "\u22EF" })
+                children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: button4, children: "\u22EF" })
               }
             ),
-            menuFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: menu, onClick: (event) => event.stopPropagation(), children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void rename(book), children: t2("renameBook") }),
-              confirmFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, disabled: busy, onClick: () => void remove2(book), children: t2("deleteBookConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => setConfirmFor(book.id), children: t2("deleteBook") })
+            menuFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: menu, onClick: (event) => event.stopPropagation(), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => void rename(book), children: t2("renameBook") }),
+              confirmFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, disabled: busy, onClick: () => void remove2(book), children: t2("deleteBookConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => setConfirmFor(book.id), children: t2("deleteBook") })
             ] }) : null
           ]
         },
         book.id
       )),
-      creating ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: createCard, onClick: (event) => event.stopPropagation(), children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 13, fontWeight: 600 }, children: t2("newBook") }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      creating ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: createCard, onClick: (event) => event.stopPropagation(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { fontSize: 13, fontWeight: 600 }, children: t2("newBook") }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           "input",
           {
-            style: input2,
+            style: input3,
             autoFocus: true,
-            value: title2,
+            value: title3,
             placeholder: t2("bookTitlePlaceholder"),
             onChange: (event) => setTitle(event.target.value),
             onKeyDown: (event) => {
@@ -33265,35 +33707,47 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
             }
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           "input",
           {
-            style: input2,
+            style: input3,
             value: author,
             placeholder: t2("authorPlaceholder"),
             onChange: (event) => setAuthor(event.target.value)
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: row3, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             "button",
             {
-              style: primary3,
-              disabled: busy || title2.trim().length === 0,
+              style: primary4,
+              disabled: busy || title3.trim().length === 0,
               onClick: () => void create(),
               children: t2("createBook")
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => setCreating(false), children: t2("cancel") })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => setCreating(false), children: t2("cancel") })
         ] })
       ] }) : null
     ] }),
-    books.length === 0 && !creating ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: hint3, children: t2("emptyShelfHint") }) : null
+    books.length === 0 && !creating ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: hint4, children: t2("emptyShelfHint") }) : null,
+    importOpen ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      ImportDialog,
+      {
+        ctx,
+        onClose: () => setImportOpen(false),
+        onError,
+        onDone: (bookId) => {
+          setImportOpen(false);
+          void onRefresh().then(() => onOpen(bookId));
+        }
+      }
+    ) : null
   ] });
 }
 
 // src/client/panel.tsx
-var import_jsx_runtime6 = require("react/jsx-runtime");
+var import_jsx_runtime7 = require("react/jsx-runtime");
 var page3 = {
   height: "100%",
   display: "flex",
@@ -33311,7 +33765,7 @@ var topbar = {
   borderBottom: "1px solid var(--dsw-alias-border-l1)",
   background: "var(--dsw-alias-bg-base)"
 };
-var title = { margin: 0, fontSize: 14, fontWeight: 600 };
+var title2 = { margin: 0, fontSize: 14, fontWeight: 600 };
 var subtitle = {
   fontSize: 12,
   color: "var(--dsw-alias-label-tertiary)"
@@ -33323,8 +33777,8 @@ var status = {
   fontSize: 12,
   color: "var(--dsw-alias-label-tertiary)"
 };
-var spacer3 = { flex: "1 1 auto" };
-var button4 = {
+var spacer4 = { flex: "1 1 auto" };
+var button5 = {
   padding: "4px 10px",
   borderRadius: 8,
   border: "1px solid var(--dsw-alias-border-l2)",
@@ -33349,11 +33803,11 @@ var banner2 = {
 var body2 = { flex: "1 1 auto", minHeight: 0, overflow: "auto" };
 function MotaiPanel({ ctx }) {
   const t2 = useTranslate(ctx);
-  const [state, setState] = React6.useState(null);
-  const [view, setView] = React6.useState({ kind: "shelf" });
-  const [error2, setError] = React6.useState(null);
-  const [health, setHealth] = React6.useState(null);
-  const refresh = React6.useCallback(async () => {
+  const [state, setState] = React7.useState(null);
+  const [view, setView] = React7.useState({ kind: "shelf" });
+  const [error2, setError] = React7.useState(null);
+  const [health, setHealth] = React7.useState(null);
+  const refresh = React7.useCallback(async () => {
     try {
       setState(await api.state());
       setError(null);
@@ -33361,7 +33815,7 @@ function MotaiPanel({ ctx }) {
       setError(messageOf(cause));
     }
   }, []);
-  React6.useEffect(() => {
+  React7.useEffect(() => {
     void refresh();
     void api.health().then((report) => setHealth(report)).catch(() => setHealth(null));
   }, [refresh]);
@@ -33374,13 +33828,13 @@ function MotaiPanel({ ctx }) {
     setView({ kind: "shelf" });
     void refresh();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: page3, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: topbar, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h1", { style: title, children: t2("title") }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: subtitle, children: t2("subtitle") }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: spacer3 }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { style: status, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: page3, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: topbar, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h1", { style: title2, children: t2("title") }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: subtitle, children: t2("subtitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: spacer4 }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: status, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           "span",
           {
             style: {
@@ -33393,18 +33847,18 @@ function MotaiPanel({ ctx }) {
         ),
         health ? `v${health.version}` : t2("hostOffline")
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { style: button5, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
     ] }),
-    error2 ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: banner2, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { children: [
+    error2 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: banner2, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
         t2("errorPrefix"),
         ": ",
         error2
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => void refresh(), children: t2("retry") }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => setError(null), children: t2("cancel") })
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { style: button5, onClick: () => void refresh(), children: t2("retry") }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { style: button5, onClick: () => setError(null), children: t2("cancel") })
     ] }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: body2, children: view.kind === "project" ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: body2, children: view.kind === "project" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
       Project,
       {
         ctx,
@@ -33412,7 +33866,7 @@ function MotaiPanel({ ctx }) {
         onBack: backToShelf,
         onError: (message) => setError(message)
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+    ) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
       Shelf,
       {
         ctx,
@@ -33426,7 +33880,7 @@ function MotaiPanel({ ctx }) {
 }
 
 // src/client/index.tsx
-var import_jsx_runtime7 = require("react/jsx-runtime");
+var import_jsx_runtime8 = require("react/jsx-runtime");
 var inject = ["slots", "locale", "layout"];
 function apply(ctx) {
   ctx.effect(() => ctx.locale.register("motai", dict));
@@ -33439,12 +33893,12 @@ function apply(ctx) {
         order: -10,
         label: () => ctx.locale.bind("motai")("title")
       },
-      ({ size, active }) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(PanelIcon, { size, active })
+      ({ size, active }) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(PanelIcon, { size, active })
     )
   );
   ctx.slots.inject(
     "main",
-    () => ctx.slots.register({ name: "main", key: "motai" }, () => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(MotaiPanel, { ctx }))
+    () => ctx.slots.register({ name: "main", key: "motai" }, () => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(MotaiPanel, { ctx }))
   );
 }
     return module.exports;

@@ -10,6 +10,7 @@ import type { BookListEntry, MotaiState } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
+import { ImportDialog } from './import'
 
 export interface ShelfProps {
   ctx: ClientContext
@@ -167,6 +168,7 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
   const [busy, setBusy] = React.useState(false)
   const [menuFor, setMenuFor] = React.useState<string | null>(null)
   const [confirmFor, setConfirmFor] = React.useState<string | null>(null)
+  const [importOpen, setImportOpen] = React.useState(false)
 
   const books: BookListEntry[] = state?.books ?? []
   const visible = books.filter((book) => {
@@ -238,6 +240,9 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
           placeholder={t('shelfSearch')}
           onChange={(event) => setQuery(event.target.value)}
         />
+        <button style={button} onClick={() => setImportOpen(true)}>
+          ↥ {t('importBook')}
+        </button>
         <button style={primary} onClick={() => setCreating(true)}>
           ＋ {t('newBook')}
         </button>
@@ -350,6 +355,18 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
 
       {books.length === 0 && !creating ? (
         <div style={hint}>{t('emptyShelfHint')}</div>
+      ) : null}
+
+      {importOpen ? (
+        <ImportDialog
+          ctx={ctx}
+          onClose={() => setImportOpen(false)}
+          onError={onError}
+          onDone={(bookId) => {
+            setImportOpen(false)
+            void onRefresh().then(() => onOpen(bookId))
+          }}
+        />
       ) : null}
     </div>
   )
