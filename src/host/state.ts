@@ -13,24 +13,37 @@ import type { PluginState, StatePort } from '../core/service'
 import { PLUGIN_STATE_FILE } from '../core/layout'
 import type { BookRepo } from '../core/repo'
 
+function normalize(parsed: Partial<PluginState>): PluginState {
+  const sessions: Record<string, string> = {}
+  const raw = parsed.sessions
+  if (raw && typeof raw === 'object') {
+    for (const [bookId, sessionId] of Object.entries(raw)) {
+      if (typeof sessionId === 'string' && sessionId.length > 0) sessions[bookId] = sessionId
+    }
+  }
+  return {
+    lastBookId: typeof parsed.lastBookId === 'string' ? parsed.lastBookId : null,
+    sessions,
+  }
+}
+
 export function createStatePort(repo: BookRepo, libraryRoot: string): StatePort {
   const file = join(libraryRoot, PLUGIN_STATE_FILE)
   return {
     async read(): Promise<PluginState> {
       const raw = await repo.readText(file)
-      if (raw === null) return { lastBookId: null }
+      if (raw === null) return { lastBookId: null, sessions: {} }
       try {
-        const parsed = JSON.parse(raw) as Partial<PluginState>
-        return { lastBookId: typeof parsed.lastBookId === 'string' ? parsed.lastBookId : null }
+        return normalize(JSON.parse(raw) as Partial<PluginState>)
       } catch {
-        return { lastBookId: null }
+        return { lastBookId: null, sessions: {} }
       }
     },
     async write(state: PluginState): Promise<void> {
       await repo.ensureDir(dirname(file))
       await repo.writeText(
         file,
-        `${JSON.stringify({ lastBookId: state.lastBookId }, null, 2)}\n`,
+        `${JSON.stringify({ lastBookId: state.lastBookId, sessions: state.sessions ?? {} }, null, 2)}\n`,
       )
     },
   }

@@ -572,6 +572,14 @@ esbuild src/client/index.tsx \
 
 ### 12.3 触发链路
 
+> **M2 落地**：`POST /api/motai/write-request { bookId, chapterId?, mode: continue|review|rewrite, instruction?, selection? }`
+> 已实现，路由内部组装指令文本（书名、当前章与字数、前两章路径、作者要求、选中片段、指向 `motai-workflow`），
+> 经 `sessionController.prompt({ mode: 'queue' })` 投递。写作会话的绑定用 `.motai/state.json` 的
+> `sessions: { bookId → sessionId }`（domain 不可达的替代，见 §9.1）；投递失败为 `session/not-found` 时
+> 自动清掉绑定、新建会话并重投一次，其他拒绝映射成 `503 unavailable`。
+> 客户端在工具栏给了三个入口（续写 / 审稿 / 改写选区），投递成功后 `uiWorkspace.openSession()` 直接切到会话。
+> 仍未做：`bulkRewriteApproval` 建议卡片与按轮版本（§12.5）。
+
 ```
 编辑器「续写 / 审稿 / 改写」
   → POST /api/motai/write-request { bookId, sessionId, chapterId, mode, anchor, instruction, requestId }
@@ -802,7 +810,7 @@ core   ──▶ 无
 | S1 客户端产物 | ✅ 通过 | `client.js` 以 `window.__ModuleLoader__.load({ id: '@local/motai', factory })` 注册，`react`/`react/jsx-runtime` 由页面模块表提供；安装后 `sidebar.panellist#motai` 与 `main#motai` 均 `active`，面板正常渲染（人眼确认） | 无 | §11.1 |
 | S2 面板联动 | ✅ 通过 | `sidebar.panellist` 的 `id` 与 `main` 的 `key` 同为 `motai`，`order: -10` 生效；点击 → `layout.selectPanel('motai')` 由宿主完成 | 无 | §11.2 |
 | S3 `/api/motai/*` | ✅ 通过 | 宿主行 `include:motai` `fiberPhase: active`、`application: applied`、`warnings: []`；14 条路由全部注册（`npm run smoke` 逐条校验 path/verb/requestBody）；面板自检未报错（失败会显示错误横幅）说明浏览器侧 owner 请求返回 200 | 无 | §10 |
-| S4 触发链路 | ⏳ M2 | — | — | §12.3 |
+| S4 触发链路 | ◐ 已实现待验证 | `write-request` 用 `sessionController.prompt` 投递，smoke 用假服务覆盖了「建会话→复用→投递→指令内容→未知书 404」；真机需确认会话真被唤醒 | 若 `prompt` 被拒，回退为客户端预填提示词并引导用户手动发送 | §12.3 |
 | S5 文件链路 | ◐ 前半通过 | 书目录 / 章节文件的真实落盘与读写已由 `npm run smoke` 的端到端用例覆盖（建书 → 建章 → 保存 → 改名 → 改状态 → 删除）；**改动卡片**尚未验证（依赖 M2 的 Agent 写入） | 无 | §4 D1/§11.3 |
 | S6 上下文注入 | ◐ 已实现待验证 | `motai-writer` 预设已挂 `@local/motai/preset`，后者在预设作用域里注册 1 个提示段（`motai:writing-protocol`，order 550）与 3 个工具；安装后需重启确认预设行激活、段只出现在写作会话 | 若预设作用域不生效，退化为在 `agent/created` 时对 `agent.ctx` 注册 | §12.1/§12.4 |
 

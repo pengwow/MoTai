@@ -43,6 +43,7 @@ const expectedRoutes = [
   '/api/motai/health',
   '/api/motai/session/open',
   '/api/motai/state',
+  '/api/motai/write-request',
 ]
 
 {
@@ -385,6 +386,116 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   )
 }
 
+/* --------------------------- Writing session ----------------------------- */
+
+{
+  const routes = []
+  const prompts = []
+  const created = []
+  const ctx = {
+    connection: {
+      fetch: {
+        register(route) {
+          routes.push(route)
+          return () => {}
+        },
+      },
+    },
+    effect(run) {
+      return run()
+    },
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return {
+          async resolveByPath() {
+            return undefined
+          },
+          async create(_path, title) {
+            return { id: `w_${title ?? 'book'}` }
+          },
+        }
+      }
+      if (name === 'sessionController') {
+        return {
+          async create(input) {
+            created.push(input)
+            return { sessionId: `s_${created.length}` }
+          },
+          async prompt(request) {
+            prompts.push(request)
+            return { accepted: true }
+          },
+        }
+      }
+      return name === 'tools'
+    },
+  }
+  host.apply(ctx)
+  const byPath = new Map(routes.map((route) => [route.path, route]))
+
+  const seed = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null, sessions: {} }
+      },
+      async write() {},
+    },
+    process.env.MOTAI_LIBRARY,
+  )
+  const seeded = await seed.createBook({ title: '投递测试书', locale: 'zh' })
+  const bookId = seeded.book.id
+  const chapterId = seeded.tree.volumes[0].chapters[0].id
+  const post = (path, body) =>
+    byPath.get(path).fetch(
+      new Request(`http://local${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    )
+
+  const opened = await (await post('/api/motai/session/open', { bookId })).json()
+  assert.equal(opened.ok, true, 'session: open ok')
+  assert.equal(typeof opened.data.sessionId, 'string', 'session: id returned')
+  assert.equal(opened.data.sessionCreated, true, 'session: first open creates')
+  assert.equal(created[0].agentPreset, 'motai-writer', 'session: created with the writing preset')
+  assert.ok(created[0].cwd.endsWith(bookId), 'session: cwd is the book directory')
+
+  const reopened = await (await post('/api/motai/session/open', { bookId })).json()
+  assert.equal(reopened.data.sessionId, opened.data.sessionId, 'session: bound session is reused')
+  assert.equal(reopened.data.sessionCreated, false, 'session: reuse does not create')
+  assert.equal(created.length, 1, 'session: one creation for two opens')
+
+  const written = await (
+    await post('/api/motai/write-request', {
+      bookId,
+      chapterId,
+      mode: 'continue',
+      instruction: '写快点',
+    })
+  ).json()
+  assert.equal(written.ok, true, 'write-request: accepted')
+  assert.equal(written.data.sessionId, opened.data.sessionId, 'write-request: same session')
+  assert.equal(prompts.length, 1, 'write-request: one prompt')
+  const text = prompts[0].content[0].text
+  assert.ok(text.includes('投递测试书'), 'write-request: prompt names the book')
+  assert.ok(text.includes(chapterId), 'write-request: prompt names the chapter')
+  assert.ok(text.includes('写快点'), 'write-request: prompt carries the instruction')
+  assert.ok(text.includes('motai-workflow'), 'write-request: prompt points at the workflow skill')
+  assert.equal(prompts[0].mode, 'queue', 'write-request: queued delivery')
+
+  const reviewed = await (
+    await post('/api/motai/write-request', { bookId, chapterId, mode: 'review' })
+  ).json()
+  assert.equal(reviewed.data.mode, 'review', 'write-request: review mode round-trips')
+  assert.ok(prompts[1].content[0].text.includes('问题清单'), 'write-request: review wording')
+
+  const missing = await (await post('/api/motai/write-request', { bookId: 'b_missing' })).json()
+  assert.equal(missing.ok, false, 'write-request: unknown book fails')
+  assert.equal(missing.code, 'not_found', 'write-request: not_found code')
+}
+
 /* --------------------------------- Client -------------------------------- */
 
 const clientCode = await readFile(new URL('client.js', here), 'utf8')
@@ -393,6 +504,7 @@ assert.ok(
   'client: registers through __ModuleLoader__',
 )
 assert.ok(clientCode.includes("id: '@local/motai'"), 'client: factory id matches package')
+assert.ok(clientCode.includes('/write-request'), 'client: writing requests use the Host route')
 
 function elementStub() {
   return {

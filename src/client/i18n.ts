@@ -60,6 +60,11 @@ export const zh: Dict = {
   openSession: '打开写作会话',
   sessionOpening: '打开中…',
   sessionUnavailable: '当前 profile 不支持打开工作区',
+  aiContinue: '续写',
+  aiReview: '审稿',
+  aiRewrite: '改写选区',
+  aiRewriteHint: '先在正文里选中一段',
+  aiSending: '投递中…',
   backToConsole: '回到会话',
   hostOffline: '宿主路由不可用',
 
@@ -121,6 +126,11 @@ export const en: Dict = {
   openSession: 'Open writing session',
   sessionOpening: 'Opening…',
   sessionUnavailable: 'This profile cannot open a workspace',
+  aiContinue: 'Continue',
+  aiReview: 'Review',
+  aiRewrite: 'Rewrite selection',
+  aiRewriteHint: 'Select text in the chapter first',
+  aiSending: 'Sending…',
   backToConsole: 'Back to conversation',
   hostOffline: 'Host routes unavailable',
 

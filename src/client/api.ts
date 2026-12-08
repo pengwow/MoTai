@@ -16,6 +16,8 @@ import type {
   MotaiState,
   OpenSessionResult,
   SaveChapterResult,
+  WriteRequestInput,
+  WriteRequestResult,
 } from '../core/types'
 
 const BASE = '/api/motai'
@@ -114,6 +116,9 @@ export const api = {
 
   openSession: (bookId: string): Promise<OpenSessionResult> =>
     post('/session/open', { bookId }),
+  /** Hand a writing request to the book's `motai-writer` session. */
+  writeRequest: (input: WriteRequestInput): Promise<WriteRequestResult> =>
+    post('/write-request', input),
 }
 
 /** Human-readable message for an unknown failure. */

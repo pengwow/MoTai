@@ -64,6 +64,8 @@ export interface MarkdownEditorProps {
   placeholderText?: string
   onChange: (value: string) => void
   onCompositionChange?: (composing: boolean) => void
+  /** Current selection text; empty string when the caret has no range. */
+  onSelectionChange?: (selection: string) => void
 }
 
 export function MarkdownEditor({
@@ -71,12 +73,13 @@ export function MarkdownEditor({
   placeholderText,
   onChange,
   onCompositionChange,
+  onSelectionChange,
 }: MarkdownEditorProps) {
   const host = React.useRef<HTMLDivElement | null>(null)
   const view = React.useRef<EditorView | null>(null)
   const initialValue = React.useRef(value)
-  const handlers = React.useRef({ onChange, onCompositionChange })
-  handlers.current = { onChange, onCompositionChange }
+  const handlers = React.useRef({ onChange, onCompositionChange, onSelectionChange })
+  handlers.current = { onChange, onCompositionChange, onSelectionChange }
 
   React.useEffect(() => {
     const parent = host.current
@@ -99,6 +102,12 @@ export function MarkdownEditor({
         ...extensions,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) handlers.current.onChange(update.state.doc.toString())
+          if (update.selectionSet || update.docChanged) {
+            const range = update.state.selection.main
+            handlers.current.onSelectionChange?.(
+              range.empty ? '' : update.state.sliceDoc(range.from, range.to),
+            )
+          }
         }),
       ],
     })

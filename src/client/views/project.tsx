@@ -5,7 +5,7 @@
  */
 import * as React from 'react'
 import MarkdownIt from 'markdown-it'
-import type { BookTree, ChapterNode, VolumeNode } from '../../core/types'
+import type { BookTree, ChapterNode, VolumeNode, WriteMode } from '../../core/types'
 import { countWords } from '../../core/words'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
@@ -204,6 +204,8 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
   const [preview, setPreview] = React.useState(false)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [sessionBusy, setSessionBusy] = React.useState(false)
+  const [aiBusy, setAiBusy] = React.useState<WriteMode | null>(null)
+  const [selection, setSelection] = React.useState('')
 
   const dirty = React.useRef(false)
   const composing = React.useRef(false)
@@ -258,6 +260,7 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
         setContent(data.content)
         setEtag(data.etag)
         setSaveState('idle')
+        setSelection('')
       } catch (cause) {
         if (!cancelled) onError(messageOf(cause))
       }
@@ -400,25 +403,56 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
     }
   }
 
+  /** Select the book's writing Session and return to the Conversation panel. */
+  const revealSession = (sessionId: string): void => {
+    const uiWorkspace = ctx.get<UiWorkspaceService>('uiWorkspace')
+    if (!uiWorkspace) {
+      onError(t('sessionUnavailable'))
+      return
+    }
+    uiWorkspace.openSession(sessionId)
+    ctx.layout.selectPanel(null)
+  }
+
   const openSession = async (): Promise<void> => {
     setSessionBusy(true)
     try {
       const result = await api.openSession(bookId)
-      const uiWorkspace = ctx.get<UiWorkspaceService>('uiWorkspace')
-      if (!uiWorkspace) {
-        onError(t('sessionUnavailable'))
-        return
-      }
-      // Open the workspace with the writing preset so the conversation that
-      // appears is the writing agent, not a blank standard session.
-      await uiWorkspace.openWorkspace(result.workspaceId, undefined, {
-        agentPreset: 'motai-writer',
-      })
-      ctx.layout.selectPanel(null)
+      revealSession(result.sessionId)
     } catch (cause) {
       onError(messageOf(cause))
     } finally {
       setSessionBusy(false)
+    }
+  }
+
+  /**
+   * Hand a writing request to the book's `motai-writer` session (§12.3). Pending
+   * edits are flushed first so the agent reads the same text the author sees.
+   */
+  const requestWriting = async (mode: WriteMode): Promise<void> => {
+    if (!chapterId) return
+    setAiBusy(mode)
+    try {
+      await save(false)
+      const instruction =
+        mode === 'continue'
+          ? '接着这一章的结尾往下写，保持人称与视角。'
+          : mode === 'review'
+            ? '按 motai-workflow 第 4 步严格审这一章，只输出问题清单，不要改文件。'
+            : '按审稿意见改写选中的片段，只改这一段。'
+      const result = await api.writeRequest({
+        bookId,
+        chapterId,
+        mode,
+        instruction,
+        ...(mode === 'rewrite' && selection.trim().length > 0 ? { selection } : {}),
+      })
+      revealSession(result.sessionId)
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setAiBusy(null)
     }
   }
 
@@ -533,6 +567,32 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
               )}
             </>
           ) : null}
+          {current ? (
+            <>
+              <button
+                style={button}
+                disabled={aiBusy !== null}
+                onClick={() => void requestWriting('continue')}
+              >
+                {aiBusy === 'continue' ? t('aiSending') : t('aiContinue')}
+              </button>
+              <button
+                style={button}
+                disabled={aiBusy !== null}
+                onClick={() => void requestWriting('review')}
+              >
+                {aiBusy === 'review' ? t('aiSending') : t('aiReview')}
+              </button>
+              <button
+                style={button}
+                disabled={aiBusy !== null || selection.trim().length === 0}
+                title={selection.trim().length === 0 ? t('aiRewriteHint') : undefined}
+                onClick={() => void requestWriting('rewrite')}
+              >
+                {aiBusy === 'rewrite' ? t('aiSending') : t('aiRewrite')}
+              </button>
+            </>
+          ) : null}
           <button
             style={sessionBusy ? button : primary}
             disabled={sessionBusy}
@@ -578,6 +638,7 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
                 value={content}
                 placeholderText={t('untitledChapter')}
                 onChange={handleChange}
+                onSelectionChange={setSelection}
                 onCompositionChange={(composingNow) => {
                   composing.current = composingNow
                 }}
