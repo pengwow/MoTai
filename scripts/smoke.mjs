@@ -285,11 +285,29 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   )
   for (const tool of tools) {
     assert.ok(tool.description.length > 80, `preset: ${tool.name} description`)
-    assert.equal(typeof tool.parameters, 'object', `preset: ${tool.name} parameters`)
-    assert.equal(tool.output.schema.type, 'object', `preset: ${tool.name} output schema`)
     assert.equal(typeof tool.execute, 'function', `preset: ${tool.name} execute`)
     const blocks = tool.output.render({}, { ok: true })
     assert.equal(blocks[0].type, 'text', `preset: ${tool.name} render block`)
+    assert.equal(tool.output.schema.type, 'object', `preset: ${tool.name} output schema`)
+
+    // `parameters` is the RAW JSON Schema the model receives (defineTool would have
+    // compiled the author DSL); a property map here is a provider-side 400.
+    const parameters = tool.parameters
+    assert.equal(parameters.type, 'object', `preset: ${tool.name} parameters is object-rooted`)
+    assert.equal(typeof parameters.properties, 'object', `preset: ${tool.name} properties map`)
+    assert.ok(Array.isArray(parameters.required), `preset: ${tool.name} required list`)
+    assert.equal(parameters.additionalProperties, false, `preset: ${tool.name} closed object`)
+    for (const [name, node] of Object.entries(parameters.properties)) {
+      assert.equal(typeof node, 'object', `preset: ${tool.name}.${name} node`)
+      assert.ok(
+        typeof node.type === 'string' || Array.isArray(node.oneOf),
+        `preset: ${tool.name}.${name} has a type`,
+      )
+      assert.ok(!('required' in node), `preset: ${tool.name}.${name} uses object-level required`)
+    }
+    for (const name of parameters.required) {
+      assert.ok(name in parameters.properties, `preset: ${tool.name} required "${name}" declared`)
+    }
   }
 
   const presetLibrary = process.env.MOTAI_LIBRARY

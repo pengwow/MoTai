@@ -42,7 +42,8 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "smoke": "node scripts/smoke.mjs",
-    "check": "npm run typecheck && npm run build && npm run smoke"
+    "check": "npm run typecheck && npm run build && npm run smoke",
+    "check:schemas": "node scripts/schema-check.mjs"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.2.0",
