@@ -8,7 +8,7 @@ import MarkdownIt from 'markdown-it'
 import type { BookTree, ChapterNode, VolumeNode } from '../../core/types'
 import { countWords } from '../../core/words'
 import { api, messageOf, ApiError } from '../api'
-import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
+import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { MarkdownEditor } from '../editor'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
@@ -404,12 +404,17 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
     setSessionBusy(true)
     try {
       const result = await api.openSession(bookId)
-      if (ctx.uiWorkspace) {
-        await ctx.uiWorkspace.openWorkspace(result.workspaceId)
-        ctx.layout.selectPanel(null)
-      } else {
+      const uiWorkspace = ctx.get<UiWorkspaceService>('uiWorkspace')
+      if (!uiWorkspace) {
         onError(t('sessionUnavailable'))
+        return
       }
+      // Open the workspace with the writing preset so the conversation that
+      // appears is the writing agent, not a blank standard session.
+      await uiWorkspace.openWorkspace(result.workspaceId, undefined, {
+        agentPreset: 'motai-writer',
+      })
+      ctx.layout.selectPanel(null)
     } catch (cause) {
       onError(messageOf(cause))
     } finally {

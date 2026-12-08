@@ -31846,12 +31846,15 @@ function Project({ ctx, bookId, onBack, onError }) {
     setSessionBusy(true);
     try {
       const result = await api.openSession(bookId);
-      if (ctx.uiWorkspace) {
-        await ctx.uiWorkspace.openWorkspace(result.workspaceId);
-        ctx.layout.selectPanel(null);
-      } else {
+      const uiWorkspace = ctx.get("uiWorkspace");
+      if (!uiWorkspace) {
         onError(t2("sessionUnavailable"));
+        return;
       }
+      await uiWorkspace.openWorkspace(result.workspaceId, void 0, {
+        agentPreset: "motai-writer"
+      });
+      ctx.layout.selectPanel(null);
     } catch (cause) {
       onError(messageOf(cause));
     } finally {
