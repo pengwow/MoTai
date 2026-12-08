@@ -48,7 +48,7 @@ import { actionCardsOf, registerWriteProposal } from './proposal'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.22.0'
+const VERSION = '0.22.1'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -483,6 +483,20 @@ export function apply(ctx: HostContext) {
       failures,
       unavailable: !controller,
     }
+  }
+
+  /**
+   * Pin this book to a model, or release it back to the default.
+   *
+   * Only the book is written; the profile default stays where the settings page put
+   * it. The next writing request applies it (v0.3 §12.7).
+   */
+  const pinBookModel = async (body: Record<string, unknown>): Promise<ModelCatalogView> => {
+    const bookId = requiredString(body, 'bookId', 80)
+    const pinned = body.pin === false ? null : normalizeModelSelection(body)
+    if (body.pin !== false && !pinned) throw invalid('model pin needs a provider and a model')
+    await service.setBookModel(bookId, pinned)
+    return catalogFor(bookId)
   }
 
   /**
@@ -1278,23 +1292,28 @@ export function apply(ctx: HostContext) {
      *
      * `bookId` is optional so the settings page can read the same shape without
      * pretending to be a book (its `book` is then always null).
-     */
-    route('GET', '/models', async (_request, url) => catalogFor(url.searchParams.get('bookId') ?? null)),
-
-    /**
-     * Pin this book to a model, or release it back to the default.
      *
-     * Only the book is written; the profile default stays where the settings page
-     * put it. The next writing request applies it (v0.3 §12.7).
+     * One route, two verbs. The Host's fetch registry refuses a second registration
+     * for the same **path** (`exact Fetch route "/api/motai/models" is already
+     * registered`), and the refusal fails the whole plugin activation — so the verb
+     * is dispatched here instead of registering `route('GET')` + `route('POST')`.
      */
-    route('POST', '/models', async (request) => {
-      const body = await readJson(request)
-      const bookId = requiredString(body, 'bookId', 80)
-      const pinned = body.pin === false ? null : normalizeModelSelection(body)
-      if (body.pin !== false && !pinned) throw invalid('model pin needs a provider and a model')
-      await service.setBookModel(bookId, pinned)
-      return catalogFor(bookId)
-    }),
+    {
+      path: `${API_PREFIX}/models`,
+      methods: ['GET', 'POST'],
+      requestBody: 'buffered',
+      async fetch(request: Request): Promise<Response> {
+        try {
+          const data =
+            request.method === 'GET'
+              ? await catalogFor(new URL(request.url).searchParams.get('bookId') ?? null)
+              : await pinBookModel(await readJson(request))
+          return json({ ok: true, data } satisfies ApiResult<unknown>)
+        } catch (cause) {
+          return failure(cause)
+        }
+      },
+    },
 
     /**
      * What the writing session answered last, so the panel can show it in place.
