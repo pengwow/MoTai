@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
+  <rect width="640" height="300" rx="20" fill="#eef2f7"/>
+  <rect x="32" y="32" width="576" height="236" rx="14" fill="#ffffff" stroke="#d5dde8" stroke-width="2"/>
+  <rect x="32" y="32" width="64" height="236" rx="14" fill="#f7f9fc"/>
+  <path d="M96 32v236" stroke="#e3e9f2" stroke-width="2"/>
+  <rect x="50" y="58" width="28" height="28" rx="8" fill="#247bbf"/>
+  <rect x="50" y="98" width="28" height="28" rx="8" fill="#e3e9f2"/>
+  <rect x="50" y="138" width="28" height="28" rx="8" fill="#e3e9f2"/>
+  <rect x="120" y="52" width="120" height="12" rx="6" fill="#dfe6ef"/>
+  <rect x="120" y="76" width="200" height="70" rx="10" fill="#ffffff" stroke="#dbe3ee" stroke-width="2"/>
+  <rect x="120" y="76" width="8" height="70" fill="#247bbf"/>
+  <rect x="142" y="96" width="120" height="10" rx="5" fill="#dfe6ef"/>
+  <rect x="142" y="114" width="86" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="120" y="158" width="200" height="70" rx="10" fill="#ffffff" stroke="#dbe3ee" stroke-width="2"/>
+  <rect x="120" y="158" width="8" height="70" fill="#8fa3bd"/>
+  <rect x="142" y="178" width="104" height="10" rx="5" fill="#dfe6ef"/>
+  <rect x="142" y="196" width="72" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="340" y="48" width="248" height="204" rx="10" fill="#ffffff" stroke="#dbe3ee" stroke-width="2"/>
+  <rect x="356" y="68" width="120" height="12" rx="6" fill="#dfe6ef"/>
+  <rect x="356" y="88" width="80" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="356" y="112" width="200" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="356" y="128" width="212" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="356" y="144" width="168" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="356" y="160" width="196" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="356" y="176" width="120" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="356" y="198" width="196" height="12" rx="6" fill="#d7e6f7"/>
+  <rect x="500" y="212" width="72" height="26" rx="13" fill="#247bbf"/>
+  <circle cx="516" cy="225" r="2" fill="#ffffff"/>
+  <circle cx="528" cy="225" r="2" fill="#ffffff"/>
+  <circle cx="540" cy="225" r="2" fill="#ffffff"/>
+</svg>

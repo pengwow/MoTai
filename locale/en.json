@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MoTai",
+    "description": "A novel-writing workbench for DeepSeek Harness: a global panel with a bookshelf, volume/chapter tree, Markdown editor and agent-assisted drafting written to real files in a book folder. This skeleton release wires the sidebar entry, the panel and the /api/motai host routes; the bookshelf, editor, writer preset and tools arrive in later milestones.",
+    "detail": "docs/DETAIL.md"
+  }
+}
