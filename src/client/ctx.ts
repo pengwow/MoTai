@@ -63,6 +63,15 @@ export interface ClientContext {
   /** Look up a service without declaring it as a hard dependency. */
   get<T>(name: string): T | undefined
   effect(run: () => (() => void) | void): () => void
+  /**
+   * Run `callback` once every listed service exists, and dispose its effects when
+   * one disappears.
+   *
+   * Unlike the bundle's own `inject` list this is optional: the callback simply
+   * never runs in a profile that does not mount the providing plugin, and the
+   * rest of the panel stays. Used for the action-cards body registry.
+   */
+  inject(deps: readonly string[], callback: (ctx: ClientContext) => void): unknown
 }
 
 /**

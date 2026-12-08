@@ -14,6 +14,7 @@
  */
 import type { PanelIconProps } from './icon'
 import type { ClientContext } from './ctx'
+import { registerProposalCard } from './card'
 import { dict } from './i18n'
 import { PanelIcon } from './icon'
 import { MotaiPanel } from './panel'
@@ -22,6 +23,10 @@ export const inject = ['slots', 'locale', 'layout']
 
 export function apply(ctx: ClientContext) {
   ctx.effect(() => ctx.locale.register('motai', dict))
+
+  // Body of the `motai/write-proposal` card below an answer. Optional: the shared
+  // frame draws a dismiss-only card when no body is registered (see card.tsx).
+  registerProposalCard(ctx)
 
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register<PanelIconProps>(

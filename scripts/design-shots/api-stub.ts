@@ -140,7 +140,7 @@ const versions: SnapshotEntry[] = [
 ]
 
 const base = {
-  health: async () => ({ version: '0.18.0', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  health: async () => ({ version: '0.18.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   state: async () => state,
   tree: async () => tree,
   openBook: async () => tree,
