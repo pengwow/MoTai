@@ -1286,7 +1286,8 @@ ${content.content.trim()}`);
     await this.renumberVolumeWithOrder(input.bookId, target, order);
     if (source.volumeId !== target) await this.renumberVolume(input.bookId, source.volumeId);
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
-    return this.readTree(input.bookId);
+    const chapterId = `${CHAPTERS_DIR}/${target}/${chapterFileName(at + 1, source.title)}`;
+    return { tree: await this.readTree(input.bookId), chapterId };
   }
   async reorderChapter(input) {
     await this.ready();
@@ -1925,7 +1926,7 @@ function registerMotaiTools(register, service) {
           if (typeof rawIndex !== "number" || !Number.isInteger(rawIndex) || rawIndex < 0) {
             throw new Error("invalid_argument: index must be a non-negative integer for place");
           }
-          const tree = await service.moveChapterTo({
+          const placed = await service.moveChapterTo({
             bookId,
             chapterId: chapterRel,
             volume: target,
@@ -1935,7 +1936,8 @@ function registerMotaiTools(register, service) {
             bookId,
             volume: target,
             index: rawIndex,
-            chapters: tree.volumes.flatMap((volume) => volume.chapters).length
+            chapterId: placed.chapterId,
+            chapters: placed.tree.volumes.flatMap((volume) => volume.chapters).length
           };
         }
         if (action === "reorder") {

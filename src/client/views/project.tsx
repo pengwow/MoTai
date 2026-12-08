@@ -601,10 +601,11 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   const applyRename = async (id: string, title: string, previous: string): Promise<void> => {
     if (title === previous) return
     try {
-      await api.renameChapter({ bookId, chapterId: id, title })
+      const renamed = await api.renameChapter({ bookId, chapterId: id, title })
       await refreshTree()
       dirty.current = false
-      setChapterId(id)
+      // The file was renamed with the title, so the old id no longer exists.
+      setChapterId(renamed.id)
     } catch (cause) {
       onError(messageOf(cause))
     }
@@ -751,8 +752,12 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   /** Drop a chapter at `index` inside `volume` (the drag & drop write path). */
   const placeChapter = async (chapterId: string, volume: string, index: number): Promise<void> => {
     try {
-      await api.moveChapterTo({ bookId, chapterId, volume, index })
-      await refreshTree()
+      // Dragging renames files; flush the editor first so unsaved prose is not stranded.
+      if (dirty.current && saveStateRef.current !== 'conflict') await save()
+      const placed = await api.moveChapterTo({ bookId, chapterId, volume, index })
+      setTree(placed.tree)
+      // Renumbering renamed the file: follow the chapter instead of snapping to chapter 1.
+      if (chapterRef.current === chapterId) setChapterId(placed.chapterId)
     } catch (cause) {
       onError(messageOf(cause))
     }
