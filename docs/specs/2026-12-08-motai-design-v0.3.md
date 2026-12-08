@@ -935,9 +935,9 @@ motai/
   skills/motai-craft/SKILL.md
   skills/motai-workflow/SKILL.md
   locale/{en,zh}.json     # 只有 meta.title / meta.description / meta.detail
-  docs/DETAIL.md          # 英文详情页（单图 640×300 + alt）
+  docs/DETAIL.md          # 英文详情页（开头一张预览图 + 分节说明，正文可带小节实拍图）
   docs/DETAIL.zh.md       # 中文详情页；locale/zh.json 的 meta.detail 指向它
-  docs/preview.svg        # 可选
+  docs/shot-*.png         # 详情页里的真机截图：与 DETAIL 同目录，宿主按 detail-file 路由就近取图
   icon.svg                # 36×36、≤256 KiB
 ```
 

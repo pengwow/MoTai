@@ -1,4 +1,4 @@
-![A real screenshot of the MoTai panel: the volume/chapter tree of 望春台 on the left, the first chapter in the middle, the composer with this book's model capsule (DeepSeek-V4.1-Flash) at the bottom right, and the lore / outline / beats / progress / cast / versions rail](preview.svg)
+![The MoTai shelf, photographed: a "continue reading" card for 长夜将尽 (vol-01 · chapter 1 · 2633 words), two book cards for 望春台 and 长夜将尽 each with a "continue" button, a dashed "new book" card, a "recent changes" list on the left and a seven-day "5 chapters" bar chart on the right](shot-shelf.png)
 
 # MoTai — a novel-writing workbench inside DSH
 
@@ -59,12 +59,6 @@ version guards all apply.
 - **Settings**: default model, autosave delay, lore budget, default export format, per-turn snapshots.
 
 ## Screens
-
-The shelf landing: the "continue reading" card on top (one click back to the chapter you left, with volume /
-chapter / words / when), then the book cards (the whole card opens, and each carries its own "continue" button),
-then "recent changes" — the last-touched chapters across the library — and a seven-day activity strip.
-
-![The MoTai shelf: a "continue reading" card for 长夜将尽 (vol-01, chapter 1, 2633 words), two book cards for 望春台 and 长夜将尽 each with a "continue" button, a dashed "new book" card, a "recent changes" list on the left and a seven-day "5 chapters" bar chart on the right](shot-shelf.png)
 
 The model list on the writing desk: the capsule at the composer's right opens it, grouped by provider, with "follow
 the default" at the top and the current model ticked and expanded into its Off / Low / High / Max reasoning efforts.
