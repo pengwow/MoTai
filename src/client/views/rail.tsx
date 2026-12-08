@@ -215,6 +215,7 @@ function LoreTab({
   const [entries, setEntries] = React.useState<LoreEntry[] | null>(null)
   const [query, setQuery] = React.useState('')
   const [open, setOpen] = React.useState<LoreContent | null>(null)
+  const [group, setGroup] = React.useState('人物')
   const [title, setTitle] = React.useState('')
   const [level, setLevel] = React.useState<LoreLevel>('brief')
   const [aliases, setAliases] = React.useState('')
@@ -235,6 +236,7 @@ function LoreTab({
 
   const startCreate = (): void => {
     setOpen(null)
+    setGroup('人物')
     setTitle('')
     setLevel('brief')
     setAliases('')
@@ -245,6 +247,7 @@ function LoreTab({
     try {
       const full = await api.readLore(bookId, item.path)
       setOpen(full)
+      setGroup(full.group.length > 0 ? full.group : '人物')
       setTitle(full.title)
       setLevel(full.level)
       setAliases(full.aliases.join('，'))
@@ -261,7 +264,7 @@ function LoreTab({
       await api.saveLore({
         bookId,
         ...(open ? { path: open.path } : {}),
-        group: open ? open.group : '人物',
+        group: group.trim(),
         title: title.trim(),
         level,
         aliases: aliases.split(/[,，]/).map((part) => part.trim()).filter(Boolean),
@@ -326,6 +329,20 @@ function LoreTab({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <input style={input} value={title} onChange={(event) => setTitle(event.target.value)} />
           <div style={row}>
+            <input
+              style={{ ...input, flex: '0 0 88px' }}
+              value={group}
+              list="motai-lore-groups"
+              placeholder={t('loreGroup')}
+              onChange={(event) => setGroup(event.target.value)}
+            />
+            <datalist id="motai-lore-groups">
+              {[...new Set((entries ?? []).map((item) => item.group).filter(Boolean))].map(
+                (name) => (
+                  <option key={name} value={name} />
+                ),
+              )}
+            </datalist>
             <select
               value={level}
               onChange={(event) => setLevel(event.target.value as LoreLevel)}

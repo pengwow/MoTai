@@ -55,6 +55,7 @@ const expectedRoutes = [
   '/api/motai/export',
   '/api/motai/chapter/move',
   '/api/motai/chapter/renumber',
+  '/api/motai/chapter/reorder',
   '/api/motai/version/create',
   '/api/motai/version/list',
   '/api/motai/version/restore',
@@ -454,7 +455,32 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const renumbered = await tool('motai_structure').execute({ action: 'renumber', bookId }, owner)
   assert.ok(renumbered.renamed >= 0, 'preset: renumber returns a count')
 
+  const orderBefore = await tool('motai_structure').execute({ action: 'tree', bookId }, owner)
+  const orderedIds = orderBefore.volumes[0].chapters.map((chapter) => chapter.chapterId)
+  if (orderedIds.length >= 2) {
+    const swapped = await tool('motai_structure').execute(
+      { action: 'reorder', bookId, chapter: orderedIds[0], volume: 'down' },
+      owner,
+    )
+    assert.equal(swapped.chapter.number, 2, 'preset: reorder down moves the chapter')
+    const orderAfter = await tool('motai_structure').execute({ action: 'tree', bookId }, owner)
+    assert.notEqual(
+      orderAfter.volumes[0].chapters[0].chapterId,
+      orderedIds[0],
+      'preset: reorder changes file order',
+    )
+  }
+
   /* ---- export ---- */
+  const freshTree = await tool('motai_structure').execute({ action: 'tree', bookId }, owner)
+  const freshChapter = freshTree.volumes[0].chapters[0].chapterId
+  const exportedChapter = await presetService.exportBook({
+    bookId,
+    scope: 'chapter',
+    chapterId: freshChapter,
+  })
+  assert.equal(exportedChapter.chapters, 1, 'preset: single-chapter export')
+
   const exported = await presetService.exportBook({ bookId, scope: 'book' })
   assert.ok(exported.content.includes('预设测试书'), 'preset: export has the book title')
   assert.ok(exported.chapters >= 2, 'preset: export covers chapters')

@@ -120,7 +120,14 @@ var zh = {
   railClose: "\u6536\u8D77",
   loreSearch: "\u641C\u4EBA\u7269 / \u5730\u70B9 / \u8BBE\u5B9A",
   loreNew: "\u65B0\u5EFA\u6761\u76EE",
+  loreGroup: "\u5206\u7EC4",
   loreAliases: "\u522B\u540D\uFF0C\u7528\u9017\u53F7\u5206\u9694",
+  moveUp: "\u4E0A\u79FB",
+  moveDown: "\u4E0B\u79FB",
+  exportWhole: "\u5BFC\u51FA\u6574\u4E66",
+  exportVolume: "\u5BFC\u51FA\u672C\u5377",
+  exportChapter: "\u5BFC\u51FA\u672C\u7AE0",
+  newVolume: "\u65B0\u5EFA\u5377",
   loreBody: "\u6B63\u6587\uFF08Markdown\uFF09",
   loreEmpty: "\u8FD8\u6CA1\u6709\u8D44\u6599\uFF1A\u4EBA\u7269\u3001\u5730\u70B9\u3001\u8BBE\u5B9A\u90FD\u53EF\u4EE5\u5EFA\u6761\u76EE\u3002",
   loreHint: "\u663E\u793A\u7EA7\u522B\u51B3\u5B9A\u5199\u4E0B\u4E00\u7AE0\u65F6\u6CE8\u5165\u591A\u5C11\uFF1Aname \u53EA\u7ED9\u540D\u5B57\uFF0Cbrief \u7ED9\u6458\u8981\uFF0Cfull \u7ED9\u6B63\u6587\u7247\u6BB5\u3002",
@@ -213,7 +220,14 @@ var en = {
   railClose: "Collapse",
   loreSearch: "Search people / places / rules",
   loreNew: "New entry",
+  loreGroup: "Group",
   loreAliases: "Aliases, comma separated",
+  moveUp: "Move up",
+  moveDown: "Move down",
+  exportWhole: "Export book",
+  exportVolume: "Export volume",
+  exportChapter: "Export chapter",
+  newVolume: "New volume",
   loreBody: "Body (Markdown)",
   loreEmpty: "No lore yet: add entries for people, places, and rules.",
   loreHint: "Display level decides how much the next chapter receives: name, brief, or full.",
@@ -345,6 +359,7 @@ var api = {
   exportBook: (input3) => post("/export", input3),
   moveChapter: (input3) => post("/chapter/move", input3),
   renumberChapters: (input3) => post("/chapter/renumber", input3),
+  reorderChapter: (input3) => post("/chapter/reorder", input3),
   openSession: (bookId) => post("/session/open", { bookId }),
   /** Hand a writing request to the book's `motai-writer` session. */
   writeRequest: (input3) => post("/write-request", input3),
@@ -31758,6 +31773,7 @@ function LoreTab({
   const [entries, setEntries] = React3.useState(null);
   const [query, setQuery] = React3.useState("");
   const [open, setOpen] = React3.useState(null);
+  const [group, setGroup] = React3.useState("\u4EBA\u7269");
   const [title2, setTitle] = React3.useState("");
   const [level, setLevel] = React3.useState("brief");
   const [aliases, setAliases] = React3.useState("");
@@ -31775,6 +31791,7 @@ function LoreTab({
   }, [load]);
   const startCreate = () => {
     setOpen(null);
+    setGroup("\u4EBA\u7269");
     setTitle("");
     setLevel("brief");
     setAliases("");
@@ -31784,6 +31801,7 @@ function LoreTab({
     try {
       const full = await api.readLore(bookId, item.path);
       setOpen(full);
+      setGroup(full.group.length > 0 ? full.group : "\u4EBA\u7269");
       setTitle(full.title);
       setLevel(full.level);
       setAliases(full.aliases.join("\uFF0C"));
@@ -31799,7 +31817,7 @@ function LoreTab({
       await api.saveLore({
         bookId,
         ...open ? { path: open.path } : {},
-        group: open ? open.group : "\u4EBA\u7269",
+        group: group.trim(),
         title: title2.trim(),
         level,
         aliases: aliases.split(/[,，]/).map((part) => part.trim()).filter(Boolean),
@@ -31857,6 +31875,19 @@ function LoreTab({
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { style: input, value: title2, onChange: (event) => setTitle(event.target.value) }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          "input",
+          {
+            style: { ...input, flex: "0 0 88px" },
+            value: group,
+            list: "motai-lore-groups",
+            placeholder: t2("loreGroup"),
+            onChange: (event) => setGroup(event.target.value)
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("datalist", { id: "motai-lore-groups", children: [...new Set((entries ?? []).map((item) => item.group).filter(Boolean))].map(
+          (name2) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: name2 }, name2)
+        ) }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
           "select",
           {
             value: level,
@@ -31891,8 +31922,8 @@ function LoreTab({
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { ...hint, marginLeft: "auto" }, children: open ? open.path : t2("loreCreateHint") })
       ] })
     ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-      entries === null ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loading") }) : visible.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loreEmpty") }) : [...groups].map(([group, items]) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: groupLabel, children: group }),
+      entries === null ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loading") }) : visible.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loreEmpty") }) : [...groups].map(([group2, items]) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: groupLabel, children: group2 }),
         items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
           "div",
           {
@@ -31906,7 +31937,7 @@ function LoreTab({
           },
           item.path
         ))
-      ] }, group)),
+      ] }, group2)),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loreHint") })
     ] })
   ] });
@@ -32333,6 +32364,7 @@ function Project({ ctx, bookId, onBack, onError }) {
   const [railTab, setRailTab] = React4.useState("lore");
   const [menuChapter, setMenuChapter] = React4.useState(null);
   const [confirmDelete, setConfirmDelete] = React4.useState(false);
+  const [exportMenu, setExportMenu] = React4.useState(false);
   const dirty = React4.useRef(false);
   const composing = React4.useRef(false);
   const contentRef = React4.useRef(content2);
@@ -32576,10 +32608,40 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
       onError(messageOf(cause));
     }
   };
-  const exportBook = async () => {
+  const reorderChapter = async (id2, delta) => {
+    try {
+      await api.reorderChapter({ bookId, chapterId: id2, delta });
+      await refreshTree();
+      setMenuChapter(null);
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const addVolume = async () => {
+    if (!tree) return;
+    const next = window.prompt(t2("newVolume"), "vol-02");
+    if (!next || next.trim().length === 0) return;
+    try {
+      const chapter = await api.createChapter({ bookId, volume: next.trim(), locale });
+      await refreshTree();
+      setChapterId(chapter.id);
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const exportBook = async (scope = "book") => {
+    setExportMenu(false);
     try {
       await save(false);
-      const result = await api.exportBook({ bookId, scope: "book" });
+      const volume = tree?.volumes.find(
+        (item) => item.chapters.some((chapter) => chapter.id === chapterRef.current)
+      )?.id;
+      const result = await api.exportBook({
+        bookId,
+        scope,
+        ...scope === "volume" && volume ? { volume } : {},
+        ...scope === "chapter" && chapterRef.current ? { chapterId: chapterRef.current } : {}
+      });
       const blob = new Blob([result.content], { type: "text/markdown;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -32614,6 +32676,14 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
   const chapterMenu = (id2) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: rowMenu, children: [
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void renameChapter(id2), children: t2("renameChapter") }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void toggleStatus(id2), children: findChapter(tree, id2)?.status === "done" ? t2("markDraft") : t2("markDone") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: button2, onClick: () => void reorderChapter(id2, -1), children: [
+      "\u2191 ",
+      t2("moveUp")
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: button2, onClick: () => void reorderChapter(id2, 1), children: [
+      "\u2193 ",
+      t2("moveDown")
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void moveChapter(id2), children: t2("moveChapter") }),
     confirmDelete && menuChapter === id2 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void deleteChapter(id2), children: t2("deleteChapterConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => setConfirmDelete(true), children: t2("deleteChapter") })
   ] });
@@ -32678,9 +32748,15 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
           ] }, chapter.id)) }),
           menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter) ? chapterMenu(menuChapter) : null
         ] }, volume.id || "ungrouped")),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: { ...button2, marginTop: 8 }, onClick: () => void addChapter(), children: [
-          "+ ",
-          t2("newChapter")
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, marginTop: 8 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: { ...button2, flex: "1 1 0" }, onClick: () => void addChapter(), children: [
+            "+ ",
+            t2("newChapter")
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: button2, title: t2("newVolume"), onClick: () => void addVolume(), children: [
+            "\uFF0B",
+            t2("volumeWord")
+          ] })
         ] })
       ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { style: meta2, children: t2("loading") }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: spacer }),
@@ -32704,7 +32780,36 @@ ${options}`, tree.volumes[0]?.id ?? "vol-01");
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: spacer }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => setPreview((value) => !value), children: preview ? t2("editorLabel") : t2("previewLabel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void exportBook(), children: t2("exportBook") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { position: "relative" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: button2, onClick: () => setExportMenu((open) => !open), children: [
+            t2("exportBook"),
+            " \u25BE"
+          ] }),
+          exportMenu ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+            "div",
+            {
+              style: {
+                position: "absolute",
+                right: 0,
+                top: 30,
+                zIndex: 5,
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+                padding: 4,
+                borderRadius: 8,
+                border: "1px solid var(--dsw-alias-border-l2)",
+                background: "var(--dsw-alias-bg-base)",
+                boxShadow: "0 8px 20px rgba(0,0,0,0.12)"
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void exportBook("book"), children: t2("exportWhole") }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void exportBook("volume"), children: t2("exportVolume") }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void exportBook("chapter"), children: t2("exportChapter") })
+              ]
+            }
+          ) : null
+        ] }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "button",
           {

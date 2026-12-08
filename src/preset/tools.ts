@@ -199,14 +199,23 @@ export function registerMotaiTools(
       properties: {
         action: {
           type: 'string',
-          enum: ['tree', 'create', 'rename', 'delete', 'status', 'move', 'renumber'],
+          enum: [
+            'tree',
+            'create',
+            'rename',
+            'delete',
+            'status',
+            'move',
+            'renumber',
+            'reorder',
+          ],
           description: 'The structural operation to run.',
         },
         bookId: BOOK_ID_PARAM,
         volume: {
           type: 'string',
           description:
-            'Volume directory id such as `vol-01` (create). Defaults to the current volume.',
+            'Volume directory id such as `vol-01` (create, move). For reorder use `up` or `down`.',
         },
         chapter: {
           type: 'string',
@@ -236,6 +245,7 @@ export function registerMotaiTools(
         'status',
         'move',
         'renumber',
+        'reorder',
       ] as const)
       try {
         const bookId = await bookOf(input, exec)
@@ -265,6 +275,14 @@ export function registerMotaiTools(
             volume: stringArg(input, 'volume') || undefined,
             title: stringArg(input, 'title') || undefined,
             locale: 'zh',
+          })
+          return { bookId, chapter: node }
+        }
+        if (action === 'reorder') {
+          const node = await service.reorderChapter({
+            bookId,
+            chapterId: chapter,
+            delta: stringArg(input, 'volume').trim() === 'down' ? 1 : -1,
           })
           return { bookId, chapter: node }
         }

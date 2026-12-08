@@ -298,6 +298,7 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
   const [railTab, setRailTab] = React.useState<RailTab>('lore')
   const [menuChapter, setMenuChapter] = React.useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
+  const [exportMenu, setExportMenu] = React.useState(false)
 
   const dirty = React.useRef(false)
   const composing = React.useRef(false)
@@ -564,10 +565,44 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
     }
   }
 
-  const exportBook = async (): Promise<void> => {
+  const reorderChapter = async (id: string, delta: -1 | 1): Promise<void> => {
+    try {
+      await api.reorderChapter({ bookId, chapterId: id, delta })
+      await refreshTree()
+      setMenuChapter(null)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const addVolume = async (): Promise<void> => {
+    if (!tree) return
+    const next = window.prompt(t('newVolume'), 'vol-02')
+    if (!next || next.trim().length === 0) return
+    try {
+      const chapter = await api.createChapter({ bookId, volume: next.trim(), locale })
+      await refreshTree()
+      setChapterId(chapter.id)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const exportBook = async (
+    scope: 'book' | 'volume' | 'chapter' = 'book',
+  ): Promise<void> => {
+    setExportMenu(false)
     try {
       await save(false)
-      const result = await api.exportBook({ bookId, scope: 'book' })
+      const volume = tree?.volumes.find((item) =>
+        item.chapters.some((chapter) => chapter.id === chapterRef.current),
+      )?.id
+      const result = await api.exportBook({
+        bookId,
+        scope,
+        ...(scope === 'volume' && volume ? { volume } : {}),
+        ...(scope === 'chapter' && chapterRef.current ? { chapterId: chapterRef.current } : {}),
+      })
       const blob = new Blob([result.content], { type: 'text/markdown;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
@@ -612,6 +647,12 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
       </button>
       <button style={button} onClick={() => void toggleStatus(id)}>
         {findChapter(tree as BookTree, id)?.status === 'done' ? t('markDraft') : t('markDone')}
+      </button>
+      <button style={button} onClick={() => void reorderChapter(id, -1)}>
+        ↑ {t('moveUp')}
+      </button>
+      <button style={button} onClick={() => void reorderChapter(id, 1)}>
+        ↓ {t('moveDown')}
       </button>
       <button style={button} onClick={() => void moveChapter(id)}>
         {t('moveChapter')}
@@ -687,9 +728,14 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
                   : null}
               </section>
             ))}
-            <button style={{ ...button, marginTop: 8 }} onClick={() => void addChapter()}>
-              + {t('newChapter')}
-            </button>
+            <div style={{ display: 'flex', gap: 4, marginTop: 8 }}>
+              <button style={{ ...button, flex: '1 1 0' }} onClick={() => void addChapter()}>
+                + {t('newChapter')}
+              </button>
+              <button style={button} title={t('newVolume')} onClick={() => void addVolume()}>
+                ＋{t('volumeWord')}
+              </button>
+            </div>
           </>
         ) : (
           <p style={meta}>{t('loading')}</p>
@@ -726,9 +772,39 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
           <button style={button} onClick={() => setPreview((value) => !value)}>
             {preview ? t('editorLabel') : t('previewLabel')}
           </button>
-          <button style={button} onClick={() => void exportBook()}>
-            {t('exportBook')}
-          </button>
+          <span style={{ position: 'relative' }}>
+            <button style={button} onClick={() => setExportMenu((open) => !open)}>
+              {t('exportBook')} ▾
+            </button>
+            {exportMenu ? (
+              <div
+                style={{
+                  position: 'absolute',
+                  right: 0,
+                  top: 30,
+                  zIndex: 5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                  padding: 4,
+                  borderRadius: 8,
+                  border: '1px solid var(--dsw-alias-border-l2)',
+                  background: 'var(--dsw-alias-bg-base)',
+                  boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
+                }}
+              >
+                <button style={button} onClick={() => void exportBook('book')}>
+                  {t('exportWhole')}
+                </button>
+                <button style={button} onClick={() => void exportBook('volume')}>
+                  {t('exportVolume')}
+                </button>
+                <button style={button} onClick={() => void exportBook('chapter')}>
+                  {t('exportChapter')}
+                </button>
+              </div>
+            ) : null}
+          </span>
           <button
             style={sessionBusy ? button : primary}
             disabled={sessionBusy}

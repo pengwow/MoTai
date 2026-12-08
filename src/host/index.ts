@@ -29,7 +29,7 @@ import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } fr
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.6.0'
+const VERSION = '0.7.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -635,6 +635,16 @@ export function apply(ctx: HostContext) {
         bookId: requiredString(body, 'bookId', 80),
         chapterId: requiredString(body, 'chapterId', 400),
         volume: requiredString(body, 'volume', 60),
+      })
+    }),
+
+    route('POST', '/chapter/reorder', async (request) => {
+      const body = await readJson(request)
+      const delta = body.delta === -1 ? -1 : 1
+      return service.reorderChapter({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterId: requiredString(body, 'chapterId', 400),
+        delta,
       })
     }),
 

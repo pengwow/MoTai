@@ -65,6 +65,7 @@ const SAMPLES = {
     { action: 'status', chapter: 'chapters/vol-01/ch-0001-a.md', status: 'done' },
     { action: 'move', chapter: 'chapters/vol-01/ch-0001-a.md', volume: 'vol-02' },
     { action: 'renumber' },
+    { action: 'reorder', chapter: 'chapters/vol-01/ch-0001-a.md', volume: 'down' },
   ],
   motai_lore: [
     { action: 'list' },
