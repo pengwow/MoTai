@@ -1783,7 +1783,7 @@ async function sweepStaged(libraryRoot2) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.12.0";
+var VERSION = "0.13.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];

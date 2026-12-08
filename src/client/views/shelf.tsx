@@ -10,6 +10,7 @@ import type { BookListEntry, MotaiState } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
+import { PromptDialog } from '../dialog'
 import { ImportDialog } from './import'
 
 export interface ShelfProps {
@@ -170,6 +171,17 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
   const [menuFor, setMenuFor] = React.useState<string | null>(null)
   const [confirmFor, setConfirmFor] = React.useState<string | null>(null)
   const [importOpen, setImportOpen] = React.useState(false)
+  const [renaming, setRenaming] = React.useState<BookListEntry | null>(null)
+
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      setMenuFor(null)
+      setConfirmFor(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const books: BookListEntry[] = state?.books ?? []
   const visible = books.filter((book) => {
@@ -200,12 +212,10 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
     }
   }
 
-  const rename = async (book: BookListEntry): Promise<void> => {
-    setMenuFor(null)
-    const next = window.prompt(t('bookTitleLabel'), book.title)
-    if (!next || next.trim().length === 0 || next.trim() === book.title) return
+  const rename = async (book: BookListEntry, title: string): Promise<void> => {
+    if (title === book.title) return
     try {
-      await api.updateBook({ bookId: book.id, title: next.trim() })
+      await api.updateBook({ bookId: book.id, title })
       await onRefresh()
     } catch (cause) {
       onError(messageOf(cause))
@@ -287,21 +297,27 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
               </button>
             </div>
 
-            <span
+            <button
               className="motai-more"
-              style={{ position: 'absolute', top: 8, right: 8 }}
+              style={{ ...button, position: 'absolute', top: 8, right: 8 }}
               onClick={(event) => {
                 event.stopPropagation()
                 setMenuFor(menuFor === book.id ? null : book.id)
               }}
-              role="button"
               aria-label={t('more')}
+              aria-expanded={menuFor === book.id}
             >
-              <span style={button}>⋯</span>
-            </span>
+              ⋯
+            </button>
             {menuFor === book.id ? (
               <div style={menu} onClick={(event) => event.stopPropagation()}>
-                <button style={button} onClick={() => void rename(book)}>
+                <button
+                  style={button}
+                  onClick={() => {
+                    setMenuFor(null)
+                    setRenaming(book)
+                  }}
+                >
                   {t('renameBook')}
                 </button>
                 {confirmFor === book.id ? (
@@ -356,6 +372,22 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
 
       {books.length === 0 && !creating ? (
         <div style={hint}>{t('emptyShelfHint')}</div>
+      ) : null}
+
+      {renaming ? (
+        <PromptDialog
+          title={t('renameBook')}
+          label={t('bookTitleLabel')}
+          initial={renaming.title}
+          confirmLabel={t('save')}
+          cancelLabel={t('cancel')}
+          onConfirm={(value) => {
+            const book = renaming
+            setRenaming(null)
+            void rename(book, value)
+          }}
+          onCancel={() => setRenaming(null)}
+        />
       ) : null}
 
       {importOpen ? (

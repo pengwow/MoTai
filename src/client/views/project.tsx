@@ -18,6 +18,7 @@ import type {
 import { countWords } from '../../core/words'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
+import { PromptDialog } from '../dialog'
 import { MarkdownEditor } from '../editor'
 import { MotaiRail, RAIL_TABS, type RailTab } from './rail'
 
@@ -244,7 +245,9 @@ const composer: React.CSSProperties = {
   left: '50%',
   transform: 'translateX(-50%)',
   bottom: 16,
-  width: 'min(620px, calc(100% - 64px))',
+  width: 'min(620px, calc(100% - 24px))',
+  maxHeight: '52%',
+  overflowY: 'auto',
   display: 'flex',
   flexDirection: 'column',
   gap: 8,
@@ -293,6 +296,9 @@ const banner = (tone: 'warn' | 'error'): React.CSSProperties => ({
 })
 
 const PREVIEW_CSS = `
+.motai-composer:focus-within { border-color: var(--dsw-alias-border-l2); box-shadow: 0 10px 28px rgba(20,20,30,0.16); }
+.motai-composer input:focus-visible { outline: none; }
+
 .motai-preview { max-width: 46rem; margin: 0 auto; font-family: ui-serif, "Songti SC", "Noto Serif CJK SC", Georgia, serif; line-height: 1.95; font-size: 15px; }
 .motai-preview h1, .motai-preview h2, .motai-preview h3 { line-height: 1.4; margin: 1.4em 0 .6em; }
 .motai-preview p { margin: .8em 0; }
@@ -340,6 +346,11 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   const [etag, setEtag] = React.useState<string | null>(null)
   const [saveState, setSaveState] = React.useState<SaveState>('idle')
   const [preview, setPreview] = React.useState(false)
+  /** Mirrors `preview` for the window-level shortcut handler, which is bound once. */
+  const previewRef = React.useRef(false)
+  React.useEffect(() => {
+    previewRef.current = preview
+  }, [preview])
   const [sessionBusy, setSessionBusy] = React.useState(false)
   const [aiBusy, setAiBusy] = React.useState<WriteMode | null>(null)
   const [selection, setSelection] = React.useState('')
@@ -349,6 +360,16 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   const narrow = useMedia('(max-width: 900px)')
   const narrowRail = useMedia('(max-width: 1080px)')
   const [treeOpen, setTreeOpen] = React.useState(false)
+  /** The tree route failed: show a retry instead of a permanent "loading" line. */
+  const [loadFailed, setLoadFailed] = React.useState(false)
+  /** `window.prompt` does not exist in the Electron renderer, so ask in-panel. */
+  const [asking, setAsking] = React.useState<null | {
+    title: string
+    label?: string
+    initial: string
+    confirm: string
+    run: (value: string) => void
+  }>(null)
   const [menuChapter, setMenuChapter] = React.useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [exportMenu, setExportMenu] = React.useState(false)
@@ -368,8 +389,10 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     try {
       const next = await api.tree(bookId)
       setTree(next)
+      setLoadFailed(false)
       return next
     } catch (cause) {
+      setLoadFailed(true)
       onError(messageOf(cause))
       return null
     }
@@ -508,6 +531,19 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     return () => window.clearTimeout(handle)
   }, [content, chapterId, saveState, save, settings?.autosaveMs])
 
+  // Escape is the panic key for every popover in this view (row menu, export menu,
+  // and the armed "delete chapter" state), so a stray menu never traps the caret.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      setMenuChapter(null)
+      setExportMenu(false)
+      setConfirmDelete(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
@@ -515,6 +551,15 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
         void save()
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
+        const target = event.target as HTMLElement | null
+        const typing =
+          target != null &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable)
+        // ⌘J inside the rail's lore/beats boxes would post a request, wipe the
+        // composer and close the panel — never do that while the caret is there.
+        if (typing || previewRef.current) return
         event.preventDefault()
         void requestWriting('continue')
       }
@@ -563,20 +608,30 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     }
   }
 
-  const renameChapter = async (id: string): Promise<void> => {
-    if (!tree) return
-    const target = findChapter(tree, id)
-    if (!target) return
-    const next = window.prompt(t('renamePrompt'), target.title)
-    if (!next || !next.trim() || next.trim() === target.title) return
+  const applyRename = async (id: string, title: string, previous: string): Promise<void> => {
+    if (title === previous) return
     try {
-      await api.renameChapter({ bookId, chapterId: id, title: next.trim() })
+      await api.renameChapter({ bookId, chapterId: id, title })
       await refreshTree()
       dirty.current = false
       setChapterId(id)
     } catch (cause) {
       onError(messageOf(cause))
     }
+  }
+
+  const renameChapter = (id: string): void => {
+    if (!tree) return
+    const target = findChapter(tree, id)
+    if (!target) return
+    setMenuChapter(null)
+    setAsking({
+      title: t('renamePrompt'),
+      label: t('renameChapterHint'),
+      initial: target.title,
+      confirm: t('save'),
+      run: (value) => void applyRename(id, value, target.title),
+    })
   }
 
   const deleteChapter = async (id: string): Promise<void> => {
@@ -608,18 +663,31 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     }
   }
 
-  const moveChapter = async (id: string): Promise<void> => {
-    if (!tree) return
-    const options = tree.volumes.map((volume) => `${volume.id}:${volume.title}`).join('\n')
-    const next = window.prompt(`${t('movePrompt')}\n${options}`, tree.volumes[0]?.id ?? 'vol-01')
-    if (!next || next.trim().length === 0) return
+  const applyMove = async (id: string, volume: string): Promise<void> => {
     try {
-      await api.moveChapter({ bookId, chapterId: id, volume: next.trim() })
+      await api.moveChapter({ bookId, chapterId: id, volume })
       await refreshTree()
-      setMenuChapter(null)
     } catch (cause) {
       onError(messageOf(cause))
     }
+  }
+
+  const moveChapter = (id: string): void => {
+    if (!tree) return
+    setMenuChapter(null)
+    const current = findChapter(tree, id)
+    const volumes = tree.volumes.filter((volume) => volume.id !== '')
+    const initial =
+      volumes.find((volume) => volume.id !== current?.id.split('/')[1])?.id ??
+      volumes[0]?.id ??
+      'vol-01'
+    setAsking({
+      title: t('movePrompt'),
+      label: `${t('movePromptHint')} ${volumes.map((volume) => volume.id).join(' / ')}`,
+      initial,
+      confirm: t('save'),
+      run: (value) => void applyMove(id, value),
+    })
   }
 
   const reorderChapter = async (id: string, delta: -1 | 1): Promise<void> => {
@@ -632,17 +700,28 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     }
   }
 
-  const addVolume = async (): Promise<void> => {
-    if (!tree) return
-    const next = window.prompt(t('newVolume'), 'vol-02')
-    if (!next || next.trim().length === 0) return
+  const applyVolume = async (volume: string): Promise<void> => {
     try {
-      const chapter = await api.createChapter({ bookId, volume: next.trim(), locale })
+      const chapter = await api.createChapter({ bookId, volume, locale })
       await refreshTree()
       setChapterId(chapter.id)
     } catch (cause) {
       onError(messageOf(cause))
     }
+  }
+
+  const addVolume = (): void => {
+    if (!tree) return
+    const used = new Set(tree.volumes.map((volume) => volume.id))
+    let index = tree.volumes.length + 1
+    while (used.has(`vol-${String(index).padStart(2, '0')}`)) index += 1
+    setAsking({
+      title: t('newVolume'),
+      label: t('newVolumeHint'),
+      initial: `vol-${String(index).padStart(2, '0')}`,
+      confirm: t('createBook'),
+      run: (value) => void applyVolume(value),
+    })
   }
 
   const exportBook = async (
@@ -765,17 +844,19 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                         {chapter.status === 'done' ? <span style={doneDot} /> : null}
                         <span style={chapterWords}>{chapter.words || ''}</span>
                       </button>
-                      <span
+                      <button
                         className="motai-row-more"
                         style={{ ...linkButton, padding: '2px 4px' }}
-                        role="button"
                         aria-label={t('more')}
-                        onClick={() =>
+                        aria-expanded={menuChapter === chapter.id}
+                        onClick={() => {
                           setMenuChapter(menuChapter === chapter.id ? null : chapter.id)
-                        }
+                          // A fresh menu must not inherit the previous "delete armed" state.
+                          setConfirmDelete(false)
+                        }}
                       >
                         ⋯
-                      </span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -793,6 +874,13 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
               </button>
             </div>
           </>
+        ) : loadFailed ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={meta}>{t('loadFailed')}</span>
+            <button style={linkButton} onClick={() => void refreshTree()}>
+              {t('retry')}
+            </button>
+          </div>
         ) : (
           <p style={meta}>{t('loading')}</p>
         )}
@@ -947,15 +1035,28 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                 }}
               />
             ) : (
-              <div style={{ ...previewWrap, color: 'var(--dsw-alias-label-tertiary)' }}>
-                {t('emptyShelf')}
+              <div
+                style={{
+                  ...previewWrap,
+                  color: 'var(--dsw-alias-label-tertiary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <span>{t('noChapter')}</span>
+                <button style={primary} onClick={() => void addChapter()}>
+                  ＋ {t('newChapter')}
+                </button>
               </div>
             )}
           </div>
         )}
 
         {chapterId && !preview ? (
-          <div style={composer}>
+          <div className="motai-composer" style={composer}>
             <input
               style={composerInput}
               value={instruction}
@@ -1012,7 +1113,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
           {RAIL_TABS.map((item) => (
             <button
               key={item.id}
-              style={stripButton(false)}
+              style={stripButton(railTab === item.id)}
               title={t(`rail_${item.id}`)}
               onClick={() => openRail(item.id)}
             >
@@ -1022,10 +1123,10 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
           <span style={spacer} />
           <button
             style={stripButton(false)}
-            title={t('railClose')}
+            title={t('railExpand')}
             onClick={() => setRailOpen(true)}
           >
-            ‹
+            ›
           </button>
         </aside>
       )}
@@ -1035,6 +1136,22 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
           <div style={backdrop} onClick={() => setRailOpen(false)} />
           <aside style={{ ...railPane, ...drawerRail }}>{railBody}</aside>
         </>
+      ) : null}
+
+      {asking ? (
+        <PromptDialog
+          title={asking.title}
+          label={asking.label}
+          initial={asking.initial}
+          confirmLabel={asking.confirm}
+          cancelLabel={t('cancel')}
+          onConfirm={(value) => {
+            const run = asking.run
+            setAsking(null)
+            run(value)
+          }}
+          onCancel={() => setAsking(null)}
+        />
       ) : null}
     </div>
   )

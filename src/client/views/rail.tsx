@@ -227,7 +227,7 @@ function LoreTab({
   const [entries, setEntries] = React.useState<LoreEntry[] | null>(null)
   const [query, setQuery] = React.useState('')
   const [open, setOpen] = React.useState<LoreContent | null>(null)
-  const [group, setGroup] = React.useState('人物')
+  const [group, setGroup] = React.useState(t('loreGroupDefault'))
   const [title, setTitle] = React.useState('')
   const [level, setLevel] = React.useState<LoreLevel>('brief')
   const [aliases, setAliases] = React.useState('')
@@ -248,7 +248,7 @@ function LoreTab({
 
   const startCreate = (): void => {
     setOpen(null)
-    setGroup('人物')
+    setGroup(t('loreGroupDefault'))
     setTitle('')
     setLevel('brief')
     setAliases('')
@@ -259,7 +259,7 @@ function LoreTab({
     try {
       const full = await api.readLore(bookId, item.path)
       setOpen(full)
-      setGroup(full.group.length > 0 ? full.group : '人物')
+      setGroup(full.group.length > 0 ? full.group : t('loreGroupDefault'))
       setTitle(full.title)
       setLevel(full.level)
       setAliases(full.aliases.join('，'))
@@ -385,7 +385,7 @@ function LoreTab({
             </button>
             {open ? (
               <button style={button} disabled={busy} onClick={() => void remove()}>
-                {t('deleteBook')}
+                {t('deleteEntry')}
               </button>
             ) : null}
             <button style={button} onClick={startCreate}>
@@ -657,7 +657,7 @@ function VersionsTab({
   const snapshot = async (): Promise<void> => {
     setBusy(true)
     try {
-      await api.createVersion({ bookId, reason: '手动快照' })
+      await api.createVersion({ bookId, reason: t('snapshotReason') })
       await load()
     } catch (cause) {
       onError(messageOf(cause))

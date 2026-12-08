@@ -137,12 +137,12 @@ const cellMuted: React.CSSProperties = {
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 }
-const errorLine: React.CSSProperties = { fontSize: 12, color: 'var(--dsw-alias-label-error)' }
+const errorLine: React.CSSProperties = { fontSize: 12, color: 'var(--dsw-alias-state-error)' }
 
 function titleFromFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name
   const stripped = base.replace(/\.(txt|md|markdown|text)$/i, '').trim()
-  return stripped.length > 0 ? stripped.slice(0, 60) : '导入书稿'
+  return stripped.length > 0 ? stripped.slice(0, 60) : ''
 }
 
 function readBase64(blob: Blob): Promise<string> {
@@ -273,7 +273,10 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
     setBusy(true)
     try {
       const result = await api.importBook({
-        title: bookTitle.trim().length > 0 ? bookTitle.trim() : preview.fileName,
+        title:
+          bookTitle.trim().length > 0
+            ? bookTitle.trim()
+            : t('importTitleFallback'),
         author: author.trim() || undefined,
         fileName: file.name,
         uploadId,
@@ -291,6 +294,19 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
     }
   }
 
+  // Escape closes when nothing is in flight; the dialog takes focus on mount so Tab
+  // does not walk into the shelf behind the overlay.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      if (busy) return
+      event.preventDefault()
+      close()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+
   const pid = `motai-import-file`
 
   return (
@@ -300,9 +316,19 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
         if (!busy) close()
       }}
     >
-      <div style={card} onClick={(event) => event.stopPropagation()}>
+      <div
+        style={card}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="motai-import-title"
+        tabIndex={-1}
+        ref={(element) => element?.focus()}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div style={head}>
-          <h2 style={title}>{t('importTitle')}</h2>
+          <h2 id="motai-import-title" style={title}>
+            {t('importTitle')}
+          </h2>
           <span style={spacer} />
           <button style={closeStyle} onClick={close} aria-label={t('cancel')} disabled={busy}>
             ×
