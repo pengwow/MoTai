@@ -296,6 +296,14 @@ function findChapter(tree: BookTree, id: string): ChapterNode | undefined {
   return undefined
 }
 
+/** The volume a delete should merge into: the named volume right before `volume`. */
+function previousVolume(tree: BookTree, volume: string): string | null {
+  const named = tree.volumes.filter((item) => item.id !== '')
+  const index = named.findIndex((item) => item.id === volume)
+  if (index <= 0) return null
+  return named[index - 1]?.id ?? null
+}
+
 function firstChapter(tree: BookTree): ChapterNode | undefined {
   for (const volume of tree.volumes) {
     if (volume.chapters[0]) return volume.chapters[0]
@@ -340,6 +348,11 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   /** The tree route failed: show a retry instead of a permanent "loading" line. */
   const [loadFailed, setLoadFailed] = React.useState(false)
   /** `window.prompt` does not exist in the Electron renderer, so ask in-panel. */
+  const [menuVolume, setMenuVolume] = React.useState<string | null>(null)
+  const [confirmVolume, setConfirmVolume] = React.useState<string | null>(null)
+  /** Drag & drop: the chapter being dragged and the row it would land on. */
+  const dragging = React.useRef<string | null>(null)
+  const [dropHint, setDropHint] = React.useState<{ chapterId?: string; volume: string; after: boolean } | null>(null)
   const [asking, setAsking] = React.useState<null | {
     title: string
     label?: string
@@ -701,6 +714,73 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
     })
   }
 
+  const applyVolumeRename = async (volume: string, title: string): Promise<void> => {
+    try {
+      await api.renameVolume({ bookId, volume, title })
+      await refreshTree()
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const renameVolume = (volume: VolumeNode): void => {
+    setMenuVolume(null)
+    setAsking({
+      title: t('renameVolume'),
+      label: `${t('volumeNamePrompt')} · ${volume.id}`,
+      initial: volume.title === volume.id ? '' : volume.title,
+      confirm: t('save'),
+      run: (value) => void applyVolumeRename(volume.id, value),
+    })
+  }
+
+  const removeVolume = async (volume: string, mergeInto?: string): Promise<void> => {
+    setConfirmVolume(null)
+    setMenuVolume(null)
+    try {
+      await api.deleteVolume({ bookId, volume, ...(mergeInto ? { mergeInto } : {}) })
+      const next = await refreshTree()
+      if (next && !findChapter(next, chapterRef.current ?? '')) {
+        setChapterId(firstChapter(next)?.id ?? null)
+      }
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  /** Drop a chapter at `index` inside `volume` (the drag & drop write path). */
+  const placeChapter = async (chapterId: string, volume: string, index: number): Promise<void> => {
+    try {
+      await api.moveChapterTo({ bookId, chapterId, volume, index })
+      await refreshTree()
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const dropOnChapter = async (volume: VolumeNode, targetId: string, after: boolean): Promise<void> => {
+    const moved = dragging.current
+    setDropHint(null)
+    dragging.current = null
+    if (!moved) return
+    const visible = volume.chapters
+    let index = visible.findIndex((chapter) => chapter.id === targetId) + (after ? 1 : 0)
+    const from = visible.findIndex((chapter) => chapter.id === moved)
+    if (from >= 0 && from < index) index -= 1
+    if (from >= 0 && from === index) return
+    await placeChapter(moved, volume.id, index)
+  }
+
+  const dropOnVolume = async (volume: VolumeNode): Promise<void> => {
+    const moved = dragging.current
+    setDropHint(null)
+    dragging.current = null
+    if (!moved) return
+    const from = volume.chapters.findIndex((chapter) => chapter.id === moved)
+    const index = from >= 0 ? volume.chapters.length - 1 : volume.chapters.length
+    await placeChapter(moved, volume.id, index)
+  }
+
   const exportBook = async (
     scope: 'book' | 'volume' | 'chapter' = 'book',
   ): Promise<void> => {
@@ -801,8 +881,18 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
             </div>
             {tree.volumes.map((volume) => (
               <section key={volume.id || 'ungrouped'}>
-                <h3 style={volumeTitle}>
-                  <span>{volumeLabel(volume)}</span>
+                <h3
+                  style={volumeTitle}
+                  onDragOver={(event) => {
+                    if (!dragging.current) return
+                    event.preventDefault()
+                    setDropHint({ volume: volume.id, after: true })
+                  }}
+                  onDrop={() => void dropOnVolume(volume)}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {volume.title === volume.id ? volumeLabel(volume) : volume.title}
+                  </span>
                   <button
                     style={{ ...linkButton, padding: '0 4px' }}
                     title={t('newChapter')}
@@ -810,10 +900,93 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                   >
                     ＋
                   </button>
+                  {volume.id !== '' ? (
+                    <button
+                      style={{ ...linkButton, padding: '0 4px', marginLeft: 'auto' }}
+                      aria-label={t('more')}
+                      aria-expanded={menuVolume === volume.id}
+                      onClick={() => {
+                        setMenuVolume(menuVolume === volume.id ? null : volume.id)
+                        setConfirmVolume(null)
+                      }}
+                    >
+                      ⋯
+                    </button>
+                  ) : null}
                 </h3>
-                <ul style={chapterList}>
+                {menuVolume === volume.id ? (
+                  <div style={rowMenu}>
+                    <button style={button} onClick={() => renameVolume(volume)}>
+                      {t('renameVolume')}
+                    </button>
+                    {previousVolume(tree, volume.id) ? (
+                      <button
+                        style={button}
+                        onClick={() =>
+                          void removeVolume(
+                            volume.id,
+                            previousVolume(tree, volume.id) as string,
+                          )
+                        }
+                      >
+                        {t('mergeVolume')}
+                      </button>
+                    ) : null}
+                    {confirmVolume === volume.id ? (
+                      <button style={button} onClick={() => void removeVolume(volume.id)}>
+                        {t('deleteVolumeConfirm')}
+                      </button>
+                    ) : (
+                      <button
+                        style={button}
+                        title={volume.chapters.length > 0 ? t('volumeNotEmpty') : undefined}
+                        onClick={() => setConfirmVolume(volume.id)}
+                      >
+                        {t('deleteVolume')}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+                <ul style={chapterList} title={t('dragHint')}>
                   {volume.chapters.map((chapter) => (
-                    <li key={chapter.id} className="motai-row">
+                    <li
+                      key={chapter.id}
+                      className="motai-row"
+                      draggable
+                      onDragStart={(event) => {
+                        dragging.current = chapter.id
+                        setDropHint(null)
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('text/plain', chapter.id)
+                      }}
+                      onDragEnd={() => {
+                        dragging.current = null
+                        setDropHint(null)
+                      }}
+                      onDragOver={(event) => {
+                        if (!dragging.current) return
+                        event.preventDefault()
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        const after = event.clientY > rect.top + rect.height / 2
+                        setDropHint({ chapterId: chapter.id, volume: volume.id, after })
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        const after = event.clientY > rect.top + rect.height / 2
+                        void dropOnChapter(volume, chapter.id, after)
+                      }}
+                      style={
+                        dropHint && dropHint.chapterId === chapter.id
+                          ? {
+                              borderTop: dropHint.after ? 'none' : '2px solid var(--dsw-alias-border-l3)',
+                              borderBottom: dropHint.after ? '2px solid var(--dsw-alias-border-l3)' : 'none',
+                              borderRadius: 4,
+                            }
+                          : undefined
+                      }
+                    >
                       <button
                         style={chapterRow(chapter.id === chapterId)}
                         onClick={() => void switchChapter(chapter.id)}

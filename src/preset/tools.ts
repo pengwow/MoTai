@@ -192,7 +192,7 @@ export function registerMotaiTools(
   register({
     name: 'motai_structure',
     description:
-      'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls (and whether it already has beats), "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done, "move" moves a chapter into another volume and renumbers both volumes, "renumber" compacts chapter numbers (whole book or one volume). Never write chapter text through this tool — edit the .md file instead.',
+      'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls (and whether it already has beats), "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done, "move" moves a chapter into another volume and renumbers both volumes, "reorder" swaps with the neighbour (up/down), "place" puts a chapter at an explicit zero-based index inside a volume (the drag & drop equivalent, use it for "把第 5 章放到第 2 章前面"), "renumber" compacts chapter numbers (whole book or one volume). Never write chapter text through this tool — edit the .md file instead.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -208,6 +208,7 @@ export function registerMotaiTools(
             'move',
             'renumber',
             'reorder',
+            'place',
           ],
           description: 'The structural operation to run.',
         },
@@ -220,6 +221,11 @@ export function registerMotaiTools(
         chapter: {
           type: 'string',
           description: 'Exact chapterId from "tree", e.g. `chapters/vol-01/ch-0001-开端.md`.',
+        },
+        index: {
+          type: 'integer',
+          description:
+            'Zero-based target position inside `volume` for "place" (drag & drop equivalent).',
         },
         title: { type: 'string', description: 'Chapter title (create, rename).' },
         status: {
@@ -246,6 +252,7 @@ export function registerMotaiTools(
         'move',
         'renumber',
         'reorder',
+        'place',
       ] as const)
       try {
         const bookId = await bookOf(input, exec)
@@ -282,6 +289,28 @@ export function registerMotaiTools(
             locale: 'zh',
           })
           return { bookId, chapter: node }
+        }
+        if (action === 'place') {
+          const chapterRel = stringArg(input, 'chapter')
+          if (!chapterRel) throw new Error('invalid_argument: chapter is required for place')
+          const target = stringArg(input, 'volume')
+          if (!target) throw new Error('invalid_argument: volume is required for place')
+          const rawIndex = input.index
+          if (typeof rawIndex !== 'number' || !Number.isInteger(rawIndex) || rawIndex < 0) {
+            throw new Error('invalid_argument: index must be a non-negative integer for place')
+          }
+          const tree = await service.moveChapterTo({
+            bookId,
+            chapterId: chapterRel,
+            volume: target,
+            index: rawIndex,
+          })
+          return {
+            bookId,
+            volume: target,
+            index: rawIndex,
+            chapters: tree.volumes.flatMap((volume) => volume.chapters).length,
+          }
         }
         if (action === 'reorder') {
           const node = await service.reorderChapter({

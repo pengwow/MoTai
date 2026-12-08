@@ -34,7 +34,7 @@ import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.14.0'
+const VERSION = '0.15.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -789,6 +789,38 @@ export function apply(ctx: HostContext) {
         bookId: requiredString(body, 'bookId', 80),
         chapterId: requiredString(body, 'chapterId', 400),
         volume: requiredString(body, 'volume', 60),
+      })
+    }),
+
+    route('POST', '/volume/rename', async (request) => {
+      const body = await readJson(request)
+      return service.renameVolume({
+        bookId: requiredString(body, 'bookId', 80),
+        volume: requiredString(body, 'volume', 60),
+        title: typeof body.title === 'string' ? body.title : '',
+      })
+    }),
+
+    route('POST', '/volume/delete', async (request) => {
+      const body = await readJson(request)
+      return service.deleteVolume({
+        bookId: requiredString(body, 'bookId', 80),
+        volume: requiredString(body, 'volume', 60),
+        mergeInto: optionalString(body, 'mergeInto', 60),
+      })
+    }),
+
+    route('POST', '/chapter/place', async (request) => {
+      const body = await readJson(request)
+      const index = Number(body.index)
+      if (!Number.isInteger(index) || index < 0 || index > 100000) {
+        throw invalid('index must be a non-negative integer')
+      }
+      return service.moveChapterTo({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterId: requiredString(body, 'chapterId', 400),
+        volume: requiredString(body, 'volume', 60),
+        index,
       })
     }),
 

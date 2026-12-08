@@ -505,6 +505,13 @@ esbuild src/client/index.tsx \
 > （卷 id 走 `sanitizeVolume`，只接受 `vol-02` 这类 ascii id）；导出改成菜单：整书 / 本卷 / 本章；
 > 资料条目可指定分组（已有分组做 datalist，也能直接输入新分组）。细纲（按章的 beat 表）留到 M4。
 >
+> **M5 结构收尾**：卷的**显示名**与目录名解耦——`book.json` 增 `volumeTitles: { "vol-01": "第一卷 风起" }`，
+> 目录保持 ascii 主键，导出标题用显示名（`01 · 风起`；没有显示名则 `第01卷`）。新增
+> `POST /volume/rename`、`POST /volume/delete`（非空卷必须给 `mergeInto`，否则 `conflict`——删卷绝不静默丢稿）、
+> `POST /chapter/place`（`index` 按"取出该章之后目标卷里的位置"计，跨卷时先搬文件再两阶段重排，并带上细纲与字数
+> 侧车）。客户端：章节行 `draggable`，拖到行上下半区插入前后、拖到卷标题落到卷末，卷标题 `⋯` 提供改名/并入上一卷/删空卷；
+> `motai_structure` 增 `place` 动作（`chapter` + `volume` + `index`）。
+>
 > **M4 UX 收尾**：新增 `src/client/focus.ts`（`useFocusTrap`：进入即聚焦、Tab 循环、Esc 关闭、退出还原焦点）
 > 与 `src/client/styles.ts`（`button`/`primary`/`linkButton`/`input`/`select`/`textarea`/`hint`/`metaText`/
 > `dialogOverlay`/`dialogCard` 等 17 个共享 token），六个视图里漂移的样式常量（28 vs 30px 高、12 vs 12.5 字号）

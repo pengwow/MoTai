@@ -172,6 +172,21 @@ export const api = {
   }): Promise<ChapterNode> => post('/chapter/move', input),
   renumberChapters: (input: { bookId: string; volume?: string }): Promise<{ renamed: number }> =>
     post('/chapter/renumber', input),
+  renameVolume: (input: { bookId: string; volume: string; title: string }): Promise<BookTree> =>
+    post('/volume/rename', input),
+  /** A volume that still holds chapters must carry `mergeInto`; prose is never dropped silently. */
+  deleteVolume: (input: {
+    bookId: string
+    volume: string
+    mergeInto?: string
+  }): Promise<BookTree> => post('/volume/delete', input),
+  /** Drag & drop: `index` counts the target volume after the chapter is lifted out. */
+  moveChapterTo: (input: {
+    bookId: string
+    chapterId: string
+    volume: string
+    index: number
+  }): Promise<BookTree> => post('/chapter/place', input),
   reorderChapter: (input: {
     bookId: string
     chapterId: string

@@ -60,6 +60,8 @@ export interface BookMeta {
   order: number
   createdAt: string
   updatedAt: string
+  /** Display titles for volume directories, e.g. `{ "vol-01": "第一卷 风起" }`. */
+  volumeTitles?: Record<string, string>
 }
 
 export interface BookListEntry {
@@ -86,6 +88,7 @@ export interface ChapterNode {
 export interface VolumeNode {
   /** Volume directory name, e.g. `vol-01`; empty string for the ungrouped root. */
   id: string
+  /** Display title: `book.json`'s `volumeTitles[id]` when set, else the directory name. */
   title: string
   chapters: ChapterNode[]
 }

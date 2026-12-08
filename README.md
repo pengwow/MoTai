@@ -3,7 +3,7 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.14.0**（v0.3 设计，M0–M4 完成：导入 / 细纲 / 设置 / 窄屏 / 详情页 / UX 收尾）。
+当前版本 **0.15.0**（v0.3 设计，M0–M4 完成；M5 结构收尾：卷改名/删除、拖拽排序）。
 
 ## 现在能做什么
 
@@ -28,6 +28,9 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
   显示级别 `name|brief|full`），大纲可整篇编辑，进度与角色状态只追加，版本可看每轮提交与恢复。
 - 「导出」可选**整书 / 本卷 / 本章**下载 Markdown；章节行 hover 出 `⋯`：改名、标记完成、上移/下移、
   换卷、删除都在那里；树底部可新建章、新建卷。资料条目可指定分组（下拉里是已有分组，也能直接输入新分组）。
+- **结构编辑**：章节可以直接**拖动排序**（拖到某章上下半区插到它前面/后面，拖到卷标题就落到那卷末尾），
+  也可以跨卷拖；卷标题的 `⋯` 能**改名卷**（显示名可以写中文，目录名仍是 `vol-01`）、**并入上一卷**、
+  删除空卷（卷里还有章节时会拒绝，不会静默丢稿）。
 - **改名/换卷/新建卷改用面板内弹窗**：Electron 渲染进程没有 `window.prompt`，之前这些动作会静默失效；
   现在用统一的输入弹窗（Enter 确认、Esc 取消、自动聚焦全选）。
 - **窄面板/小窗口可用**：面板宽度 < 900px 时章节树收进抽屉（章条上 `☰` 打开，选章后自动收起）；
@@ -126,6 +129,8 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 | POST | `/api/motai/lore/save` · `/lore/delete` | 资料增改 / 删除 |
 | GET | `/api/motai/doc?doc=` · POST `/doc/save` · `/doc/append` | 设定文档读写 / 追加 |
 | GET | `/api/motai/beats?bookId=&chapterId=` · POST `/beats/save` | 本章细纲读 / 写（空内容等于删掉） |
+| POST | `/api/motai/chapter/place` | 把一章放到某卷的指定位置（拖拽排序的写入口） |
+| POST | `/api/motai/volume/rename` · `/volume/delete` | 卷显示名 / 删除卷（非空卷必须给 `mergeInto`） |
 | POST | `/api/motai/chapter/move` · `/chapter/renumber` | 换卷 / 重排章号 |
 | POST | `/api/motai/export` | 导出整书（或单卷 / 单章）Markdown |
 | POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片）/ 丢弃暂存（关掉弹窗时调用） |
@@ -213,8 +218,8 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
   `<书库>/.motai/uploads/`，一小时没动静会被清掉）。编码是自动探测（BOM → 严格 UTF-8 → GB18030），
   没有手动指定编码的开关；分章规则只有内置四条，自定义正则留给后面。导入是同步请求：几千章的书要等
   十几秒，弹窗关掉不会中断写入（暂存文件仍在，可重新导入）。
-- 章节排序是「上移/下移 + 自动重排章号」，不是拖拽；卷只能新建（prompt 输入 `vol-02` 这类 id，中文卷名不支持），
-  删卷请用资源管理器或等 M4 补入口。
+- 章节排序支持拖拽（触屏/键盘仍可用 `⋯` 里的上移/下移）；卷 id 仍是 ascii（`vol-02`），中文名写在**卷显示名**里，
+  存在 `book.json` 的 `volumeTitles`。删除卷必须指定合并目标，空卷才允许直接删。
 - 设置是**书库级**的（所有书共用），没有按书覆盖；书库根目录只能通过 `MOTAI_LIBRARY` 改（设置页显示的是只读值）。
 - 抽屉与弹窗共用一套焦点陷阱（Tab 循环、Esc 关闭、关闭后焦点回到原处）；两个抽屉互斥，开一个会自动关另一个。
 - 导出选 `.txt` 只是去掉标题井号与强调符号，不做更聪明的转换（不再改写你的句子）。

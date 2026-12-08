@@ -63,6 +63,9 @@ const expectedRoutes = [
   '/api/motai/chapter/move',
   '/api/motai/chapter/renumber',
   '/api/motai/chapter/reorder',
+  '/api/motai/chapter/place',
+  '/api/motai/volume/rename',
+  '/api/motai/volume/delete',
   '/api/motai/version/create',
   '/api/motai/version/list',
   '/api/motai/version/restore',
@@ -585,6 +588,88 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   )
 }
 
+/* ---------------------------- Volumes & placement ------------------------- */
+
+{
+  const root = join(library, 'volume-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  const created = await service.createBook({ title: '卷测试书', locale: 'zh' })
+  const bookId = created.book.id
+
+  // A volume title is display-only, so Chinese is fine while the directory stays ascii.
+  const named = await service.renameVolume({ bookId, volume: 'vol-01', title: '第一卷 风起' })
+  assert.equal(named.volumes[0].title, '第一卷 风起', 'volume: display title from book.json')
+  assert.equal(named.volumes[0].id, 'vol-01', 'volume: directory id unchanged')
+  const rawMeta = JSON.parse(await readFile(join(root, bookId, 'book.json'), 'utf8'))
+  assert.equal(rawMeta.volumeTitles['vol-01'], '第一卷 风起', 'volume: title persisted')
+  const cleared = await service.renameVolume({ bookId, volume: 'vol-01', title: '  ' })
+  assert.equal(cleared.volumes[0].title, 'vol-01', 'volume: empty title clears the display name')
+  await service.renameVolume({ bookId, volume: 'vol-01', title: '第一卷 风起' })
+
+  // The export heading uses the display title, not a doubled id.
+  const exported = await service.exportBook({ bookId, scope: 'book' })
+  assert.ok(exported.content.includes('风起'), 'volume: export uses the display title')
+  assert.equal(exported.content.includes('vol-01'), false, 'volume: export hides the raw id')
+
+  // Build a second volume with two chapters, then place a chapter by index.
+  await service.createChapter({ bookId, volume: 'vol-02', title: '第二章' })
+  const second = await service.createChapter({ bookId, volume: 'vol-02', title: '第三章' })
+  const first = (await service.readTree(bookId)).volumes[0].chapters[0]
+  await service.moveChapterTo({ bookId, chapterId: second.id, volume: 'vol-02', index: 0 })
+  const afterPlace = await service.readTree(bookId)
+  const vol2 = afterPlace.volumes.find((volume) => volume.id === 'vol-02')
+  assert.equal(vol2.chapters[0].title, '第三章', 'place: explicit index wins')
+  assert.deepEqual(
+    vol2.chapters.map((chapter) => chapter.number),
+    [1, 2],
+    'place: numbers compacted after placement',
+  )
+
+  // Cross-volume placement moves the file and renumbers both volumes.
+  await service.moveChapterTo({ bookId, chapterId: first.id, volume: 'vol-02', index: 999 })
+  const afterCross = await service.readTree(bookId)
+  const movedVol = afterCross.volumes.find((volume) => volume.id === 'vol-02')
+  assert.equal(movedVol.chapters.length, 3, 'place: cross-volume move lands last')
+  assert.equal(
+    afterCross.volumes.some((volume) => volume.id === 'vol-01'),
+    false,
+    'place: emptied source volume leaves the tree',
+  )
+  assert.equal(movedVol.chapters.at(-1).title, first.title, 'place: chapter kept its title')
+
+  // Deleting a volume that still holds chapters needs a merge target.
+  await assert.rejects(
+    () => service.deleteVolume({ bookId, volume: 'vol-02' }),
+    /still has 3 chapters/,
+    'volume: delete refuses to drop prose',
+  )
+  const merged = await service.deleteVolume({
+    bookId,
+    volume: 'vol-02',
+    mergeInto: 'vol-01',
+  })
+  assert.deepEqual(
+    merged.volumes.map((volume) => volume.id),
+    ['vol-01'],
+    'volume: merged volume directory removed',
+  )
+  assert.equal(merged.volumes[0].chapters.length, 3, 'volume: chapters moved to the target')
+  assert.deepEqual(
+    merged.volumes[0].chapters.map((chapter) => chapter.number),
+    [1, 2, 3],
+    'volume: merged chapters renumbered',
+  )
+}
+
 /* ---------------------------------- Beats --------------------------------- */
 
 {
@@ -755,6 +840,12 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const listed = await tool('motai_book').execute({ action: 'list' }, owner)
   assert.equal(listed.books.length, 1, 'preset: motai_book list')
   assert.equal(listed.books[0].bookId, bookId, 'preset: list book id')
+
+  const placedStructure = await tool('motai_structure').execute(
+    { action: 'place', bookId, chapter: (await presetService.readTree(bookId)).volumes[0].chapters[0].id, volume: 'vol-01', index: 0 },
+    owner,
+  )
+  assert.equal(placedStructure.index, 0, 'preset: place reports the index')
 
   const readBook = await tool('motai_book').execute({ action: 'read', bookId }, owner)
   assert.equal(readBook.book.title, '预设测试书', 'preset: motai_book read')

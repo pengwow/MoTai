@@ -148,6 +148,13 @@ var zh = {
   renamePrompt: "\u65B0\u7684\u7AE0\u8282\u6807\u9898",
   bookMissing: "\u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u4E0D\u89C1\u4E86",
   treeToggle: "\u7AE0\u8282\u6811",
+  renameVolume: "\u6539\u540D\u5377",
+  volumeNamePrompt: "\u5377\u540D\uFF08\u53EF\u4EE5\u5199\u4E2D\u6587\uFF09",
+  deleteVolume: "\u5220\u9664\u5377",
+  deleteVolumeConfirm: "\u786E\u8BA4\u5220\u9664\u8FD9\u4E2A\u7A7A\u5377\uFF1F",
+  mergeVolume: "\u5E76\u5165\u4E0A\u4E00\u5377",
+  dragHint: "\u62D6\u52A8\u7AE0\u8282\u53EF\u8C03\u6574\u987A\u5E8F",
+  volumeNotEmpty: "\u5377\u91CC\u8FD8\u6709\u7AE0\u8282\uFF0C\u5148\u5E76\u5377\u6216\u79FB\u7AE0\u3002",
   loadFailed: "\u8BFB\u53D6\u5931\u8D25\u4E86\u3002",
   renameChapterHint: "\u6539\u7684\u662F\u7AE0\u8282\u6807\u9898\uFF0C\u4E5F\u4F1A\u91CD\u547D\u540D\u78C1\u76D8\u4E0A\u7684\u6587\u4EF6\u3002",
   movePromptHint: "\u5377 id\uFF08\u53EF\u7528\uFF1A",
@@ -300,6 +307,13 @@ var en = {
   renamePrompt: "New chapter title",
   bookMissing: "This book directory is missing",
   treeToggle: "Chapters",
+  renameVolume: "Rename volume",
+  volumeNamePrompt: "Volume title (Chinese is fine)",
+  deleteVolume: "Delete volume",
+  deleteVolumeConfirm: "Delete this empty volume?",
+  mergeVolume: "Merge into previous",
+  dragHint: "Drag chapters to reorder",
+  volumeNotEmpty: "This volume still has chapters: merge or move them first.",
   loadFailed: "Could not load.",
   renameChapterHint: "Renames the chapter title and the file on disk.",
   movePromptHint: "Volume id (available:",
@@ -465,6 +479,11 @@ var api = {
   saveSettings: (patch) => post("/settings/save", patch),
   moveChapter: (input2) => post("/chapter/move", input2),
   renumberChapters: (input2) => post("/chapter/renumber", input2),
+  renameVolume: (input2) => post("/volume/rename", input2),
+  /** A volume that still holds chapters must carry `mergeInto`; prose is never dropped silently. */
+  deleteVolume: (input2) => post("/volume/delete", input2),
+  /** Drag & drop: `index` counts the target volume after the chapter is lifted out. */
+  moveChapterTo: (input2) => post("/chapter/place", input2),
   reorderChapter: (input2) => post("/chapter/reorder", input2),
   /** Beats (细纲) of one chapter; `exists: false` means "not planned yet". */
   readBeats: (bookId, chapterId) => call(
@@ -32735,6 +32754,12 @@ function findChapter(tree, id2) {
   }
   return void 0;
 }
+function previousVolume(tree, volume) {
+  const named = tree.volumes.filter((item) => item.id !== "");
+  const index = named.findIndex((item) => item.id === volume);
+  if (index <= 0) return null;
+  return named[index - 1]?.id ?? null;
+}
 function firstChapter(tree) {
   for (const volume of tree.volumes) {
     if (volume.chapters[0]) return volume.chapters[0];
@@ -32766,6 +32791,10 @@ function Project({ ctx, bookId, settings, onBack, onError }) {
   const treeDrawer = useFocusTrap(narrow && treeOpen, () => setTreeOpen(false));
   const railDrawer = useFocusTrap(railOpen && narrowRail, () => setRailOpen(false));
   const [loadFailed, setLoadFailed] = React6.useState(false);
+  const [menuVolume, setMenuVolume] = React6.useState(null);
+  const [confirmVolume, setConfirmVolume] = React6.useState(null);
+  const dragging = React6.useRef(null);
+  const [dropHint, setDropHint] = React6.useState(null);
   const [asking, setAsking] = React6.useState(null);
   const [menuChapter, setMenuChapter] = React6.useState(null);
   const [confirmDelete, setConfirmDelete] = React6.useState(false);
@@ -33077,6 +33106,66 @@ ${extra}` : base3,
       run: (value) => void applyVolume(value)
     });
   };
+  const applyVolumeRename = async (volume, title2) => {
+    try {
+      await api.renameVolume({ bookId, volume, title: title2 });
+      await refreshTree();
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const renameVolume = (volume) => {
+    setMenuVolume(null);
+    setAsking({
+      title: t2("renameVolume"),
+      label: `${t2("volumeNamePrompt")} \xB7 ${volume.id}`,
+      initial: volume.title === volume.id ? "" : volume.title,
+      confirm: t2("save"),
+      run: (value) => void applyVolumeRename(volume.id, value)
+    });
+  };
+  const removeVolume = async (volume, mergeInto) => {
+    setConfirmVolume(null);
+    setMenuVolume(null);
+    try {
+      await api.deleteVolume({ bookId, volume, ...mergeInto ? { mergeInto } : {} });
+      const next = await refreshTree();
+      if (next && !findChapter(next, chapterRef.current ?? "")) {
+        setChapterId(firstChapter(next)?.id ?? null);
+      }
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const placeChapter = async (chapterId2, volume, index) => {
+    try {
+      await api.moveChapterTo({ bookId, chapterId: chapterId2, volume, index });
+      await refreshTree();
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const dropOnChapter = async (volume, targetId, after) => {
+    const moved = dragging.current;
+    setDropHint(null);
+    dragging.current = null;
+    if (!moved) return;
+    const visible = volume.chapters;
+    let index = visible.findIndex((chapter) => chapter.id === targetId) + (after ? 1 : 0);
+    const from = visible.findIndex((chapter) => chapter.id === moved);
+    if (from >= 0 && from < index) index -= 1;
+    if (from >= 0 && from === index) return;
+    await placeChapter(moved, volume.id, index);
+  };
+  const dropOnVolume = async (volume) => {
+    const moved = dragging.current;
+    setDropHint(null);
+    dragging.current = null;
+    if (!moved) return;
+    const from = volume.chapters.findIndex((chapter) => chapter.id === moved);
+    const index = from >= 0 ? volume.chapters.length - 1 : volume.chapters.length;
+    await placeChapter(moved, volume.id, index);
+  };
   const exportBook = async (scope = "book") => {
     setExportMenu(false);
     try {
@@ -33156,47 +33245,132 @@ ${extra}` : base3,
         ] })
       ] }),
       tree.volumes.map((volume) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("h3", { style: volumeTitle, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: volumeLabel(volume) }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "h3",
+          {
+            style: volumeTitle,
+            onDragOver: (event) => {
+              if (!dragging.current) return;
+              event.preventDefault();
+              setDropHint({ volume: volume.id, after: true });
+            },
+            onDrop: () => void dropOnVolume(volume),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: volume.title === volume.id ? volumeLabel(volume) : volume.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "button",
+                {
+                  style: { ...linkButton, padding: "0 4px" },
+                  title: t2("newChapter"),
+                  onClick: () => void addChapter(volume.id),
+                  children: "\uFF0B"
+                }
+              ),
+              volume.id !== "" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "button",
+                {
+                  style: { ...linkButton, padding: "0 4px", marginLeft: "auto" },
+                  "aria-label": t2("more"),
+                  "aria-expanded": menuVolume === volume.id,
+                  onClick: () => {
+                    setMenuVolume(menuVolume === volume.id ? null : volume.id);
+                    setConfirmVolume(null);
+                  },
+                  children: "\u22EF"
+                }
+              ) : null
+            ]
+          }
+        ),
+        menuVolume === volume.id ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: rowMenu, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => renameVolume(volume), children: t2("renameVolume") }),
+          previousVolume(tree, volume.id) ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
             "button",
             {
-              style: { ...linkButton, padding: "0 4px" },
-              title: t2("newChapter"),
-              onClick: () => void addChapter(volume.id),
-              children: "\uFF0B"
+              style: button,
+              onClick: () => void removeVolume(
+                volume.id,
+                previousVolume(tree, volume.id)
+              ),
+              children: t2("mergeVolume")
+            }
+          ) : null,
+          confirmVolume === volume.id ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void removeVolume(volume.id), children: t2("deleteVolumeConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "button",
+            {
+              style: button,
+              title: volume.chapters.length > 0 ? t2("volumeNotEmpty") : void 0,
+              onClick: () => setConfirmVolume(volume.id),
+              children: t2("deleteVolume")
             }
           )
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("ul", { style: chapterList, children: volume.chapters.map((chapter) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("li", { className: "motai-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-            "button",
-            {
-              style: chapterRow(chapter.id === chapterId),
-              onClick: () => void switchChapter(chapter.id),
-              title: chapter.title,
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: chapterName, children: chapter.title }),
-                chapter.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: doneDot }) : null,
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: chapterWords, children: chapter.words || "" })
-              ]
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-            "button",
-            {
-              className: "motai-row-more",
-              style: { ...linkButton, padding: "2px 4px" },
-              "aria-label": t2("more"),
-              "aria-expanded": menuChapter === chapter.id,
-              onClick: () => {
-                setMenuChapter(menuChapter === chapter.id ? null : chapter.id);
-                setConfirmDelete(false);
-              },
-              children: "\u22EF"
-            }
-          )
-        ] }, chapter.id)) }),
+        ] }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("ul", { style: chapterList, title: t2("dragHint"), children: volume.chapters.map((chapter) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "li",
+          {
+            className: "motai-row",
+            draggable: true,
+            onDragStart: (event) => {
+              dragging.current = chapter.id;
+              setDropHint(null);
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", chapter.id);
+            },
+            onDragEnd: () => {
+              dragging.current = null;
+              setDropHint(null);
+            },
+            onDragOver: (event) => {
+              if (!dragging.current) return;
+              event.preventDefault();
+              const rect = event.currentTarget.getBoundingClientRect();
+              const after = event.clientY > rect.top + rect.height / 2;
+              setDropHint({ chapterId: chapter.id, volume: volume.id, after });
+            },
+            onDrop: (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const rect = event.currentTarget.getBoundingClientRect();
+              const after = event.clientY > rect.top + rect.height / 2;
+              void dropOnChapter(volume, chapter.id, after);
+            },
+            style: dropHint && dropHint.chapterId === chapter.id ? {
+              borderTop: dropHint.after ? "none" : "2px solid var(--dsw-alias-border-l3)",
+              borderBottom: dropHint.after ? "2px solid var(--dsw-alias-border-l3)" : "none",
+              borderRadius: 4
+            } : void 0,
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+                "button",
+                {
+                  style: chapterRow(chapter.id === chapterId),
+                  onClick: () => void switchChapter(chapter.id),
+                  title: chapter.title,
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: chapterName, children: chapter.title }),
+                    chapter.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: doneDot }) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: chapterWords, children: chapter.words || "" })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "button",
+                {
+                  className: "motai-row-more",
+                  style: { ...linkButton, padding: "2px 4px" },
+                  "aria-label": t2("more"),
+                  "aria-expanded": menuChapter === chapter.id,
+                  onClick: () => {
+                    setMenuChapter(menuChapter === chapter.id ? null : chapter.id);
+                    setConfirmDelete(false);
+                  },
+                  children: "\u22EF"
+                }
+              )
+            ]
+          },
+          chapter.id
+        )) }),
         menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter) ? chapterMenu(menuChapter) : null
       ] }, volume.id || "ungrouped")),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", gap: 4, marginTop: 8 }, children: [
