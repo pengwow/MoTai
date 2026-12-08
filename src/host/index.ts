@@ -5,7 +5,6 @@
  * `etag`, optional workspace creation for the writing session. Agent integration,
  * snapshots and exports follow in M2/M3.
  */
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type {
   ApiResult,
@@ -19,6 +18,7 @@ import { MotaiError } from '../core/errors'
 import { MotaiService } from '../core/service'
 import { nodeBookRepo } from './repo'
 import { createStatePort } from './state'
+import { libraryRoot } from './paths'
 
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
@@ -166,12 +166,11 @@ function statusOf(body: Record<string, unknown>): ChapterStatus {
 /* --------------------------------- plugin --------------------------------- */
 
 export function apply(ctx: HostContext) {
-  const libraryRoot =
-    process.env.MOTAI_LIBRARY?.trim() || join(homedir(), 'Documents', 'MoTai')
+  const library = libraryRoot()
   const service = new MotaiService(
     nodeBookRepo,
-    createStatePort(nodeBookRepo, libraryRoot),
-    libraryRoot,
+    createStatePort(nodeBookRepo, library),
+    library,
   )
 
   const hasService = (name: string): boolean => {
@@ -188,7 +187,7 @@ export function apply(ctx: HostContext) {
     capabilities: Object.fromEntries(
       CAPABILITIES.map((name) => [name, hasService(name)]),
     ),
-    libraryRoot,
+    libraryRoot: library,
     spikes: {
       S1: 'unverified',
       S2: 'unverified',
@@ -211,7 +210,7 @@ export function apply(ctx: HostContext) {
       )
     }
     const meta = await service.readBook(bookId)
-    const dir = join(libraryRoot, bookId)
+    const dir = join(library, bookId)
     const existing = await registry.resolveByPath(dir)
     if (existing) return { workspaceId: existing.id, created: false }
     const workspace = await registry.create(dir, meta.title)

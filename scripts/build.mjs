@@ -2,6 +2,7 @@
  * Builds both halves of the bundle.
  *
  * - Host half  → `index.js`  (ESM, bundled, no runtime imports)
+ * - Preset half → `preset.js` (ESM; mounted inside the `motai-writer` preset)
  * - Client half → `client.js` (classic script registering a lazy CJS factory)
  *
  * The Client artifact is NOT an ES module: the Web page's module loader only
@@ -23,6 +24,16 @@ await build({
   ...shared,
   entryPoints: ['src/host/index.ts'],
   outfile: 'index.js',
+  format: 'esm',
+  platform: 'node',
+  target: ['node20'],
+  packages: 'external',
+})
+
+await build({
+  ...shared,
+  entryPoints: ['src/preset/index.ts'],
+  outfile: 'preset.js',
   format: 'esm',
   platform: 'node',
   target: ['node20'],

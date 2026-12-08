@@ -3,7 +3,7 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.2.0**（v0.3 设计，M0 + M1）。
+当前版本 **0.3.0**（v0.3 设计，M0 + M1 + M2 的预设半）。
 
 ## 现在能做什么
 
@@ -12,7 +12,27 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
 - 写作闭环的最小可用形态：输入停顿 800ms 自动保存（`⌘S` 立即保存），每章字数、`草稿 / 完成` 状态，
   章的新建 / 改名 / 删除，保存状态可见（已保存 / 保存中 / 未保存 / 冲突）。
 - 保存用 `etag` 做乐观并发：别处改过会出内联提示条，可选「重新加载」或「用我的覆盖」，不会静默丢字。
-- 「打开写作会话」按书目录创建/复用 DSH 工作区，为 M2 的 Agent 写作做准备。
+- 「打开写作会话」按书目录创建/复用 DSH 工作区，为 Agent 写作做准备。
+- **「墨台写作」预设**：一个专为写小说配好的 Agent（文件/搜索/终端/技能/子代理/待办 + 写作用工具），
+  带写作协议提示段和两个技能（`motai-craft` 手艺清单、`motai-workflow` 一章流水线）。
+
+## 用「墨台写作」写一章
+
+1. 面板里点「打开写作会话」，把这本书的目录注册成 DSH 工作区。
+2. 新建会话时选择预设「墨台写作」（预设列表里 order 20 那一个），工作目录就是这本书的目录。
+3. 直接说「接着写第 3 章」或「把第 2 章改好」，Agent 会按 `motai-workflow` 的流水线读大纲/进度/角色状态、
+   写正文、起子代理审稿、只修被指出的问题、回写进度。
+4. 它改正文用的是原生文件工具，所以会话末尾的**改动卡片**和文件 diff 照常可用。
+
+Agent 能用的 `motai_*` 工具：
+
+| 工具 | 作用 |
+|---|---|
+| `motai_book` | 列出书库 / 读一本书 / 改书名作者简介 |
+| `motai_structure` | 卷章树（含 `chapterId`）/ 新建 / 改名 / 删除章节 / 标 draft、done |
+| `motai_context` | 读或追加 `setting/` 下的四个设定文档（outline、progress、character-states、style） |
+
+正文不通过这些工具写：走原生 `read`/`write`/`edit`，这样宿主的逐轮改动卡片、diff、版本守卫都生效。
 
 ## 状态
 
@@ -20,7 +40,7 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
 |---|---|---|
 | **M0** | bundle 骨架、客户端产物、`sidebar.panellist` ↔ `main` 联动、`/api/motai/*` 通道 | ✅ 已装到本机并人眼确认渲染 |
 | **M1** | 书库磁盘布局、`MotaiService`、14 个端点、书架 + 卷章树 + 编辑器 + 自动保存/冲突 | ✅ 代码完成，`npm run check` 通过 |
-| **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、逐轮改动卡片 | ⏳ 下一个 |
+| **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、逐轮改动卡片 | ◐ 预设 + 3 个工具 + 2 个技能已落地；触发链路与卡片待做 |
 | **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ⏳ |
 | **M4** | 导入、设置页、i18n 全量、窄屏、详情页与 UX 评审 | ⏳ |
 
@@ -90,6 +110,12 @@ src/core/service.ts    # MotaiService：书 / 结构 / 正文，全部业务规�
 src/host/index.ts      # 宿主适配：/api/motai/* 路由、能力探测、错误映射
 src/host/repo.ts       # BookRepo 的 node:fs 实现
 src/host/state.ts      # StatePort 的 .motai/state.json 实现
+src/host/paths.ts      # 书库根解析（MOTAI_LIBRARY 或 ~/Documents/MoTai），两半共用
+src/preset/index.ts    # 预设半：写作协议提示段 + 注册 motai_* 工具
+src/preset/tools.ts    # 3 个 motai_* 工具的定义与执行
+skills/motai-craft/    # 技能：写作手艺清单
+skills/motai-workflow/ # 技能：一章的固定流水线
+preset.js              # 预设半（构建产物，ESM，由 preset 的插件行加载）
 src/client/api.ts      # 端点封装 + 错误对象
 src/client/ctx.ts      # client ctx 的窄接口与 useTranslate
 src/client/editor.tsx  # CodeMirror 6 编辑器（受控、IME 安全）
@@ -127,5 +153,11 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
 - **浏览器侧 POST 端点**由面板通过 `fetch` 调用（owner cookie），脚本没有绕过鉴权去验证；书架/保存的最终确认是
   人眼操作一遍。
 - 变更卡片与按轮版本（S5 后半）依赖 M2 的 Agent 写入，尚未验证。
+- 「墨台写作」预设的**作用域**（工具与提示段只出现在该预设的会话）需要在重启后实测：如果预设作用域没生效，
+  退化为在 `agent/created` 时把注册挂到 `agent.ctx`（设计稿附录 C 已记回退方案）。
+- 触发链路还没接：现在要写作得先建会话选预设；面板上的「续写/审稿」按钮（M2b）会把当前章直接投递给会话。
+- 五个工具只落地三个：`motai_lore`、`motai_snapshot` 等 M3 的资料库与版本子系统就位后再注册（不注册空壳）。
+- 预设半与宿主半各自持有一个 `MotaiService`（同一个书库目录），服务内的写锁是按实例的；两个入口同时写同一文件
+  理论上可能交错，实际只在你编辑正文的同时让 Agent 结构操作时才可能碰到。M3 收敛到单一服务时解决。
 - 目录被移动/重命名后，书库里会出现"新书"；重新绑定目录在 M3。
 - 「墨台 / MoTai」的商标与同名产品未做核查，公开分发前需人工确认。

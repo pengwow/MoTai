@@ -64,6 +64,28 @@ interface ScannedChapter {
   title: string
 }
 
+/** Setting documents the agent may read and append to (v0.3 §12.2 `motai_context`). */
+export type StateDocName = 'outline' | 'progress' | 'characterStates' | 'style'
+
+/** `setting/<file>` mapping; the file names are part of the on-disk contract. */
+export const STATE_DOC_FILES: Record<StateDocName, string> = {
+  outline: 'outline.md',
+  progress: 'progress.md',
+  characterStates: 'character-states.md',
+  style: 'style.md',
+}
+
+/** Appending past this keeps one setting document readable by an agent. */
+export const STATE_DOC_MAX_BYTES = 256 * 1024
+
+export interface StateDocContent {
+  doc: StateDocName
+  /** Path relative to the book directory, e.g. `setting/outline.md`. */
+  path: string
+  content: string
+  words: number
+}
+
 export const DEFAULT_SETTINGS: MotaiSettings = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
@@ -256,6 +278,52 @@ export class MotaiService {
       etag: hash(content),
       words: countWords(content),
     }
+  }
+
+  /** Match a session working directory back to its book (the agent works in the book dir). */
+  async bookFromDir(dir: string): Promise<BookMeta | null> {
+    await this.ready()
+    const normalized = dir.replace(/[\\/]+$/, '')
+    const books = await this.listBooks()
+    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized)
+    return hit ? this.readBook(hit.id) : null
+  }
+
+  /** Read one setting document; `null` when the file is absent (e.g. `style.md`). */
+  async readDoc(bookId: string, doc: StateDocName): Promise<StateDocContent | null> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const name = STATE_DOC_FILES[doc]
+    if (!name) throw invalid(`unknown state document: ${String(doc)}`)
+    const relative = `${SETTING_DIR}/${name}`
+    const content = await this.repo.readText(this.absolute(bookId, relative))
+    if (content === null) return null
+    return { doc, path: relative, content, words: countWords(content) }
+  }
+
+  /** Append to a setting document, creating its parent directory when needed. */
+  async appendDoc(bookId: string, doc: StateDocName, text: string): Promise<StateDocContent> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const name = STATE_DOC_FILES[doc]
+    if (!name) throw invalid(`unknown state document: ${String(doc)}`)
+    const addition = text.trim()
+    if (addition.length === 0) throw invalid('text is required to append')
+    const relative = `${SETTING_DIR}/${name}`
+    const absolute = this.absolute(bookId, relative)
+    const lockKey = `${bookId}\u0000${relative}`
+    return this.withLock(lockKey, async () => {
+      const current = (await this.repo.readText(absolute)) ?? ''
+      const separator = current.length === 0 || current.endsWith('\n') ? '' : '\n'
+      const next = `${current}${separator}${addition}\n`
+      if (byteLength(next) > STATE_DOC_MAX_BYTES) {
+        throw limitExceeded(`${relative} exceeds ${STATE_DOC_MAX_BYTES} bytes`)
+      }
+      await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR))
+      await this.repo.writeText(absolute, next)
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+      return { doc, path: relative, content: next, words: countWords(next) }
+    })
   }
 
   /* ------------------------------- write side ------------------------------ */

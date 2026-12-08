@@ -1,0 +1,343 @@
+/**
+ * The `motai_*` tools the writing preset exposes to its agent (v0.3 §12.2).
+ *
+ * Chapters are deliberately NOT written through a tool: the agent edits the real
+ * Markdown files with the native file tools, so the Host's per-turn change card,
+ * diff view, and file-version guards all apply. These tools cover what the file
+ * tools cannot express — book metadata, volume/chapter structure, and the
+ * append-only setting documents.
+ *
+ * The definitions are plain objects rather than `defineTool` output: a bundle
+ * linked into the profile cannot resolve `@deepseek-ai/dsh-tools`, and the
+ * registry only needs the shape.
+ */
+import type { MotaiService, StateDocName } from '../core/service'
+import { STATE_DOC_FILES } from '../core/service'
+import { MotaiError } from '../core/errors'
+
+/** One text block of a tool result; the only block kind these tools produce. */
+interface TextBlock {
+  type: 'text'
+  text: string
+}
+
+/** Session header fields the preset reads to infer the book from the working directory. */
+interface ToolSession {
+  header?: { cwd?: string }
+}
+
+/** The parts of `ToolRunContext` these tools use. */
+export interface ToolExec {
+  agent?: { id: string; session?: ToolSession }
+  signal?: AbortSignal
+}
+
+/** The parts of `ToolDefinition` the registry reads. */
+export interface PresetTool {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+  output: {
+    schema: Record<string, unknown>
+    render(args: unknown, value: never): TextBlock[]
+  }
+  execute(args: unknown, exec: ToolExec): Promise<unknown>
+}
+
+const BOOK_ID_PARAM = {
+  type: 'string',
+  description:
+    'Book id (`b_…`). Omit inside a writing session whose working directory is the book folder.',
+}
+
+function text(...lines: string[]): TextBlock[] {
+  return [{ type: 'text', text: lines.join('\n') }]
+}
+
+function json(value: unknown): TextBlock[] {
+  return text(JSON.stringify(value, null, 2))
+}
+
+/** Re-throw service errors with their stable code so the model can react to `conflict`. */
+function rethrow(cause: unknown): never {
+  if (cause instanceof MotaiError) throw new Error(`${cause.code}: ${cause.message}`)
+  throw cause
+}
+
+function stringArg(args: Record<string, unknown>, key: string): string {
+  const value = args[key]
+  return typeof value === 'string' ? value : ''
+}
+
+function requireString(args: Record<string, unknown>, key: string, what: string): string {
+  const value = stringArg(args, key).trim()
+  if (value.length === 0) throw new Error(`${key} is required: ${what}`)
+  return value
+}
+
+function enumArg<T extends string>(
+  args: Record<string, unknown>,
+  key: string,
+  allowed: readonly T[],
+): T {
+  const value = stringArg(args, key).trim()
+  if (!allowed.includes(value as T)) {
+    throw new Error(`action must be one of ${allowed.join(' | ')} (got ${JSON.stringify(value)})`)
+  }
+  return value as T
+}
+
+export function registerMotaiTools(
+  register: (tool: PresetTool) => void,
+  service: MotaiService,
+): void {
+  /** Resolve the book from an explicit id first, then from the session working directory. */
+  const bookOf = async (args: Record<string, unknown>, exec: ToolExec): Promise<string> => {
+    const explicit = stringArg(args, 'bookId').trim()
+    if (explicit.length > 0) return explicit
+    const cwd = exec.agent?.session?.header?.cwd
+    if (cwd) {
+      const book = await service.bookFromDir(cwd)
+      if (book) return book.id
+    }
+    throw new Error(
+      'bookId is required here: this session does not work inside a book directory',
+    )
+  }
+
+  const guard = (exec: ToolExec): void => {
+    if (exec.signal?.aborted) throw new Error('cancelled')
+  }
+
+  register({
+    name: 'motai_book',
+    description:
+      'Read or edit book-level metadata (title, author, summary). Use action "list" to see the library, "read" for one book plus its volume/chapter counts, and "update" to change metadata. Chapter bodies are files, not tool input.',
+    parameters: {
+      action: {
+        type: 'string',
+        required: true,
+        enum: ['list', 'read', 'update'],
+        description: 'list the library | read one book | update book metadata.',
+      },
+      bookId: BOOK_ID_PARAM,
+      title: { type: 'string', description: 'New title (update).' },
+      author: { type: 'string', description: 'New author (update).' },
+      summary: { type: 'string', description: 'New blurb/summary (update).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          bookId: { type: 'string' },
+          books: { type: 'array', items: { type: 'object', additionalProperties: true } },
+        },
+      },
+      render: (_args, value) => json(value),
+    },
+    async execute(args, exec) {
+      guard(exec)
+      const input = (args ?? {}) as Record<string, unknown>
+      const action = enumArg(input, 'action', ['list', 'read', 'update'] as const)
+      try {
+        if (action === 'list') {
+          const books = await service.listBooks()
+          return {
+            books: books.map((book) => ({
+              bookId: book.id,
+              title: book.title,
+              author: book.author,
+              chapters: book.chapterCount,
+              words: book.words,
+              updatedAt: book.updatedAt,
+            })),
+          }
+        }
+        const bookId = await bookOf(input, exec)
+        if (action === 'read') {
+          const [book, tree] = await Promise.all([
+            service.readBook(bookId),
+            service.readTree(bookId),
+          ])
+          return {
+            bookId,
+            book,
+            words: tree.words,
+            volumes: tree.volumes.map((volume) => ({
+              volume: volume.id,
+              title: volume.title,
+              chapters: volume.chapters.length,
+            })),
+          }
+        }
+        const book = await service.updateBook({
+          bookId,
+          title: stringArg(input, 'title') || undefined,
+          author: stringArg(input, 'author') || undefined,
+          summary: typeof input.summary === 'string' ? input.summary : undefined,
+        })
+        return { bookId, book }
+      } catch (cause) {
+        rethrow(cause)
+      }
+    },
+  })
+
+  register({
+    name: 'motai_structure',
+    description:
+      'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls, "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done. Never write chapter text through this tool — edit the .md file instead.',
+    parameters: {
+      action: {
+        type: 'string',
+        required: true,
+        enum: ['tree', 'create', 'rename', 'delete', 'status'],
+        description: 'The structural operation to run.',
+      },
+      bookId: BOOK_ID_PARAM,
+      volume: {
+        type: 'string',
+        description: 'Volume directory id such as `vol-01` (create). Defaults to the current volume.',
+      },
+      chapter: {
+        type: 'string',
+        description: 'Exact chapterId from "tree", e.g. `chapters/vol-01/ch-0001-开端.md`.',
+      },
+      title: { type: 'string', description: 'Chapter title (create, rename).' },
+      status: {
+        type: 'string',
+        enum: ['draft', 'done'],
+        description: 'Chapter status (status).',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          bookId: { type: 'string' },
+          volumes: { type: 'array', items: { type: 'object', additionalProperties: true } },
+        },
+      },
+      render: (_args, value) => json(value),
+    },
+    async execute(args, exec) {
+      guard(exec)
+      const input = (args ?? {}) as Record<string, unknown>
+      const action = enumArg(input, 'action', ['tree', 'create', 'rename', 'delete', 'status'] as const)
+      try {
+        const bookId = await bookOf(input, exec)
+        const chapter = stringArg(input, 'chapter').trim()
+        if (action === 'tree') {
+          const tree = await service.readTree(bookId)
+          return {
+            bookId,
+            title: tree.book.title,
+            words: tree.words,
+            volumes: tree.volumes.map((volume) => ({
+              volume: volume.id,
+              title: volume.title,
+              chapters: volume.chapters.map((node) => ({
+                chapterId: node.id,
+                title: node.title,
+                number: node.number,
+                words: node.words,
+                status: node.status,
+              })),
+            })),
+          }
+        }
+        if (action === 'create') {
+          const node = await service.createChapter({
+            bookId,
+            volume: stringArg(input, 'volume') || undefined,
+            title: stringArg(input, 'title') || undefined,
+            locale: 'zh',
+          })
+          return { bookId, chapter: node }
+        }
+        if (chapter.length === 0) throw new Error('chapter is required for this action')
+        if (action === 'rename') {
+          const node = await service.renameChapter({
+            bookId,
+            chapterId: chapter,
+            title: requireString(input, 'title', 'the new chapter title'),
+          })
+          return { bookId, chapter: node }
+        }
+        if (action === 'delete') {
+          await service.deleteChapter({ bookId, chapterId: chapter })
+          return { bookId, deleted: chapter }
+        }
+        const node = await service.setChapterStatus({
+          bookId,
+          chapterId: chapter,
+          status: stringArg(input, 'status').trim() === 'done' ? 'done' : 'draft',
+        })
+        return { bookId, chapter: node }
+      } catch (cause) {
+        rethrow(cause)
+      }
+    },
+  })
+
+  register({
+    name: 'motai_context',
+    description: `Read or append the setting documents that carry the story state: ${Object.keys(
+      STATE_DOC_FILES,
+    )
+      .map((doc) => `"${doc}" (setting/${STATE_DOC_FILES[doc as StateDocName]})`)
+      .join(', ')}. "append" adds text at the end and is the only way to record progress and character changes the next chapter relies on; it never rewrites existing text.`,
+    parameters: {
+      action: {
+        type: 'string',
+        required: true,
+        enum: ['read', 'append'],
+        description: 'read one document | append a block to it.',
+      },
+      doc: {
+        type: 'string',
+        required: true,
+        enum: Object.keys(STATE_DOC_FILES),
+        description: 'Which setting document.',
+      },
+      text: { type: 'string', description: 'Markdown to append (append only).' },
+      bookId: BOOK_ID_PARAM,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          path: { type: 'string' },
+          content: { type: 'string' },
+          found: { type: 'boolean' },
+        },
+      },
+      render: (_args, value) => json(value),
+    },
+    async execute(args, exec) {
+      guard(exec)
+      const input = (args ?? {}) as Record<string, unknown>
+      const action = enumArg(input, 'action', ['read', 'append'] as const)
+      const doc = enumArg(input, 'doc', Object.keys(STATE_DOC_FILES) as StateDocName[])
+      try {
+        const bookId = await bookOf(input, exec)
+        if (action === 'read') {
+          const found = await service.readDoc(bookId, doc)
+          if (!found) return { bookId, found: false, path: `setting/${STATE_DOC_FILES[doc]}`, content: '' }
+          return { bookId, found: true, path: found.path, words: found.words, content: found.content }
+        }
+        const written = await service.appendDoc(
+          bookId,
+          doc,
+          requireString(input, 'text', 'the block to append'),
+        )
+        return { bookId, appended: true, path: written.path, words: written.words }
+      } catch (cause) {
+        rethrow(cause)
+      }
+    },
+  })
+}
