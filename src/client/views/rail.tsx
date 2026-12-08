@@ -56,19 +56,19 @@ const tabs: React.CSSProperties = {
   display: 'flex',
   gap: 2,
   padding: '8px 8px 0',
-  borderBottom: '1px solid var(--dsw-alias-border-l1)',
+  borderBottom: '1px solid var(--mt-line)',
   flex: '0 0 auto',
 }
 const tabStyle = (active: boolean): React.CSSProperties => ({
   padding: '6px 9px',
   fontSize: 12,
-  borderRadius: '8px 8px 0 0',
+  borderRadius: '7px 7px 0 0',
   border: '1px solid transparent',
   borderBottom: 'none',
   cursor: 'pointer',
-  background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
-  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
-  borderColor: active ? 'var(--dsw-alias-border-l1)' : 'transparent',
+  background: active ? 'var(--mt-surface-2)' : 'transparent',
+  color: active ? 'var(--mt-text)' : 'var(--mt-text-3)',
+  borderColor: active ? 'var(--mt-line)' : 'transparent',
 })
 const body: React.CSSProperties = {
   flex: '1 1 auto',
@@ -82,7 +82,7 @@ const body: React.CSSProperties = {
 const fieldInput: React.CSSProperties = { ...input, flex: '1 1 auto', minWidth: 0 }
 const groupLabel: React.CSSProperties = {
   fontSize: 11,
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
   marginTop: 4,
 }
 const entry = (active: boolean): React.CSSProperties => ({
@@ -91,17 +91,17 @@ const entry = (active: boolean): React.CSSProperties => ({
   gap: 6,
   padding: '6px 8px',
   borderRadius: 7,
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: active ? 'var(--dsw-alias-bg-layer-3)' : 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
+  border: '1px solid var(--mt-line)',
+  background: active ? 'var(--mt-surface-3)' : 'var(--mt-bg)',
+  color: 'var(--mt-text)',
   fontSize: 12.5,
   cursor: 'pointer',
 })
 const badge: React.CSSProperties = {
   marginLeft: 'auto',
   fontSize: 10,
-  color: 'var(--dsw-alias-label-tertiary)',
-  border: '1px solid var(--dsw-alias-border-l1)',
+  color: 'var(--mt-text-3)',
+  border: '1px solid var(--mt-line)',
   borderRadius: 999,
   padding: '0 6px',
 }
@@ -619,7 +619,7 @@ function BeatsOverviewTab({
         </button>
       </div>
       <div style={{ ...hint, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontWeight: 600, color: 'var(--dsw-alias-label-primary)' }}>
+        <span style={{ fontWeight: 600, color: 'var(--mt-text)' }}>
           {t('beatsOverviewTitle')}
         </span>
         <span>
@@ -726,7 +726,7 @@ function BeatsPane({
   }
 
   return (
-    <div style={{ ...column, borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: 10 }}>
+    <div style={{ ...column, borderTop: '1px solid var(--mt-line)', paddingTop: 10 }}>
       <div style={row}>
         <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t('beatsTitle')}</span>
         <span style={hint}>{beats?.exists ? beats.path : t('beatsEmpty')}</span>
@@ -829,7 +829,7 @@ function VersionsTab({
       ) : (
         versions.map((version) => (
           <div key={version.ref} style={{ ...entry(false), cursor: 'default' }}>
-            <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>
+            <span style={{ fontSize: 11, color: 'var(--mt-text-3)' }}>
               {new Date(version.time).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
             </span>
             <span

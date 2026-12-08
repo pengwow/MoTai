@@ -1,0 +1,99 @@
+/**
+ * Design shots: screenshots the REAL panel components (not a mock-up).
+ *
+ * Builds `harness.tsx` with the client sources attached, swaps the HTTP transport
+ * for `api-stub.ts`, and renders six states in headless Chrome:
+ * light/dark × shelf / editor / preview.
+ *
+ * Requirements: `npm i --no-save react react-dom` once (the plugin itself takes
+ * React from the host's module table, so it is not a runtime dependency).
+ *
+ * Usage: node scripts/design-shots/build.mjs
+ * Output: docs/styles-demo/png/*.png
+ */
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { build } from '../../node_modules/esbuild/lib/main.js'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const out = join(here, '..', '..', 'docs', 'styles-demo', 'png')
+const work = join(here, '..', '..', '.tmp', 'design-shots')
+mkdirSync(work, { recursive: true })
+mkdirSync(out, { recursive: true })
+
+const STUB = join(here, 'api-stub.ts')
+const here_ = here
+
+await build({
+  entryPoints: [join(here, 'harness.tsx')],
+  outfile: join(here, '..', '..', '.tmp', 'design-shots', 'bundle.js'),
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: ['es2020'],
+  jsx: 'automatic',
+  nodePaths: [join(here, 'node_modules')],
+  logLevel: 'warning',
+  define: { 'process.env.NODE_ENV': '"development"' },
+  plugins: [
+    {
+      name: 'stub-api',
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^\.\.?\/api$/ }, (args) => {
+          // Only the client half imports the transport; core/ has its own modules.
+          if (args.importer.startsWith(join(here_, '..', '..', 'src', 'client'))) {
+            return { path: STUB }
+          }
+          return undefined
+        })
+      },
+    },
+  ],
+})
+
+const variants = [
+  { id: 'light-shelf', query: 'view=shelf' },
+  { id: 'light-project', query: 'view=project' },
+  { id: 'dark-shelf', query: 'view=shelf&dark=1' },
+  { id: 'dark-project', query: 'view=project&dark=1' },
+  { id: 'light-preview', query: 'view=project&preview=1' },
+  { id: 'dark-preview', query: 'view=project&preview=1&dark=1' },
+]
+
+for (const v of variants) {
+  const html = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<style>html,body{margin:0;height:100%;background:#fff}#root{height:100%}</style>
+</head><body><div id="root"></div>
+<script>window.__HARNESS_QUERY__ = ${JSON.stringify(v.query)}</script>
+<script src="bundle.js"></script>
+</body></html>`
+  writeFileSync(join(here, '..', '..', '.tmp', 'design-shots', `${v.id}.html`), html, 'utf8')
+}
+
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+for (const v of variants) {
+  const r = spawnSync(
+    CHROME,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-breakpad',
+      '--disable-crash-reporter',
+      '--hide-scrollbars',
+      '--no-first-run',
+      '--disable-extensions',
+      '--virtual-time-budget=4000',
+      '--force-device-scale-factor=2',
+      '--window-size=1440,900',
+      `--user-data-dir=${join(here_, '..', '..', '.tmp', 'chrome-styles')}`,
+      `--screenshot=${join(out, `${v.id}.png`)}`,
+      `file://${join(here_, '..', '..', '.tmp', 'design-shots', `${v.id}.html`)}`,
+    ],
+    { encoding: 'utf8' },
+  )
+  console.log(`${r.status === 0 ? 'ok  ' : 'FAIL'} ${v.id}`)
+}

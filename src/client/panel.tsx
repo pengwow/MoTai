@@ -7,6 +7,7 @@ import type { HealthReport, MotaiState } from '../core/types'
 import { api, messageOf } from './api'
 import { useTranslate, type ClientContext } from './ctx'
 import { button, spacer } from './styles'
+import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
 import { Project } from './views/project'
 import { SettingsView } from './views/settings'
 import { Shelf } from './views/shelf'
@@ -18,32 +19,32 @@ const page: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   overflow: 'hidden',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
+  background: 'var(--mt-bg)',
+  color: 'var(--mt-text)',
 }
 
-const topbar: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 10,
-  flexWrap: 'wrap',
-  padding: '10px 16px',
-  flex: '0 0 auto',
-  borderBottom: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-base)',
+const title: React.CSSProperties = {
+  margin: 0,
+  fontSize: 13.5,
+  fontWeight: 650,
+  letterSpacing: '0.1em',
 }
-
-const title: React.CSSProperties = { margin: 0, fontSize: 14, fontWeight: 600 }
 const subtitle: React.CSSProperties = {
   fontSize: 12,
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
+}
+const ghost: React.CSSProperties = {
+  ...button,
+  background: 'transparent',
+  borderColor: 'transparent',
+  color: 'var(--mt-text-2)',
 }
 const status: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 6,
   fontSize: 12,
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
 }
 const banner: React.CSSProperties = {
   display: 'flex',
@@ -52,9 +53,9 @@ const banner: React.CSSProperties = {
   margin: '10px 16px 0',
   padding: '8px 12px',
   borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-  color: 'var(--dsw-alias-state-error)',
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-error)',
   fontSize: 12,
 }
 const body: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'auto' }
@@ -99,9 +100,12 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
   }
 
   return (
-    <div style={page}>
-      <div style={topbar}>
+    <div className={MT_ROOT_CLASS} style={page}>
+      <style>{MT_THEME_CSS}</style>
+      <div className="motai-bar">
+        <span className="motai-mark" />
         <h1 style={title}>{t('title')}</h1>
+        <span className="motai-sep" />
         <span style={subtitle}>{t('subtitle')}</span>
         <span style={spacer} />
         <span style={status}>
@@ -111,20 +115,20 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
               height: 6,
               borderRadius: 999,
               background: health
-                ? 'var(--dsw-alias-state-success)'
-                : 'var(--dsw-alias-state-warn)',
+                ? 'var(--mt-ok)'
+                : 'var(--mt-warn)',
             }}
           />
           {health ? `v${health.version}` : t('hostOffline')}
         </span>
         <button
-          style={button}
+          style={ghost}
           title={t('settingsTitle')}
           onClick={() => setView({ kind: 'settings' })}
         >
           ⚙ {t('settingsOpen')}
         </button>
-        <button style={button} onClick={() => ctx.layout.selectPanel(null)}>
+        <button style={ghost} onClick={() => ctx.layout.selectPanel(null)}>
           {t('backToConsole')}
         </button>
       </div>

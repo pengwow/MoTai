@@ -22,6 +22,7 @@ import { PromptDialog } from '../dialog'
 import { useFocusTrap } from '../focus'
 import {
   button,
+  dashedButton,
   hint,
   linkButton,
   metaText,
@@ -55,8 +56,8 @@ const page: React.CSSProperties = {
   height: '100%',
   minHeight: 0,
   position: 'relative',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
+  background: 'var(--mt-bg)',
+  color: 'var(--mt-text)',
 }
 
 const backdrop: React.CSSProperties = {
@@ -84,15 +85,15 @@ const drawerRail: React.CSSProperties = {
   boxShadow: '0 0 24px rgba(0,0,0,0.2)',
 }
 const treePane: React.CSSProperties = {
-  width: 236,
+  width: 'var(--mt-tree-w)',
   flex: '0 0 auto',
   display: 'flex',
   flexDirection: 'column',
   gap: 2,
-  padding: '12px 8px',
-  borderRight: '1px solid var(--dsw-alias-border-l1)',
+  padding: '10px 8px',
+  borderRight: '1px solid var(--mt-line)',
   overflowY: 'auto',
-  background: 'var(--dsw-alias-bg-layer-1)',
+  background: 'var(--mt-tree-bg)',
 }
 
 const mainPane: React.CSSProperties = {
@@ -101,20 +102,24 @@ const mainPane: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   position: 'relative',
+  background: 'var(--mt-doc-bg)',
 }
 
 const chapterBar: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 10,
-  padding: '8px 16px',
-  borderBottom: '1px solid var(--dsw-alias-border-l1)',
+  height: 48,
+  padding: '0 20px',
+  borderBottom: '1px solid var(--mt-line)',
   flex: '0 0 auto',
 }
 
 const bookTitle: React.CSSProperties = {
   margin: 0,
+  fontFamily: 'var(--mt-serif)',
   fontSize: 13.5,
+  letterSpacing: '0.03em',
   fontWeight: 600,
   maxWidth: 260,
   overflow: 'hidden',
@@ -124,10 +129,10 @@ const bookTitle: React.CSSProperties = {
 
 const volumeTitle: React.CSSProperties = {
   margin: '8px 0 2px',
-  fontSize: 11,
-  fontWeight: 600,
-  letterSpacing: 0.4,
-  color: 'var(--dsw-alias-label-tertiary)',
+  fontSize: 10.5,
+  fontWeight: 500,
+  letterSpacing: '0.16em',
+  color: 'var(--mt-text-3)',
   display: 'flex',
   alignItems: 'center',
   gap: 6,
@@ -144,17 +149,30 @@ const chapterRow = (active: boolean): React.CSSProperties => ({
   width: '100%',
   display: 'flex',
   alignItems: 'center',
-  gap: 6,
-  padding: '5px 8px',
-  borderRadius: 7,
+  gap: 8,
+  height: 29,
+  padding: '0 9px',
+  borderRadius: 6,
   border: 'none',
   textAlign: 'left',
-  fontSize: 13,
+  fontSize: 12.5,
   font: 'inherit',
+  position: 'relative',
   cursor: 'pointer',
-  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-  background: active ? 'var(--dsw-alias-bg-layer-3)' : 'transparent',
+  color: active ? 'var(--mt-text)' : 'var(--mt-text-2)',
+  background: active ? 'var(--mt-surface-3)' : 'transparent',
 })
+
+/** The seal-coloured mark that tells you which chapter you are in. */
+const chapterActiveBar: React.CSSProperties = {
+  position: 'absolute',
+  left: 0,
+  top: 7,
+  bottom: 7,
+  width: 2,
+  borderRadius: 2,
+  background: 'var(--mt-accent)',
+}
 const chapterName: React.CSSProperties = {
   flex: '1 1 auto',
   overflow: 'hidden',
@@ -163,14 +181,14 @@ const chapterName: React.CSSProperties = {
 }
 const chapterWords: React.CSSProperties = {
   fontSize: 11,
-  color: 'var(--dsw-alias-label-tertiary)',
+  color: 'var(--mt-text-3)',
   flex: '0 0 auto',
 }
 const doneDot: React.CSSProperties = {
   width: 6,
   height: 6,
   borderRadius: 999,
-  background: 'var(--dsw-alias-state-success)',
+  background: 'var(--mt-ok)',
   flex: '0 0 auto',
 }
 const rowMenu: React.CSSProperties = {
@@ -180,34 +198,34 @@ const rowMenu: React.CSSProperties = {
   margin: '2px 0 6px 22px',
   padding: 4,
   borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-bg)',
 }
 const railPane: React.CSSProperties = {
   width: 300,
   flex: '0 0 auto',
-  borderLeft: '1px solid var(--dsw-alias-border-l1)',
+  borderLeft: '1px solid var(--mt-line)',
   minHeight: 0,
-  background: 'var(--dsw-alias-bg-base)',
+  background: 'var(--mt-bg)',
 }
 const railStrip: React.CSSProperties = {
-  width: 40,
+  width: 46,
   flex: '0 0 auto',
-  borderLeft: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-layer-1)',
+  borderLeft: '1px solid var(--mt-line)',
+  background: 'var(--mt-tree-bg)',
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
-  gap: 4,
-  padding: '10px 0',
+  gap: 18,
+  padding: '16px 0',
 }
 const stripButton = (active: boolean): React.CSSProperties => ({
   width: 26,
   height: 26,
   borderRadius: 8,
-  border: active ? '1px solid var(--dsw-alias-border-l2)' : '1px solid transparent',
-  background: active ? 'var(--dsw-alias-bg-base)' : 'transparent',
-  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
+  border: active ? '1px solid var(--mt-line-2)' : '1px solid transparent',
+  background: active ? 'var(--mt-bg)' : 'transparent',
+  color: active ? 'var(--mt-text)' : 'var(--mt-text-3)',
   fontSize: 11.5,
   cursor: 'pointer',
   font: 'inherit',
@@ -217,42 +235,46 @@ const previewWrap: React.CSSProperties = {
   flex: '1 1 auto',
   minHeight: 0,
   overflowY: 'auto',
-  padding: '28px 32px 45vh',
+  padding: '52px 32px 45vh',
 }
 const composer: React.CSSProperties = {
   position: 'absolute',
   left: '50%',
   transform: 'translateX(-50%)',
-  bottom: 16,
-  width: 'min(620px, calc(100% - 24px))',
+  bottom: 18,
+  width: 'min(636px, calc(100% - 56px))',
   maxHeight: '52%',
   overflowY: 'auto',
   display: 'flex',
   flexDirection: 'column',
-  gap: 8,
-  padding: '10px 12px',
+  gap: 9,
+  padding: '11px 13px',
   borderRadius: 14,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  boxShadow: '0 8px 24px rgba(20,20,30,0.10)',
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  boxShadow: 'var(--mt-shadow-lift)',
 }
 const composerInput: React.CSSProperties = {
   border: 'none',
   outline: 'none',
   background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-  fontSize: 13,
+  color: 'var(--mt-text)',
+  fontSize: 12.5,
   font: 'inherit',
   width: '100%',
 }
 const composerRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }
 const pill: React.CSSProperties = {
-  padding: '4px 10px',
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-  color: 'var(--dsw-alias-label-secondary)',
-  fontSize: 12,
+  height: 25,
+  padding: '0 9px',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 5,
+  borderRadius: 6,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text-2)',
+  fontSize: 11.5,
   cursor: 'pointer',
   font: 'inherit',
 }
@@ -261,9 +283,9 @@ const banner = (tone: 'warn' | 'error'): React.CSSProperties => ({
   padding: '8px 12px',
   borderRadius: 8,
   fontSize: 12,
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-  color: tone === 'error' ? 'var(--dsw-alias-state-error)' : 'var(--dsw-alias-state-warn)',
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface)',
+  color: tone === 'error' ? 'var(--mt-error)' : 'var(--mt-warn)',
   display: 'flex',
   alignItems: 'center',
   gap: 10,
@@ -271,16 +293,17 @@ const banner = (tone: 'warn' | 'error'): React.CSSProperties => ({
 })
 
 const PREVIEW_CSS = `
-.motai-composer:focus-within { border-color: var(--dsw-alias-border-l2); box-shadow: 0 10px 28px rgba(20,20,30,0.16); }
+.motai-composer:focus-within { border-color: var(--mt-line-3); box-shadow: var(--mt-shadow-lift); }
 .motai-composer input:focus-visible { outline: none; }
+.motai-composer input::placeholder { color: var(--mt-text-3); }
 
-.motai-preview { max-width: 46rem; margin: 0 auto; font-family: ui-serif, "Songti SC", "Noto Serif CJK SC", Georgia, serif; line-height: 1.95; font-size: 15px; }
-.motai-preview h1, .motai-preview h2, .motai-preview h3 { line-height: 1.4; margin: 1.4em 0 .6em; }
-.motai-preview p { margin: .8em 0; }
-.motai-preview blockquote { margin: .8em 0; padding-left: 12px; border-left: 3px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
-.motai-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2); }
-.motai-preview pre { padding: 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); overflow-x: auto; }
-.motai-preview hr { border: none; border-top: 1px solid var(--dsw-alias-border-l1); margin: 1.6em 0; }
+/* Typography lives in .motai-prose (theme.ts); this only styles markdown bits. */
+.motai-preview h1, .motai-preview h2, .motai-preview h3 { margin: 1.4em 0 .6em; }
+.motai-preview > h1:first-child, .motai-preview > h2:first-child { margin-top: 0; }
+.motai-preview blockquote { margin: .8em 0; padding-left: 12px; border-left: 3px solid var(--mt-line-2); color: var(--mt-text-2); }
+.motai-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--mt-surface-2); }
+.motai-preview pre { padding: 12px; border-radius: 8px; background: var(--mt-surface-2); overflow-x: auto; }
+.motai-preview hr { border: none; border-top: 1px solid var(--mt-line); margin: 1.6em 0; }
 .motai-row .motai-row-more { opacity: 0; transition: opacity .12s ease; }
 .motai-row:hover .motai-row-more, .motai-row-more:focus-visible { opacity: 1; }
 .motai-row { display: flex; align-items: center; gap: 2px; }
@@ -995,8 +1018,8 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                       style={
                         dropHint && dropHint.chapterId === chapter.id
                           ? {
-                              borderTop: dropHint.after ? 'none' : '2px solid var(--dsw-alias-border-l3)',
-                              borderBottom: dropHint.after ? '2px solid var(--dsw-alias-border-l3)' : 'none',
+                              borderTop: dropHint.after ? 'none' : '2px solid var(--mt-line-3)',
+                              borderBottom: dropHint.after ? '2px solid var(--mt-line-3)' : 'none',
                               borderRadius: 4,
                             }
                           : undefined
@@ -1007,6 +1030,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                         onClick={() => void switchChapter(chapter.id)}
                         title={chapter.title}
                       >
+                        {chapter.id === chapterId ? <span style={chapterActiveBar} /> : null}
                         <span style={chapterName}>{chapter.title}</span>
                         {chapter.status === 'done' ? <span style={doneDot} /> : null}
                         <span style={chapterWords}>{chapter.words || ''}</span>
@@ -1033,10 +1057,13 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
               </section>
             ))}
             <div style={{ display: 'flex', gap: 4, marginTop: 8 }}>
-              <button style={{ ...button, flex: '1 1 0' }} onClick={() => void addChapter()}>
+              <button
+                style={{ ...dashedButton, flex: '1 1 0' }}
+                onClick={() => void addChapter()}
+              >
                 + {t('newChapter')}
               </button>
-              <button style={button} title={t('newVolume')} onClick={() => void addVolume()}>
+              <button style={dashedButton} title={t('newVolume')} onClick={() => void addVolume()}>
                 ＋{t('volumeWord')}
               </button>
             </div>
@@ -1141,8 +1168,8 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
                   gap: 2,
                   padding: 4,
                   borderRadius: 8,
-                  border: '1px solid var(--dsw-alias-border-l2)',
-                  background: 'var(--dsw-alias-bg-base)',
+                  border: '1px solid var(--mt-line-2)',
+                  background: 'var(--mt-bg)',
                   boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
                 }}
               >
@@ -1162,7 +1189,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
             ) : null}
           </span>
           <button
-            style={sessionBusy ? button : primary}
+            style={button}
             disabled={sessionBusy}
             onClick={() => void openWritingSession()}
           >
@@ -1194,7 +1221,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
         {preview ? (
           <div style={previewWrap}>
             <div
-              className="motai-preview"
+              className="motai-preview motai-prose"
               dangerouslySetInnerHTML={{ __html: md.render(content) }}
             />
           </div>
@@ -1214,7 +1241,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
               <div
                 style={{
                   ...previewWrap,
-                  color: 'var(--dsw-alias-label-tertiary)',
+                  color: 'var(--mt-text-3)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 10,

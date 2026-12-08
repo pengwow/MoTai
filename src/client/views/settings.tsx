@@ -24,7 +24,6 @@ const page: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 16,
-  padding: '22px 26px 36px',
   maxWidth: 720,
 }
 const section: React.CSSProperties = {
@@ -33,8 +32,8 @@ const section: React.CSSProperties = {
   gap: 12,
   padding: 16,
   borderRadius: 12,
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-layer-1)',
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface)',
 }
 const SETTINGS_CSS = `
 .motai-set-field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
@@ -44,7 +43,7 @@ const control: React.CSSProperties = { display: 'flex', flexDirection: 'column',
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
   fontSize: 12,
-  color: 'var(--dsw-alias-label-secondary)',
+  color: 'var(--mt-text-2)',
   wordBreak: 'break-all',
 }
 
@@ -84,12 +83,14 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
     }
   }
 
-  if (!settings) return <div style={{ ...hint, padding: '22px 26px' }}>{t('loading')}</div>
+  if (!settings) return <div className="motai-page" style={hint}>{t('loading')}</div>
 
   return (
-    <div style={page}>
+    <div className="motai-page" style={page}>
       <style>{SETTINGS_CSS}</style>
-      <h1 style={pageTitle}>{t('settingsTitle')}</h1>
+      <h1 className="motai-title" style={pageTitle}>
+        {t('settingsTitle')}
+      </h1>
 
       <div style={section}>
         <div className="motai-set-field">

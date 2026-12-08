@@ -1,0 +1,177 @@
+/**
+ * Stand-in for `src/client/api.ts` inside the render harness.
+ *
+ * The harness exists to screenshot the REAL components (not a mock-up), so the
+ * only thing faked is the transport: every call resolves with canned data shaped
+ * like the host's responses.
+ */
+import type {
+  BeatsContent,
+  BookTree,
+  ChapterContent,
+  LoreContent,
+  LoreEntry,
+  MotaiState,
+  MotaiSettings,
+  SnapshotEntry,
+} from '../../src/core/types'
+
+export class ApiError extends Error {
+  status = 500
+}
+
+export const settings: MotaiSettings = {
+  autosaveMs: 800,
+  contextBudgetBytes: 16 * 1024,
+  defaultExportFormat: 'md',
+  snapshotPerTurn: true,
+}
+
+const now = Date.now()
+
+const book = (id: string, title: string, author: string, color: string, chapters: number, words: number) => ({
+  id,
+  title,
+  author,
+  summary: '',
+  coverColor: color,
+  chapterCount: chapters,
+  words,
+  updatedAt: new Date(now - 1000 * 60 * 12).toISOString(),
+})
+
+export const state: MotaiState = {
+  schemaVersion: '3',
+  lastBookId: 'b_0001',
+  settings,
+  books: [
+    book('b_0001', '长夜灯行', '无籍客', '#6f5a76', 2, 7400),
+    book('b_0002', '望春台', '无籍客', '#5f7a68', 18, 92000),
+    book('b_0003', '旧港的灯', '无籍客', '#8a5f4a', 0, 0),
+  ],
+}
+
+const chapter = (id: string, title: string, number: number, words: number, status: 'draft' | 'done') => ({
+  id,
+  title,
+  number,
+  words,
+  status,
+})
+
+export const tree: BookTree = {
+  book: {
+    schemaVersion: 1,
+    id: 'b_0001',
+    title: '长夜灯行',
+    author: '无籍客',
+    summary: '',
+    coverColor: '#6f5a76',
+    order: 0,
+    createdAt: new Date(now - 86400_000).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    volumeTitles: { 'vol-01': '第一卷 灯芯', 'vol-02': '第二卷 上城' },
+  },
+  words: 7400,
+  volumes: [
+    {
+      id: 'vol-01',
+      title: '第一卷 灯芯',
+      chapters: [
+        chapter('chapters/vol-01/ch-0001-无籍.md', '无籍', 1, 3388, 'done'),
+        chapter('chapters/vol-01/ch-0002-第一盏灯.md', '第一盏灯', 2, 4012, 'draft'),
+        chapter('chapters/vol-01/ch-0003-夜瘾.md', '夜瘾', 3, 0, 'draft'),
+      ],
+    },
+    { id: 'vol-02', title: '第二卷 上城', chapters: [] },
+  ],
+}
+
+const chapterText = [
+  '# 第二章 第一盏灯',
+  '',
+  '雨停的时候，江烬正蹲在灯柱底下数铜板。他数到第七个，指腹摸到一枚豁了口子的，便把它翻过来对着天看——缺口里没有光，只有一层薄灰。',
+  '',
+  '“又是豁的。”老瞎子在他背后开口，声音像砂纸擦过木头，“你爹当年也这么数，数到第七个就停，说剩下的留着买灯油。”',
+  '',
+  '江烬没接话。他把铜板一枚枚码回掌心，指节抵着掌纹，像在按住什么东西不让它跳出来。',
+  '',
+  '巷口那盏天灯忽地一暗，又亮起来。亮得比方才更白，白得把青石板照出骨头的颜色。江烬抬头去看，眼里映着那一豆火，忽然觉得后颈发凉。',
+  '',
+  '老瞎子伸手按住他的肩：“别看了。灯会数到第七盏就有人来。”',
+].join('\n')
+
+const content: ChapterContent = {
+  id: 'chapters/vol-01/ch-0002-第一盏灯.md',
+  title: '第一盏灯',
+  content: chapterText,
+  etag: 'e1',
+  words: 4012,
+}
+
+const entry = (
+  path: string,
+  name: string,
+  group: string,
+  level: 'name' | 'brief' | 'full',
+  words: number,
+  summary: string,
+): LoreEntry => ({ path, group, name, title: name, level, aliases: [], words, summary })
+
+const lore: LoreEntry[] = [
+  entry('setting/lore/人物/江烬.md', '江烬', '人物', 'brief', 120, '守灯人，数铜板总要数到七。'),
+  entry('setting/lore/人物/老瞎子.md', '老瞎子', '人物', 'full', 260, '巷子里的说书人。'),
+  entry('setting/lore/地点/黑巷七区.md', '黑巷七区', '地点', 'name', 40, ''),
+]
+
+const versions: SnapshotEntry[] = [
+  {
+    ref: 'a1b2c3d4e5f60718293a',
+    short: 'a1b2c3d',
+    time: new Date(now - 3600_000).toISOString(),
+    subject: '第 12 轮（Agent）',
+  },
+  {
+    ref: 'd4e5f60718293a4b5c6d',
+    short: 'd4e5f60',
+    time: new Date(now - 7200_000).toISOString(),
+    subject: '第 11 轮（Agent）',
+  },
+]
+
+const base = {
+  health: async () => ({ version: '0.18.0', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  state: async () => state,
+  tree: async () => tree,
+  openBook: async () => tree,
+  readChapter: async () => content,
+  saveChapter: async () => ({ etag: 'e2', savedAt: new Date().toISOString() }),
+  saveSettings: async (next: MotaiSettings) => next,
+  listLore: async () => lore,
+  searchLore: async () => lore,
+  readLore: async (): Promise<LoreContent> => ({ ...lore[0], content: '江烬，十九岁。' }),
+  readDoc: async () => ({ content: '' }),
+  readBeats: async (): Promise<BeatsContent> => ({
+    chapterId: content.id,
+    path: 'setting/beats/vol-01/ch-0002-第一盏灯.md',
+    content: '',
+    words: 0,
+    exists: false,
+  }),
+  listVersions: async () => versions,
+  writeRequest: async () => ({ ok: true }),
+  openSession: async () => ({ sessionId: 's1' }),
+  createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),
+}
+
+/** Any api method the harness did not enumerate resolves to a benign success. */
+export const api = new Proxy(base as Record<string, unknown>, {
+  get(target, key: string) {
+    if (key in target) return target[key]
+    return async () => ({ ok: true })
+  },
+})
+
+export function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause)
+}

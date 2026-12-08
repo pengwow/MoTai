@@ -441,7 +441,7 @@ function PanelIcon({ size, active }) {
             opacity: 0.6
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: 24, cy: 27, r: 3, fill: "var(--dsw-alias-brand-primary, #247bbf)" })
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: 24, cy: 27, r: 3, fill: "var(--mt-accent, #247bbf)" })
       ]
     }
   );
@@ -575,33 +575,40 @@ var button = {
   padding: "0 11px",
   fontSize: 12.5,
   borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-surface)",
+  color: "var(--mt-text-2)",
   font: "inherit",
   cursor: "pointer"
 };
 var primary = {
   ...button,
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
+  background: "var(--mt-accent)",
+  color: "var(--mt-on-accent)",
   borderColor: "transparent"
 };
 var linkButton = {
   ...button,
   border: "none",
+  background: "transparent",
   padding: "2px 4px",
   height: "auto",
-  color: "var(--dsw-alias-label-secondary)"
+  color: "var(--mt-text-2)"
+};
+var dashedButton = {
+  ...button,
+  borderStyle: "dashed",
+  background: "transparent",
+  color: "var(--mt-text-3)"
 };
 var input = {
   height: 30,
   padding: "0 10px",
   fontSize: 12.5,
-  borderRadius: 9,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
+  borderRadius: 8,
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-surface)",
+  color: "var(--mt-text)",
   font: "inherit"
 };
 var select = { ...input, paddingRight: 6 };
@@ -612,27 +619,27 @@ var textarea = {
   fontSize: 12.5,
   lineHeight: 1.7,
   borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-bg)",
+  color: "var(--mt-text)",
   font: "inherit"
 };
 var label = {
   fontSize: 12,
-  color: "var(--dsw-alias-label-secondary)"
+  color: "var(--mt-text-2)"
 };
 var hint = {
   fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
+  color: "var(--mt-text-3)",
   lineHeight: 1.6
 };
 var errorText = {
   fontSize: 12,
-  color: "var(--dsw-alias-state-error)"
+  color: "var(--mt-error)"
 };
 var metaText = {
   fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
+  color: "var(--mt-text-3)",
   display: "flex",
   gap: 10,
   alignItems: "center",
@@ -640,9 +647,10 @@ var metaText = {
 };
 var pageTitle = {
   margin: 0,
-  fontSize: 20,
+  fontFamily: "var(--mt-serif)",
+  fontSize: 23,
   fontWeight: 600,
-  letterSpacing: 0.2
+  letterSpacing: "0.08em"
 };
 var dialogOverlay = {
   position: "fixed",
@@ -652,7 +660,7 @@ var dialogOverlay = {
   alignItems: "center",
   justifyContent: "center",
   padding: 24,
-  background: "rgba(0,0,0,0.32)"
+  background: "var(--mt-scrim)"
 };
 var dialogCard = {
   display: "flex",
@@ -663,11 +671,207 @@ var dialogCard = {
   overflow: "auto",
   padding: 20,
   borderRadius: 14,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-layer-1)",
-  boxShadow: "0 24px 60px rgba(0,0,0,0.28)"
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-surface)",
+  boxShadow: "var(--mt-shadow-lift)"
 };
 var dialogTitle = { margin: 0, fontSize: 15, fontWeight: 600 };
+
+// src/client/theme.ts
+var MT_ROOT_CLASS = "motai-root";
+var SHARED = `
+  --mt-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+  --mt-sans: system-ui, -apple-system, "Hiragino Sans GB", "Heiti SC", "Noto Sans CJK SC", sans-serif;
+  --mt-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+
+  --mt-body: 17.5px;
+  --mt-lh: 2.05;
+  --mt-measure: 604px;
+  --mt-indent: 2em;
+  --mt-tree-w: 234px;
+`;
+var LIGHT = `
+  --mt-bg: #fcfaf5;
+  --mt-surface: #fffdf8;
+  --mt-surface-2: #f4efe3;
+  --mt-surface-3: #f1ebdf;
+  --mt-tree-bg: #f8f4ea;
+  --mt-doc-bg: #fffdf9;
+
+  --mt-text: #262119;
+  --mt-text-2: #6b6355;
+  --mt-text-3: #9a9182;
+
+  --mt-line: #eae3d4;
+  --mt-line-2: #dcd3bf;
+  --mt-line-3: #cdc2aa;
+
+  --mt-accent: #a8452f;
+  --mt-on-accent: #fff8f3;
+  --mt-accent-line: #d9b3a7;
+  --mt-sel: rgba(168, 69, 47, 0.16);
+
+  --mt-error: #b0342a;
+  --mt-warn: #96681d;
+  --mt-warn-bg: #fbf1dc;
+  --mt-warn-line: #ebd9b4;
+  --mt-ok: #4b7a5e;
+
+  --mt-shadow: 0 1px 2px rgba(70, 52, 26, 0.04);
+  --mt-shadow-lift: 0 16px 40px rgba(70, 52, 26, 0.14);
+  --mt-scrim: rgba(48, 36, 20, 0.3);
+`;
+var DARK = `
+  --mt-bg: #14110e;
+  --mt-surface: #1b1713;
+  --mt-surface-2: #221d18;
+  --mt-surface-3: #251f19;
+  --mt-tree-bg: #17130f;
+  --mt-doc-bg: #1a1612;
+
+  --mt-text: #ede4d4;
+  --mt-text-2: #a99d8b;
+  --mt-text-3: #70675b;
+
+  --mt-line: rgba(238, 226, 202, 0.085);
+  --mt-line-2: rgba(238, 226, 202, 0.155);
+  --mt-line-3: rgba(238, 226, 202, 0.24);
+
+  --mt-accent: #c75b41;
+  --mt-on-accent: #fff3ed;
+  --mt-accent-line: rgba(199, 91, 65, 0.42);
+  --mt-sel: rgba(199, 91, 65, 0.22);
+
+  --mt-error: #d2685c;
+  --mt-warn: #c99a4e;
+  --mt-warn-bg: rgba(201, 154, 78, 0.1);
+  --mt-warn-line: rgba(201, 154, 78, 0.26);
+  --mt-ok: #6f9d78;
+
+  --mt-shadow: none;
+  --mt-shadow-lift: 0 18px 46px rgba(0, 0, 0, 0.55);
+  --mt-scrim: rgba(0, 0, 0, 0.42);
+`;
+var MT_THEME_CSS = `
+.motai-root {
+${SHARED}
+${LIGHT}
+  background: var(--mt-bg);
+  color: var(--mt-text);
+  font-family: var(--mt-sans);
+}
+
+:root[data-ds-dark-theme] .motai-root,
+body[data-ds-dark-theme] .motai-root {
+${DARK}
+}
+
+/* Top bar: same 48px in both modes, padding collapses on a narrow panel. */
+.motai-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  min-height: 48px;
+  padding: 6px 52px;
+  border-bottom: 1px solid var(--mt-line);
+  background: var(--mt-bg);
+}
+
+.motai-page {
+  padding: 32px 52px 40px;
+}
+
+/* Brand square and the hairline after it, as in the proposal's top bar. */
+.motai-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  flex: 0 0 auto;
+  background: var(--mt-accent);
+}
+.motai-sep {
+  width: 1px;
+  height: 15px;
+  margin: 0 3px;
+  background: var(--mt-line-2);
+}
+
+/* Bookshelf heading: serif title with the seal-colour rule under it. */
+.motai-title {
+  margin: 0;
+  font-family: var(--mt-serif);
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--mt-text);
+}
+.motai-title::after {
+  content: '';
+  display: block;
+  width: 26px;
+  height: 2px;
+  margin-top: 9px;
+  background: var(--mt-accent);
+  opacity: 0.6;
+}
+
+/* The manuscript: one typographic rule for editor, preview and\u5BFC\u51FA. */
+.motai-prose {
+  max-width: var(--mt-measure);
+  margin: 0 auto;
+  font-family: var(--mt-serif);
+  font-size: var(--mt-body);
+  line-height: var(--mt-lh);
+  letter-spacing: 0.015em;
+  color: var(--mt-text);
+}
+.motai-prose > p {
+  margin: 0 0 0.58em;
+  text-indent: var(--mt-indent);
+  text-align: justify;
+}
+.motai-prose h1,
+.motai-prose h2,
+.motai-prose h3 {
+  font-family: var(--mt-serif);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.45;
+}
+.motai-prose h1 {
+  font-size: 25px;
+  /* Double hairline under the chapter title: the one editorial flourish. */
+  padding-bottom: 15px;
+  position: relative;
+}
+.motai-prose h1::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--mt-line-2);
+}
+.motai-prose h1::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1px;
+  background: var(--mt-line);
+}
+.motai-prose h2 { font-size: 21px; }
+.motai-prose h3 { font-size: 18px; }
+
+@media (max-width: 900px) {
+  .motai-bar { padding: 0 20px; }
+  .motai-page { padding: 20px 20px 32px; }
+}
+`;
 
 // src/client/views/project.tsx
 var React7 = __toESM(require("react"), 1);
@@ -18900,422 +19104,6 @@ GutterMarker.prototype.toDOM = void 0;
 GutterMarker.prototype.mapMode = MapMode.TrackBefore;
 GutterMarker.prototype.startSide = GutterMarker.prototype.endSide = -1;
 GutterMarker.prototype.point = true;
-var gutterLineClass = /* @__PURE__ */ Facet.define();
-var gutterWidgetClass = /* @__PURE__ */ Facet.define();
-var activeGutters = /* @__PURE__ */ Facet.define();
-var unfixGutters = /* @__PURE__ */ Facet.define({
-  combine: (values2) => values2.some((x) => x)
-});
-function gutters(config2) {
-  let result = [
-    gutterView
-  ];
-  if (config2 && config2.fixed === false)
-    result.push(unfixGutters.of(true));
-  return result;
-}
-var gutterView = /* @__PURE__ */ ViewPlugin.fromClass(class {
-  constructor(view) {
-    this.view = view;
-    this.domAfter = null;
-    this.prevViewport = view.viewport;
-    this.dom = document.createElement("div");
-    this.dom.className = "cm-gutters cm-gutters-before";
-    this.dom.setAttribute("aria-hidden", "true");
-    this.dom.style.minHeight = this.view.contentHeight / this.view.scaleY + "px";
-    this.gutters = view.state.facet(activeGutters).map((conf) => new SingleGutterView(view, conf));
-    this.fixed = !view.state.facet(unfixGutters);
-    for (let gutter2 of this.gutters) {
-      if (gutter2.config.side == "after")
-        this.getDOMAfter().appendChild(gutter2.dom);
-      else
-        this.dom.appendChild(gutter2.dom);
-    }
-    if (this.fixed) {
-      this.dom.style.position = "sticky";
-    }
-    this.syncGutters(false);
-    view.scrollDOM.insertBefore(this.dom, view.contentDOM);
-  }
-  getDOMAfter() {
-    if (!this.domAfter) {
-      this.domAfter = document.createElement("div");
-      this.domAfter.className = "cm-gutters cm-gutters-after";
-      this.domAfter.setAttribute("aria-hidden", "true");
-      this.domAfter.style.minHeight = this.view.contentHeight / this.view.scaleY + "px";
-      this.domAfter.style.position = this.fixed ? "sticky" : "";
-      this.view.scrollDOM.appendChild(this.domAfter);
-    }
-    return this.domAfter;
-  }
-  update(update) {
-    if (this.updateGutters(update)) {
-      let vpA = this.prevViewport, vpB = update.view.viewport;
-      let vpOverlap = Math.min(vpA.to, vpB.to) - Math.max(vpA.from, vpB.from);
-      this.syncGutters(vpOverlap < (vpB.to - vpB.from) * 0.8);
-    }
-    if (update.geometryChanged) {
-      let min = this.view.contentHeight / this.view.scaleY + "px";
-      this.dom.style.minHeight = min;
-      if (this.domAfter)
-        this.domAfter.style.minHeight = min;
-    }
-    if (this.view.state.facet(unfixGutters) != !this.fixed) {
-      this.fixed = !this.fixed;
-      this.dom.style.position = this.fixed ? "sticky" : "";
-      if (this.domAfter)
-        this.domAfter.style.position = this.fixed ? "sticky" : "";
-    }
-    this.prevViewport = update.view.viewport;
-  }
-  syncGutters(detach) {
-    let after = this.dom.nextSibling;
-    if (detach) {
-      this.dom.remove();
-      if (this.domAfter)
-        this.domAfter.remove();
-    }
-    let lineClasses = RangeSet.iter(this.view.state.facet(gutterLineClass), this.view.viewport.from);
-    let classSet = [];
-    let contexts = this.gutters.map((gutter2) => new UpdateContext(gutter2, this.view.viewport, -this.view.documentPadding.top));
-    for (let line of this.view.viewportLineBlocks) {
-      if (classSet.length)
-        classSet = [];
-      if (Array.isArray(line.type)) {
-        let first = true;
-        for (let b of line.type) {
-          if (b.type == BlockType.Text && first) {
-            advanceCursor(lineClasses, classSet, b.from);
-            for (let cx of contexts)
-              cx.line(this.view, b, classSet);
-            first = false;
-          } else if (b.widget) {
-            for (let cx of contexts)
-              cx.widget(this.view, b);
-          }
-        }
-      } else if (line.type == BlockType.Text) {
-        advanceCursor(lineClasses, classSet, line.from);
-        for (let cx of contexts)
-          cx.line(this.view, line, classSet);
-      } else if (line.widget) {
-        for (let cx of contexts)
-          cx.widget(this.view, line);
-      }
-    }
-    for (let cx of contexts)
-      cx.finish();
-    if (detach) {
-      this.view.scrollDOM.insertBefore(this.dom, after);
-      if (this.domAfter)
-        this.view.scrollDOM.appendChild(this.domAfter);
-    }
-  }
-  updateGutters(update) {
-    let prev = update.startState.facet(activeGutters), cur = update.state.facet(activeGutters);
-    let change = update.docChanged || update.heightChanged || update.viewportChanged || !RangeSet.eq(update.startState.facet(gutterLineClass), update.state.facet(gutterLineClass), update.view.viewport.from, update.view.viewport.to);
-    if (prev == cur) {
-      for (let gutter2 of this.gutters)
-        if (gutter2.update(update))
-          change = true;
-    } else {
-      change = true;
-      let gutters2 = [];
-      for (let conf of cur) {
-        let known = prev.indexOf(conf);
-        if (known < 0) {
-          gutters2.push(new SingleGutterView(this.view, conf));
-        } else {
-          this.gutters[known].update(update);
-          gutters2.push(this.gutters[known]);
-        }
-      }
-      for (let g of this.gutters) {
-        g.dom.remove();
-        if (gutters2.indexOf(g) < 0)
-          g.destroy();
-      }
-      for (let g of gutters2) {
-        if (g.config.side == "after")
-          this.getDOMAfter().appendChild(g.dom);
-        else
-          this.dom.appendChild(g.dom);
-      }
-      this.gutters = gutters2;
-    }
-    return change;
-  }
-  destroy() {
-    for (let view of this.gutters)
-      view.destroy();
-    this.dom.remove();
-    if (this.domAfter)
-      this.domAfter.remove();
-  }
-}, {
-  provide: (plugin) => EditorView.coveredMargins.of((view) => {
-    var _a2;
-    let value = view.plugin(plugin);
-    if (!value || value.gutters.length == 0 || !value.fixed)
-      return null;
-    let before = value.dom.getBoundingClientRect();
-    let after = (_a2 = value.domAfter) === null || _a2 === void 0 ? void 0 : _a2.getBoundingClientRect();
-    return view.textDirection == Direction.LTR ? { left: before.right, right: after === null || after === void 0 ? void 0 : after.left, elt: value.dom } : { right: before.left, left: after === null || after === void 0 ? void 0 : after.right, elt: value.dom };
-  })
-});
-function asArray2(val) {
-  return Array.isArray(val) ? val : [val];
-}
-function advanceCursor(cursor, collect, pos) {
-  while (cursor.value && cursor.from <= pos) {
-    if (cursor.from == pos)
-      collect.push(cursor.value);
-    cursor.next();
-  }
-}
-var UpdateContext = class {
-  constructor(gutter2, viewport, height) {
-    this.gutter = gutter2;
-    this.height = height;
-    this.i = 0;
-    this.cursor = RangeSet.iter(gutter2.markers, viewport.from);
-  }
-  addElement(view, block2, markers) {
-    let { gutter: gutter2 } = this, above = (block2.top - this.height) / view.scaleY, height = block2.height / view.scaleY;
-    if (this.i == gutter2.elements.length) {
-      let newElt = new GutterElement(view, height, above, markers);
-      gutter2.elements.push(newElt);
-      gutter2.dom.appendChild(newElt.dom);
-    } else {
-      gutter2.elements[this.i].update(view, height, above, markers);
-    }
-    this.height = block2.bottom;
-    this.i++;
-  }
-  line(view, line, extraMarkers) {
-    let localMarkers = [];
-    advanceCursor(this.cursor, localMarkers, line.from);
-    if (extraMarkers.length)
-      localMarkers = localMarkers.concat(extraMarkers);
-    let forLine = this.gutter.config.lineMarker(view, line, localMarkers);
-    if (forLine)
-      localMarkers.unshift(forLine);
-    let gutter2 = this.gutter;
-    if (localMarkers.length == 0 && !gutter2.config.renderEmptyElements)
-      return;
-    this.addElement(view, line, localMarkers);
-  }
-  widget(view, block2) {
-    let marker = this.gutter.config.widgetMarker(view, block2.widget, block2), markers = marker ? [marker] : null;
-    for (let cls of view.state.facet(gutterWidgetClass)) {
-      let marker2 = cls(view, block2.widget, block2);
-      if (marker2)
-        (markers || (markers = [])).push(marker2);
-    }
-    if (markers)
-      this.addElement(view, block2, markers);
-  }
-  finish() {
-    let gutter2 = this.gutter;
-    while (gutter2.elements.length > this.i) {
-      let last2 = gutter2.elements.pop();
-      gutter2.dom.removeChild(last2.dom);
-      last2.destroy();
-    }
-  }
-};
-var SingleGutterView = class {
-  constructor(view, config2) {
-    this.view = view;
-    this.config = config2;
-    this.elements = [];
-    this.spacer = null;
-    this.dom = document.createElement("div");
-    this.dom.className = "cm-gutter" + (this.config.class ? " " + this.config.class : "");
-    for (let prop in config2.domEventHandlers) {
-      this.dom.addEventListener(prop, (event) => {
-        let target = event.target, y;
-        if (target != this.dom && this.dom.contains(target)) {
-          while (target.parentNode != this.dom)
-            target = target.parentNode;
-          let rect = target.getBoundingClientRect();
-          y = (rect.top + rect.bottom) / 2;
-        } else {
-          y = event.clientY;
-        }
-        let line = view.lineBlockAtHeight(y - view.documentTop);
-        if (config2.domEventHandlers[prop](view, line, event))
-          event.preventDefault();
-      });
-    }
-    this.markers = asArray2(config2.markers(view));
-    if (config2.initialSpacer) {
-      this.spacer = new GutterElement(view, 0, 0, [config2.initialSpacer(view)]);
-      this.dom.appendChild(this.spacer.dom);
-      this.spacer.dom.style.cssText += "visibility: hidden; pointer-events: none";
-    }
-  }
-  update(update) {
-    let prevMarkers = this.markers;
-    this.markers = asArray2(this.config.markers(update.view));
-    if (this.spacer && this.config.updateSpacer) {
-      let updated = this.config.updateSpacer(this.spacer.markers[0], update);
-      if (updated != this.spacer.markers[0])
-        this.spacer.update(update.view, 0, 0, [updated]);
-    }
-    let vp = update.view.viewport;
-    return !RangeSet.eq(this.markers, prevMarkers, vp.from, vp.to) || (this.config.lineMarkerChange ? this.config.lineMarkerChange(update) : false);
-  }
-  destroy() {
-    for (let elt2 of this.elements)
-      elt2.destroy();
-  }
-};
-var GutterElement = class {
-  constructor(view, height, above, markers) {
-    this.height = -1;
-    this.above = 0;
-    this.markers = [];
-    this.dom = document.createElement("div");
-    this.dom.className = "cm-gutterElement";
-    this.update(view, height, above, markers);
-  }
-  update(view, height, above, markers) {
-    if (this.height != height) {
-      this.height = height;
-      this.dom.style.height = height + "px";
-    }
-    if (this.above != above)
-      this.dom.style.marginTop = (this.above = above) ? above + "px" : "";
-    if (!sameMarkers(this.markers, markers))
-      this.setMarkers(view, markers);
-  }
-  setMarkers(view, markers) {
-    let cls = "cm-gutterElement", domPos = this.dom.firstChild;
-    for (let iNew = 0, iOld = 0; ; ) {
-      let skipTo = iOld, marker = iNew < markers.length ? markers[iNew++] : null, matched = false;
-      if (marker) {
-        let c = marker.elementClass;
-        if (c)
-          cls += " " + c;
-        for (let i2 = iOld; i2 < this.markers.length; i2++)
-          if (this.markers[i2].compare(marker)) {
-            skipTo = i2;
-            matched = true;
-            break;
-          }
-      } else {
-        skipTo = this.markers.length;
-      }
-      while (iOld < skipTo) {
-        let next = this.markers[iOld++];
-        if (next.toDOM) {
-          next.destroy(domPos);
-          let after = domPos.nextSibling;
-          domPos.remove();
-          domPos = after;
-        }
-      }
-      if (!marker)
-        break;
-      if (marker.toDOM) {
-        if (matched)
-          domPos = domPos.nextSibling;
-        else
-          this.dom.insertBefore(marker.toDOM(view), domPos);
-      }
-      if (matched)
-        iOld++;
-    }
-    this.dom.className = cls;
-    this.markers = markers;
-  }
-  destroy() {
-    this.setMarkers(null, []);
-  }
-};
-function sameMarkers(a, b) {
-  if (a.length != b.length)
-    return false;
-  for (let i2 = 0; i2 < a.length; i2++)
-    if (!a[i2].compare(b[i2]))
-      return false;
-  return true;
-}
-var lineNumberMarkers = /* @__PURE__ */ Facet.define();
-var lineNumberWidgetMarker = /* @__PURE__ */ Facet.define();
-var lineNumberConfig = /* @__PURE__ */ Facet.define({
-  combine(values2) {
-    return combineConfig(values2, { formatNumber: String, domEventHandlers: {} }, {
-      domEventHandlers(a, b) {
-        let result = Object.assign({}, a);
-        for (let event in b) {
-          let exists = result[event], add = b[event];
-          result[event] = exists ? (view, line, event2) => exists(view, line, event2) || add(view, line, event2) : add;
-        }
-        return result;
-      }
-    });
-  }
-});
-var NumberMarker = class extends GutterMarker {
-  constructor(number2) {
-    super();
-    this.number = number2;
-  }
-  eq(other) {
-    return this.number == other.number;
-  }
-  toDOM() {
-    return document.createTextNode(this.number);
-  }
-};
-function formatNumber(view, number2) {
-  return view.state.facet(lineNumberConfig).formatNumber(number2, view.state);
-}
-var lineNumberGutter = /* @__PURE__ */ activeGutters.compute([lineNumberConfig], (state) => ({
-  class: "cm-lineNumbers",
-  renderEmptyElements: false,
-  markers(view) {
-    return view.state.facet(lineNumberMarkers);
-  },
-  lineMarker(view, line, others) {
-    if (others.some((m) => m.toDOM))
-      return null;
-    return new NumberMarker(formatNumber(view, view.state.doc.lineAt(line.from).number));
-  },
-  widgetMarker: (view, widget, block2) => {
-    for (let m of view.state.facet(lineNumberWidgetMarker)) {
-      let result = m(view, widget, block2);
-      if (result)
-        return result;
-    }
-    return null;
-  },
-  lineMarkerChange: (update) => update.startState.facet(lineNumberConfig) != update.state.facet(lineNumberConfig),
-  initialSpacer(view) {
-    return new NumberMarker(formatNumber(view, maxLineNumber(view.state.doc.lines)));
-  },
-  updateSpacer(spacer2, update) {
-    let max = formatNumber(update.view, maxLineNumber(update.view.state.doc.lines));
-    return max == spacer2.number ? spacer2 : new NumberMarker(max);
-  },
-  domEventHandlers: state.facet(lineNumberConfig).domEventHandlers,
-  side: "before"
-}));
-function lineNumbers(config2 = {}) {
-  return [
-    lineNumberConfig.of(config2),
-    gutters(),
-    lineNumberGutter
-  ];
-}
-function maxLineNumber(lines) {
-  let last2 = 9;
-  while (last2 < lines)
-    last2 = last2 * 10 + 9;
-  return last2;
-}
 
 // node_modules/@lezer/common/dist/index.js
 var DefaultBufferLength = 1024;
@@ -31895,38 +31683,39 @@ var import_jsx_runtime3 = require("react/jsx-runtime");
 var theme2 = EditorView.theme({
   "&": {
     height: "100%",
-    fontSize: "15px",
-    color: "var(--dsw-alias-label-primary)",
+    fontSize: "var(--mt-body)",
+    color: "var(--mt-text)",
     backgroundColor: "transparent"
   },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": {
     overflow: "auto",
-    fontFamily: 'ui-serif, "Songti SC", "Noto Serif CJK SC", Georgia, serif',
-    lineHeight: "1.95"
+    fontFamily: "var(--mt-serif)",
+    lineHeight: "var(--mt-lh)",
+    letterSpacing: "0.015em"
   },
   ".cm-content": {
-    padding: "28px 8px 45vh",
-    maxWidth: "46rem",
+    padding: "52px 8px 45vh",
+    maxWidth: "var(--mt-measure)",
     margin: "0 auto",
-    caretColor: "var(--dsw-alias-brand-primary)"
+    caretColor: "var(--mt-accent)"
   },
   ".cm-gutters": {
     backgroundColor: "transparent",
     border: "none",
-    color: "var(--dsw-alias-label-tertiary)",
+    color: "var(--mt-text-3)",
     fontSize: "12px"
   },
   ".cm-activeLine": { backgroundColor: "transparent" },
   ".cm-activeLineGutter": {
     backgroundColor: "transparent",
-    color: "var(--dsw-alias-label-secondary)"
+    color: "var(--mt-text-2)"
   },
-  ".cm-cursor": { borderLeftColor: "var(--dsw-alias-brand-primary)" },
+  ".cm-cursor": { borderLeftColor: "var(--mt-accent)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-    backgroundColor: "var(--dsw-alias-bg-layer-3)"
+    backgroundColor: "var(--mt-sel)"
   },
-  ".cm-placeholder": { color: "var(--dsw-alias-label-tertiary)" }
+  ".cm-placeholder": { color: "var(--mt-text-3)" }
 });
 var container = { height: "100%", minHeight: 0 };
 function MarkdownEditor({
@@ -31945,7 +31734,6 @@ function MarkdownEditor({
     const parent = host.current;
     if (!parent) return;
     const extensions = [
-      lineNumbers(),
       history(),
       drawSelection(),
       highlightActiveLine(),
@@ -32180,19 +31968,19 @@ var tabs = {
   display: "flex",
   gap: 2,
   padding: "8px 8px 0",
-  borderBottom: "1px solid var(--dsw-alias-border-l1)",
+  borderBottom: "1px solid var(--mt-line)",
   flex: "0 0 auto"
 };
 var tabStyle = (active) => ({
   padding: "6px 9px",
   fontSize: 12,
-  borderRadius: "8px 8px 0 0",
+  borderRadius: "7px 7px 0 0",
   border: "1px solid transparent",
   borderBottom: "none",
   cursor: "pointer",
-  background: active ? "var(--dsw-alias-bg-layer-2)" : "transparent",
-  color: active ? "var(--dsw-alias-label-primary)" : "var(--dsw-alias-label-tertiary)",
-  borderColor: active ? "var(--dsw-alias-border-l1)" : "transparent"
+  background: active ? "var(--mt-surface-2)" : "transparent",
+  color: active ? "var(--mt-text)" : "var(--mt-text-3)",
+  borderColor: active ? "var(--mt-line)" : "transparent"
 });
 var body = {
   flex: "1 1 auto",
@@ -32206,7 +31994,7 @@ var body = {
 var fieldInput = { ...input, flex: "1 1 auto", minWidth: 0 };
 var groupLabel = {
   fontSize: 11,
-  color: "var(--dsw-alias-label-tertiary)",
+  color: "var(--mt-text-3)",
   marginTop: 4
 };
 var entry = (active) => ({
@@ -32215,17 +32003,17 @@ var entry = (active) => ({
   gap: 6,
   padding: "6px 8px",
   borderRadius: 7,
-  border: "1px solid var(--dsw-alias-border-l1)",
-  background: active ? "var(--dsw-alias-bg-layer-3)" : "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
+  border: "1px solid var(--mt-line)",
+  background: active ? "var(--mt-surface-3)" : "var(--mt-bg)",
+  color: "var(--mt-text)",
   fontSize: 12.5,
   cursor: "pointer"
 });
 var badge = {
   marginLeft: "auto",
   fontSize: 10,
-  color: "var(--dsw-alias-label-tertiary)",
-  border: "1px solid var(--dsw-alias-border-l1)",
+  color: "var(--mt-text-3)",
+  border: "1px solid var(--mt-line)",
   borderRadius: 999,
   padding: "0 6px"
 };
@@ -32629,7 +32417,7 @@ function BeatsOverviewTab({
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button, onClick: () => void load(), children: "\u21BB" })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { ...hint, display: "flex", gap: 8, flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontWeight: 600, color: "var(--dsw-alias-label-primary)" }, children: t2("beatsOverviewTitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontWeight: 600, color: "var(--mt-text)" }, children: t2("beatsOverviewTitle") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
         t2("beatsOverviewCount"),
         " ",
@@ -32720,7 +32508,7 @@ function BeatsPane({
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { ...column, borderTop: "1px solid var(--dsw-alias-border-l1)", paddingTop: 10 }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { ...column, borderTop: "1px solid var(--mt-line)", paddingTop: 10 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row, children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontSize: 12.5, fontWeight: 600 }, children: t2("beatsTitle") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: hint, children: beats?.exists ? beats.path : t2("beatsEmpty") }),
@@ -32802,7 +32590,7 @@ function VersionsTab({
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: hint, children: t2("versionHint") })
     ] }),
     loadError ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(LoadError, { t: t2, message: loadError, onRetry: () => void load() }) : versions === null ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: hint, children: t2("loading") }) : versions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: hint, children: t2("versionEmpty") }) : versions.map((version) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { ...entry(false), cursor: "default" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontSize: 11, color: "var(--dsw-alias-label-tertiary)" }, children: new Date(version.time).toLocaleString(locale === "en" ? "en-US" : "zh-CN") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontSize: 11, color: "var(--mt-text-3)" }, children: new Date(version.time).toLocaleString(locale === "en" ? "en-US" : "zh-CN") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
         "span",
         {
@@ -32840,8 +32628,8 @@ var page = {
   height: "100%",
   minHeight: 0,
   position: "relative",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)"
+  background: "var(--mt-bg)",
+  color: "var(--mt-text)"
 };
 var backdrop = {
   position: "absolute",
@@ -32868,34 +32656,38 @@ var drawerRail = {
   boxShadow: "0 0 24px rgba(0,0,0,0.2)"
 };
 var treePane = {
-  width: 236,
+  width: "var(--mt-tree-w)",
   flex: "0 0 auto",
   display: "flex",
   flexDirection: "column",
   gap: 2,
-  padding: "12px 8px",
-  borderRight: "1px solid var(--dsw-alias-border-l1)",
+  padding: "10px 8px",
+  borderRight: "1px solid var(--mt-line)",
   overflowY: "auto",
-  background: "var(--dsw-alias-bg-layer-1)"
+  background: "var(--mt-tree-bg)"
 };
 var mainPane = {
   flex: "1 1 auto",
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
-  position: "relative"
+  position: "relative",
+  background: "var(--mt-doc-bg)"
 };
 var chapterBar = {
   display: "flex",
   alignItems: "center",
   gap: 10,
-  padding: "8px 16px",
-  borderBottom: "1px solid var(--dsw-alias-border-l1)",
+  height: 48,
+  padding: "0 20px",
+  borderBottom: "1px solid var(--mt-line)",
   flex: "0 0 auto"
 };
 var bookTitle = {
   margin: 0,
+  fontFamily: "var(--mt-serif)",
   fontSize: 13.5,
+  letterSpacing: "0.03em",
   fontWeight: 600,
   maxWidth: 260,
   overflow: "hidden",
@@ -32904,10 +32696,10 @@ var bookTitle = {
 };
 var volumeTitle = {
   margin: "8px 0 2px",
-  fontSize: 11,
-  fontWeight: 600,
-  letterSpacing: 0.4,
-  color: "var(--dsw-alias-label-tertiary)",
+  fontSize: 10.5,
+  fontWeight: 500,
+  letterSpacing: "0.16em",
+  color: "var(--mt-text-3)",
   display: "flex",
   alignItems: "center",
   gap: 6
@@ -32924,17 +32716,28 @@ var chapterRow = (active) => ({
   width: "100%",
   display: "flex",
   alignItems: "center",
-  gap: 6,
-  padding: "5px 8px",
-  borderRadius: 7,
+  gap: 8,
+  height: 29,
+  padding: "0 9px",
+  borderRadius: 6,
   border: "none",
   textAlign: "left",
-  fontSize: 13,
+  fontSize: 12.5,
   font: "inherit",
+  position: "relative",
   cursor: "pointer",
-  color: active ? "var(--dsw-alias-label-primary)" : "var(--dsw-alias-label-secondary)",
-  background: active ? "var(--dsw-alias-bg-layer-3)" : "transparent"
+  color: active ? "var(--mt-text)" : "var(--mt-text-2)",
+  background: active ? "var(--mt-surface-3)" : "transparent"
 });
+var chapterActiveBar = {
+  position: "absolute",
+  left: 0,
+  top: 7,
+  bottom: 7,
+  width: 2,
+  borderRadius: 2,
+  background: "var(--mt-accent)"
+};
 var chapterName = {
   flex: "1 1 auto",
   overflow: "hidden",
@@ -32943,14 +32746,14 @@ var chapterName = {
 };
 var chapterWords = {
   fontSize: 11,
-  color: "var(--dsw-alias-label-tertiary)",
+  color: "var(--mt-text-3)",
   flex: "0 0 auto"
 };
 var doneDot = {
   width: 6,
   height: 6,
   borderRadius: 999,
-  background: "var(--dsw-alias-state-success)",
+  background: "var(--mt-ok)",
   flex: "0 0 auto"
 };
 var rowMenu = {
@@ -32960,34 +32763,34 @@ var rowMenu = {
   margin: "2px 0 6px 22px",
   padding: 4,
   borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)"
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-bg)"
 };
 var railPane = {
   width: 300,
   flex: "0 0 auto",
-  borderLeft: "1px solid var(--dsw-alias-border-l1)",
+  borderLeft: "1px solid var(--mt-line)",
   minHeight: 0,
-  background: "var(--dsw-alias-bg-base)"
+  background: "var(--mt-bg)"
 };
 var railStrip = {
-  width: 40,
+  width: 46,
   flex: "0 0 auto",
-  borderLeft: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-layer-1)",
+  borderLeft: "1px solid var(--mt-line)",
+  background: "var(--mt-tree-bg)",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: 4,
-  padding: "10px 0"
+  gap: 18,
+  padding: "16px 0"
 };
 var stripButton = (active) => ({
   width: 26,
   height: 26,
   borderRadius: 8,
-  border: active ? "1px solid var(--dsw-alias-border-l2)" : "1px solid transparent",
-  background: active ? "var(--dsw-alias-bg-base)" : "transparent",
-  color: active ? "var(--dsw-alias-label-primary)" : "var(--dsw-alias-label-tertiary)",
+  border: active ? "1px solid var(--mt-line-2)" : "1px solid transparent",
+  background: active ? "var(--mt-bg)" : "transparent",
+  color: active ? "var(--mt-text)" : "var(--mt-text-3)",
   fontSize: 11.5,
   cursor: "pointer",
   font: "inherit"
@@ -32997,42 +32800,46 @@ var previewWrap = {
   flex: "1 1 auto",
   minHeight: 0,
   overflowY: "auto",
-  padding: "28px 32px 45vh"
+  padding: "52px 32px 45vh"
 };
 var composer = {
   position: "absolute",
   left: "50%",
   transform: "translateX(-50%)",
-  bottom: 16,
-  width: "min(620px, calc(100% - 24px))",
+  bottom: 18,
+  width: "min(636px, calc(100% - 56px))",
   maxHeight: "52%",
   overflowY: "auto",
   display: "flex",
   flexDirection: "column",
-  gap: 8,
-  padding: "10px 12px",
+  gap: 9,
+  padding: "11px 13px",
   borderRadius: 14,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  boxShadow: "0 8px 24px rgba(20,20,30,0.10)"
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-surface)",
+  boxShadow: "var(--mt-shadow-lift)"
 };
 var composerInput = {
   border: "none",
   outline: "none",
   background: "transparent",
-  color: "var(--dsw-alias-label-primary)",
-  fontSize: 13,
+  color: "var(--mt-text)",
+  fontSize: 12.5,
   font: "inherit",
   width: "100%"
 };
 var composerRow = { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" };
 var pill = {
-  padding: "4px 10px",
-  borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-layer-1)",
-  color: "var(--dsw-alias-label-secondary)",
-  fontSize: 12,
+  height: 25,
+  padding: "0 9px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 5,
+  borderRadius: 6,
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-surface)",
+  color: "var(--mt-text-2)",
+  fontSize: 11.5,
   cursor: "pointer",
   font: "inherit"
 };
@@ -33041,25 +32848,26 @@ var banner = (tone) => ({
   padding: "8px 12px",
   borderRadius: 8,
   fontSize: 12,
-  border: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-layer-1)",
-  color: tone === "error" ? "var(--dsw-alias-state-error)" : "var(--dsw-alias-state-warn)",
+  border: "1px solid var(--mt-line)",
+  background: "var(--mt-surface)",
+  color: tone === "error" ? "var(--mt-error)" : "var(--mt-warn)",
   display: "flex",
   alignItems: "center",
   gap: 10,
   flexWrap: "wrap"
 });
 var PREVIEW_CSS = `
-.motai-composer:focus-within { border-color: var(--dsw-alias-border-l2); box-shadow: 0 10px 28px rgba(20,20,30,0.16); }
+.motai-composer:focus-within { border-color: var(--mt-line-3); box-shadow: var(--mt-shadow-lift); }
 .motai-composer input:focus-visible { outline: none; }
+.motai-composer input::placeholder { color: var(--mt-text-3); }
 
-.motai-preview { max-width: 46rem; margin: 0 auto; font-family: ui-serif, "Songti SC", "Noto Serif CJK SC", Georgia, serif; line-height: 1.95; font-size: 15px; }
-.motai-preview h1, .motai-preview h2, .motai-preview h3 { line-height: 1.4; margin: 1.4em 0 .6em; }
-.motai-preview p { margin: .8em 0; }
-.motai-preview blockquote { margin: .8em 0; padding-left: 12px; border-left: 3px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
-.motai-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2); }
-.motai-preview pre { padding: 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); overflow-x: auto; }
-.motai-preview hr { border: none; border-top: 1px solid var(--dsw-alias-border-l1); margin: 1.6em 0; }
+/* Typography lives in .motai-prose (theme.ts); this only styles markdown bits. */
+.motai-preview h1, .motai-preview h2, .motai-preview h3 { margin: 1.4em 0 .6em; }
+.motai-preview > h1:first-child, .motai-preview > h2:first-child { margin-top: 0; }
+.motai-preview blockquote { margin: .8em 0; padding-left: 12px; border-left: 3px solid var(--mt-line-2); color: var(--mt-text-2); }
+.motai-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--mt-surface-2); }
+.motai-preview pre { padding: 12px; border-radius: 8px; background: var(--mt-surface-2); overflow-x: auto; }
+.motai-preview hr { border: none; border-top: 1px solid var(--mt-line); margin: 1.6em 0; }
 .motai-row .motai-row-more { opacity: 0; transition: opacity .12s ease; }
 .motai-row:hover .motai-row-more, .motai-row-more:focus-visible { opacity: 1; }
 .motai-row { display: flex; align-items: center; gap: 2px; }
@@ -33656,8 +33464,8 @@ ${extra}` : base3,
               void dropOnChapter(volume, chapter.id, after);
             },
             style: dropHint && dropHint.chapterId === chapter.id ? {
-              borderTop: dropHint.after ? "none" : "2px solid var(--dsw-alias-border-l3)",
-              borderBottom: dropHint.after ? "2px solid var(--dsw-alias-border-l3)" : "none",
+              borderTop: dropHint.after ? "none" : "2px solid var(--mt-line-3)",
+              borderBottom: dropHint.after ? "2px solid var(--mt-line-3)" : "none",
               borderRadius: 4
             } : void 0,
             children: [
@@ -33668,6 +33476,7 @@ ${extra}` : base3,
                   onClick: () => void switchChapter(chapter.id),
                   title: chapter.title,
                   children: [
+                    chapter.id === chapterId ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: chapterActiveBar }) : null,
                     /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: chapterName, children: chapter.title }),
                     chapter.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: doneDot }) : null,
                     /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: chapterWords, children: chapter.words || "" })
@@ -33695,11 +33504,18 @@ ${extra}` : base3,
         menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter) ? chapterMenu(menuChapter) : null
       ] }, volume.id || "ungrouped")),
       /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: { display: "flex", gap: 4, marginTop: 8 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { style: { ...button, flex: "1 1 0" }, onClick: () => void addChapter(), children: [
-          "+ ",
-          t2("newChapter")
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { style: button, title: t2("newVolume"), onClick: () => void addVolume(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+          "button",
+          {
+            style: { ...dashedButton, flex: "1 1 0" },
+            onClick: () => void addChapter(),
+            children: [
+              "+ ",
+              t2("newChapter")
+            ]
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { style: dashedButton, title: t2("newVolume"), onClick: () => void addVolume(), children: [
           "\uFF0B",
           t2("volumeWord")
         ] })
@@ -33782,8 +33598,8 @@ ${extra}` : base3,
                 gap: 2,
                 padding: 4,
                 borderRadius: 8,
-                border: "1px solid var(--dsw-alias-border-l2)",
-                background: "var(--dsw-alias-bg-base)",
+                border: "1px solid var(--mt-line-2)",
+                background: "var(--mt-bg)",
                 boxShadow: "0 8px 20px rgba(0,0,0,0.12)"
               },
               children: [
@@ -33798,7 +33614,7 @@ ${extra}` : base3,
         /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           "button",
           {
-            style: sessionBusy ? button : primary,
+            style: button,
             disabled: sessionBusy,
             onClick: () => void openWritingSession(),
             children: sessionBusy ? t2("sessionOpening") : t2("openSession")
@@ -33817,7 +33633,7 @@ ${extra}` : base3,
       preview ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: previewWrap, children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         "div",
         {
-          className: "motai-preview",
+          className: "motai-preview motai-prose",
           dangerouslySetInnerHTML: { __html: md.render(content2) }
         }
       ) }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { ...editorWrap, paddingBottom: 110 }, children: chapterId ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
@@ -33836,7 +33652,7 @@ ${extra}` : base3,
         {
           style: {
             ...previewWrap,
-            color: "var(--dsw-alias-label-tertiary)",
+            color: "var(--mt-text-3)",
             display: "flex",
             flexDirection: "column",
             gap: 10,
@@ -33986,7 +33802,6 @@ var page2 = {
   display: "flex",
   flexDirection: "column",
   gap: 16,
-  padding: "22px 26px 36px",
   maxWidth: 720
 };
 var section = {
@@ -33995,8 +33810,8 @@ var section = {
   gap: 12,
   padding: 16,
   borderRadius: 12,
-  border: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-layer-1)"
+  border: "1px solid var(--mt-line)",
+  background: "var(--mt-surface)"
 };
 var SETTINGS_CSS = `
 .motai-set-field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
@@ -34006,7 +33821,7 @@ var control = { display: "flex", flexDirection: "column", gap: 5 };
 var mono = {
   fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
   fontSize: 12,
-  color: "var(--dsw-alias-label-secondary)",
+  color: "var(--mt-text-2)",
   wordBreak: "break-all"
 };
 function SettingsView({ ctx, settings, health, onSaved, onError }) {
@@ -34042,10 +33857,10 @@ function SettingsView({ ctx, settings, health, onSaved, onError }) {
       setBusy(false);
     }
   };
-  if (!settings) return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: { ...hint, padding: "22px 26px" }, children: t2("loading") });
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: page2, children: [
+  if (!settings) return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "motai-page", style: hint, children: t2("loading") });
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "motai-page", style: page2, children: [
     /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("style", { children: SETTINGS_CSS }),
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h1", { style: pageTitle, children: t2("settingsTitle") }),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h1", { className: "motai-title", style: pageTitle, children: t2("settingsTitle") }),
     /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: section, children: [
       /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "motai-set-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: label, children: t2("settingsAutosave") }),
@@ -34170,7 +33985,7 @@ var wrapRow = { ...row, flexWrap: "wrap" };
 var closeStyle = {
   border: "none",
   background: "transparent",
-  color: "var(--dsw-alias-label-tertiary)",
+  color: "var(--mt-text-3)",
   fontSize: 16,
   lineHeight: 1,
   cursor: "pointer",
@@ -34184,23 +33999,23 @@ var drop = {
   gap: 6,
   padding: "30px 20px",
   borderRadius: 12,
-  border: "1px dashed var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
+  border: "1px dashed var(--mt-line-2)",
+  background: "var(--mt-bg)",
   cursor: "pointer",
   textAlign: "center"
 };
 var warn = {
   fontSize: 11.5,
   lineHeight: 1.6,
-  color: "var(--dsw-alias-label-secondary)",
-  borderLeft: "2px solid var(--dsw-alias-border-l2)",
+  color: "var(--mt-text-2)",
+  borderLeft: "2px solid var(--mt-line-2)",
   paddingLeft: 8
 };
 var table2 = {
   display: "flex",
   flexDirection: "column",
   borderRadius: 10,
-  border: "1px solid var(--dsw-alias-border-l1)",
+  border: "1px solid var(--mt-line)",
   overflow: "hidden"
 };
 var tr = (index) => ({
@@ -34210,10 +34025,10 @@ var tr = (index) => ({
   alignItems: "baseline",
   padding: "7px 10px",
   fontSize: 12,
-  background: index % 2 === 1 ? "var(--dsw-alias-bg-layer-2)" : "transparent"
+  background: index % 2 === 1 ? "var(--mt-surface-2)" : "transparent"
 });
 var cellMuted = {
-  color: "var(--dsw-alias-label-tertiary)",
+  color: "var(--mt-text-3)",
   fontSize: 11.5,
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -34554,57 +34369,56 @@ var import_jsx_runtime9 = require("react/jsx-runtime");
 var page3 = {
   display: "flex",
   flexDirection: "column",
-  gap: 14,
-  padding: "22px 26px 36px",
-  maxWidth: 1060
+  gap: 16
 };
 var header = {
   display: "flex",
-  alignItems: "center",
-  gap: 10,
+  alignItems: "flex-end",
+  gap: 12,
   flexWrap: "wrap"
 };
 var chip = {
+  paddingBottom: 4,
   fontSize: 11.5,
-  color: "var(--dsw-alias-label-tertiary)",
-  border: "1px solid var(--dsw-alias-border-l1)",
-  borderRadius: 999,
-  padding: "2px 9px"
+  color: "var(--mt-text-3)"
 };
 var grid = {
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-  gap: 14
+  gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+  gap: 16
 };
 var card = {
   position: "relative",
   display: "flex",
   flexDirection: "column",
-  gap: 9,
-  padding: 14,
+  gap: 11,
+  padding: 12,
   borderRadius: 12,
-  border: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-layer-1)",
+  border: "1px solid var(--mt-line)",
+  background: "var(--mt-surface)",
+  boxShadow: "var(--mt-shadow)",
   cursor: "pointer",
-  textAlign: "left"
+  textAlign: "left",
+  overflow: "hidden"
 };
 var cover = (color) => ({
-  height: 72,
-  borderRadius: 9,
-  background: `linear-gradient(135deg, ${color}, ${color}bb 60%, ${color}77)`,
+  height: 100,
+  margin: "-12px -12px 0",
+  background: `linear-gradient(140deg, ${color}, ${color}cc 70%, ${color}88)`,
   display: "flex",
-  alignItems: "flex-end",
-  padding: 9,
+  flexDirection: "column",
+  justifyContent: "flex-end",
+  padding: "0 13px 12px",
   color: "#fff",
-  fontSize: 11.5,
-  letterSpacing: 0.6,
-  opacity: 0.94,
-  overflow: "hidden"
+  overflow: "hidden",
+  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.16)"
 });
 var cardTitle = {
   margin: 0,
+  fontFamily: "var(--mt-serif)",
   fontSize: 14.5,
   fontWeight: 600,
+  letterSpacing: "0.03em",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap"
@@ -34619,21 +34433,37 @@ var menu = {
   flexDirection: "column",
   gap: 2,
   padding: 4,
-  borderRadius: 9,
-  border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-bg-base)",
-  boxShadow: "0 8px 20px rgba(0,0,0,0.12)"
+  borderRadius: 10,
+  border: "1px solid var(--mt-line-2)",
+  background: "var(--mt-surface)",
+  boxShadow: "var(--mt-shadow-lift)"
 };
 var createCard = {
   ...card,
   cursor: "default",
   borderStyle: "dashed",
+  boxShadow: "none",
+  background: "transparent",
   gap: 8
+};
+var newTile = {
+  ...card,
+  alignItems: "center",
+  justifyContent: "center",
+  minHeight: 140,
+  borderStyle: "dashed",
+  borderColor: "var(--mt-line-2)",
+  background: "transparent",
+  boxShadow: "none",
+  color: "var(--mt-text-3)",
+  fontSize: 13,
+  letterSpacing: "0.06em",
+  fontFamily: "var(--mt-sans)"
 };
 var SHELF_CSS = `
 .motai-book .motai-more { opacity: 0; transition: opacity .12s ease; }
 .motai-book:hover .motai-more, .motai-book .motai-more:focus-visible { opacity: 1; }
-.motai-book:hover { border-color: var(--dsw-alias-border-l2); }
+.motai-book:hover { border-color: var(--mt-line-2); }
 `;
 function updatedLabel(iso, locale) {
   const time = new Date(iso).getTime();
@@ -34716,10 +34546,10 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: page3, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "motai-page", style: page3, children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("style", { children: SHELF_CSS }),
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: header, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h1", { style: pageTitle, children: t2("shelfTitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h1", { className: "motai-title", style: pageTitle, children: t2("shelfTitle") }),
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: chip, children: [
         books.length,
         " ",
@@ -34761,7 +34591,18 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
             if (event.key === "Enter" || event.key === " ") onOpen(book.id);
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: cover(book.coverColor), children: book.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: cover(book.coverColor), children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+              "span",
+              {
+                style: {
+                  fontFamily: "var(--mt-serif)",
+                  fontSize: 15.5,
+                  fontWeight: 600,
+                  letterSpacing: "0.2em"
+                },
+                children: book.title
+              }
+            ) }),
             /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h3", { style: cardTitle, children: book.title }),
             /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: metaText, children: [
               book.author.trim().length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: book.author }) : null,
@@ -34782,7 +34623,7 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
               /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                 "button",
                 {
-                  style: primary,
+                  style: { ...primary, height: 25, padding: "0 9px", fontSize: 12 },
                   onClick: (event) => {
                     event.stopPropagation();
                     onOpen(book.id);
@@ -34795,7 +34636,15 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
               "button",
               {
                 className: "motai-more",
-                style: { ...button, position: "absolute", top: 8, right: 8 },
+                style: {
+                  ...button,
+                  position: "absolute",
+                  top: 8,
+                  right: 8,
+                  background: "rgba(255,255,255,0.16)",
+                  borderColor: "transparent",
+                  color: "#fff"
+                },
                 onClick: (event) => {
                   event.stopPropagation();
                   setMenuFor(menuFor === book.id ? null : book.id);
@@ -34823,6 +34672,10 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
         },
         book.id
       )),
+      !creating ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("button", { style: newTile, onClick: () => setCreating(true), children: [
+        "\uFF0B ",
+        t2("newBook")
+      ] }) : null,
       creating ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: createCard, onClick: (event) => event.stopPropagation(), children: [
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: { fontSize: 13, fontWeight: 600 }, children: t2("newBook") }),
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
@@ -34901,30 +34754,31 @@ var page4 = {
   display: "flex",
   flexDirection: "column",
   overflow: "hidden",
-  background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)"
+  background: "var(--mt-bg)",
+  color: "var(--mt-text)"
 };
-var topbar = {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  flexWrap: "wrap",
-  padding: "10px 16px",
-  flex: "0 0 auto",
-  borderBottom: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-base)"
+var title = {
+  margin: 0,
+  fontSize: 13.5,
+  fontWeight: 650,
+  letterSpacing: "0.1em"
 };
-var title = { margin: 0, fontSize: 14, fontWeight: 600 };
 var subtitle = {
   fontSize: 12,
-  color: "var(--dsw-alias-label-tertiary)"
+  color: "var(--mt-text-3)"
+};
+var ghost = {
+  ...button,
+  background: "transparent",
+  borderColor: "transparent",
+  color: "var(--mt-text-2)"
 };
 var status = {
   display: "flex",
   alignItems: "center",
   gap: 6,
   fontSize: 12,
-  color: "var(--dsw-alias-label-tertiary)"
+  color: "var(--mt-text-3)"
 };
 var banner2 = {
   display: "flex",
@@ -34933,9 +34787,9 @@ var banner2 = {
   margin: "10px 16px 0",
   padding: "8px 12px",
   borderRadius: 8,
-  border: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-layer-1)",
-  color: "var(--dsw-alias-state-error)",
+  border: "1px solid var(--mt-line)",
+  background: "var(--mt-surface)",
+  color: "var(--mt-error)",
   fontSize: 12
 };
 var body2 = { flex: "1 1 auto", minHeight: 0, overflow: "auto" };
@@ -34966,9 +34820,12 @@ function MotaiPanel({ ctx }) {
     setView({ kind: "shelf" });
     void refresh();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: page4, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: topbar, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: MT_ROOT_CLASS, style: page4, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("style", { children: MT_THEME_CSS }),
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "motai-bar", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "motai-mark" }),
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h1", { style: title, children: t2("title") }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "motai-sep" }),
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: subtitle, children: t2("subtitle") }),
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: spacer }),
       /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { style: status, children: [
@@ -34979,7 +34836,7 @@ function MotaiPanel({ ctx }) {
               width: 6,
               height: 6,
               borderRadius: 999,
-              background: health ? "var(--dsw-alias-state-success)" : "var(--dsw-alias-state-warn)"
+              background: health ? "var(--mt-ok)" : "var(--mt-warn)"
             }
           }
         ),
@@ -34988,7 +34845,7 @@ function MotaiPanel({ ctx }) {
       /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
         "button",
         {
-          style: button,
+          style: ghost,
           title: t2("settingsTitle"),
           onClick: () => setView({ kind: "settings" }),
           children: [
@@ -34997,7 +34854,7 @@ function MotaiPanel({ ctx }) {
           ]
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { style: button, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { style: ghost, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
     ] }),
     error2 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: banner2, children: [
       /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [

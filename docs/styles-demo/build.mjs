@@ -1,16 +1,18 @@
 /**
- * 墨台前端「展现样式」选型 demo 生成器。
+ * 墨台前端「展现样式」demo 生成器 —— 浅色 / 深色两套色板，一套设计语言。
  *
- * 六张图 = 3 套风格 × 2 屏（书架 / 写作页）。布局骨架完全一致（沿用
- * docs/layout-demo.html 定下的三栏 + 右下 composer），差别只在 token：
- * 背景温度、正文字体、行距与首行缩进、圆角与阴影、强调色。
+ * 结构上只有两层：
+ *   baseTokens  排版、度量、圆角（两种模式完全相同）
+ *   modes[].vars 颜色（唯一的差异来源）
+ *
+ * 也就是说：换主题 = 换一个 :root 变量块，组件 CSS 一行都不用改。
  *
  * 用法：node docs/styles-demo/build.mjs
  * 产物：docs/styles-demo/html/*.html、docs/styles-demo/png/*.png
  */
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -39,9 +41,150 @@ const BOOKS = [
   { title: '旧港的灯', meta: '无籍客 · 未开篇', when: '昨天', action: '打开', empty: true },
 ]
 
-/* ------------------------------------------------------------------ 骨架 */
+const RECENT = [
+  ['长夜灯行', '第一盏灯', '4,012', '12 分钟前', 2],
+  ['望春台', '春宴散', '6,880', '昨天 22:41', 18],
+  ['长夜灯行', '无籍', '3,388', '昨天 01:07', 1],
+  ['望春台', '柳浪', '5,204', '前天 23:12', 17],
+  ['望春台', '灯影', '4,915', '12 月 5 日', 16],
+  ['望春台', '春宴', '3,102', '12 月 3 日', 15],
+  ['长夜灯行', '夜瘾', '草稿', '12 月 4 日', 3],
+]
 
-const baseCss = `
+/* ------------------------------------------------- 排版 / 度量（两种模式共用） */
+
+const baseTokens = `
+  --sans: "Hiragino Sans GB", "Heiti SC", "STHeiti", -apple-system, sans-serif;
+  --serif: "Songti SC", "STSong", "Times New Roman", serif;
+  --mono: "SF Mono", Menlo, monospace;
+
+  --fs: 13px; --bar-h: 48px; --pad-page: 52px; --shelf-pad-top: 32px;
+  --h2: 23px; --brand-ls: .1em;
+  --r-lg: 14px; --r: 12px; --r-sm: 8px; --r-xs: 6px;
+
+  --tree-w: 234px; --measure: 604px; --paper-pad: 58px;
+  --h1: 25px; --h1-gap: 14px; --h1-sub: 12px;
+  --body: 17.5px; --body-lh: 2.05; --p-gap: .58em; --indent: 2em; --body-ls: .015em;
+`
+
+/* ------------------------------------------------------------------ 色板 */
+
+const modes = [
+  {
+    id: 'light',
+    label: '浅色',
+    hint: '米白纸底 · 朱砂只用于动作与选中',
+    covers: [
+      'linear-gradient(140deg, #82708a 0%, #5f5069 100%)',
+      'linear-gradient(140deg, #7d9483 0%, #5b7363 100%)',
+      '',
+    ],
+    vars: {
+      '--bg': '#fcfaf5',
+      '--bg-sunken': '#f6f2e8',
+      '--bar-bg': '#fcfaf5',
+      '--tree-bg': '#f8f4ea',
+      '--doc-bg': '#fffdf9',
+      '--rail-bg': '#f8f4ea',
+      '--card-bg': '#fffdf8',
+      '--drop-bg': 'rgba(255,255,255,.55)',
+      '--kbd-bg': '#f4efe2',
+      '--btn-bg': '#fffdf9',
+      '--pill-bg': '#fffdf9',
+      '--comp-bg': '#fffdf9',
+      '--comp-line': '#dcd3bf',
+      '--tab-on-bg': '#fffdf9',
+      '--text': '#262119',
+      '--text-2': '#6b6355',
+      '--text-3': '#9a9182',
+      '--body-color': '#2a241c',
+      '--line': '#eae3d4',
+      '--line-2': '#dcd3bf',
+      '--accent': '#a8452f',
+      '--on-accent': '#fff8f3',
+      '--accent-line': '#d9b3a7',
+      '--sel-bg': 'rgba(168,69,47,.16)',
+      '--ok': '#4b7a5e',
+      '--warn': '#96681d',
+      '--warn-bg': '#fbf1dc',
+      '--warn-line': '#ebd9b4',
+      '--tag-bg': '#f2ecdd',
+      '--ch-on-bg': '#f1ebdf',
+      '--card-shadow': 'none',
+      '--shadow-lift': '0 16px 40px rgba(70,52,26,.14)',
+      '--mark': 'linear-gradient(135deg, #a8452f, #7a2e22)',
+      '--mark-ring': 'none',
+      '--cover-text': '#fdfbf5',
+      '--cover-ring': 'inset 0 0 0 1px rgba(255,255,255,.28)',
+      '--bar-fill': '#e9e2d3',
+    },
+    extra: `
+.app::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: radial-gradient(900px 520px at 50% -10%, rgba(196,150,96,.10), transparent 70%);
+}`,
+  },
+  {
+    id: 'dark',
+    label: '深色',
+    hint: '暖墨底 · 同上排版，只是把纸换成夜里',
+    covers: [
+      'linear-gradient(140deg, #34304a 0%, #201f31 100%)',
+      'linear-gradient(140deg, #23403a 0%, #16261f 100%)',
+      '',
+    ],
+    vars: {
+      '--bg': '#14110e',
+      '--bg-sunken': '#100e0c',
+      '--bar-bg': '#14110e',
+      '--tree-bg': '#17130f',
+      '--doc-bg': '#1a1612',
+      '--rail-bg': '#16120f',
+      '--card-bg': '#1b1713',
+      '--drop-bg': 'rgba(255,255,255,.015)',
+      '--kbd-bg': 'rgba(255,255,255,.05)',
+      '--btn-bg': 'rgba(255,255,255,.03)',
+      '--pill-bg': 'rgba(255,255,255,.03)',
+      '--comp-bg': 'rgba(27,23,19,.97)',
+      '--comp-line': 'rgba(240,228,205,.17)',
+      '--tab-on-bg': 'rgba(255,255,255,.05)',
+      '--text': '#ede4d4',
+      '--text-2': '#a99d8b',
+      '--text-3': '#70675b',
+      '--body-color': '#dfd5c4',
+      '--line': 'rgba(238,226,202,.085)',
+      '--line-2': 'rgba(238,226,202,.155)',
+      '--accent': '#c75b41',
+      '--on-accent': '#fff3ed',
+      '--accent-line': 'rgba(199,91,65,.42)',
+      '--sel-bg': 'rgba(199,91,65,.22)',
+      '--ok': '#6f9d78',
+      '--warn': '#c99a4e',
+      '--warn-bg': 'rgba(201,154,78,.1)',
+      '--warn-line': 'rgba(201,154,78,.26)',
+      '--tag-bg': 'rgba(255,255,255,.05)',
+      '--ch-on-bg': 'rgba(255,255,255,.05)',
+      '--card-shadow': 'none',
+      '--shadow-lift': '0 18px 46px rgba(0,0,0,.55)',
+      '--mark': 'linear-gradient(135deg, #c75b41, #7d3a2c)',
+      '--mark-ring': 'inset 0 0 0 1px rgba(255,255,255,.16)',
+      '--cover-text': '#f0e7d7',
+      '--cover-ring': 'inset 0 0 0 1px rgba(255,255,255,.07)',
+      '--bar-fill': 'rgba(232,215,183,.15)',
+    },
+    extra: `
+.app::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background:
+    radial-gradient(760px 420px at 20% -6%, rgba(199,91,65,.11), transparent 70%),
+    radial-gradient(560px 380px at 92% 108%, rgba(90,74,140,.08), transparent 72%);
+}`,
+  },
+]
+
+/* ------------------------------------------------------------ 组件样式（无颜色） */
+
+const designCss = `
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; }
 body {
@@ -70,7 +213,7 @@ kbd {
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 13.5px; letter-spacing: var(--brand-ls); }
 .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--mark); box-shadow: var(--mark-ring); }
 .sep { width: 1px; height: 15px; background: var(--line-2); margin: 0 3px; }
-.crumb { font-size: 12.5px; color: var(--text-2); letter-spacing: .01em; }
+.crumb { font-size: 12.5px; color: var(--text-2); }
 .crumb b { color: var(--text); font-weight: 600; }
 .crumb .slash { color: var(--text-3); margin: 0 7px; }
 .state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); }
@@ -81,7 +224,7 @@ kbd {
   font: inherit; font-size: 12.5px; height: 28px; padding: 0 11px;
   display: inline-flex; align-items: center; gap: 6px; cursor: default;
   border: 1px solid var(--line-2); border-radius: var(--r-sm);
-  background: var(--btn-bg); color: var(--text-2); letter-spacing: .01em;
+  background: var(--btn-bg); color: var(--text-2);
 }
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 550; }
 .btn.ghost { border-color: transparent; background: transparent; }
@@ -90,7 +233,8 @@ kbd {
 /* 书架 ---------------------------------------------------------------- */
 .shelf { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg-sunken); padding: 0 var(--pad-page); }
 .shelfhead { display: flex; align-items: flex-end; gap: 12px; padding: var(--shelf-pad-top) 0 18px; }
-.shelfhead h2 { margin: 0; font-family: var(--serif-h); font-size: var(--h2); font-weight: 600; letter-spacing: var(--h2-ls); }
+.shelfhead h2 { margin: 0; font-family: var(--serif); font-size: var(--h2); font-weight: 600; letter-spacing: .08em; }
+.shelfhead h2::after { content: ''; display: block; width: 26px; height: 2px; background: var(--accent); margin-top: 9px; opacity: .6; }
 .shelfhead .meta { font-size: 11.5px; color: var(--text-3); padding-bottom: 4px; }
 .search {
   height: 30px; min-width: 208px; display: flex; align-items: center; gap: 8px;
@@ -102,29 +246,62 @@ kbd {
   display: flex; flex-direction: column; gap: 11px; padding: 12px;
   background: var(--card-bg); border: 1px solid var(--line);
   border-radius: var(--r); box-shadow: var(--card-shadow);
+  overflow: hidden;
 }
-.card.on { border-color: var(--accent-line); box-shadow: var(--card-shadow-on); }
-.cardtop { display: flex; align-items: center; gap: 8px; }
+.card.on { border-color: var(--accent-line); }
 .cover {
-  position: relative; height: 92px; border-radius: var(--cover-r); overflow: hidden;
+  position: relative; height: 100px; margin: -12px -12px 0;
   display: flex; flex-direction: column; justify-content: flex-end;
-  padding: 0 13px 11px; color: var(--cover-text);
+  padding: 0 13px 12px; color: var(--cover-text); box-shadow: var(--cover-ring);
 }
-.cover .t { font-family: var(--serif-h); font-size: 15.5px; letter-spacing: .2em; font-weight: 600; position: relative; }
+.cover .t { font-family: var(--serif); font-size: 15.5px; letter-spacing: .2em; font-weight: 600; position: relative; }
 .cover .n { position: absolute; top: 10px; right: 12px; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; opacity: .55; }
-.cover .st { position: relative; font-size: 10.5px; letter-spacing: .04em; opacity: .68; margin-top: 3px; }
-.cover.empty { align-items: center; justify-content: center; color: var(--text-3); border: 1px dashed var(--line-2); background: transparent; }
+.cover .st { position: relative; font-size: 10.5px; letter-spacing: .04em; opacity: .72; margin-top: 4px; }
+.cover.empty {
+  align-items: center; justify-content: center;
+  color: var(--text-3); box-shadow: none;
+  border-bottom: 1px dashed var(--line-2); background: transparent;
+}
 .cover.empty .t { font-size: 12px; letter-spacing: .18em; font-weight: 500; color: var(--text-3); }
-.card h3 { margin: 0; font-family: var(--serif-h); font-size: 14.5px; font-weight: 600; letter-spacing: .02em; }
+.card h3 { margin: 0; font-family: var(--serif); font-size: 14.5px; font-weight: 600; letter-spacing: .03em; }
 .card .meta { font-size: 11.5px; color: var(--text-3); }
 .card .foot { display: flex; align-items: center; gap: 6px; }
 .card .when { font-size: 11px; color: var(--text-3); }
+
 .drop {
   margin-top: 18px; padding: 13px 16px; display: flex; align-items: center; gap: 10px;
   border: 1px dashed var(--line-2); border-radius: var(--r);
   color: var(--text-3); font-size: 12px; background: var(--drop-bg);
 }
 .drop b { color: var(--text-2); font-weight: 550; }
+
+.lower { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; margin-top: 18px; }
+.panel { border: 1px solid var(--line); border-radius: var(--r); background: var(--card-bg); box-shadow: var(--card-shadow); }
+.phead {
+  display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--text-2);
+  font-weight: 550; letter-spacing: .02em;
+}
+.phead .more { font-size: 11px; color: var(--text-3); font-weight: 400; }
+.rrow { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 44px; font-size: 12px; color: var(--text-2); }
+.rrow + .rrow { border-top: 1px solid var(--line); }
+.rrow .rb { font-family: var(--serif); color: var(--text-3); width: 84px; flex: 0 0 auto; }
+.rrow .rc { color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rrow .rc em { font-style: normal; color: var(--text-3); font-family: var(--mono); font-size: 10.5px; margin-right: 7px; }
+.rrow .rw { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+.rrow .rt2 { font-size: 11px; color: var(--text-3); width: 62px; text-align: right; flex: 0 0 auto; }
+
+.week { padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+.week .big { font-family: var(--serif); font-size: 26px; font-weight: 600; line-height: 1.1; }
+.week .big span { font-family: var(--sans); font-size: 11.5px; color: var(--text-3); font-weight: 400; margin-left: 5px; }
+.bars { display: flex; align-items: flex-end; gap: 7px; height: 86px; }
+.bars .b { flex: 1 1 auto; border-radius: 3px 3px 1px 1px; background: var(--bar-fill); }
+.bars .b.on { background: var(--accent); }
+.barlabels { display: flex; gap: 7px; }
+.barlabels span { flex: 1 1 auto; text-align: center; font-size: 10px; color: var(--text-3); }
+.streak { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); border-top: 1px solid var(--line); padding-top: 11px; }
+
+.shelffoot { margin-top: auto; padding: 18px 0 16px; font-size: 11px; color: var(--text-3); }
 
 /* 写作页 -------------------------------------------------------------- */
 .project { flex: 1 1 auto; min-height: 0; display: flex; background: var(--bg); }
@@ -133,14 +310,13 @@ kbd {
   width: var(--tree-w); flex: 0 0 auto; display: flex; flex-direction: column;
   border-right: 1px solid var(--line); background: var(--tree-bg);
 }
-.bookpick { padding: 13px 14px 12px; border-bottom: 1px solid var(--line); }
-.bookpick .name { font-family: var(--serif-h); font-size: 13.5px; font-weight: 600; letter-spacing: .04em; }
-.bookpick .sub { font-size: 11px; color: var(--text-3); margin-top: 3px; }
+.bookpick { padding: 14px 14px 13px; border-bottom: 1px solid var(--line); }
+.bookpick .name { font-family: var(--serif); font-size: 13.5px; font-weight: 600; letter-spacing: .05em; }
+.bookpick .sub { font-size: 11px; color: var(--text-3); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .treelist { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 10px 8px; }
 .volhead {
   display: flex; align-items: center; gap: 6px; padding: 5px 8px 4px;
-  font-size: 10.5px; color: var(--text-3); letter-spacing: var(--vol-ls);
-  text-transform: var(--vol-tt);
+  font-size: 10.5px; color: var(--text-3); letter-spacing: .16em;
 }
 .vol + .vol { margin-top: 12px; }
 .ch {
@@ -152,8 +328,11 @@ kbd {
 .ch .ttl { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ch .wc { font-family: var(--mono); font-size: 10px; color: var(--text-3); }
 .ch .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--tag-bg); color: var(--text-3); }
-.ch.on { background: var(--ch-on-bg); color: var(--text); font-weight: 550; box-shadow: var(--ch-on-ring); }
+.ch.on { background: var(--ch-on-bg); color: var(--text); font-weight: 550; }
 .ch.on::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--accent); }
+.ch.add { color: var(--text-3); border: 1px dashed var(--line-2); height: 28px; }
+.ch.add .ttl { flex: 0 0 auto; }
+.ch.add svg { opacity: .5; }
 .treepick { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
 .tab {
   font: inherit; font-size: 11.5px; height: 26px; flex: 1 1 auto; border-radius: var(--r-xs);
@@ -163,10 +342,10 @@ kbd {
 
 .doc { flex: 1 1 auto; min-width: 0; position: relative; display: flex; flex-direction: column; background: var(--doc-bg); }
 .dochead {
-  flex: 0 0 auto; height: 46px; display: flex; align-items: center; gap: 10px;
+  flex: 0 0 auto; height: 48px; display: flex; align-items: center; gap: 10px;
   padding: 0 20px; border-bottom: 1px solid var(--line);
 }
-.dochead .t { font-family: var(--serif-h); font-size: 13.5px; font-weight: 600; letter-spacing: .02em; }
+.dochead .t { font-family: var(--serif); font-size: 13.5px; font-weight: 600; letter-spacing: .03em; }
 .badge {
   font-size: 10px; letter-spacing: .06em; padding: 2px 6px; border-radius: 4px;
   color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-line);
@@ -175,13 +354,15 @@ kbd {
 .paper { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: var(--paper-pad) 0; }
 .prose { max-width: var(--measure); margin: 0 auto; padding: 0 8px; }
 .prose h1 {
-  margin: 0 0 var(--h1-gap); font-family: var(--serif-h); font-size: var(--h1);
-  font-weight: 600; letter-spacing: var(--h1-ls); line-height: 1.4;
+  margin: 0; padding-bottom: 15px; position: relative;
+  font-family: var(--serif); font-size: var(--h1); font-weight: 600; letter-spacing: .1em; line-height: 1.4;
 }
-.prose h1 .sub { font-size: var(--h1-sub); color: var(--text-3); font-weight: 500; letter-spacing: .1em; margin-left: 10px; }
-.prose h1::after { content: var(--h1-rule); display: block; }
+.prose h1 .sub { font-size: var(--h1-sub); color: var(--text-3); font-weight: 500; letter-spacing: .12em; margin-left: 10px; }
+.prose h1::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line-2); }
+.prose h1::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 1px; background: var(--line); }
+.prose .lead { height: var(--h1-gap); }
 .prose p {
-  margin: 0 0 var(--p-gap); font-family: var(--serif-body); font-size: var(--body);
+  margin: 0 0 var(--p-gap); font-family: var(--serif); font-size: var(--body);
   line-height: var(--body-lh); text-indent: var(--indent); text-align: justify;
   color: var(--body-color); letter-spacing: var(--body-ls);
 }
@@ -194,7 +375,7 @@ kbd {
   padding: 11px 13px; border: 1px solid var(--comp-line);
   border-radius: var(--r-lg); background: var(--comp-bg); box-shadow: var(--shadow-lift);
 }
-.composer .ph { font-size: 12.5px; color: var(--text-3); letter-spacing: .01em; }
+.composer .ph { font-size: 12.5px; color: var(--text-3); }
 .composer .crow { display: flex; align-items: center; gap: 6px; }
 .pill {
   font: inherit; font-size: 11.5px; height: 25px; padding: 0 9px; cursor: default;
@@ -210,170 +391,9 @@ kbd {
   background: var(--rail-bg); display: flex; flex-direction: column;
   align-items: center; gap: 20px; padding: 16px 0;
 }
-.rail .rt { writing-mode: vertical-rl; font-size: 11px; letter-spacing: .3em; color: var(--text-3); }
+.rail .rt { writing-mode: vertical-rl; font-size: 11px; letter-spacing: .34em; color: var(--text-3); }
 .rail .rt.on { color: var(--accent); font-weight: 600; }
 `
-
-/* ------------------------------------------------------------------ 风格 */
-
-const themes = [
-  {
-    id: 'ink',
-    label: '墨夜',
-    blurb: '深夜书斋：暖黑底、宋体正文、一点朱砂。写作时界面退到暗处，只有字是亮的。',
-    covers: [
-      'linear-gradient(150deg, #2b2740 0%, #1b1a2b 60%, #241a1e 100%)',
-      'linear-gradient(150deg, #1f3330 0%, #15211f 100%)',
-      '',
-    ],
-    css: `
-:root {
-  --bg: #131110; --bg-sunken: #100e0d; --bar-bg: #131110;
-  --tree-bg: #16130f; --doc-bg: #191612; --rail-bg: #15120f;
-  --card-bg: #1a1714; --drop-bg: rgba(255,255,255,.015); --kbd-bg: rgba(255,255,255,.04);
-  --btn-bg: rgba(255,255,255,.03); --pill-bg: rgba(255,255,255,.03);
-  --comp-bg: rgba(26,23,19,.97); --comp-line: rgba(240,228,205,.16); --tab-on-bg: rgba(255,255,255,.045);
-  --text: #ece4d5; --text-2: #a99e8c; --text-3: #6f665a; --body-color: #ded4c3;
-  --line: rgba(238,226,202,.075); --line-2: rgba(238,226,202,.14);
-  --accent: #c2553c; --on-accent: #fff3ee; --accent-line: rgba(194,85,60,.42);
-  --sel-bg: rgba(194,85,60,.22);
-  --ok: #6f9d78; --warn: #c99a4e; --warn-bg: rgba(201,154,78,.1); --warn-line: rgba(201,154,78,.26);
-  --tag-bg: rgba(255,255,255,.05); --ch-on-bg: rgba(255,255,255,.045); --ch-on-ring: none;
-  --card-shadow: none; --card-shadow-on: 0 0 0 1px var(--accent-line);
-  --shadow-lift: 0 18px 46px rgba(0,0,0,.55);
-  --mark: linear-gradient(135deg, #c2553c, #7d3a2c); --mark-ring: inset 0 0 0 1px rgba(255,255,255,.16);
-  --cover-text: #f0e7d7;
-
-  --sans: "Hiragino Sans GB", "Heiti SC", "STHeiti", -apple-system, sans-serif;
-  --serif-h: "Songti SC", "STSong", "Times New Roman", serif;
-  --serif-body: "Songti SC", "STSong", "Times New Roman", serif;
-  --mono: "SF Mono", Menlo, monospace;
-
-  --fs: 13px; --bar-h: 46px; --pad-page: 44px; --shelf-pad-top: 30px;
-  --h2: 21px; --h2-ls: .04em; --brand-ls: .06em;
-  --r-xl: 16px; --r-lg: 14px; --r: 12px; --r-sm: 8px; --r-xs: 6px; --cover-r: 9px;
-  --tree-w: 238px; --measure: 620px; --paper-pad: 54px;
-  --h1: 22px; --h1-ls: .06em; --h1-sub: 12px; --h1-gap: 26px; --h1-rule: "";
-  --body: 17px; --body-lh: 2.02; --p-gap: 1.02em; --indent: 2em; --body-ls: .012em;
-  --vol-ls: .14em; --vol-tt: none;
-}
-.app::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
-  background:
-    radial-gradient(760px 420px at 20% -6%, rgba(194,85,60,.11), transparent 70%),
-    radial-gradient(560px 380px at 92% 108%, rgba(90,74,140,.08), transparent 72%);
-}
-.bar, .shelf, .project { position: relative; z-index: 2; }
-.cover { box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
-.card .cover { margin: -12px -12px 0; border-radius: 11px 11px 0 0; }
-.card { border-color: rgba(238,226,202,.06); }
-.prose h1 { text-shadow: 0 1px 0 rgba(0,0,0,.4); }
-.dochead { background: var(--bar-bg); }
-`,
-  },
-  {
-    id: 'paper',
-    label: '素笺',
-    blurb: '纸感书页：米白纸底、宋体首行缩进、无阴影只用细线。像在读一本已经印好的书。',
-    covers: [
-      'linear-gradient(140deg, #b7a8bb 0%, #a294a8 100%)',
-      'linear-gradient(140deg, #9fb2a4 0%, #8fa495 100%)',
-      '',
-    ],
-    css: `
-:root {
-  --bg: #fcfaf4; --bg-sunken: #f7f3e9; --bar-bg: #fcfaf4;
-  --tree-bg: #f9f5ec; --doc-bg: #fcfaf4; --rail-bg: #f9f5ec;
-  --card-bg: #fffdf8; --drop-bg: rgba(255,255,255,.6); --kbd-bg: #f4efe3;
-  --btn-bg: #fffdf8; --pill-bg: #fffdf8;
-  --comp-bg: #fffdf8; --comp-line: #ddd4c1; --tab-on-bg: #fffdf8;
-  --text: #26221c; --text-2: #6b6458; --text-3: #9b9284; --body-color: #2b2620;
-  --line: #eae3d3; --line-2: #ddd4c1;
-  --accent: #33506c; --on-accent: #fdfcf8; --accent-line: #b9c7d6;
-  --sel-bg: rgba(51,80,108,.14);
-  --ok: #4b7a5e; --warn: #9a6b1f; --warn-bg: #fbf1dc; --warn-line: #ebd9b4;
-  --tag-bg: #f2ecdd; --ch-on-bg: #f1ece0; --ch-on-ring: none;
-  --card-shadow: none; --card-shadow-on: 0 0 0 3px rgba(51,80,108,.1);
-  --shadow-lift: 0 16px 40px rgba(60,45,20,.13);
-  --mark: linear-gradient(135deg, #33506c, #4a6a86); --mark-ring: none;
-  --cover-text: #fdfbf5;
-
-  --sans: "Hiragino Sans GB", "Heiti SC", "STHeiti", -apple-system, sans-serif;
-  --serif-h: "Songti SC", "STSong", "Times New Roman", serif;
-  --serif-body: "Songti SC", "STSong", "Times New Roman", serif;
-  --mono: "SF Mono", Menlo, monospace;
-
-  --fs: 13px; --bar-h: 48px; --pad-page: 52px; --shelf-pad-top: 34px;
-  --h2: 23px; --h2-ls: .08em; --brand-ls: .1em;
-  --r-xl: 14px; --r-lg: 12px; --r: 10px; --r-sm: 7px; --r-xs: 5px; --cover-r: 4px;
-  --tree-w: 232px; --measure: 596px; --paper-pad: 62px;
-  --h1: 25px; --h1-ls: .1em; --h1-sub: 12px; --h1-gap: 12px;
-  --h1-rule: "";
-  --body: 17.5px; --body-lh: 2.06; --p-gap: .55em; --indent: 2em; --body-ls: .015em;
-  --vol-ls: .16em; --vol-tt: none;
-}
-.cover { box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
-.card .cover { margin: -12px -12px 0; border-radius: 9px 9px 0 0; }
-.card h3 { font-weight: 600; }
-.shelfhead h2::after { content: ''; display: block; width: 26px; height: 2px; background: var(--accent); margin-top: 9px; opacity: .55; }
-.prose h1 { padding-bottom: 16px; border-bottom: 1px solid var(--line-2); position: relative; }
-.prose h1::after {
-  content: ''; position: absolute; left: 0; bottom: -4px; width: 100%; height: 1px; background: var(--line);
-}
-.composer { border-radius: 10px; }
-.rail .rt { letter-spacing: .34em; }
-`,
-  },
-  {
-    id: 'screen',
-    label: '清屏',
-    blurb: '冷调效率：纯白、黑体、紧凑行高。信息密度高，像一把顺手的工具。',
-    covers: [
-      'linear-gradient(135deg, #4a5bd8 0%, #6f7cf0 55%, #8f79f2 100%)',
-      'linear-gradient(135deg, #12867a 0%, #3aa596 100%)',
-      '',
-    ],
-    css: `
-:root {
-  --bg: #ffffff; --bg-sunken: #f6f7fa; --bar-bg: #ffffff;
-  --tree-bg: #fafbfd; --doc-bg: #ffffff; --rail-bg: #fafbfd;
-  --card-bg: #ffffff; --drop-bg: #fafbfd; --kbd-bg: #f2f4f8;
-  --btn-bg: #ffffff; --pill-bg: #ffffff;
-  --comp-bg: #ffffff; --comp-line: #dfe2e8; --tab-on-bg: #ffffff;
-  --text: #1b1e23; --text-2: #5a606a; --text-3: #949aa5; --body-color: #23272e;
-  --line: #eef0f4; --line-2: #dfe2e8;
-  --accent: #3b5bf6; --on-accent: #ffffff; --accent-line: #c3ccfd;
-  --sel-bg: rgba(59,91,246,.14);
-  --ok: #17a673; --warn: #b7791f; --warn-bg: #fdf6e7; --warn-line: #f0e0bd;
-  --tag-bg: #f1f3f7; --ch-on-bg: #eef1fe; --ch-on-ring: none;
-  --card-shadow: 0 1px 2px rgba(16,24,40,.05); --card-shadow-on: 0 0 0 2px var(--accent-line), 0 8px 20px rgba(59,91,246,.1);
-  --shadow-lift: 0 14px 36px rgba(16,24,40,.14), 0 2px 6px rgba(16,24,40,.06);
-  --mark: linear-gradient(135deg, #3b5bf6, #7a5af8); --mark-ring: none;
-  --cover-text: #ffffff;
-
-  --sans: "Hiragino Sans GB", "Heiti SC", "STHeiti", -apple-system, sans-serif;
-  --serif-h: "Hiragino Sans GB", "Heiti SC", -apple-system, sans-serif;
-  --serif-body: "Hiragino Sans GB", "Heiti SC", -apple-system, sans-serif;
-  --mono: "SF Mono", Menlo, monospace;
-
-  --fs: 13px; --bar-h: 44px; --pad-page: 24px; --shelf-pad-top: 24px;
-  --h2: 19px; --h2-ls: -.01em; --brand-ls: 0;
-  --r-xl: 14px; --r-lg: 12px; --r: 10px; --r-sm: 7px; --r-xs: 5px; --cover-r: 7px;
-  --tree-w: 214px; --measure: 640px; --paper-pad: 40px;
-  --h1: 21px; --h1-ls: -.005em; --h1-sub: 12px; --h1-gap: 20px; --h1-rule: "";
-  --body: 15px; --body-lh: 1.92; --p-gap: .95em; --indent: 0; --body-ls: 0;
-  --vol-ls: .08em; --vol-tt: uppercase;
-}
-.card .cover { margin: -12px -12px 0; border-radius: 9px 9px 0 0; }
-.card.on { border-color: var(--accent-line); }
-.ch { height: 28px; font-size: 12px; }
-.volhead { padding: 6px 8px 4px; font-weight: 600; color: var(--text-2); }
-.prose p { color: var(--body-color); }
-.dochead { height: 44px; }
-.composer { bottom: 16px; }
-`,
-  },
-]
 
 /* ------------------------------------------------------------------ 片段 */
 
@@ -386,7 +406,7 @@ const ICON_IMPORT = icon('<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v2a1 1 0
 const ICON_MORE = icon('<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>', 14)
 const ICON_DOC = icon('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>', 13)
 
-function chrome(t, crumb) {
+function chrome(mode, crumb) {
   return `<header class="bar">
     <div class="brand"><span class="mark"></span>墨台</div>
     <span class="sep"></span>
@@ -398,11 +418,11 @@ function chrome(t, crumb) {
   </header>`
 }
 
-function shelfScreen(t) {
+function shelfScreen(mode) {
   const cards = BOOKS.map((b, i) => {
     const cover = b.empty
       ? `<div class="cover empty"><span class="t">未开篇</span></div>`
-      : `<div class="cover" style="background:${t.covers[i]}">
+      : `<div class="cover" style="background:${mode.covers[i]}">
            <span class="n">VOL.01</span>
            <span class="t">${b.title}</span>
            <span class="st">${i === 0 ? '第 2 章 · 第一盏灯' : '第 18 章 · 春宴散'}</span>
@@ -419,7 +439,21 @@ function shelfScreen(t) {
     </article>`
   }).join('\n')
 
-  return `${chrome(t, '<b>书架</b>')}
+  const recent = RECENT.map(
+    ([b, c, w, when, n]) => `<div class="rrow">
+        <span class="rb">${b}</span>
+        <span class="rc"><em>${String(n).padStart(3, '0')}</em>${c}</span>
+        <span class="grow"></span>
+        <span class="rw">${w}</span>
+        <span class="rt2">${when}</span>
+      </div>`,
+  ).join('\n')
+
+  const bars = [22, 46, 12, 58, 34, 68, 41]
+    .map((h, i) => `<span class="b${i === 5 ? ' on' : ''}" style="height:${h}%"></span>`)
+    .join('')
+
+  return `${chrome(mode, '<b>书架</b>')}
   <section class="shelf">
     <div class="shelfhead">
       <h2>书架</h2>
@@ -436,16 +470,31 @@ ${cards}
       ${ICON_DOC}
       <span>把已有书稿拖进来（<b>.txt / .md</b>，最大 64 MB），先看分章预览再落盘 —— 每本书就是一个目录，能直接 <b>git</b> 备份。</span>
     </div>
+
+    <div class="lower">
+      <div class="panel">
+        <div class="phead">最近改动<span class="grow"></span><span class="more">全部记录 →</span></div>
+${recent}
+      </div>
+      <div class="panel week">
+        <div class="phead" style="padding:0 0 11px;border-bottom:none">本周</div>
+        <div class="big">3,880<span>字</span></div>
+        <div class="bars">${bars}</div>
+        <div class="barlabels"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+        <div class="streak"><i style="width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block"></i>连续写作 5 天 · 平均 1,240 字/天</div>
+      </div>
+    </div>
+
+    <div class="shelffoot">书库 ~/Documents/MoTai · 3 本书 · 7,400 + 92,000 字 · 上次快照 今天 15:58</div>
   </section>`
 }
 
-function projectScreen(t) {
+function projectScreen(mode) {
   const chapters = [
     { n: 1, t: '无籍', wc: '3,388' },
     { n: 2, t: '第一盏灯', wc: '4,012', on: true },
     { n: 3, t: '夜瘾', tag: '草稿' },
   ]
-  const rows = chapters
     .map(
       (c) => `<div class="ch${c.on ? ' on' : ''}">
         <span class="num">${c.n}</span><span class="ttl">${c.t}</span>
@@ -454,14 +503,10 @@ function projectScreen(t) {
     )
     .join('\n')
 
-  const paras = PROSE.map((p, i) =>
-    i === 2
-      ? `<p><span class="sel">${p}</span></p>`
-      : `<p>${p}</p>`,
-  ).join('\n')
+  const paras = PROSE.map((p, i) => (i === 2 ? `<p><span class="sel">${p}</span></p>` : `<p>${p}</p>`)).join('\n')
 
   return `${chrome(
-    t,
+    mode,
     '<b>长夜灯行</b><span class="slash">/</span>第一卷 灯芯<span class="slash">/</span><b>第 2 章 第一盏灯</b>',
   )}
   <div class="project">
@@ -473,11 +518,11 @@ function projectScreen(t) {
       <div class="treelist">
         <div class="vol">
           <div class="volhead"><span>第一卷 灯芯</span><span class="grow"></span>${ICON_PLUS}</div>
-${rows}
+${chapters}
         </div>
         <div class="vol">
           <div class="volhead"><span>第二卷 上城</span><span class="grow"></span>${ICON_PLUS}</div>
-          <div class="ch"><span class="num">4</span><span class="ttl" style="opacity:.5">新建章节</span></div>
+          <div class="ch add">${ICON_PLUS}<span class="ttl">新建章节</span></div>
         </div>
       </div>
       <div class="treepick">
@@ -501,6 +546,7 @@ ${rows}
       <div class="paper">
         <div class="prose">
           <h1>第二章　第一盏灯<span class="sub">卷 一 · 灯 芯</span></h1>
+          <div class="lead"></div>
 ${paras}
         </div>
       </div>
@@ -530,27 +576,34 @@ ${paras}
 
 /* ------------------------------------------------------------------ 渲染 */
 
-function html(t, body) {
+function themeCss(mode) {
+  const vars = `:root {\n${baseTokens}\n${Object.entries(mode.vars)
+    .map(([k, v]) => `  ${k}: ${v};`)
+    .join('\n')}\n}`
+  return `${vars}${mode.extra}\n.bar, .shelf, .project { position: relative; z-index: 2; }`
+}
+
+function html(mode, body) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>墨台 · ${t.label}</title>
-<style>${baseCss}${t.css}</style>
+<title>墨台 · ${mode.label}</title>
+<style>${designCss}${themeCss(mode)}</style>
 </head>
 <body><div class="app">${body}</div></body>
 </html>`
 }
 
 const jobs = []
-for (const t of themes) {
+for (const mode of modes) {
   for (const [kind, build] of [
     ['shelf', shelfScreen],
     ['writing', projectScreen],
   ]) {
-    const file = `${t.id}-${kind}`
+    const file = `${mode.id}-${kind}`
     const htmlPath = join(outHtml, `${file}.html`)
-    writeFileSync(htmlPath, html(t, build(t)), 'utf8')
+    writeFileSync(htmlPath, html(mode, build(mode)), 'utf8')
     jobs.push({ file, htmlPath, png: join(outPng, `${file}.png`) })
   }
 }
@@ -560,21 +613,23 @@ const results = jobs.map((job) => {
     CHROME,
     [
       '--headless=new',
+      '--no-sandbox',
       '--disable-gpu',
+      '--disable-breakpad',
+      '--disable-crash-reporter',
       '--hide-scrollbars',
       '--no-first-run',
-      '--no-default-browser-check',
       '--disable-extensions',
       '--virtual-time-budget=2500',
       '--force-device-scale-factor=2',
       `--window-size=${W},${H}`,
-      `--user-data-dir=${join(here, '.chrome-profile')}`,
+      `--user-data-dir=${join(here, '..', '..', '.tmp', 'chrome-styles')}`,
       `--screenshot=${job.png}`,
       `file://${job.htmlPath}`,
     ],
     { encoding: 'utf8' },
   )
-  return { file: job.file, status: r.status, err: (r.stderr || '').split('\n').find((l) => /error/i.test(l)) || '' }
+  return { file: job.file, status: r.status }
 })
 
-for (const r of results) console.log(`${r.status === 0 ? 'ok  ' : 'FAIL'} ${r.file} ${r.err}`)
+for (const r of results) console.log(`${r.status === 0 ? 'ok  ' : 'FAIL'} ${r.file}`)
