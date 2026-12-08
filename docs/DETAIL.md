@@ -1,4 +1,4 @@
-![The MoTai writing desk: volume/chapter tree with the current chapter selected, the manuscript with a highlighted passage, the composer with the model capsule at its right, the rail tabs, and a before/after rewrite review](preview.svg)
+![A real screenshot of the MoTai panel: the volume/chapter tree of 望春台 on the left, the first chapter in the middle, the composer with this book's model capsule (DeepSeek-V4.1-Flash) at the bottom right, and the lore / outline / beats / progress / cast / versions rail](preview.svg)
 
 # MoTai — a novel-writing workbench inside DSH
 
