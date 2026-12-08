@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "墨台",
+    "description": "DeepSeek Harness 里的小说写作工作台：左侧一级入口 + 中央面板，计划提供书架、卷/章目录、Markdown 编辑器与 Agent 续写，正文写在书目录的真实文件里。当前为骨架版本：已接上入口、面板与 /api/motai 宿主路由，书架、编辑器、写作预设与工具在后续里程碑交付。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

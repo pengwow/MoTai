@@ -1,0 +1,747 @@
+# 墨台（MoTai）设计：DSH 插件形态的一体化小说创作平台
+
+- 版本：**v0.3（修订稿）**，取代 v0.2
+- 状态：待评审
+- 日期：2026-12-08
+- 修订基线：v0.2 草案（评审输入，不随本仓库分发）
+- 参照：参考实现的功能梳理（外部评审输入，不随本仓库分发）
+- 核对环境：DSH `0.2.2-rc.5`（Desktop profile），安装目录 `…/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh`。本文所有"平台事实"均标了证据位置，汇总见 §附录 A。
+- 分发范围：**v1 只做 DSH 插件宿主**。独立 WebUI / 桌面应用 / 静态站点只作为方向记录（附录 D），**不设端口抽象、不写适配器、不排期**。
+
+> v0.2 的方向（DSH 插件、Markdown 优先、服务端权威、左侧一级入口 + 中央面板）保留。本版改动集中在三处：**正文从 KV 记录改为工作区文件**、**契约/触发/产物三处平台机制按实测重写**、**v1 范围补到"能真的写出稿子"**。逐条差异见 §1。
+
+---
+
+## 1. v0.2 → v0.3 修订摘要
+
+| # | v0.2 位置 | v0.2 写法 | 问题（证据） | v0.3 处理 |
+|---|---|---|---|---|
+| R1 | §3/§13 | 客户端半是 ESM，`esbuild --format=esm` | 加载器只认经典脚本里的 `window.__ModuleLoader__.load({id, factory(require){…}})`；factory 返回 Cordis 导出（`apply`/`inject`/`Config`）。无 `export default` 契约。React 来自冻结平台表（`require('react')`），不是 npm 依赖 | §11.1 改为 CJS factory + esbuild `--format=cjs` + banner/footer；`dsh.client.external` 只允许平台表键或图内行 |
+| R2 | §3/§5.3 | 注册 `/novel/api/*`，"同源、已有登录态" | `webServer` 不做任何认证/Origin 策略；`*` 不是通配符；纯函数 `(request,deps)=>response` 与 `(req:IncomingMessage,res:ServerResponse)` 不匹配；`PATCH/PUT/DELETE` 在受闸门的 `connection.fetch` 上不可用 | §10 改为 `ctx.connection.fetch.register` 的 `POST /api/motai/*`（owner-only、GET/HEAD/POST）；读操作改走宿主 Remote（§11.3） |
+| R3 | §7.3 | "复用 `commands` 在当前会话触发写作；不可行则降级复制到剪贴板" | commands 明确"不产生模型消息"；触发一轮写作的受支持 API 是 `ctx.sessionController.prompt({ requestId, sessionId, mode, content })`（mode 取 `queue` 或 `steer`）；v0.2 的 `/write-request` 连 `sessionId` 都没有 | §12.3 重写触发链路；删除剪贴板降级 |
+| R4 | §5.2 | 章节/资料/快照全部存 domain KV；端口有 `snapshotTransaction` | domain **没有多记录/跨表事务**；**没有迁移 runner**，版本号不在 `compatibleVersions` 里的 per-record 记录会"读作不存在"（静默丢数据）；`invalidRecords:'backup-and-skip'` 面向派生数据、global 槽永远 reject；**所有记录 open 时全量进内存** | §6/§7/§9 重写：**正文与资料是文件**，domain 只放索引/设置/会话映射（小、可重建）；版本与坏记录策略按真实语义写 |
+| R5 | §5.1/§7.4 | 快照 = 整书全量副本 × 50，审阅 = 快照 diff | 与内存/启动成本冲突；且 DSH 已自带每轮改动卡片 + 逐文件 diff（只认**文件工具写入**），v0.2 的方案等于自己重造一个更弱的审阅 | §8.3：快照按**轮/章**，版本优先用书目录的 **git**（无 git 时降级为按章副本）；审阅复用宿主逐轮卡片 + `actionCards` |
+| R6 | §7.1 | `novel-writer` 预设"工具白名单只留平台工具 + 只读文件工具" | 预设就是整份 composition；砍掉 `tool-subagent`/`workflow`/`present` 后审稿、多轮修订、交付物全部不可用。且 host 全局注册的工具用 composition **删不掉** | §12.1 改为：基于 `standard` 的插件清单 + 人格，工具用注册期 `when` 谓词定向，不做白名单 |
+| R7 | §4.1/§13 | `ShellPort` 落在宿主 `adapter-dsh/shell.ts`，用 `ctx.theme`/`ctx.locale`/`ctx.layout` | 这三个都是 **Client** 服务，宿主没有；而客户端入口必须用 client `ctx`。§13 的目录树里也没有 `src/client/` | §11 目录与"依赖方向"重排；ShellPort 取消，改为 `src/client/shell.ts` 薄封装 + `useShell()` |
+| R8 | §5.2 | `defineDomain(name, version, layout)` 位置参数 | 真实签名是单对象：`defineDomain({name, version, layout, tables:{t: domainTable(schema)}, global:{schema,initial}})` | §9.1 给出可编译示例 |
+| R9 | §7.2 | 工具定义为 `{name, schema, handler}` | `ToolDefinition` 需要 `output:{schema, render}` 与 `execute(args, exec)`，建议用 `defineTool` | §12.2 更新 |
+| R10 | §5.1 | 数据模型：books/chapters/lore/snapshots，卷是章节上的字段 | 装不下一本书：没有卷节点、大纲/细纲、进度、角色状态、重编号 —— 而参考实现的写作流水线第一步就是读这些文档 | §7 文件布局补 `setting/*`，卷作为目录一等节点，状态/字数用侧车 JSON |
+| R11 | §1/§5 | 无导入 | 迁移已有书稿是新增用户的第一需求（参考实现有编码探测 + `第X章` 分章） | §7.5 + M4 增加"导入预览 + 分章 + 提交" |
+| R12 | §6.2 | 自建 hash 路由 `#/book/:id/chapter/:id` | 与宿主路由关系未验证，且面板状态足以表达 | 删除，改面板内状态机 |
+| R13 | §11 | 风险表缺编辑类风险 | 中文 IME 组合期自动保存、409 弹层抢焦点、SPA 内切面板 `beforeunload` 不触发 | §16 新增 4 行并给出策略 |
+| R14 | §9/§12 | 三端口 + `core/` 零依赖 + 每端口契约测试 + 独立分发路线图 | 最贵的部分（换宿主要重写 tool-calling 循环、另写外壳）恰好没被端口抽象住，却限制了 v1 最优解 | 端口收缩为 `BookRepo` + `AgentBridge` 两个**纯函数式**接口；独立分发降级为附录 D |
+| R15 | §10 | "安装后 `cordis_inspect_query` 确认 slot 注册" | Client inspect 需要页面在线；本次核对三次全部超时 | §15 写明"保持页面连接"，并补文档要求的 UI/UX 子代理评审 |
+
+---
+
+## 2. 目标与非目标
+
+### 2.1 v1 目标（写作闭环）
+
+用户启动 DSH → 左侧一级入口「墨台」→「新建书 → 建卷/章 → 写正文 → 让 Agent 续写/审稿 → **在宿主的逐轮改动卡片里审阅并接受/回滚** → 版本恢复 → 导出」全流程可用；正文是磁盘上的 Markdown 文件，重启、切会话、换编辑器都不丢；所有数据在本机。
+
+**验收口径**：全新安装 DSH → 安装并启用 bundle → 重启 → 左侧出现「墨台」→ 建书、写字、让 Agent 续写一章、在改动卡片里回滚这一轮 → 恢复上一版 → 导出 `.md`，重启后数据一致。
+
+### 2.2 非目标（v1 明确不做）
+
+| 不做 | 原因 |
+|---|---|
+| 互动游戏（分支、检定、舞台） | v2 独立子系统，另一套数据与 UI |
+| 资源市场 / Skills 市场 / 插件平台 | 依赖服务端与签名体系 |
+| 多模型运行时（外部 CLI 引擎） | DSH 内建 Agent 够用；引擎选择交给会话配置 |
+| 图像生成、语音朗读 | 非写作闭环必需，只留文件引用位（附录 D） |
+| 独立 WebUI / 桌面 / 静态站 | v1 唯一交付形态是 DSH 插件（附录 D 只记方向） |
+| 自建账号 / 云同步 / 协作 | 全本地 |
+| **自建 diff 引擎、自建整书快照存储、自建路由** | 宿主已提供，重造只会更弱（见 R5、R12） |
+| 行级批注线程 | v2；v1 用逐轮卡片 + 版本视图（§12.5） |
+| 富文本（TipTap）编辑 | Markdown 是"可 diff / 可导出 / 可被 Agent 直接读写"的前提 |
+
+---
+
+## 3. 形态与默认运行方式
+
+- **交付物**：一个 DSH bundle 包目录（`package.json` 声明 `dsh.bundle.patch` 与 `dsh.client`），装入 profile 后随 DSH 启动加载；宿主半跑在 **DSH 进程内**，不另起进程、端口或数据库。
+- **入口**：`sidebar.panellist` 注册 `motai`（图标 + 标签），点击由宿主自动 `layout.selectPanel('motai')` 选中 `main` 的 `motai` 键（已核实：`SidebarRoot` 的点击处理就是 `selectPanel(id)`，两个 id 必须一致）。
+- **面板分工**：写作在「墨台」面板；与 Agent 的对话在原生会话面板 —— 两者对同一份**磁盘上的书稿**工作，不通过面板内存同步。
+- **不使用**：iframe 页面、独立前端站点、`document.body` 注入（DSH 实践文档明确禁止）。UI 是 slot 内的 React 组件，继承宿主主题、语言与布局。
+
+---
+
+## 4. 关键架构决策（本版的核心）
+
+每条决策给出：做法 / 理由 / 被否方案 / 回退触发条件。M0 的 spike 就是为了验证这些决策的前提（§14.1）。
+
+### D1 正文是文件：一本书 = 一个目录 = 一个 DSH 工作区
+
+**做法**：书库根目录（默认 `~/Documents/MoTai`，可配）；每本书一个目录；**该书目录注册为一个 DSH workspace**（`workspaceRegistry.create(path)`，标题用书名），写作会话的 cwd 就是书目录。
+
+**理由**：
+1. DSH 的逐轮改动卡片、逐文件 diff 审阅、`read`/`grep`/`glob`、`@` 文件引用、`present` 交付物、`fs-observation-policy` 的"先读后写 + 版本守卫"，**全部只对文件生效**。正文存 KV 时这些能力一个都拿不到。
+2. 文件即用户资产：可备份、可外部编辑、可 git、可 grep、可迁移。作者的毕生稿件不该只活在 profile 目录的 JSON 里。
+3. 顺带解掉 v0.2 的两个硬伤：domain 全量常驻内存（5000 章 × 2 MiB × 整书快照）与"没有事务却叫 snapshotTransaction"。
+4. 沙箱即边界：写作会话 cwd = 书目录，Agent 的文件工具天然只碰本书，v0.2"避免它乱改工作区"的顾虑由沙箱解决。
+
+**被否**：B（全部 KV，v0.2 方案）；C（正文落盘到插件数据目录、Agent 只经 `novel_*` 工具写）——C 比 B 好，但仍拿不到逐轮审阅，因为宿主只捕获文件工具写入。
+
+**回退**：若 M0 发现"一个书一个 workspace"会污染用户侧栏或与 `workspaceRegistry` 生命周期冲突，则降级为"书目录 + 专用会话 + `ctx.workingDirectory.set(agent, bookDir)`"，其余不变（文件仍是真源）。
+
+### D2 版本与审阅：复用宿主链路，自建部分只做"durable 版本"
+
+**做法**：
+- **审阅**：Agent 用原生 `write`/`edit` 改章 → 宿主 `workspace/changes` → 会话末尾的改动文件卡片 + 右侧逐文件 diff。插件不再自建 diff 视图。
+- **接受/回滚**：每轮结束由插件按"轮"提交一次版本（git commit；无 git 时为按章副本）；"回滚本轮"= 回到该轮之前的版本引用。对"Agent 提议性改写"用 `ctx.actionCards.register` 注册原生卡片（verbs `accept` / `reject` / `rewrite`），决定记录进会话日志。
+- **版本视图**：插件读 git log（或副本清单）渲染"快照列表 + 每快照改动文件 + diff"，恢复前自动再提交一次。
+
+**理由**：宿主卡片是**会话态**的（Host 重启后历史轮次无卡片、无 diff），所以 durable 的部分必须是插件自己的版本；而 git 是最好的 durable 版本器，快照=commit 的成本远低于 v0.2 的整书副本表。
+
+**被否**：v0.2 的 `snapshots` 表 + 整书副本 + 自建行级 diff。
+
+**回退**：无 git 时降级为 `.motai/snapshots/<ts>/` 按章副本（只复制变更章），diff 由插件做行比对（章节本来就小）。
+
+### D3 契约：读走宿主 Remote，写走 `POST /api/motai/*`
+
+**做法**：
+- **读**（列表、读文件、搜索、监听变更）：客户端直接用 `ctx.remote.workspaceFiles`（`list` / `read` / `search` / `changes`），自带 owner 鉴权与变更流，不需要自建端点。
+- **写与结构操作**（保存章节、建/移/删章、重编号、快照、恢复、导入、导出）：`ctx.connection.fetch.register` 注册在 **`/api/motai/*`** 下，只接受 **GET/HEAD/POST**，路径必须在 `/api` 之下，天然 owner-only。
+- 所有处理器写成**与宿主无关的服务方法**（`MotaiService`），HTTP 层只做参数校验与错误映射。
+
+**理由**：v0.2 的 `/novel/api/*` 既没有鉴权也没有通配符，还要用 `PATCH/PUT/DELETE`；而 `connection.fetch` 是官方给"功能自有下载/非 JSON 响应"的受闸门通道。读操作没必要走自己的 HTTP，宿主已有 Remote。
+
+**被否**：裸 `webServer.register`（要自己 `connection.admit`，且无 body 上限）；`@Remote`（手写 bundle 缺构建期 typert 描述符，不是可选路径）。
+
+**回退**：若 M0 发现客户端拿不到 `workspaceFiles` 的 scope，则读操作也落到 `/api/motai/read`、`/api/motai/watch`（`watch` 用 `webServer` 的 SSE handler，自己 `admit`）。
+
+### D4 触发写作：`sessionController.prompt`，不是 commands
+
+**做法**：`/api/motai/write-request` 入参 `{ bookId, sessionId, chapterId, mode:'continue'|'review'|'rewrite', anchor, instruction, requestId }`；宿主校验后调 `ctx.sessionController.prompt({ requestId, sessionId, mode:'queue', content }, signal)`，并显式处理 `session/not-found`、`session/writer-held`、`session/agent-busy`。
+
+**理由**：commands 的语义是"解析并执行命令，不发给模型"；`sessionController.prompt` 才会真正起一轮。`anchor` 用于把选区位置写进指令（行号 + 前后文摘要），避免整章重发。
+
+**回退**：投递失败时返回结构化错误，客户端给出"打开会话面板 → 已预填提示词"的引导（**不是**剪贴板降级）。
+
+### D5 预设：composition + 注册期定向，不做白名单
+
+**做法**：新增预设 `motai-writer`，插件清单**照抄 `standard`**（文件、搜索、bash、skill、subagent、workflow、present、plan-mode、ask-user）+ 人格描述 + 墨台技能目录。`motai_*` 工具用 `ctx.tools.register(def, { when })` 注册，`when` 判断"该会话的书目录是否在书库内"，因此**不会出现在无关会话**，也不需要 `restrict` 白名单。
+
+**理由**：v0.2 的"只留平台工具 + 只读文件工具"会把审稿子代理、workflow、交付物一起砍掉；而 host 全局注册的工具用 composition 删不掉，白名单写进预设根本无效。
+
+### D6 端口收缩：只留 `BookRepo` 与 `AgentBridge` 两个纯接口
+
+**做法**：`core/` 里只保留两个 interface（文件读写抽象、Agent 触发抽象）+ 纯函数服务；**不设 ShellPort**（客户端薄封装 `src/client/shell.ts` 即可），**不做每端口契约测试**，**不写第二个适配器**。
+
+**理由**：v0.2 的 §12.2 自己就证明换宿主时最贵的部分是"自建 tool-calling 循环 + 新外壳"，端口没拦住；而三端口反而把 v1 推离了原生文件/审阅/子代理。留接口的目的只是"业务逻辑可单测"，那就只留到这个程度。
+
+---
+
+## 5. 技术选型
+
+| 层 | 选型 | 理由 |
+|---|---|---|
+| 语言 | TypeScript（宿主半 + 客户端半同包，两个入口） | 全前端栈；无 Go/Java/Rust 服务 |
+| 领域层 | `src/core/`：类型 + zod schema + 纯服务 + 错误码；不 import DSH 包 | 可单测；不把业务绑死在宿主 |
+| UI | React（由宿主运行时提供，`require('react')`）+ `--dsw-alias-*` token | 跟随宿主主题/语言/布局 |
+| 编辑器 | CodeMirror 6（Markdown 高亮、软换行、行号可关）+ 右侧 markdown 预览 | 文本可 diff、可导出、可被 Agent 读写 |
+| 持久化 | **文件**（书目录）+ **domain**（索引/设置，小） | 见 D1/R4 |
+| 版本 | 书目录 git（`ctx.subprocess` 调 git）；无 git 时按章副本 | 见 D2 |
+| 契约 | 读：宿主 Remote；写：`POST /api/motai/*`（`connection.fetch`） | 见 D3 |
+| 客户端状态 | 每视图订阅切片 + 磁盘为权威 | 不引全局状态库 |
+| 打包 | 宿主半原生 ESM；客户端半 esbuild → `__ModuleLoader__` factory（单文件） | 见 §11.1 |
+| 安装 | `plugin_manager install_bundle`（包目录）或 **Plugins → Add plugin**（本地目录） | 不手写 profile 的 `package.json`/`cordis.patch.yml` |
+
+---
+
+## 6. 总体架构
+
+```
+┌────────────────────────── 浏览器（DSH Web GUI） ──────────────────────────┐
+│ sidebar.panellist#motai  ──(宿主自动 selectPanel)──▶  main#motai           │
+│  src/client/  书架 / 项目（树 + CodeMirror + 预览）/ 资料 / 版本 / 设置     │
+│    ctx.remote.workspaceFiles.{list,read,search,changes}   ← 读 + 变更流     │
+│    POST /api/motai/*（connection.fetch，owner-only）      ← 写 + 结构操作   │
+│    ctx.locale / ctx.theme / ctx.layout / ctx.slots        ← 宿主能力        │
+└───────────────────────────────┬───────────────────────────────────────────┘
+                                │ 同源 HTTP（/api/motai/*）
+┌───────────────────────────────▼───────────────────────────────────────────┐
+│ DSH 宿主进程（Node，bundle 的宿主半 src/host/）                            │
+│  MotaiService（src/core/，零 DSH 依赖，唯一写入口）                         │
+│    books / chapters / structure / lore / context / snapshots / export      │
+│  BookRepo（文件实现）  · AgentBridge（sessionController.prompt）            │
+│  工具 motai_*（when 定向） · 预设 motai-writer · 技能 motai-craft/workflow  │
+│  domain「motai」只放：索引、设置、书↔workspace↔会话映射                     │
+└───────────────────────────────┬───────────────────────────────────────────┘
+                                │
+                     ┌──────────▼───────────┐
+                     │ 书库（磁盘）          │
+                     │ ~/Documents/MoTai/…  │  ← 正文 .md、setting/*、git
+                     └──────────────────────┘
+```
+
+三条不变量（相对 v0.2 修订）：
+
+1. **文件是书稿的唯一事实源**：`setting/` 与 `chapters/` 即真相；domain 里的索引与缓存**可随时重建**。
+2. **会话日志是对话的唯一事实源**：插件不追加自定义 session 事件，不把业务状态写进会话。
+3. **唯一写入口**：UI 动作与 Agent 工具走同一批 `MotaiService` 方法（Agent 改正文例外地走原生文件工具，但结构操作仍走服务）。
+
+---
+
+## 7. 数据与文件布局
+
+### 7.1 书目录
+
+```
+<libraryRoot>/<bookId>/
+  book.json                       # 书名/作者/简介/封面色/创建时间/排序键/章节文件名格式
+  chapters/
+    vol-01/                       # 卷（目录即卷；无卷时直接放 chapters/）
+      ch-0001-开端.md             # 章节正文（Markdown）；文件名带序号，路径即排序真源
+      ch-0002-夜行.md
+    vol-02/
+      ch-0003-….md
+  setting/
+    outline.md                    # 大纲（全书）
+    chapter-groups/001.md         # 章节组/细纲（分段规划）
+    progress.md                   # 进度记录（写到第几章、下一章打算写什么）
+    character-states.md           # 角色状态台账（谁在哪、知道什么、关系变化）
+    lore/
+      items.json                  # 资料条目（结构化：id/type/name/aliases/keywords/body/group）
+      index.md                    # 由 items.json 渲染的注入索引（可重建，勿手改）
+    style.md                      # 文风参考（可选）
+  .motai/
+    structure.json                # 仅存"显式排序/重命名意图"（路径仍是主序）
+    chapter-status.json           # 章节状态：{ "<relative path>": "draft"|"done" }
+    snapshots/                    # 无 git 时的兜底快照（有 git 时不存在）
+```
+
+**约定**：
+
+- **卷是一等目录**，章节是文件。"无卷"时 `chapters/` 直接放章节文件；两种形态都由路径推导树，`structure.json` 只在"拖拽排序/重命名"时记录意图，不成为第二套排序源。
+- **章节元信息不写进正文**（不引入 front matter）：标题取自文件名（`ch-0001-开端.md` → 序号 1、标题「开端」），状态与字数放侧车 JSON/实时计算。这样正文可以被任何编辑器打开而不被污染。
+- 书名、作者等放 `book.json`；`book.json` 缺失或损坏时用目录名 + 默认值兜底，并提示"修复"。
+- `chapters/` 与 `setting/` 之外的文件（`.motai/`）不进导出、不进上下文。建书时写一份 `.gitignore`（`.motai/`、`*.tmp`、编辑器交换文件），保证 git 版本只含正文与设定。
+
+### 7.2 `book.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "b_7f3c…",
+  "title": "长夜将尽",
+  "author": "…",
+  "summary": "…",
+  "coverColor": "#3b5b8c",
+  "order": 0,
+  "volumeStyle": "volumes",
+  "chapterPattern": "ch-{n:4}-{title}",
+  "createdAt": "2026-12-08T06:12:00.000Z",
+  "updatedAt": "2026-12-08T06:40:00.000Z"
+}
+```
+
+### 7.3 章节状态与字数
+
+- 状态：`.motai/chapter-status.json`，键为相对路径（卷/章节改名时由服务同步迁移）。
+- 字数：读取时计算并缓存（中文按字符、英文按词；口径写进设置项）。全书字数 = 树节点汇总，不落盘。
+
+### 7.4 资料（lore）
+
+`setting/lore/items.json` 存结构化条目；`index.md` 是渲染产物：
+
+```md
+## 分组：主线人物（显示级别：brief）
+- 林昭（别名：阿昭；关键词：剑、旧伤）— 前禁军教头，左手有旧伤，护着主角但不承认
+## 分组：地点（显示级别：name）
+- 落霞渡
+```
+
+显示级别 `name` / `brief` / `full` 按分组配置，注入上下文时按"预算从高到低降级"，**绝不静默截断半句**（降级到下一档或只列文件名，同时告知 Agent 还有多少未注入）。
+
+### 7.5 导入（M4）
+
+`POST /api/motai/import/preview`：上传文本 → 探测编码（UTF-8/UTF-16/GB18030）→ 按 `第X章|第X节|第X卷|# 标题|Chapter N` 分章 → 返回前 12 章预览（标题 + 首 80 字）。`POST /api/motai/import/commit`：按 book.json 的 `chapterPattern` 落盘 + 一次快照。**导入不猜结构**：预览页允许改分章规则与卷数。
+
+---
+
+## 8. 领域层与宿主层
+
+### 8.1 `src/core/` 服务
+
+`MotaiService` 一个类，方法按聚合分组；只依赖 `BookRepo` 与 zod，不认识 DSH。HTTP 层只做校验与错误映射。
+
+| 组 | 方法 | 说明 |
+|---|---|---|
+| 书 | `listBooks` / `createBook` / `readBook` / `updateBook` / `deleteBook` / `relinkBook` | 删除前自动快照；`relinkBook` 用于目录被移动后重新绑定 |
+| 结构 | `readTree` / `createChapter` / `renameChapter` / `moveChapter` / `reorderChapters` / `deleteChapter` / `renumber` / `setStatus` | 全部"先快照再改"；重编号可连续/按卷，改名前自动备份 |
+| 正文 | `readChapter` / `saveChapter` / `appendChapter` | `saveChapter` 带 `etag`（size+mtime+sha1）做乐观并发；2 MiB 上限，超出 `413` 不截断 |
+| 资料 | `listLore` / `searchLore` / `saveLore` / `deleteLore` / `renderLoreIndex` | `searchLore` 优先走宿主文件搜索（书目录内），索引按分组渲染 |
+| 上下文 | `buildWritingContext` / `readStateDoc` / `appendStateDoc` | 组装 §12.4；`appendStateDoc` 只允许追加到 `progress.md`/`character-states.md` 的约定段落 |
+| 版本 | `snapshot` / `listSnapshots` / `diffSnapshot` / `restoreSnapshot` | 实现见 §8.3 |
+| 导出/导入 | `exportBook` / `importPreview` / `importCommit` | 导出支持整书 / 按卷 / 按章区间 |
+
+**并发与一致性**
+
+- 正文写入以文件为粒度做"读—校验 etag—写"（服务内串行化同一路径），不匹配返回 `409 conflict` + 当前内容摘要。
+- 结构操作（移动/重命名/重编号）是"多文件操作"，一次失败即回滚到操作前快照（按章副本成本低）。
+- 快照先于任何破坏性写入；快照失败则整个操作失败（宁可挡住）。
+
+### 8.2 `src/host/`（DSH 适配，唯一允许出现宿主 `ctx.*` 的目录）
+
+| 文件 | 职责 |
+|---|---|
+| `index.ts` | `export function apply(ctx, config)`；`export const Config`（autosaveMs、contextBudgetBytes、snapshotOnTurn、libraryRoot、defaultExportFormat、bulkRewriteApproval）；`export const inject = ['storageDomain', 'connection', 'tools', 'sessionController', 'workspaceRegistry']`，可选能力（`subprocess`、`actionCards`、`systemPrompt`）用 `ctx.inject([...], …)`，缺失时降级而非抛错 |
+| `domain.ts` | `defineDomain` 声明 + 打开 + 索引重建（§9） |
+| `repo.ts` | `BookRepo` 的文件实现（基于宿主 `fs` 能力） |
+| `routes.ts` | `ctx.connection.fetch.register` 的 `/api/motai/*` 路由，把 `Request` 转成服务调用 |
+| `tools.ts` | `defineTool` 注册 `motai_*`，带 `when` 谓词与 `output.render` |
+| `agent.ts` | `AgentBridge`：`sessionController.prompt`、会话解析、`agent/turn-stopping` 上挂钩子做按轮快照 |
+| `snapshot.ts` | git 优先、副本兜底的版本实现 |
+| `context.ts` | `buildWritingContext` 的宿主侧取材（文件读取 + 预算） |
+| `preset.ts` | 预设与技能目录的装配（或直接写进 patch，见 §12.1） |
+
+### 8.3 版本实现
+
+```ts
+// 优先：书目录是 git 仓库（createBook 时 git init）
+snapshot(reason) → git add -A && git commit -m "<reason>" → { ref, files }
+restore(ref)    → 先 snapshot('before-restore') → git checkout <ref> -- .
+diff(a, b)      → git diff --numstat / git show，按文件返回行级 hunk
+
+// 兜底：无 git
+snapshot(reason) → 只复制有变更的章节到 .motai/snapshots/<ts>/{reason}.json
+restore(ts)      → 反向复制（同样先自动快照）
+diff = 行比对（章节小，成本可接受）
+```
+
+**为什么不在 DSH 侧再写一套卡片**：宿主的改动卡片已经覆盖"这一轮改了什么"，插件只需要保证"轮"与"版本引用"能对上（在 `agent/turn-stopping` 时提交，并把 `ref` 记进 domain 的 `bookSessions` 记录）。
+
+---
+
+## 9. 持久化与索引（domain 的真实用法）
+
+### 9.1 声明
+
+```ts
+// src/host/domain.ts —— 单对象参数；表用小记录，快照/正文不进 domain
+const motaiSpec = defineDomain({
+  name: 'motai',
+  version: 1,
+  layout: 'per-record',            // 每条记录一个文档；读是同步内存读
+  // invalidRecords 不设：默认 reject，坏记录让 open 失败并报出表+key（权威数据应如此）
+  tables: {
+    books: domainTable(bookIndexSchema),        // { bookId, dir, workspaceId, title, order, updatedAt }
+    bookSessions: domainTable(bookSessionSchema), // { bookId, sessionId, lastTurn, lastRef }
+    uiState: domainTable(uiStateSchema),        // { key: 'book:<id>', lastChapterPath, scroll, caret }
+  },
+  global: { schema: settingsSchema, initial: defaultSettings },
+})
+```
+
+### 9.2 版本与坏记录策略（按真实语义）
+
+| 事项 | 规则 |
+|---|---|
+| 升级 | **只有**在"旧版本号同时进 `compatibleVersions`、新字段 optional 或带默认值、且提供一次性重写"三者都做到时才 `version + 1`。否则老记录在 per-record 布局下会读作"不存在"（不报错、不备份） |
+| 默认值 | `schema.parse` 的默认值只在内存生效，**不会回写**；需要落盘时由"重建索引"主动 `put` 回去 |
+| 坏记录 | 默认 reject（权威索引坏了应当看得见）。只有**派生**表（如缓存）才允许 `backup-and-skip`；global 槽永远 reject，所以 global 只放能重建的设置 |
+| 索引重建 | 提供"重建索引"操作：扫描书库根 → 用 `book.json` 重建 `books` 表；domain 损坏时这一操作就是恢复手段 |
+| 内存 | domain 每条记录都在内存，所以只放**小记录**（索引/映射/设置）。正文、快照、上下文一律不进 domain |
+
+### 9.3 书 ↔ workspace ↔ 会话
+
+- `books` 记录保存 `dir` 与 `workspaceId`；首开某书时若 `workspaceId` 为空则 `workspaceRegistry.create(dir)` 并回写。
+- `bookSessions` 保存该书最近使用的写作会话；`write-request` 用它解析 `sessionId`（客户端也会显式传）。
+- 孤儿处理：workspace 被用户删除 → `books` 记录标记 `missing`，面板给"重新绑定目录"；目录被移动 → 同名 `book.json` 的 `id` 用于重新发现（扫描根目录）。
+
+---
+
+## 10. HTTP 契约（`/api/motai/*`）
+
+### 10.1 通道与安全
+
+- 用 `ctx.connection.fetch.register({ path: '/api/motai/…', methods, requestBody, fetch })`：路径必须在 `/api` 下，**只有 owner peer 可达**（其他 peer 403），请求体可 `buffered`/`streaming`。
+- 只使用 **GET / HEAD / POST**；不用 `PATCH`/`PUT`/`DELETE`（受闸门通道不支持）。操作语义靠路径表达（`/chapter/save`、`/chapter/delete`）。
+- **自限流与自限体**：不依赖宿主默认值 —— 插件自己限：单请求 ≤ 4 MiB、章节正文 ≤ 2 MiB，超出直接 `413`。（`connection.fetch` 路由的 body 上限行为在 S3 里实测确认，结论回填附录 C。）
+- 若 M0 证明需要 SSE，则用 `ctx.webServer.register` 单独挂一个 `/motai/stream`（必须自行 `connection.admit`，并显式 `close()` 配对 `closeAllConnections()`）。
+
+### 10.2 端点
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/motai/state` | 书架 + 上次打开的书 + 设置（首屏一次请求） |
+| POST | `/api/motai/book/create` · `/book/update` · `/book/delete` · `/book/relink` | 书增改删 |
+| GET | `/api/motai/book/tree?bookId=` | 卷/章树（不含正文，轻量；带字数与状态） |
+| POST | `/api/motai/chapter/create` · `/rename` · `/move` · `/reorder` · `/delete` · `/renumber` · `/status` | 结构操作（先快照） |
+| POST | `/api/motai/chapter/save` | 保存正文（`etag` 乐观锁） |
+| POST | `/api/motai/lore/list` · `/search` · `/save` · `/delete` · `/reindex` | 资料 |
+| POST | `/api/motai/snapshot/create` · `/list` · `/diff` · `/restore` | 版本（`diff` 也可 GET with query） |
+| POST | `/api/motai/export` | 导出 Markdown/TXT，支持整书/卷/章区间；返回文件流或 `{ path }` |
+| POST | `/api/motai/import/preview` · `/import/commit` | 导入 |
+| POST | `/api/motai/write-request` | 触发写作（§12.5） |
+| POST | `/api/motai/index/rebuild` | 重建 domain 索引 |
+| POST | `/api/motai/session/open` | 确保该书 workspace/session 存在并返回 `workspaceId`/`sessionId` |
+
+### 10.3 响应与错误码
+
+统一 `{ ok: true, data }` / `{ ok: false, code, message, details? }`；`code` 为稳定机器码：`not_found` / `conflict` / `invalid_argument` / `limit_exceeded` / `unavailable` / `internal`。
+
+- `conflict` 必须带当前 `etag` 与内容摘要，客户端据此提示"重新加载 / 用我的覆盖"（覆盖前自动快照）。
+- 面向用户的文案只由客户端按 `code` 本地化；`message` 只进日志与诊断面板。
+
+---
+
+## 11. 客户端层
+
+### 11.1 产物格式与构建
+
+客户端半是**经典脚本**，注册 lazy **CJS factory**；factory 返回 Cordis 插件导出：
+
+```js
+window.__ModuleLoader__.load({
+  id: '@local/motai',
+  factory(require) {
+    var module = { exports: {} };
+    // …打包后的模块体（含 CSS 注入，见下）…
+    return module.exports;   // { apply(ctx), inject?, Config? }
+  },
+});
+```
+
+构建（esbuild 只能用来产出模块体，外层包裹要自己补）：
+
+```sh
+esbuild src/client/index.tsx \
+  --bundle --format=cjs --platform=browser --target=es2020 \
+  --external:react --external:react/jsx-runtime \
+  --banner:js="window.__ModuleLoader__.load({id:'@local/motai',factory:require=>{var module={exports:{}};" \
+  --footer:js="return module.exports}});" \
+  --outfile=client.js
+```
+
+- React 只能从冻结平台表取：`require('react')` / `require('react/jsx-runtime')`；**不得**再装/再打一份 React，也不要把它写进 `dsh.client.external`（它属于基线）。
+- 第三方依赖（CodeMirror、markdown-it、diff）全部内联；无 code-splitting。
+- CSS 由 JS 注入带 `data-plugin-css` 守卫的 `<style>`（重复物化幂等），这样宿主卸载时会回收；也可以 `<style>` 走 React 元素。
+- `dsh.client = { platform: 'web', inject: ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-layout', '@deepseek-ai/dsh-client-ui-sidebar'] }`（`inject` 只排序，不是服务注入）。
+
+### 11.2 注册点
+
+| slot | 形态 | 注册 | 收到的 props |
+|---|---|---|---|
+| `sidebar.panellist` | root list，`replaceRisk: none` | `id: 'motai'`、`order: -10`（排在 Plugins(0)/自动化(10) 与整个会话区之前）、`label: () => t('motai.title')` | 图标组件**只**是字形：`{ size, active }`；`size` 宽栏 16、折叠栏 18。按钮、标签、tooltip、`aria-label`、选中底色都是宿主负责的，**不要重造整行** |
+| `main` | keyed root | 只注册 `key: 'motai'`（已占：`conversation`/`plugins`/`schedules`） | 无 owner props；标准 props 里有 `useWorkspaces`、`useWorkspaceAccess`、`useSessions` 等，但**没有 `sessionId`** —— 非 `conversation` key 不绑会话，正是全局平台要的 |
+| `settings.section` | root list | `id: 'motai'`、`order`、`label`；如需自定义图标，**另外**注册 `settings.section.icon`，其 `id` 必须与 section **完全一致** | `{ close }` |
+
+- 点击侧栏行由宿主自动 `selectPanel('motai')`；只有**程序化导航**要自己调 `ctx.layout.selectPanel(...)`（回会话面板 = `selectPanel(null)`）。
+- 注册必须走 `ctx.slots.inject(ownerKey, () => ctx.slots.register(...))`，靠 owner 声明坍缩自动回收。
+- 不注册 `root`、`sidebar`、`main.conversation` 等 `shadows-shipped-ui` 的宿主结构。
+
+### 11.3 读写通道
+
+| 用途 | 通道 |
+|---|---|
+| 树/正文/搜索/字数 | `ctx.remote.workspaceFiles.{list, read, search}`（scope 来自标准 props `useWorkspaceAccess`） |
+| 变更推送 | `ctx.remote.workspaceFiles.changes(scope, path)` 流；M0 若拿不到则以 1.5s 轮询 `etag` 兜底 |
+| 保存/结构/版本/导入导出 | `POST /api/motai/*`（§10） |
+| 打开/切到写作会话 | `ctx.uiWorkspace.openWorkspace(workspaceId)` / `ctx.layout.selectPanel(null)` |
+
+**首次打开面板**时：`GET /api/motai/state` → 渲染书架；选书 → `POST /session/open` 拿 `workspaceId`/`sessionId` → 读树。
+
+### 11.4 视图
+
+| 视图 | 内容 | 关键交互 |
+|---|---|---|
+| 书架 | 书卡网格（封面/字数/最近打开）、新建、重命名、删除、重新绑定 | 单击进项目；删除需输入书名确认（先快照） |
+| 项目 | 左：卷/章树（折叠、拖拽、右键：重命名/新建/删除/标记状态）；中：CodeMirror；右：预览或资料 | 自动保存 800ms、`⌘S` 立即保存、字数与保存状态、章内查找、切章记忆滚动 |
+| 资料 | 分组列表 + 详情编辑（类型/名称/别名/关键词/正文）；显示级别下拉 | 选中正文片段 → "存为资料"（带来源章与行号） |
+| 版本 | 快照列表（原因：手动/删除前/Agent 写入前/恢复前）、每快照改动文件、行级 diff | 恢复前提示并自动再快照；"回滚本轮"入口 |
+| 设置 | 自动保存间隔、快照策略、上下文预算、导出默认格式、书库根目录、字数口径 | 立即生效，存 global |
+
+### 11.5 编辑与保存
+
+- CodeMirror 6：Markdown 高亮、软换行、行号可关、撤销栈原生、`⌘S`；中文按字符、英文按词算字数。
+- 自动保存：输入停顿 800ms → `POST /chapter/save`（带 `etag`）；**片刻组合期（`compositionstart`…`compositionend`）绝不保存**；失败按 2s/5s/10s 退避三次后停在"未保存"并给重试按钮，不静默丢弃。
+- 冲突：`409` → **不弹模态框**（会毁掉输入缓冲），在编辑器顶部出内联条：「内容已在别处更改 → 重新加载 / 用我的覆盖（先快照）」。
+- 切章/切书先 flush；面板内导航用状态机（无 hash 路由）；离开页面前用 `beforeunload` 兜底，但**不能依赖它**（SPA 内切面板不触发）。
+- Agent 改稿：`changes` 流到达 → 若当前无未保存内容且光标不在改动区，直接热替换并**按行锚点恢复选区与滚动**；否则提示"本章已被更新，点击合并"。
+
+### 11.6 外观、i18n、无障碍
+
+- 只用 `--dsw-alias-*` token（`Theme` inspect 可列出全部名字）；暗色由宿主 `body[data-ds-dark-theme]` 切换，插件不做覆盖；字面色只用于图标/封面等 artwork。
+- **文案不入 `locale/*.json`**：那两个文件只放 `meta.title` / `meta.description`（可选 `meta.detail`）。UI 文案走 `ctx.locale.register('motai', { zh, en })` + `bind('motai')`，`zh` 与 `en` 都是必需基线；单语展示（无双语切换）。
+- 焦点环、`role`/`aria-label`、Esc 关弹层、树与列表键盘可达；窄屏（<900px）切"树 → 正文"两级抽屉。
+
+---
+
+## 12. Agent 集成
+
+### 12.1 预设与技能
+
+**预设**（bundle 的 patch 里插一行；插件清单以 `standard.patch.yml` 为准，M0 对照）：
+
+```yaml
+- insert:
+    - id: preset-motai-writer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: motai-writer
+        name: 墨台写作
+        description: 在一本书的目录里工作：读大纲与状态、续写正文、按轮提交
+        order: 20
+        plugins:
+          - '@deepseek-ai/dsh-tool-fs'
+          - '@deepseek-ai/dsh-tool-fs-search'
+          - '@deepseek-ai/dsh-tool-bash'
+          - '@deepseek-ai/dsh-tool-skill'
+          - '@deepseek-ai/dsh-tool-subagent'
+          - '@deepseek-ai/dsh-workflow'
+          - '@deepseek-ai/dsh-present'
+          - '@deepseek-ai/dsh-plan-mode'
+          - '@deepseek-ai/dsh-ask-user'
+          - name: '@deepseek-ai/dsh-skill-filesystem'
+            config: { customSkillDirs: ['<bundle>/skills'] }
+```
+
+- 人格/约定用 `ctx.systemPrompt.section()` 追加（M0 验证"能否按会话条件生效"）；不能的话退化为**会话首次创建时一次 `agent.inject()`**（有日志、只花一次缓存代价）。
+- **不写白名单**：`motai_*` 工具靠注册期 `when` 定向（§12.2），文件工具靠 cwd 沙箱限域。
+
+**技能（两个，不是三个）**：
+
+| 技能 | 内容 |
+|---|---|
+| `motai-craft` | 方法论：场景、节奏、对白、去 AI 味、避免总结腔 |
+| `motai-workflow` | 流水线：①读 `outline.md`/`progress.md`/`character-states.md`/`lore/index.md` → ②写本章（必要时先写细纲）→ ③用 `subagent` 起"严格审稿"（返回问题清单 + 证据行）→ ④只修被指出的问题 → ⑤回写 `progress.md` 与 `character-states.md`（只追加）→ ⑥给出本章摘要与下一章钩子。明确失败处理与"不要整章重写" |
+
+### 12.2 工具（5 个）
+
+| 工具 | 参数 | 语义 |
+|---|---|---|
+| `motai_book` | `action: list\|read\|update` | 书架与书信息 |
+| `motai_structure` | `action: tree\|create\|rename\|move\|reorder\|renumber\|status`，`bookId`，`volume?`，`chapter?` | 结构操作（先快照；正文字段不放这里） |
+| `motai_lore` | `action: list\|search\|read\|write\|delete` | 资料条目与索引重建 |
+| `motai_context` | `action: read\|append`，`doc: outline\|progress\|character-states\|style` | 读/追加状态文档（`append` 只允许追加到约定段落） |
+| `motai_snapshot` | `action: create\|list\|diff\|restore` | 版本操作（`restore` 前自动快照） |
+
+- **正文由 Agent 用原生 `write`/`edit` 改**（cwd 就在书目录），这样宿主逐轮改动卡片、diff 审阅、`fs-observation-policy` 的版本守卫全都生效。v0.2 的 `novel_chapter write/append` 因此删除。
+- 注册：`ctx.tools.register(defineTool({ name, description, parameters, output: { schema, render }, execute }), { when })`；`when` 判定"该会话 cwd（或其父级）在书库内"，避免污染无关会话；`execute` 必须转发 `exec.signal`。
+- 工具返回结构化结果（含 `etag`/路径/受影响 ID）；`conflict` 时回传当前 `etag`，模型可重读再写。
+- 对"大段改写"，`motai_structure` 不改正文，因此不需要审批；正文改写的审批沿用宿主既有的文件写入审批策略，另由 `bulkRewriteApproval` 配置在**提议卡片**上再兜一层（§12.5）。
+
+### 12.3 触发链路
+
+```
+编辑器「续写 / 审稿 / 改写」
+  → POST /api/motai/write-request { bookId, sessionId, chapterId, mode, anchor, instruction, requestId }
+  → MotaiService 组装指令（书信息 + 当前章/选区 + 锚点 + 最近 3 章路径 + 需要重点看的资料名）
+  → ctx.sessionController.prompt({ requestId, sessionId, mode: 'queue', content }, signal)
+  → 客户端 ctx.layout.selectPanel(null) 回到会话面板（或提示"已投递，去会话查看"）
+  → Agent 在书目录里工作，原生文件工具改章 → 宿主改动卡片 → 插件在 turn-stopping 提交一次版本
+```
+
+失败：`session/not-found`（书未绑定会话）→ 先 `/session/open` 再重试；`writer-held`/`agent-busy` → 返回 `unavailable` 并给"会话正忙，稍后重试 / 打开会话面板"。
+
+### 12.4 上下文组装与预算
+
+`buildWritingContext(book, chapter, selection)` 产出一个**稳定前缀 + 动态尾部**的块（保持 prompt cache 可复用）：
+
+| 段 | 来源 | 预算 |
+|---|---|---|
+| 书信息 | `book.json` | ~200 字 |
+| 大纲 | `setting/outline.md`（超预算时取前 2/3 + 尾 1/3 并标注省略） | ≤ 8 KiB |
+| 最近章节路径 | 最近 3 章（**只给路径**，正文让 Agent 自己读） | ~100 字 |
+| 资料索引 | `lore/index.md`，按分组显示级别；超预算**逐档降级**（full→brief→name），并报告"仍有 N 条未注入：<分组名>" | ≤ 32 KiB（可配） |
+| 进度/角色状态 | 两份文档的**尾部**（最近变更） | 各 ≤ 4 KiB |
+| 本次任务 | 选区/锚点/指令 | ≤ 2 KiB |
+
+**禁止静默截断**：任何降级都要在注入文本里写明"已降级/未注入多少"，这也是参考实现的资料索引做法。
+
+### 12.5 审阅与卡片
+
+- 原生改动卡片：Agent 每轮改完，会话末尾出现改动文件卡片；点文件开右侧 diff。
+- 插件卡片：`ctx.actionCards.register(kind)` 注册 `motai/write-proposal`，在以下场景出现 —— ①Agent 一轮改动超过 `bulkRewriteApproval`（默认 1200 字）②"续写"返回结果待定稿。verbs：`accept`（提交版本） / `reject`（回滚到本轮前） / `rewrite`（带反馈再触发一轮）。
+- 决定写进会话日志（由 actionCards 负责），插件只读不改。
+
+### 12.6 执行器边界
+
+`AgentBridge` 的接口只有三个方法：`ensureSession(bookId)`、`prompt(request)`、`onTurnEnd(bookId, ref)`。换执行器（未来）只换这一个文件；工具定义、上下文组装、技能都在宿主无关层。
+
+---
+
+## 13. 关键流程
+
+- **新建书**：书架「新建」→ 填标题/作者 → 建目录 + `book.json` + `chapters/` + `setting/`（含 `outline.md` 模板与空 `progress.md`/`character-states.md`）→ `git init` + 首次 commit → `workspaceRegistry.create` → 进项目视图 → 自动建第一章。
+- **写一章**：选章 → 输入 → 800ms 自动保存（etag）→ 字数/状态更新 → 可"标记完成"。
+- **续写**：选段或章尾 → 「续写」→ 指令投递 → Agent 在会话里工作 → 改动卡片 → 插件提交版本 → 编辑器热更新并恢复选区。
+- **审阅**：会话卡片看 diff → 接受（保留 + 提交）或 回滚本轮（先快照，再回到本轮前）→ 版本视图里可再恢复任意版本。
+- **恢复**：版本视图选快照 → diff → 恢复（先自动快照当前状态，形成可回退链）。
+- **导出**：整书 / 按卷 / 按章区间 → Markdown（分卷分章）或 TXT → 浏览器下载。
+- **导入**：上传 → 预览分章 → 确认 → 落盘 + 首次快照。
+
+---
+
+## 14. 里程碑
+
+| 里程碑 | 范围 | 验收 |
+|---|---|---|
+| **M0 前置验证**（1–2 天） | 6 个 spike（§14.1）；每个都写"结论 + 依据 + 回退" | 结论表回填到本文附录 C；任一失败时按对应回退改写 §4 决策 |
+| **M1 骨架** | bundle + 面板注册 + 书目录/workspace + domain 索引 + 书架/树 + CodeMirror 读写 + 保存（etag） | 安装启用后左侧出现「墨台」，建书、写一章、重启 DSH 后内容仍在（文件在磁盘上可见） |
+| **M2 写作闭环** | `motai-writer` 预设 + 5 个工具 + 两个技能 + 上下文组装 + 触发链路 + 逐轮改动卡片 + 按轮版本 + 回滚本轮 + 版本视图 | Agent 改章后能在卡片里看 diff、接受或回滚；版本视图可恢复；工具冲突可自我修正 |
+| **M3 结构与上下文** | 卷/大纲/细纲/进度/角色状态、重编号、资料索引与注入预算、字数统计、导出范围 | 20 章规模的书可正常分卷、重排、带状态写作；上下文注入报告降级信息 |
+| **M4 迁移与打磨** | 导入（编码/分章预览）、设置全量、i18n、窄屏、图标与详情页（含 `DETAIL.zh.md`）、UX 子代理评审、错误态/空态 | 中英双语与明暗主题全通；窄屏可用；导入一本既有书成功；插件详情页与图标合规 |
+
+**从 M1 起生效的约束**：`src/core/` 零 DSH import；宿主 `ctx.*` 只出现在 `src/host/`；`src/client/` 只用 client `ctx` 与 `apiBase`；HTTP 处理器是薄映射（业务在服务里）。不写第二个适配器、不做端口契约测试。
+
+### 14.1 M0 spike 清单
+
+| # | 验证 | 通过标准 | 失败回退 |
+|---|---|---|---|
+| S1 | 客户端产物：`__ModuleLoader__` factory + `require('react')` + slot 注册 + 主题/locale | 面板出现、图标正确、文案跟随语言、暗色正常 | 直接以 decoration 模板的 `client.js` 为骨架改造 |
+| S2 | 面板联动：`panellist.id` ↔ `main.key` 自动选中、`selectPanel(null)` 回会话 | 点击切换无异常、刷新后选中态正确 | 程序化 `selectPanel('motai')` 兜底 |
+| S3 | `/api/motai/*`：`connection.fetch.register` + owner 准入 + POST body | 非 owner 403、POST 正常、超限被拒 | 裸 `webServer` + 自行 `connection.admit` + 自限流 |
+| S4 | 触发：`sessionController.prompt` 起一轮、三种失败码可区分 | 用户能在会话里看到 Agent 开始工作 | 客户端引导"打开会话面板 + 预填提示词" |
+| S5 | 文件链路：书目录 = workspace/cwd；Agent `write` 改章 → 改动卡片；客户端读文件与变更流 | 卡片列出章节文件、diff 可看、编辑器热更新 | 读操作改走 `/api/motai/read`；变更改 1.5s 轮询 |
+| S6 | 上下文注入：`systemPrompt.section` 能否按会话条件生效 | 只在写作会话出现，不影响其他会话 | 会话首建时一次 `agent.inject()` |
+
+---
+
+## 15. 测试与验证
+
+- **单元**：`core/` 全部分支（建书顺序、移动/重编号回滚、etag 冲突、快照失败阻断、上限、预算降级、导入分章）用内存 `BookRepo`；单用例 < 3s。
+- **文件层集成**：临时目录里跑真实文件操作 + git（有/无 git 两种路径），验证"先快照后改、失败回滚"。
+- **契约**：§10.2 端点逐条覆盖正常 / `404` / `409` / `413` / owner 与非 owner；错误码稳定。
+- **客户端**：store 与保存队列纯函数单测；jsdom 冒烟（书架渲染、输入→保存调用、冲突内联条、IME 组合期不保存）。
+- **插件级**：安装后开一个真实页面并**保持连接**（Client inspect 依赖在线 peer；本次核对三次超时即是反例），用 `cordis_inspect_query` 确认 slot 注册、`Config` schema、工具可见性；无浏览器控制时至少确认注册与端点健康，并在交付说明里写"渲染未验证"。
+- **UX 评审**：按 DSH 文档对新插件跑一次 UI/UX 子代理评审（可发现性、主流程、反馈、视觉一致性），把结论回填。
+- **手工回归**：新建 → 写作 → 续写 → 卡片回滚 → 版本恢复 → 导出 → 导入全链路；重启后数据一致；明暗主题与窄屏各一遍。
+
+---
+
+## 16. 风险与待验证
+
+| 风险 | 影响 | 应对 |
+|---|---|---|
+| 客户端产物格式/React 获取方式判断错 | M1 直接卡住 | S1 先验；以 decoration 模板为骨架 |
+| `/api` 受闸门通道的可用性与 owner 判定 | 写路径全废 | S3 先验；回退裸 `webServer` + `admit` |
+| "书 = workspace" 污染用户侧栏或与 workspace 生命周期冲突 | D1 的前提不成立 | S5 先验；回退"专用会话 + `workingDirectory.set`" |
+| 客户端拿不到 `workspaceFiles` 的 scope / 变更流 | 编辑器不能热更新 | 回退读接口 + 1.5s 轮询 |
+| `sessionController.prompt` 的三种失败码在实际使用中偏多 | 续写链路体验差 | 明确错误码 → UI 引导；会话绑定在 `/session/open` 里做前置 |
+| 无 git 环境 | 版本能力降级 | 按章副本兜底；设置页显式提示当前模式 |
+| 宿主动卡片是会话态（Host 重启后历史轮无卡片） | 用户以为"审阅丢了" | 版本视图为准（durable）；UI 文案说明两者差异 |
+| 中文 IME 组合期自动保存、409 弹层抢焦点 | 输入被毁 | 组合期不保存；冲突用内联条不用模态 |
+| SPA 内切面板 `beforeunload` 不触发 | 未保存丢失 | 切章/切面板先 flush；不依赖 `beforeunload` |
+| 书目录被用户移动/删除 | 索引失联 | `book.json` 的 `id` + 重扫根目录 + `relinkBook` |
+| domain 无事务、无迁移 runner、全量内存 | 数据损坏/启动失败 | 只放小索引；默认 reject 坏记录；版本升级三条件；提供重建索引 |
+| 快照体积（git 下几乎为 0，副本模式下存在） | 磁盘增长 | 副本只存变更章，保留最近 50，手动优先 |
+| 长章（2 MiB）× 自动保存 | 每次全量传 | 后续可加"按块保存"；v1 用 etag + 全量（2 MiB 在本机可接受） |
+| 中文分词字数口径与用户预期不符 | 统计争议 | 设置里写清口径；显示时标注"字符数/词数" |
+| 预留接口形同虚设（core 里混 `ctx`） | 未来换宿主重写 | 只保留两个接口；lint 卡 `core/` 零宿主 import；评审把"是否只经接口"当合入门槛 |
+
+---
+
+## 17. 命名与工程结构
+
+### 17.1 命名
+
+- 展示名：**墨台（MoTai）**；英文描述 "a novel-writing workbench"（不作名字）。
+- 技术标识：npm 包 `@local/motai`、bundle patch 行 id `motai`、domain 名 `motai`、panel/slot id `motai`、仓库目录 `motai/`。
+- 业务词汇不跟品牌走：`MotaiService` 之外的领域命名用 `book/chapter/volume/lore/snapshot`；工具前缀用 `motai_`（与 slot/domain 同标识，避免以后改名触发迁移）。
+- 品牌与标识一次性定死；若公开分发前查出「墨台/MoTai」已被占用，只改展示名，标识与数据不动。
+- **名称核查未做**（写本文时无联网检索）：商标/应用商店/同名产品需在公开分发前人工查一次。
+
+### 17.2 目录
+
+```
+motai/
+  package.json            # exports{./client, ./locale/*.json, ./icon} + dsh.bundle.patch + dsh.client + files
+  cordis.patch.yml        # insert: motai（含 Config: autosaveMs/contextBudgetBytes/…）+ 预设行
+  index.js                # 宿主半入口：export function apply(ctx, config) / export const Config / export const inject
+  client.js               # 客户端半产物（构建产物，__ModuleLoader__ factory）
+  eslint.config.js        # 规则：src/core 不得 import 宿主包；src/host 之外的 src/** 不得出现宿主 ctx
+  src/core/               # 领域层（零 DSH 依赖）：service.ts / schemas.ts / repo.ts(接口) / agent.ts(接口)
+                          #   context.ts / markdown.ts / words.ts / import.ts / errors.ts
+  src/host/               # DSH 适配：index.ts / domain.ts / repo.ts / routes.ts / tools.ts / agent.ts
+                          #   snapshot.ts / context.ts / preset.ts
+  src/client/             # 客户端半：index.tsx(注册入口) / shell.ts / api.ts / state.ts / views/ / editor/
+  skills/motai-craft/SKILL.md
+  skills/motai-workflow/SKILL.md
+  locale/{en,zh}.json     # 只有 meta.title / meta.description / meta.detail
+  docs/DETAIL.md          # 英文详情页（单图 640×300 + alt）
+  docs/DETAIL.zh.md       # 中文详情页；locale/zh.json 的 meta.detail 指向它
+  docs/preview.svg        # 可选
+  icon.svg                # 36×36、≤256 KiB
+```
+
+- **宿主半构建**：`tsc`（或 `esbuild --format=esm --packages=external`）把 `src/core/` + `src/host/` 输出到 `lib/`；根 `index.js` 只做 `export { apply, inject, Config } from './lib/host/index.js'`，`package.json` 的 `exports["."]` 指向它。
+- **`files` 必须包含**：`lib/`、`client.js`、`cordis.patch.yml`、`locale/`、`docs/`、`icon.svg`、`skills/`。链接式本地安装不做 `files` 过滤，交付前按目录逐项检查。
+
+### 17.3 依赖方向
+
+```
+client ──▶ core        （仅类型与纯函数）
+host   ──▶ core        （服务 + 接口实现）
+core   ──▶ 无
+```
+
+- `src/core/` 不 import 任何 `@deepseek-ai/*`；`src/host/` 是唯一允许出现宿主 `ctx.*` 的地方；`src/client/` 只用 client `ctx` 与 `apiBase`。**注册代码必须在 `src/client/`，不在 `src/host/`**（v0.2 把注册写在 adapter-dsh 是错的）。
+- 引用的 `@deepseek-ai/*` 包需要同时进 `peerDependencies` 与 `devDependencies`（profile 链接安装时才能解析）；随 dsh 发行的包按安装目录解析。
+
+---
+
+## 附录 A：平台事实与证据
+
+| 事实 | 证据 |
+|---|---|
+| bundle 装在 profile、宿主半跑在 DSH 进程内、不另起进程 | `references/compositions.md`："Installing a bundle executes plugin code in the Host process" |
+| 客户端产物形状 | `dsh-client-modules/src/client/manifest.ts`（`factory(require)=>…`、`window.__ModuleLoader__.load`）；`dsh-client-ui-sidebar/lib/client.js:1` |
+| React 来自冻结平台表 | `dsh-client-modules/README.md`（`PLATFORM_MODULES`）；`dsh-web-frontend` 的 `PLATFORM_MODULES` 映射 |
+| `sidebar.panellist` / 图标 props / 点击自动选中 | `dsh-client-ui-sidebar/src/client/contract/slots.ts`、`SidebarRoot.tsx`（`selectPanel(id)`） |
+| `main` 为 keyed root、已占 key、`MainPanelId` 是开放品牌字符串、非 `conversation` 不绑会话 | `dsh-client-ui-layout/src/client/service.ts`、`.../index.ts`；`slot-catalog.ts` |
+| `settings.section` 与独立的 `settings.section.icon` | `dsh-client-ui-settings/src/client/contract/slots.ts` |
+| 主题 token 命名与暗色机制 | `references/practices.md`；`dsh-client-ui-theme/src/styles/*.css`、`theme-presenter.ts` |
+| locale：meta 文件 vs UI 字典 | `references/host-plugin.md`、`plugin-details.md`；`dsh-client-locale/README.md` |
+| `connection.fetch.register`：`/api` 之下、owner-only、GET/HEAD/POST | `docs/subsystems/web-server.md`、`dsh-client-connection/src/rpc-host.ts` |
+| `webServer` 不做认证、路由无通配符、`(req,res)` 签名 | `docs/subsystems/web-server.md` |
+| `sessionController.prompt` 与失败码 | `dsh-api-session-controller/src/index.ts`、`src/agent.ts` |
+| commands 不产生模型消息 | `docs/subsystems/commands.md`、`dsh-commands/README.md` |
+| `storageDomain`：单对象 spec、`layout`、`compatibleVersions`（不迁移）、`invalidRecords` 语义（global 永远 reject）、无多记录事务、全量内存 | `dsh-storage-domain/src/spec.ts`、`dsh-storage-domain/README.md`、`dsh-storage-json/README.md`、`docs/subsystems/storage.md` |
+| 逐轮改动卡片只认文件工具写入、会话态 | `dsh-workspace-changes/README.md` |
+| `tools.register` 的 `when` 定向、`defineTool`、`output.render` | `docs/subsystems/tools.md`、`references/practices.md` |
+| 预设是 composition（`@deepseek-ai/dsh-agent-preset` 行的 `plugins`） | `references/compositions.md`、`standard.patch.yml` |
+| `actionCards.register` | Host `Service` 目录（`actionCards`） |
+| 不用 iframe / 不注入 body / 只用 alias token / 注册走 `ctx.slots.inject` | `references/practices.md` |
+| UI/UX 子代理评审要求 | `references/verification.md` |
+
+> 未验证：本机 Client inspect（`Slots`/`Theme`/`Builtin`）三次超时，本表客户端相关条目由安装包源码与生成了 slot 目录的文件替代；实际安装后的渲染与注册需在 M0/M1 实机确认。
+
+## 附录 B：与参考实现的功能覆盖对照
+
+| 能力 | v1 | 说明 |
+|---|---|---|
+| 书籍/卷/章树、结构编辑、重编号、状态 | ✅ | 卷=目录、章=文件；重编号带快照 |
+| 大纲/细纲/进度/角色状态文档 | ✅ | `setting/*`，`motai_context` 读写 |
+| 资料库（分类、别名、索引、@引用、反向引用） | ✅（简化） | v1 无向量检索；索引分级注入；反向引用 v1.1 |
+| 写作 Agent + 6 子代理 + 两条流水线 | ◐ | `motai-writer` + 两个技能（workflow 用 `subagent` 实现审稿/修稿），不做 6 个固定子代理 |
+| 逐轮检查点、按轮/按文件撤销、评论反馈 | ◐ | 逐轮卡片 + 按轮版本 + 卡片 verbs；行级评论 v2 |
+| 版本管理（快照/diff/恢复/定时） | ✅ | git（或副本）+ 版本视图；定时快照 v1.1 |
+| 导出（按卷/章/大纲范围） | ✅ | 整书/卷/章区间 |
+| 导入既有小说/角色卡 | ◐ | v1 小说导入（编码 + 分章预览）；角色卡 v2 |
+| 内联 AI 改写（流式 diff 采纳）、参考分屏、Lore Lens、项目级替换、多文档 Tab | ✗ | v2；v1 靠"选中 → 续写/审稿 → 卡片"覆盖主干 |
+| 统计、自动化、消息中心、多端/LAN、图像、语音、游戏、市场、外部引擎 | ✗ | 非 v1 |
+
+## 附录 C：M0 结论回填表（待填）
+
+| Spike | 结论 | 依据 | 采用的回退 | 影响的章节 |
+|---|---|---|---|---|
+| S1 客户端产物 | | | | §11.1 |
+| S2 面板联动 | | | | §11.2 |
+| S3 `/api/motai/*` | | | | §10 |
+| S4 触发链路 | | | | §12.3 |
+| S5 文件链路 | | | | §4 D1/§11.3 |
+| S6 上下文注入 | | | | §12.1/§12.4 |
+
+## 附录 D：分发形态（只记方向，不排期）
+
+v1 唯一形态是 DSH 插件。下面仅记录"如果要独立分发，需要动哪一块"，**不做提前设计**：
+
+- **独立 WebUI**：需要文件系统实现（Node）、把 `POST /api/motai/*` 挂到任意 HTTP 框架、自建"Agent 触发"（tool-calling 循环）、自建外壳。书目录与 `book.json` 格式可直接复用。
+- **桌面应用**：复用独立 WebUI 宿主 + Electron 壳（保持 TS-only）。
+- **纯静态站点**：只作为只读试用形态（书稿需导入为静态数据）。
+
+判断口径：**书目录格式 + `src/core/` 服务 + 端点语义**是可复用的那部分；"审阅/版本/会话"在 DSH 上依赖宿主能力，换宿主时必须重写 —— 这正是本版放弃三端口抽象的原因。
