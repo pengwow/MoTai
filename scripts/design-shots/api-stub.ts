@@ -285,7 +285,16 @@ const base = {
           activity: { days: state.activity.days, counts: state.activity.days.map(() => 0) },
           broken: [],
         }
-      : state,
+      : params.get('broken') === '1'
+        ? {
+            ...state,
+            broken: [
+              { dir: '旧稿子', reason: 'missing-meta', chapterCount: 12 },
+              { dir: '改过名的', reason: 'id-mismatch', id: 'b_00k9x2zq', title: '长夜灯行', chapterCount: 38 },
+              { dir: '副本', reason: 'duplicate-id', id: 'b_0001', title: '望春台', chapterCount: 4 },
+            ],
+          }
+        : state,
   tree: async () => tree,
   openBook: async () => tree,
   readChapter: async () => content,

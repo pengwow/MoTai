@@ -59,6 +59,8 @@ const variants = [
   // First run: nothing written yet.
   { id: 'light-shelf-empty', query: 'view=shelf&empty=1', width: 1180, height: 720 },
   { id: 'dark-shelf-empty', query: 'view=shelf&empty=1&dark=1', width: 1180, height: 720 },
+  // The repair strip: directories that hold a manuscript but cannot be listed.
+  { id: 'light-shelf-broken', query: 'view=shelf&broken=1', width: 1180, height: 820 },
   { id: 'light-project', query: 'view=project' },
   { id: 'dark-shelf', query: 'view=shelf&dark=1' },
   { id: 'dark-project', query: 'view=project&dark=1' },
