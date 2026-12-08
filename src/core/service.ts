@@ -8,6 +8,20 @@
 import { createHash } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import type {
+  AnalysisApplyResult,
+  AnalysisChapterRef,
+  AnalysisCoverageView,
+  AnalysisDepth,
+  AnalysisExtractRef,
+  AnalysisLayer,
+  AnalysisManifest,
+  AnalysisPhase,
+  AnalysisRunMeta,
+  AnalysisRunState,
+  AnalysisStagedContent,
+  AnalysisStagedFile,
+  AnalysisStartInput,
+  AnalysisStatus,
   BeatsContent,
   BeatsOverview,
   BeatsOverviewRow,
@@ -70,6 +84,14 @@ import {
   ARCS_DIR,
   DOC_LAYERS,
   type BookLayout,
+  ANALYSIS_DIR,
+  ANALYSIS_MANIFEST_FILE,
+  ANALYSIS_PENDING,
+  ANALYSIS_REPORT,
+  ANALYSIS_RUNS_DIR,
+  ANALYSIS_RUN_META,
+  ANALYSIS_SNAPSHOT_DIR,
+  ANALYSIS_STAGED_DIR,
   BOOK_META_FILE,
   CAST_DIR,
   CHAPTERS_DIR,
@@ -106,11 +128,32 @@ import {
   summarizeLoreBody,
 } from './lore'
 import { parseLoreImport } from './lore-import'
+import {
+  ANALYSIS_LAYERS,
+  analysisExtractRelPath,
+  analysisRunRelPath,
+  analysisSnapshotRelPath,
+  analysisStagedRelPath,
+  coverageOf,
+  isAnalysisLayer,
+  scopeBatch,
+  spliceAutoRegion,
+} from './analysis'
+
+/** A book keeps two conversations: the one that writes, and the one that reads it back. */
+export type SessionSlot = 'write' | 'analysis'
 
 export interface PluginState {
   lastBookId: string | null
   /** bookId → the Session that writes in that book (v0.3 §9.3 `bookSessions`). */
   sessions: Record<string, string>
+  /**
+   * bookId → the Session that reads the manuscript for the analysis pass.
+   *
+   * Kept apart from `sessions` on purpose: an analysis run can take a long time,
+   * and the writing conversation must stay usable while it does.
+   */
+  analysisSessions?: Record<string, string>
   /** Library-wide preferences; absent in state files written before M4. */
   settings?: MotaiSettings
 }
@@ -398,6 +441,16 @@ function toPlainText(markdown: string): string {
 
 function iso(now: number = Date.now()): string {
   return new Date(now).toISOString()
+}
+
+/** The report is a note, not a document: cap it so a runaway answer cannot bloat a poll. */
+const ANALYSIS_REPORT_MAX = 8 * 1024
+
+/** `<yyyymmdd>-<6 random>`: sorts by day, unique enough for one library. */
+function nextAnalysisRunId(now: Date = new Date()): string {
+  const month = `${now.getMonth() + 1}`.padStart(2, '0')
+  const day = `${now.getDate()}`.padStart(2, '0')
+  return `${now.getFullYear()}${month}${day}-${Math.random().toString(36).slice(2, 8)}`
 }
 
 export interface CreateBookInput {
@@ -759,28 +812,33 @@ export class MotaiService {
     }
   }
 
-  /** The writing session already bound to this book, if any. */
-  async sessionFor(bookId: string): Promise<string | null> {
+  /** The Session already bound to this book, for one of its two roles. */
+  async sessionFor(bookId: string, slot: SessionSlot = 'write'): Promise<string | null> {
     const state = await this.readState()
-    return state.sessions?.[bookId] ?? null
+    return slot === 'write'
+      ? (state.sessions?.[bookId] ?? null)
+      : (state.analysisSessions?.[bookId] ?? null)
   }
 
-  /** Remember which session writes in this book; the mapping is derived state. */
-  async bindSession(bookId: string, sessionId: string): Promise<void> {
-    await this.updateState((state) =>
-      state.sessions?.[bookId] === sessionId
-        ? state
-        : { ...state, sessions: { ...(state.sessions ?? {}), [bookId]: sessionId } },
-    )
+  /** Remember which session works in this book; the mapping is derived state. */
+  async bindSession(bookId: string, sessionId: string, slot: SessionSlot = 'write'): Promise<void> {
+    await this.updateState((state) => {
+      const field = slot === 'write' ? 'sessions' : 'analysisSessions'
+      const current = state[field] ?? {}
+      if (current[bookId] === sessionId) return state
+      return { ...state, [field]: { ...current, [bookId]: sessionId } }
+    })
   }
 
   /** Drop a mapping whose Session no longer exists (archived or deleted). */
-  async clearSession(bookId: string): Promise<void> {
+  async clearSession(bookId: string, slot: SessionSlot = 'write'): Promise<void> {
     await this.updateState((state) => {
-      if (state.sessions?.[bookId] === undefined) return state
-      const sessions = { ...(state.sessions ?? {}) }
-      delete sessions[bookId]
-      return { ...state, sessions }
+      const field = slot === 'write' ? 'sessions' : 'analysisSessions'
+      const current = state[field]
+      if (!current || current[bookId] === undefined) return state
+      const next = { ...current }
+      delete next[bookId]
+      return { ...state, [field]: next }
     })
   }
 
@@ -2393,6 +2451,575 @@ export class MotaiService {
     stats[rel] = next
     await this.writeStats(input.bookId, stats)
     return next
+  }
+
+  /* ------------------------------- analysis -------------------------------- */
+
+  /** Narrow an untrusted layer name from a request body. */
+  private analysisLayerOf(layer: unknown): AnalysisLayer {
+    if (!isAnalysisLayer(layer)) throw invalid(`unknown analysis layer: ${String(layer)}`)
+    return layer
+  }
+
+  /**
+   * Read `manifest.json` and drop entries for chapters that no longer exist.
+   *
+   * A renamed chapter gets a new id, so its old card can never be matched again;
+   * pruning on read keeps the file from growing without bound. A corrupt file is
+   * treated as "never analyzed": the cost is re-reading, never a wrong merge.
+   */
+  private async readAnalysisManifest(
+    bookId: string,
+    chapters: ReadonlyArray<{ id: string }>,
+  ): Promise<AnalysisManifest> {
+    const raw = await this.repo.readText(this.absolute(bookId, ANALYSIS_MANIFEST_FILE))
+    let manifest: AnalysisManifest = { version: 1, chapters: {}, coverage: {} }
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw) as Partial<AnalysisManifest>
+        if (parsed && typeof parsed === 'object') {
+          const extracts: Record<string, AnalysisExtractRef> = {}
+          for (const [id, card] of Object.entries(parsed.chapters ?? {})) {
+            if (!card || typeof card !== 'object') continue
+            if (typeof card.hash !== 'string') continue
+            if (card.depth !== 'standard' && card.depth !== 'deep') continue
+            extracts[id] = {
+              hash: card.hash,
+              depth: card.depth,
+              runId: typeof card.runId === 'string' ? card.runId : '',
+              at: typeof card.at === 'string' ? card.at : '',
+            }
+          }
+          const coverage: AnalysisManifest['coverage'] = {}
+          for (const layer of ANALYSIS_LAYERS) {
+            const entry = parsed.coverage?.[layer]
+            if (!entry || typeof entry !== 'object') continue
+            const applied: Record<string, string> = {}
+            for (const [id, hash] of Object.entries(entry.chapters ?? {})) {
+              if (typeof hash === 'string') applied[id] = hash
+            }
+            coverage[layer] = {
+              chapters: applied,
+              updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : '',
+            }
+          }
+          manifest = { version: 1, chapters: extracts, coverage }
+        }
+      } catch {
+        // Keep the empty manifest; re-reading the book is the safe direction.
+      }
+    }
+    const known = new Set(chapters.map((chapter) => chapter.id))
+    for (const id of Object.keys(manifest.chapters)) {
+      if (!known.has(id)) delete manifest.chapters[id]
+    }
+    for (const layer of ANALYSIS_LAYERS) {
+      const entry = manifest.coverage[layer]
+      if (!entry) continue
+      for (const id of Object.keys(entry.chapters)) {
+        if (!known.has(id)) delete entry.chapters[id]
+      }
+    }
+    return manifest
+  }
+
+  private async writeAnalysisManifest(bookId: string, manifest: AnalysisManifest): Promise<void> {
+    await this.repo.ensureDir(this.absolute(bookId, ANALYSIS_DIR))
+    await this.repo.writeText(
+      this.absolute(bookId, ANALYSIS_MANIFEST_FILE),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    )
+  }
+
+  /** Every chapter with its content hash, in reading order. */
+  private async analysisChapters(bookId: string): Promise<{
+    chapters: Array<AnalysisChapterRef & { volume: string; title: string; content: string }>
+    layout: BookLayout
+  }> {
+    const meta = await this.requireMeta(bookId)
+    const tree = await this.readTree(bookId)
+    const chapters: Array<AnalysisChapterRef & { volume: string; title: string; content: string }> =
+      []
+    for (const volume of tree.volumes) {
+      for (const chapter of volume.chapters) {
+        const content = (await this.repo.readText(this.absolute(bookId, chapter.id))) ?? ''
+        chapters.push({
+          id: chapter.id,
+          hash: createHash('sha256').update(content).digest('hex'),
+          words: chapter.words,
+          volume: volume.id,
+          title: chapter.title,
+          content,
+        })
+      }
+    }
+    return { chapters, layout: bookLayout(meta) }
+  }
+
+  /** Chapter id → its beats path, only for the chapters whose beats file exists. */
+  private async beatsIndex(
+    bookId: string,
+    layout: BookLayout,
+    chapters: ReadonlyArray<{ id: string }>,
+  ): Promise<Record<string, string>> {
+    const found: Record<string, string> = {}
+    for (const chapter of chapters) {
+      const path = beatsPath(chapter.id, layout)
+      const stat = await this.repo.stat(this.absolute(bookId, path))
+      if (stat?.type === 'file') found[chapter.id] = path
+    }
+    return found
+  }
+
+  /** Runs on disk, newest first. */
+  private async listAnalysisRuns(bookId: string): Promise<AnalysisRunMeta[]> {
+    const root = this.absolute(bookId, ANALYSIS_RUNS_DIR)
+    const entries = await this.repo.listDir(root).catch(() => [])
+    const runs: AnalysisRunMeta[] = []
+    for (const entry of entries) {
+      if (entry.type !== 'directory') continue
+      const raw = await this.repo.readText(join(root, entry.name, ANALYSIS_RUN_META))
+      if (raw === null) continue
+      try {
+        const parsed = JSON.parse(raw) as Partial<AnalysisRunMeta>
+        if (typeof parsed.runId !== 'string' || parsed.runId !== entry.name) continue
+        if (!isAnalysisLayer(parsed.layer)) continue
+        if (!Array.isArray(parsed.chapters)) continue
+        runs.push({
+          runId: parsed.runId,
+          sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : '',
+          layer: parsed.layer,
+          volume: typeof parsed.volume === 'string' ? parsed.volume : null,
+          depth: parsed.depth === 'deep' ? 'deep' : 'standard',
+          overwriteBeats: parsed.overwriteBeats === true,
+          chapters: parsed.chapters.filter(
+            (chapter): chapter is AnalysisChapterRef =>
+              Boolean(chapter) && typeof chapter.id === 'string' && typeof chapter.hash === 'string',
+          ),
+          createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : '',
+          turnEndedAt: typeof parsed.turnEndedAt === 'string' ? parsed.turnEndedAt : null,
+          cancelledAt: typeof parsed.cancelledAt === 'string' ? parsed.cancelledAt : null,
+        })
+      } catch {
+        // A half-written run.json is an unfinished run; leave it out of the list.
+      }
+    }
+    return runs.sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+  }
+
+  private async writeAnalysisRun(bookId: string, run: AnalysisRunMeta): Promise<void> {
+    const path = `${analysisRunRelPath(run.runId)}/${ANALYSIS_RUN_META}`
+    await this.repo.writeText(this.absolute(bookId, path), `${JSON.stringify(run, null, 2)}\n`)
+  }
+
+  /** Derived from the files on disk, never stored (design §4.3). */
+  private async runState(bookId: string, run: AnalysisRunMeta): Promise<AnalysisRunState> {
+    if (run.cancelledAt !== null) return 'cancelled'
+    const report = await this.repo.stat(
+      this.absolute(bookId, `${analysisRunRelPath(run.runId)}/${ANALYSIS_REPORT}`),
+    )
+    if (report?.type === 'file') return 'ready'
+    return run.turnEndedAt !== null ? 'interrupted' : 'running'
+  }
+
+  private async readAnalysisReport(bookId: string, runId: string): Promise<string | null> {
+    return this.repo.readText(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_REPORT}`),
+    )
+  }
+
+  /** Staged documents of one run, relative to the layer root (`cast/char-0001.md`). */
+  private async walkStaged(bookId: string, runId: string): Promise<string[]> {
+    const root = this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_STAGED_DIR}`)
+    const found: string[] = []
+    const walk = async (relative: string): Promise<void> => {
+      const entries = await this.repo.listDir(
+        relative.length === 0 ? root : join(root, ...relative.split('/')),
+      ).catch(() => [])
+      for (const entry of entries) {
+        const next = relative.length === 0 ? entry.name : `${relative}/${entry.name}`
+        if (entry.type === 'directory') await walk(next)
+        else if (next.toLowerCase().endsWith('.md')) found.push(next)
+      }
+    }
+    await walk('')
+    return found.sort()
+  }
+
+  /** Where a staged document may land: a v2 layer document, or a beats file. */
+  private targetPathIsValid(path: string, layer: AnalysisLayer): boolean {
+    if (path.length === 0 || path.includes('\\') || path.includes('..')) return false
+    if (path.startsWith('/')) return false
+    if (!path.toLowerCase().endsWith('.md')) return false
+    if (layer === 'beats') return path.startsWith(`${beatsDir(LAYOUT_V2)}/`)
+    try {
+      assertDocPath(path)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** What applying this run would do, one row per staged document. */
+  private async stagedFiles(bookId: string, run: AnalysisRunMeta): Promise<AnalysisStagedFile[]> {
+    const rows: AnalysisStagedFile[] = []
+    for (const path of await this.walkStaged(bookId, run.runId)) {
+      const staged =
+        (await this.repo.readText(
+          this.absolute(bookId, analysisStagedRelPath(run.runId, path)),
+        )) ?? ''
+      if (staged.trim().length === 0) {
+        rows.push({ path, kind: 'skip', added: 0, removed: 0 })
+        continue
+      }
+      if (!this.targetPathIsValid(path, run.layer)) {
+        rows.push({ path, kind: 'invalid', added: 0, removed: 0 })
+        continue
+      }
+      const target = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
+      const merged = spliceAutoRegion(target, staged)
+      rows.push({
+        path,
+        kind: merged.kind === 'create' ? 'create' : merged.kind,
+        added: merged.added,
+        removed: merged.removed,
+      })
+    }
+    return rows
+  }
+
+  /**
+   * Record the cards this run has produced so far.
+   *
+   * The Agent writes cards; the Host only checks that the file exists and that the
+   * frozen hash still matches. Without this the next run would re-read chapters it
+   * already read — and a cancelled run's cards would be wasted.
+   */
+  private async reconcileCards(
+    bookId: string,
+    run: AnalysisRunMeta,
+    manifest: AnalysisManifest,
+  ): Promise<AnalysisManifest> {
+    let dirty = false
+    for (const chapter of run.chapters) {
+      const stat = await this.repo.stat(this.absolute(bookId, analysisExtractRelPath(chapter.id)))
+      if (stat?.type !== 'file') continue
+      const card = manifest.chapters[chapter.id]
+      const usable =
+        card !== undefined &&
+        card.hash === chapter.hash &&
+        (run.depth === 'standard' || card.depth === 'deep')
+      if (usable) continue
+      manifest.chapters[chapter.id] = {
+        hash: chapter.hash,
+        depth: run.depth,
+        runId: run.runId,
+        at: iso(),
+      }
+      dirty = true
+    }
+    if (dirty) await this.writeAnalysisManifest(bookId, manifest)
+    return manifest
+  }
+
+  /** Per-layer progress for the tab header and the disabled state of 「识别」. */
+  async analysisCoverage(bookId: string): Promise<AnalysisCoverageView> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) return { layers: [] }
+    const { chapters, layout } = await this.analysisChapters(bookId)
+    const manifest = await this.readAnalysisManifest(bookId, chapters)
+    const beats = await this.beatsIndex(bookId, layout, chapters)
+    return {
+      layers: ANALYSIS_LAYERS.map((layer) => ({
+        layer,
+        ...coverageOf(chapters, manifest, layer, beats),
+        updatedAt: manifest.coverage[layer]?.updatedAt ?? null,
+      })),
+    }
+  }
+
+  /**
+   * Freeze one batch and prepare the run directory.
+   *
+   * The chapters are copied into the run so that editing the manuscript while the
+   * pass runs cannot mix two versions into one batch; the hashes recorded here are
+   * what the next run compares against.
+   */
+  async startAnalysis(
+    bookId: string,
+    input: AnalysisStartInput & { sessionId: string },
+  ): Promise<{ run: AnalysisRunMeta; extract: string[]; reuse: string[] }> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    const layer = this.analysisLayerOf(input.layer)
+    const depth: AnalysisDepth = input.depth === 'deep' ? 'deep' : 'standard'
+    const volume = input.volume?.trim() ? input.volume.trim() : null
+
+    for (const existing of await this.listAnalysisRuns(bookId)) {
+      const state = await this.runState(bookId, existing)
+      if (state === 'running' || state === 'interrupted') {
+        throw conflict('another analysis run is still open')
+      }
+    }
+
+    const { chapters, layout } = await this.analysisChapters(bookId)
+    const manifest = await this.readAnalysisManifest(bookId, chapters)
+    const beats = await this.beatsIndex(bookId, layout, chapters)
+    const scope = scopeBatch({
+      chapters,
+      extracts: manifest.chapters,
+      coverage: manifest.coverage[layer]?.chapters ?? {},
+      beats,
+      layer,
+      volume,
+      depth,
+      overwriteBeats: input.overwriteBeats === true,
+    })
+    if (scope.batch.length === 0) throw invalid('nothing to analyze')
+
+    const byId = new Map(chapters.map((chapter) => [chapter.id, chapter]))
+    const picked = scope.batch.map((entry) => byId.get(entry.id)!).filter(Boolean)
+    const runId = nextAnalysisRunId()
+    const run: AnalysisRunMeta = {
+      runId,
+      sessionId: input.sessionId,
+      layer,
+      volume,
+      depth,
+      overwriteBeats: input.overwriteBeats === true,
+      chapters: picked.map((chapter) => ({
+        id: chapter.id,
+        hash: chapter.hash,
+        words: chapter.words,
+      })),
+      createdAt: iso(),
+      turnEndedAt: null,
+      cancelledAt: null,
+    }
+
+    await this.repo.ensureDir(this.absolute(bookId, analysisRunRelPath(runId)))
+    await this.repo.ensureDir(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_SNAPSHOT_DIR}`),
+    )
+    await this.repo.ensureDir(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_STAGED_DIR}`),
+    )
+    await this.writeAnalysisRun(bookId, run)
+
+    const pending: string[] = []
+    for (const chapter of picked) {
+      const snapshot = analysisSnapshotRelPath(runId, chapter.id)
+      const snapshotDir = snapshot.split('/').slice(0, -1).join('/')
+      await this.repo.ensureDir(join(this.bookDir(bookId), snapshotDir))
+      await this.repo.writeText(this.absolute(bookId, snapshot), chapter.content)
+      if (!scope.extract.includes(chapter.id)) continue
+      pending.push(
+        [chapter.id, chapter.title, String(chapter.words), snapshot].join('\t'),
+      )
+    }
+    await this.repo.writeText(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_PENDING}`),
+      `${pending.join('\n')}${pending.length > 0 ? '\n' : ''}`,
+    )
+
+    return { run, extract: scope.extract, reuse: scope.reuse }
+  }
+
+  /** Everything the panel needs to draw the run: state, progress, staged rows, report. */
+  async analysisStatus(bookId: string): Promise<AnalysisStatus> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const empty: AnalysisStatus = {
+      runId: null,
+      layer: null,
+      phase: 'done',
+      state: 'idle',
+      scope: { chapters: 0, words: 0 },
+      done: 0,
+      current: null,
+      staged: [],
+      report: null,
+      reportTruncated: false,
+      createdAt: null,
+    }
+    if (bookLayout(meta) !== LAYOUT_V2) return empty
+
+    const runs = await this.listAnalysisRuns(bookId)
+    const run = runs[0]
+    if (!run) return empty
+
+    const tree = await this.readTree(bookId)
+    const all = tree.volumes.flatMap((volume) => volume.chapters)
+    const manifest = await this.reconcileCards(
+      bookId,
+      run,
+      await this.readAnalysisManifest(bookId, all),
+    )
+    const state = await this.runState(bookId, run)
+
+    let done = 0
+    let current: string | null = null
+    for (const chapter of run.chapters) {
+      const card = manifest.chapters[chapter.id]
+      const valid = card !== undefined && card.hash === chapter.hash
+      if (valid) {
+        done += 1
+      } else if (current === null) {
+        current = parseChapterFileName(basename(chapter.id))?.title ?? chapter.id
+      }
+    }
+
+    const report = await this.readAnalysisReport(bookId, run.runId)
+    const state_phase: AnalysisPhase =
+      done < run.chapters.length ? 'extract' : report === null ? 'assemble' : 'done'
+
+    return {
+      runId: run.runId,
+      layer: run.layer,
+      phase: state_phase,
+      state,
+      scope: {
+        chapters: run.chapters.length,
+        words: run.chapters.reduce((sum, chapter) => sum + chapter.words, 0),
+      },
+      done,
+      current,
+      staged: await this.stagedFiles(bookId, run),
+      report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
+      reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,
+      createdAt: run.createdAt,
+    }
+  }
+
+  private async requireRun(bookId: string, runId: string): Promise<AnalysisRunMeta> {
+    const found = (await this.listAnalysisRuns(bookId)).find((run) => run.runId === runId)
+    if (!found) throw notFound(`analysis run not found: ${runId}`)
+    return found
+  }
+
+  /** One staged document next to the file it would replace (for the side-by-side view). */
+  async readAnalysisStaged(
+    bookId: string,
+    runId: string,
+    path: string,
+  ): Promise<AnalysisStagedContent> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    const run = await this.requireRun(bookId, runId)
+    if (!this.targetPathIsValid(path, run.layer)) throw invalid(`invalid staged path: ${path}`)
+    const staged =
+      (await this.repo.readText(
+        this.absolute(bookId, analysisStagedRelPath(run.runId, path)),
+      )) ?? null
+    if (staged === null) throw notFound(`staged document not found: ${path}`)
+    const target = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
+    return { path, staged, target, exists: target.length > 0 }
+  }
+
+  /**
+   * Write the selected documents back, then drop the run.
+   *
+   * Only the AI block is replaced; everything the author wrote outside it is kept
+   * byte for byte. The snapshot commit belongs to the Host (`core/` must not import
+   * `host/git.ts`), so the returned result carries no commit.
+   */
+  async applyAnalysis(
+    bookId: string,
+    runId: string,
+    paths: readonly string[],
+  ): Promise<AnalysisApplyResult> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    const run = await this.requireRun(bookId, runId)
+    if ((await this.runState(bookId, run)) !== 'ready') {
+      throw conflict('this run has no report yet')
+    }
+
+    let applied = 0
+    let skipped = 0
+    for (const path of paths) {
+      if (!this.targetPathIsValid(path, run.layer)) {
+        skipped += 1
+        continue
+      }
+      const staged = await this.repo.readText(
+        this.absolute(bookId, analysisStagedRelPath(run.runId, path)),
+      )
+      if (staged === null) {
+        skipped += 1
+        continue
+      }
+      const target = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
+      const merged = spliceAutoRegion(target, staged)
+      if (merged.kind === 'invalid' || merged.kind === 'noop') {
+        skipped += 1
+        continue
+      }
+      const absolute = this.absolute(bookId, path)
+      const parent = path.split('/').slice(0, -1).join('/')
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent))
+      await this.repo.writeText(absolute, merged.content)
+      applied += 1
+    }
+
+    if (applied > 0) {
+      const tree = await this.readTree(bookId)
+      const all = tree.volumes.flatMap((volume) => volume.chapters)
+      const manifest = await this.readAnalysisManifest(bookId, all)
+      const coverage = manifest.coverage[run.layer] ?? { chapters: {}, updatedAt: iso() }
+      const chapters = { ...coverage.chapters }
+      for (const chapter of run.chapters) chapters[chapter.id] = chapter.hash
+      manifest.coverage[run.layer] = { chapters, updatedAt: iso() }
+      await this.writeAnalysisManifest(bookId, manifest)
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+    }
+
+    await this.repo.remove(this.absolute(bookId, analysisRunRelPath(run.runId)))
+    return { applied, skipped, commit: null }
+  }
+
+  /** Drop a run without touching the book; the extract cards stay for the next batch. */
+  async discardAnalysis(bookId: string, runId: string): Promise<void> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    await this.requireRun(bookId, runId)
+    await this.repo.remove(this.absolute(bookId, analysisRunRelPath(runId)))
+  }
+
+  /** Soft cancel: the Agent may still finish the card it is writing (design §4.3). */
+  async cancelAnalysis(bookId: string, runId: string): Promise<AnalysisRunMeta> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const run = await this.requireRun(bookId, runId)
+    if (run.cancelledAt !== null) return run
+    const next: AnalysisRunMeta = { ...run, cancelledAt: iso() }
+    await this.writeAnalysisRun(bookId, next)
+    return next
+  }
+
+  /**
+   * The analysis Session stopped its turn: remember it so the panel can offer
+   * 「继续」 instead of a progress bar that will never move again.
+   */
+  async markAnalysisTurnEnded(bookId: string, sessionId: string): Promise<boolean> {
+    const runs = await this.listAnalysisRuns(bookId)
+    let marked = false
+    for (const run of runs) {
+      if (run.sessionId !== sessionId) continue
+      if (run.turnEndedAt !== null) continue
+      await this.writeAnalysisRun(bookId, { ...run, turnEndedAt: iso() })
+      marked = true
+    }
+    return marked
+  }
+
+  /** One run, for the Host's prompt builder. */
+  async analysisRun(bookId: string, runId: string): Promise<AnalysisRunMeta | null> {
+    return (await this.listAnalysisRuns(bookId)).find((run) => run.runId === runId) ?? null
   }
 
   /* -------------------------------- helpers -------------------------------- */

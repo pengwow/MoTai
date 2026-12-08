@@ -18,6 +18,7 @@ import type {
   AnalysisManifest,
   AnalysisStagedKind,
 } from './types'
+import { ANALYSIS_DIR } from './layout'
 
 export const AUTO_BEGIN = '<!-- motai:auto:begin -->'
 export const AUTO_END = '<!-- motai:auto:end -->'
@@ -52,15 +53,15 @@ function underChapters(chapterId: string): string {
   return chapterId.startsWith(prefix) ? chapterId.slice(prefix.length) : chapterId
 }
 
-/** Where one chapter's card lives, mirroring the chapter path. */
+/** Where one chapter's card lives, mirroring the chapter path. Book-relative. */
 export function analysisExtractRelPath(chapterId: string): string {
-  return `extract/${underChapters(chapterId)}`
+  return `${ANALYSIS_DIR}/extract/${underChapters(chapterId)}`
 }
 
 /** Where a run's own directory lives, relative to the book. */
 export function analysisRunRelPath(runId: string): string {
   if (!RUN_ID_PATTERN.test(runId)) throw new Error(`invalid run id: ${runId}`)
-  return `runs/${runId}`
+  return `${ANALYSIS_DIR}/runs/${runId}`
 }
 
 /** The frozen copy of a chapter that one run reads. */
