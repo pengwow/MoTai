@@ -19,8 +19,9 @@
  * author DSL here once produced a 400 from the model provider: a parameter named
  * `title` was read as JSON Schema's `title` annotation.
  */
-import type { MotaiService, StateDocName } from '../core/service'
+import type { MotaiService } from '../core/service'
 import { STATE_DOC_FILES } from '../core/service'
+import { DOC_SLOT_ORDER } from '../core/docs'
 import { MotaiError } from '../core/errors'
 
 /** One text block of a tool result; the only block kind these tools produce. */
@@ -470,13 +471,19 @@ export function registerMotaiTools(
     },
   })
 
+  // Both document vocabularies stay valid: the v1 names a pre-v2 prompt used, and
+  // the v2 slots a layered book is written from.
+  const contextDocs: string[] = [...Object.keys(STATE_DOC_FILES), ...DOC_SLOT_ORDER]
+
   register({
     name: 'motai_context',
-    description: `Read or append the setting documents that carry the story state: ${Object.keys(
+    description: `Read or append the documents that carry the story state. Names: ${Object.keys(
       STATE_DOC_FILES,
     )
-      .map((doc) => `"${doc}" (setting/${STATE_DOC_FILES[doc as StateDocName]})`)
-      .join(', ')}. "append" adds text at the end and is the only way to record progress and character changes the next chapter relies on; it never rewrites existing text.`,
+      .map((doc) => `"${doc}"`)
+      .join(', ')} on an older book, or a layer slot on a layered one: ${DOC_SLOT_ORDER.map(
+      (slot) => `"${slot}"`,
+    ).join(', ')}; a path such as "world/arcs/arc-01.md" works too. "append" adds text at the end and is how facts, cast state, foreshadowing and hooks are recorded; it never rewrites existing text.`,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -488,8 +495,8 @@ export function registerMotaiTools(
         },
         doc: {
           type: 'string',
-          enum: Object.keys(STATE_DOC_FILES),
-          description: 'Which setting document.',
+          enum: contextDocs,
+          description: 'Which document: a v1 name, a v2 slot, or a path inside the book.',
         },
         text: { type: 'string', description: 'Markdown to append (append only).' },
         bookId: BOOK_ID_PARAM,
@@ -504,15 +511,17 @@ export function registerMotaiTools(
       guard(exec)
       const input = (args ?? {}) as Record<string, unknown>
       const action = enumArg(input, 'action', ['read', 'append'] as const)
-      const doc = enumArg(input, 'doc', Object.keys(STATE_DOC_FILES) as StateDocName[])
+      // Not `enumArg`: the accepted set depends on the book's layout, and the service
+      // is where that is known.
+      const doc = requireString(input, 'doc', 'the document to read')
       try {
         const bookId = await bookOf(input, exec)
         if (action === 'read') {
-          const found = await service.readDoc(bookId, doc)
-          if (!found) return { bookId, found: false, path: `setting/${STATE_DOC_FILES[doc]}`, content: '' }
+          const found = await service.readContextDoc(bookId, doc)
+          if (!found) return { bookId, found: false, path: doc, content: '' }
           return { bookId, found: true, path: found.path, words: found.words, content: found.content }
         }
-        const written = await service.appendDoc(
+        const written = await service.appendContextDoc(
           bookId,
           doc,
           requireString(input, 'text', 'the block to append'),

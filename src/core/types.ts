@@ -86,7 +86,8 @@ export interface CoverDraft {
 }
 
 export interface BookMeta {
-  schemaVersion: 1
+  /** 1: `setting/…` tree; 2: the layered v2 tree (see layout.ts). Absent means 1. */
+  schemaVersion: 1 | 2
   id: string
   title: string
   author: string
@@ -150,6 +151,55 @@ export interface BookTree {
   words: number
 }
 
+/**
+ * Fixed documents of the v2 layered layout.
+ *
+ * The slot is the stable identity the panel and the agent use; the on-disk path
+ * may move between layouts, so nothing outside `core` should hardcode it.
+ */
+export type BookDocSlot =
+  | 'world.rules'
+  | 'world.timeline'
+  | 'world.clues'
+  | 'cast.index'
+  | 'plot.machine'
+  | 'plot.outline'
+  | 'state.facts'
+  | 'state.cast'
+  | 'state.foreshadowing'
+  | 'state.hooks'
+  | 'state.tropes'
+  | 'craft.style'
+
+/** One document (fixed slot or a discovered card/arc file). */
+export interface BookDocRef {
+  layer: 'world' | 'cast' | 'plot' | 'state' | 'craft'
+  /** Path relative to the book directory, e.g. `world/arcs/arc-01.md`. */
+  path: string
+  /** Present for the seeded documents; absent for `world/arcs/*` and cast cards. */
+  slot?: BookDocSlot
+  /** Display title: the slot's name, or the file's first H1 / derived name. */
+  title: string
+  exists: boolean
+}
+
+export interface BookDocLayer {
+  layer: 'world' | 'cast' | 'plot' | 'state' | 'craft'
+  docs: BookDocRef[]
+}
+
+/** Everything the panel's 设定 / 人物 / 情节 / 状态 tabs render. */
+export interface BookDocsView {
+  layout: 1 | 2
+  layers: BookDocLayer[]
+}
+
+export interface BookDocContent {
+  ref: BookDocRef
+  content: string
+  words: number
+}
+
 export interface ChapterContent {
   id: string
   title: string
@@ -178,7 +228,7 @@ export interface OpenSessionResult {
  * `cover` is the odd one out: it does not touch the manuscript, it asks the agent
  * to draw a book cover and leave it in `<book>/.motai/covers/`.
  */
-export type WriteMode = 'continue' | 'review' | 'rewrite' | 'beats' | 'cover'
+export type WriteMode = 'continue' | 'review' | 'rewrite' | 'beats' | 'state' | 'cover'
 
 export interface WriteRequestInput {
   bookId: string

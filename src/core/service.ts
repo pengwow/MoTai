@@ -27,6 +27,10 @@ import type {
   BookCover,
   BrokenBook,
   BookTree,
+  BookDocContent,
+  BookDocRef,
+  BookDocSlot,
+  BookDocsView,
   ChapterContent,
   ChapterNode,
   ChapterStatus,
@@ -43,18 +47,37 @@ import { countWords } from './words'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
 import { buildEpub, type EpubChapter, type EpubImage } from './epub'
 import {
-  BEATS_DIR,
+  DOC_LAYER_ORDER,
+  DOC_SLOTS,
+  DOC_SLOT_ORDER,
+  SKELETON_DIRS,
+  docRefForSlot,
+  isDocSlot,
+  layerOfDocPath,
+  slotOfPath,
+  titleFromContent,
+} from './docs'
+import { bookSkeleton, firstChapterTitle } from './templates'
+import {
+  ARCS_DIR,
+  type BookLayout,
   BOOK_META_FILE,
+  CAST_DIR,
   CHAPTERS_DIR,
+  LAYOUT_V2,
   LORE_DIR,
   DEFAULT_VOLUME,
   PRIVATE_DIR,
   COVERS_DIR,
+  README_FILE,
   SETTING_DIR,
   STATS_FILE,
   assertChapterPath,
+  assertDocPath,
   assertLorePath,
+  beatsDir,
   beatsPath,
+  bookLayout,
   chapterFileName,
   lorePath,
   bookIdPattern,
@@ -133,6 +156,19 @@ export const STATE_DOC_FILES: Record<StateDocName, string> = {
   progress: 'progress.md',
   characterStates: 'character-states.md',
   style: 'style.md',
+}
+
+/**
+ * The v1 document names, mapped onto the v2 slot that carries the same job.
+ *
+ * `progress` has no v2 twin (the live state is split five ways), so it lands on the
+ * facts file, which is the one the next chapter actually depends on.
+ */
+const CONTEXT_DOC_ALIASES: Record<string, BookDocSlot> = {
+  outline: 'plot.outline',
+  progress: 'state.facts',
+  characterStates: 'state.cast',
+  style: 'craft.style',
 }
 
 /** Upper bound for one chapter's beats: a plan, not a draft. */
@@ -805,6 +841,179 @@ export class MotaiService {
     })
   }
 
+  /* ------------------------------ layered docs ----------------------------- */
+
+  /**
+   * Every document a v2 book has: the seeded slots plus whatever the author added
+   * (`world/arcs/*`, cast cards). A v1 book has no layers — the panel keeps its old
+   * tabs there — so it answers `layout: 1` with an empty list.
+   */
+  async listDocs(bookId: string): Promise<BookDocsView> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const layout = bookLayout(meta)
+    if (layout !== LAYOUT_V2) return { layout, layers: [] }
+    const layers = new Map<BookDocRef['layer'], BookDocRef[]>()
+    const push = (doc: BookDocRef): void => {
+      const bucket = layers.get(doc.layer) ?? []
+      bucket.push(doc)
+      layers.set(doc.layer, bucket)
+    }
+    for (const slot of DOC_SLOT_ORDER) {
+      const definition = DOC_SLOTS[slot]
+      const exists = (await this.repo.stat(this.absolute(bookId, definition.path))) !== null
+      push(docRefForSlot(slot, exists))
+    }
+    for (const path of await this.discoverDocs(bookId)) {
+      const content = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
+      push({ layer: layerOfDocPath(path), path, title: titleFromContent(path, content), exists: true })
+    }
+    return {
+      layout,
+      layers: DOC_LAYER_ORDER.map((layer) => ({ layer, docs: layers.get(layer) ?? [] })),
+    }
+  }
+
+  /** Arc sheets and cast cards: the documents the author creates, not the seeds. */
+  private async discoverDocs(bookId: string): Promise<string[]> {
+    const found: string[] = []
+    for (const dir of [ARCS_DIR, CAST_DIR]) {
+      for (const relative of await this.walkLore(this.absolute(bookId, dir), '')) {
+        const path = assertDocPath(`${dir}/${relative}`)
+        if (slotOfPath(path) === undefined) found.push(path)
+      }
+    }
+    return found.sort()
+  }
+
+  /** Turn `{slot}` or `{path}` into a document reference, refusing v1 books. */
+  private async resolveDocRef(
+    bookId: string,
+    meta: BookMeta,
+    input: { slot?: string; path?: string },
+  ): Promise<BookDocRef> {
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    const slot = input.slot?.trim() ?? ''
+    const wanted = input.path?.trim() ?? ''
+    if (slot.length > 0 && wanted.length > 0) throw invalid('pass slot or path, not both')
+    if (slot.length === 0 && wanted.length === 0) throw invalid('slot or path is required')
+    let target: string
+    if (slot.length > 0) {
+      if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`)
+      target = DOC_SLOTS[slot].path
+    } else {
+      target = assertDocPath(wanted)
+    }
+    const known = slotOfPath(target)
+    const absolute = this.absolute(bookId, target)
+    const exists = (await this.repo.stat(absolute)) !== null
+    if (known !== undefined) return docRefForSlot(known, exists)
+    const content = exists ? ((await this.repo.readText(absolute)) ?? '') : ''
+    return { layer: layerOfDocPath(target), path: target, title: titleFromContent(target, content), exists }
+  }
+
+  /**
+   * Resolve the name a caller uses for a context document onto its layer path.
+   *
+   * v1 books only have the four `setting/` names; v2 books answer to their slots
+   * (`state.facts`) and to any path inside the five layers. The old names keep
+   * working on a v2 book by mapping onto the nearest slot, so a prompt or tool
+   * written before the layout change does not need to know which book it is in.
+   */
+  private contextDocPath(meta: BookMeta, name: string): string {
+    const clean = name.trim()
+    if (clean.length === 0) throw invalid('doc name is required')
+    if (bookLayout(meta) !== LAYOUT_V2) {
+      const file = STATE_DOC_FILES[clean as StateDocName]
+      if (file === undefined) throw invalid(`unknown state document: ${clean}`)
+      return `${SETTING_DIR}/${file}`
+    }
+    // The navigation page is not part of a layer, but it is the first thing the
+    // agent should read, so it is addressable by its own name.
+    if (clean === README_FILE) return README_FILE
+    const aliased = CONTEXT_DOC_ALIASES[clean]
+    if (aliased !== undefined) return DOC_SLOTS[aliased].path
+    if (isDocSlot(clean)) return DOC_SLOTS[clean].path
+    if (clean.includes('/')) return assertDocPath(clean)
+    throw invalid(`unknown document for this book: ${clean}`)
+  }
+
+  /** Read a context document by v1 name, v2 slot, or a path inside the book. */
+  async readContextDoc(
+    bookId: string,
+    name: string,
+  ): Promise<{ path: string; content: string; words: number } | null> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const path = this.contextDocPath(meta, name)
+    const content = await this.repo.readText(this.absolute(bookId, path))
+    if (content === null) return null
+    return { path, content, words: countWords(content) }
+  }
+
+  /** Append a block to a context document (the agent's progress/state channel). */
+  async appendContextDoc(
+    bookId: string,
+    name: string,
+    text: string,
+  ): Promise<{ path: string; words: number }> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const path = this.contextDocPath(meta, name)
+    const addition = text.trim()
+    if (addition.length === 0) throw invalid('text is required to append')
+    const absolute = this.absolute(bookId, path)
+    return this.withLock(`${bookId}\u0000${path}`, async () => {
+      const current = (await this.repo.readText(absolute)) ?? ''
+      const separator = current.length === 0 || current.endsWith('\n') ? '' : '\n'
+      const next = `${current}${separator}${addition}\n`
+      if (byteLength(next) > STATE_DOC_MAX_BYTES) {
+        throw limitExceeded(`${path} exceeds ${STATE_DOC_MAX_BYTES} bytes`)
+      }
+      const parent = path.split('/').slice(0, -1).join('/')
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent))
+      await this.repo.writeText(absolute, next)
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+      return { path, words: countWords(next) }
+    })
+  }
+
+  /** Read one v2 document; `null` when the file is not there yet (a normal empty state). */
+  async readBookDoc(
+    bookId: string,
+    input: { slot?: string; path?: string },
+  ): Promise<BookDocContent | null> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const ref = await this.resolveDocRef(bookId, meta, input)
+    const content = await this.repo.readText(this.absolute(bookId, ref.path))
+    if (content === null) return null
+    return { ref: { ...ref, exists: true }, content, words: countWords(content) }
+  }
+
+  /** Replace one v2 document; creating an arc sheet or a card is the same call. */
+  async saveBookDoc(
+    bookId: string,
+    input: { slot?: string; path?: string; content: string },
+  ): Promise<BookDocContent> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const ref = await this.resolveDocRef(bookId, meta, input)
+    if (byteLength(input.content) > STATE_DOC_MAX_BYTES) {
+      throw limitExceeded(`${ref.path} exceeds ${STATE_DOC_MAX_BYTES} bytes`)
+    }
+    const absolute = this.absolute(bookId, ref.path)
+    return this.withLock(`${bookId}\u0000${ref.path}`, async () => {
+      const next = input.content.replace(/\r\n/g, '\n')
+      const parent = ref.path.split('/').slice(0, -1).join('/')
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent))
+      await this.repo.writeText(absolute, next)
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+      const title = ref.slot === undefined ? titleFromContent(ref.path, next) : ref.title
+      return { ref: { ...ref, title, exists: true }, content: next, words: countWords(next) }
+    })
+  }
+
   /* ---------------------------------- lore --------------------------------- */
 
   /** Every lore entry in the book, grouped by directory in path order. */
@@ -1212,7 +1421,8 @@ export class MotaiService {
     if ((await this.repo.stat(this.absolute(bookId, rel))) === null) {
       throw notFound(`chapter not found: ${rel}`)
     }
-    const path = beatsPath(rel)
+    const meta = await this.requireMeta(bookId)
+    const path = beatsPath(rel, bookLayout(meta))
     const content = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
     return {
       chapterId: rel,
@@ -1303,13 +1513,14 @@ export class MotaiService {
   async beatsOverview(bookId: string): Promise<BeatsOverview> {
     await this.ready()
     const tree = await this.readTree(bookId)
+    const layout = bookLayout(tree.book)
     const rows: BeatsOverviewRow[] = []
     let planned = 0
     let words = 0
     for (const volume of tree.volumes) {
       for (const chapter of volume.chapters) {
         words += chapter.words
-        const path = beatsPath(chapter.id)
+        const path = beatsPath(chapter.id, layout)
         const content = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
         const beatsWords = countWords(content)
         if (beatsWords > 0) planned += 1
@@ -1329,8 +1540,8 @@ export class MotaiService {
   /** Chapter ids (paths) that already have beats, for the tree's `beats` flag. */
   async listBeats(bookId: string): Promise<string[]> {
     await this.ready()
-    await this.requireMeta(bookId)
-    const root = join(this.bookDir(bookId), BEATS_DIR)
+    const meta = await this.requireMeta(bookId)
+    const root = join(this.bookDir(bookId), ...beatsDir(bookLayout(meta)).split('/'))
     const relative = await this.walkLore(root, '')
     return relative.map((path) => `${CHAPTERS_DIR}/${path}`)
   }
@@ -1348,13 +1559,17 @@ export class MotaiService {
     if (byteLength(input.content) > BEATS_MAX_BYTES) {
       throw limitExceeded(`beats exceed ${BEATS_MAX_BYTES} bytes`)
     }
-    const path = beatsPath(rel)
+    const meta = await this.requireMeta(input.bookId)
+    const path = beatsPath(rel, bookLayout(meta))
     const absolute = this.absolute(input.bookId, path)
     if (input.content.trim().length === 0) {
       await this.repo.remove(absolute)
       return { chapterId: rel, path, content: '', words: 0, exists: false }
     }
-    await this.repo.ensureDir(join(this.bookDir(input.bookId), BEATS_DIR, ...path.split('/').slice(2, -1)))
+    const beatsRoot = beatsDir(bookLayout(meta))
+    await this.repo.ensureDir(
+      join(this.bookDir(input.bookId), beatsRoot, ...path.split('/').slice(2, -1)),
+    )
     await this.repo.writeText(absolute, input.content)
     return {
       chapterId: rel,
@@ -1378,7 +1593,7 @@ export class MotaiService {
     const order =
       (await this.allMetas()).reduce((max, meta) => Math.max(max, meta.order), 0) + 1
     const meta: BookMeta = {
-      schemaVersion: 1,
+      schemaVersion: LAYOUT_V2,
       id,
       title,
       author: (input.author ?? '').trim(),
@@ -1394,29 +1609,41 @@ export class MotaiService {
       updatedAt: now,
     }
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME))
-    await this.repo.ensureDir(join(dir, SETTING_DIR, 'lore'))
+    for (const relative of SKELETON_DIRS) {
+      await this.repo.ensureDir(join(dir, ...relative.split('/')))
+    }
     await this.repo.ensureDir(join(dir, PRIVATE_DIR))
     // Made up front: the agent is later told to save a cover here, and a path that
     // does not exist yet is the usual reason a drawing lands somewhere else.
     await this.repo.ensureDir(join(dir, COVERS_DIR))
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
     await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
-    const template = TEMPLATES[locale]
-    await this.repo.writeText(join(dir, SETTING_DIR, 'outline.md'), template.outline)
-    await this.repo.writeText(join(dir, SETTING_DIR, 'progress.md'), template.progress)
-    await this.repo.writeText(
-      join(dir, SETTING_DIR, 'character-states.md'),
-      template.characterStates,
-    )
+    await this.writeSkeleton(id, locale, title)
     await this.createChapter({
       bookId: id,
       volume: DEFAULT_VOLUME,
-      title: template.firstChapter,
+      title: firstChapterTitle(locale),
       locale,
     })
     await this.updateState((state) => ({ ...state, lastBookId: id }))
     const tree = await this.readTree(id)
     return { book: meta, tree }
+  }
+
+  /**
+   * Write the v2 seed documents: `README.md` navigation first, then the six layers.
+   *
+   * Runs once per book. Every file is a skeleton with hints, never example content,
+   * because an example the author did not write would be read back as a fact.
+   */
+  private async writeSkeleton(bookId: string, locale: 'zh' | 'en', title: string): Promise<void> {
+    const dir = this.bookDir(bookId)
+    for (const file of bookSkeleton(locale, title)) {
+      const segments = file.path.split('/')
+      const parent = segments.slice(0, -1)
+      if (parent.length > 0) await this.repo.ensureDir(join(dir, ...parent))
+      await this.repo.writeText(join(dir, ...segments), file.content)
+    }
   }
 
   /**
@@ -1451,7 +1678,7 @@ export class MotaiService {
     const now = iso()
     const order = (await this.allMetas()).reduce((max, meta) => Math.max(max, meta.order), 0) + 1
     const meta: BookMeta = {
-      schemaVersion: 1,
+      schemaVersion: LAYOUT_V2,
       id,
       title,
       author: (input.author ?? '').trim(),
@@ -1462,22 +1689,20 @@ export class MotaiService {
       updatedAt: now,
     }
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME))
-    await this.repo.ensureDir(join(dir, SETTING_DIR, 'lore'))
+    for (const relative of SKELETON_DIRS) {
+      await this.repo.ensureDir(join(dir, ...relative.split('/')))
+    }
     await this.repo.ensureDir(join(dir, PRIVATE_DIR))
     // Made up front: the agent is later told to save a cover here, and a path that
     // does not exist yet is the usual reason a drawing lands somewhere else.
     await this.repo.ensureDir(join(dir, COVERS_DIR))
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
     await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
-    const template = TEMPLATES[locale]
+    await this.writeSkeleton(id, locale, title)
+    // The imported chapter list belongs in the outline, above the skeleton's hints.
     await this.repo.writeText(
-      join(dir, SETTING_DIR, 'outline.md'),
+      join(dir, 'plot', 'outline.md'),
       outlineFromImport(title, split.chapters, locale),
-    )
-    await this.repo.writeText(join(dir, SETTING_DIR, 'progress.md'), template.progress)
-    await this.repo.writeText(
-      join(dir, SETTING_DIR, 'character-states.md'),
-      template.characterStates,
     )
 
     // Chapters outside any volume heading land in vol-01, so real volumes start after it.
@@ -1593,8 +1818,13 @@ export class MotaiService {
       previous?.order ??
       (await this.allMetas()).reduce((max, meta) => Math.max(max, meta.order), 0) + 1
     const title = previous?.title?.trim() || dir
+    // A folder that still carries `setting/` is a v1 book somebody moved; anything
+    // else (a copy, a renamed folder, a hand-made manuscript) is seeded with the v2
+    // layered skeleton. The manuscript itself is never touched either way.
+    const legacy = (await this.repo.stat(join(absolute, SETTING_DIR))) !== null
+    const layout: 1 | 2 = legacy ? 1 : LAYOUT_V2
     const meta: BookMeta = {
-      schemaVersion: 1,
+      schemaVersion: layout,
       id: dir,
       title,
       author: previous?.author ?? '',
@@ -1610,23 +1840,34 @@ export class MotaiService {
     }
 
     // A moved book may be missing the folders a book normally has; make them so the
-    // tree, stats and cover pickup all work from here on.
-    // Only fills documents that are missing, so the language just has to be sane:
-    // a Chinese title gets the Chinese skeleton, anything else the English one.
-    const template = TEMPLATES[/[\u4e00-\u9fff]/.test(title) ? 'zh' : 'en']
+    // tree, stats and cover pickup all work from here on. Only files that are
+    // missing get written, so an adopted v1 book keeps its own documents; the
+    // language just has to be sane — a Chinese title gets the Chinese skeleton.
+    const locale = /[\u4e00-\u9fff]/.test(title) ? 'zh' : 'en'
     await this.repo.ensureDir(join(absolute, CHAPTERS_DIR, DEFAULT_VOLUME))
-    await this.repo.ensureDir(join(absolute, SETTING_DIR, 'lore'))
     await this.repo.ensureDir(join(absolute, PRIVATE_DIR))
     await this.repo.ensureDir(join(absolute, COVERS_DIR))
     await this.writeMeta(dir, meta)
-    for (const [name, content] of [
-      ['outline.md', template.outline],
-      ['progress.md', template.progress],
-      ['character-states.md', template.characterStates],
-    ] as const) {
-      const path = join(absolute, SETTING_DIR, name)
-      if ((await this.repo.stat(path)) === null) {
-        await this.repo.writeText(path, content)
+    if (layout === LAYOUT_V2) {
+      for (const relative of SKELETON_DIRS) {
+        await this.repo.ensureDir(join(absolute, ...relative.split('/')))
+      }
+      for (const file of bookSkeleton(locale, title)) {
+        const path = join(absolute, ...file.path.split('/'))
+        if ((await this.repo.stat(path)) === null) await this.repo.writeText(path, file.content)
+      }
+    } else {
+      const template = TEMPLATES[locale]
+      await this.repo.ensureDir(join(absolute, SETTING_DIR, 'lore'))
+      for (const [name, content] of [
+        ['outline.md', template.outline],
+        ['progress.md', template.progress],
+        ['character-states.md', template.characterStates],
+      ] as const) {
+        const path = join(absolute, SETTING_DIR, name)
+        if ((await this.repo.stat(path)) === null) {
+          await this.repo.writeText(path, content)
+        }
       }
     }
 
@@ -2015,12 +2256,14 @@ export class MotaiService {
     const rel = assertChapterPath(input.chapterId)
     const absolute = this.absolute(input.bookId, rel)
     if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`)
+    const meta = await this.requireMeta(input.bookId)
     await this.repo.remove(absolute)
-    await this.repo.remove(this.absolute(input.bookId, beatsPath(rel))).catch(() => undefined)
+    await this.repo
+      .remove(this.absolute(input.bookId, beatsPath(rel, bookLayout(meta))))
+      .catch(() => undefined)
     const stats = await this.readStats(input.bookId)
     delete stats[rel]
     await this.writeStats(input.bookId, stats)
-    const meta = await this.requireMeta(input.bookId)
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
   }
 
@@ -2083,7 +2326,9 @@ export class MotaiService {
       const tags = normalizeTags(parsed.tags)
       const cover = readCoverField(parsed.cover)
       return {
-        schemaVersion: 1,
+        // A meta written before v2 has no field at all; an unknown value is treated
+        // as v1 rather than guessed, so a hand-edited file never half-migrates.
+        schemaVersion: parsed.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1,
         id: parsed.id,
         title: parsed.title,
         author: typeof parsed.author === 'string' ? parsed.author : '',
@@ -2139,14 +2384,17 @@ export class MotaiService {
       })
     }
     for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue
+      // `.` hides plugin bookkeeping and `_` marks a template (`_template.md`):
+      // neither is a chapter, and both are things a writer leaves in the folder.
+      if (entry.name.startsWith('.') || entry.name.startsWith('_')) continue
       if (entry.type === 'file') {
         takeFile('', entry.name)
         continue
       }
       const inner = await this.repo.listDir(join(root, entry.name)).catch(() => [])
       for (const child of inner) {
-        if (child.type !== 'file' || child.name.startsWith('.')) continue
+        if (child.type !== 'file') continue
+        if (child.name.startsWith('.') || child.name.startsWith('_')) continue
         takeFile(entry.name, child.name)
       }
     }
@@ -2243,18 +2491,22 @@ export class MotaiService {
    * is the manuscript).
    */
   /** Mirror path without validating the file name: two-phase renumber uses temp names. */
-  private beatsFileOf(chapterRel: string): string {
-    return `${BEATS_DIR}/${chapterRel.slice(CHAPTERS_DIR.length + 1)}`
+  private beatsFileOf(chapterRel: string, layout: BookLayout): string {
+    return `${beatsDir(layout)}/${chapterRel.slice(CHAPTERS_DIR.length + 1)}`
   }
 
   private async moveBeats(bookId: string, fromChapter: string, toChapter: string): Promise<void> {
-    const fromRel = this.beatsFileOf(fromChapter)
-    const toRel = this.beatsFileOf(toChapter)
+    const meta = await this.requireMeta(bookId)
+    const layout = bookLayout(meta)
+    const fromRel = this.beatsFileOf(fromChapter, layout)
+    const toRel = this.beatsFileOf(toChapter, layout)
     const from = this.absolute(bookId, fromRel)
     const to = this.absolute(bookId, toRel)
     if ((await this.repo.stat(from)) === null) return
     try {
-      await this.repo.ensureDir(join(this.bookDir(bookId), BEATS_DIR, ...toRel.split('/').slice(2, -1)))
+      await this.repo.ensureDir(
+        join(this.bookDir(bookId), beatsDir(layout), ...toRel.split('/').slice(2, -1)),
+      )
       await this.repo.rename(from, to)
     } catch {
       // Beats are regenerable; a stale file is better than a half-renamed chapter.

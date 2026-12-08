@@ -12,6 +12,52 @@ export const PRIVATE_DIR = '.motai'
 export const LORE_DIR = `${SETTING_DIR}/lore`
 /** Per-chapter beats (细纲): same relative path as the chapter, under the setting dir. */
 export const BEATS_DIR = `${SETTING_DIR}/beats`
+
+/**
+ * On-disk layout generation (v0.3 §7.1 vs v2 layered layout).
+ *
+ * A book keeps the layout it was created with: `schemaVersion: 2` (or absent for
+ * books written before v2 existed) decides which directory tree every reader and
+ * writer uses. The chapter tree is identical in both, so only the documents and
+ * beats root branch.
+ */
+export type BookLayout = 1 | 2
+export const LAYOUT_V2 = 2
+
+/** v2 layers: truth, people, skeleton, live state, discipline. Prose stays in `chapters/`. */
+export const WORLD_DIR = 'world'
+export const ARCS_DIR = `${WORLD_DIR}/arcs`
+export const CAST_DIR = 'cast'
+export const PLOT_DIR = 'plot'
+export const PLOT_BEATS_DIR = `${PLOT_DIR}/beats`
+export const STATE_DIR = 'state'
+export const CRAFT_DIR = 'craft'
+/** Navigation page the writing agent reads first. */
+export const README_FILE = 'README.md'
+/** Shape of one chapter; a seed file, never a chapter itself. */
+export const CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`
+
+export const DOC_LAYERS = ['world', 'cast', 'plot', 'state', 'craft'] as const
+export type DocLayer = (typeof DOC_LAYERS)[number]
+
+/** Root directory of a v2 layer. */
+export const DOC_LAYER_DIR: Record<DocLayer, string> = {
+  world: WORLD_DIR,
+  cast: CAST_DIR,
+  plot: PLOT_DIR,
+  state: STATE_DIR,
+  craft: CRAFT_DIR,
+}
+
+/** Which layout a book meta describes; missing means the pre-v2 tree. */
+export function bookLayout(meta: { schemaVersion?: number }): BookLayout {
+  return meta.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1
+}
+
+/** Beats root for a layout: v1 keeps `setting/beats/`, v2 uses `plot/beats/`. */
+export function beatsDir(layout: BookLayout): string {
+  return layout === LAYOUT_V2 ? PLOT_BEATS_DIR : BEATS_DIR
+}
 export const STATS_FILE = `${PRIVATE_DIR}/stats.json`
 /**
  * Where the writing agent drops a cover it designed.
@@ -132,14 +178,41 @@ export function lorePath(group: string, name: string): string {
 }
 
 /**
- * `chapters/vol-01/ch-0001-开端.md` → `setting/beats/vol-01/ch-0001-开端.md`.
+ * `chapters/vol-01/ch-0001-开端.md` → `<beats>/vol-01/ch-0001-开端.md`.
  *
  * Beats live beside the chapter they describe, mirrored by path: the mapping is
  * obvious on disk and structural changes only have to move the mirror.
  */
-export function beatsPath(chapterId: string): string {
+export function beatsPath(chapterId: string, layout: BookLayout = 1): string {
   const rel = assertChapterPath(chapterId)
-  return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`
+  return `${beatsDir(layout)}/${rel.slice(CHAPTERS_DIR.length + 1)}`
+}
+
+/**
+ * Validate a v2 document path: `<layer>/<...>.md`, inside the book, never a
+ * chapter and never a beats file (both have their own writers).
+ */
+export function assertDocPath(path: string): string {
+  if (!path || path.trim() !== path) throw invalid('doc path is empty or padded')
+  if (path.includes('\0') || path.includes('\\') || path.startsWith('/') || path.includes('..')) {
+    throw invalid(`invalid doc path: ${path}`)
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`doc path must end with .md: ${path}`)
+  const segments = path.split('/').filter((part) => part.length > 0)
+  if (segments.length < 2 || segments.some((part) => part === '.' || part === '..')) {
+    throw invalid(`invalid doc path: ${path}`)
+  }
+  const layer = segments[0] as DocLayer
+  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`)
+  if (layer === 'plot' && segments[1] === 'beats') {
+    throw invalid(`beats are not a document: ${path}`)
+  }
+  return segments.join('/')
+}
+
+/** Layer a validated doc path belongs to. */
+export function docLayerOf(path: string): DocLayer {
+  return assertDocPath(path).split('/')[0] as DocLayer
 }
 
 export function joinUnder(root: string, relativePath: string): string {

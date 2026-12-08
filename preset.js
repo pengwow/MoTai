@@ -439,6 +439,21 @@ var SETTING_DIR = "setting";
 var PRIVATE_DIR = ".motai";
 var LORE_DIR = `${SETTING_DIR}/lore`;
 var BEATS_DIR = `${SETTING_DIR}/beats`;
+var LAYOUT_V2 = 2;
+var WORLD_DIR = "world";
+var ARCS_DIR = `${WORLD_DIR}/arcs`;
+var CAST_DIR = "cast";
+var PLOT_DIR = "plot";
+var PLOT_BEATS_DIR = `${PLOT_DIR}/beats`;
+var README_FILE = "README.md";
+var CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`;
+var DOC_LAYERS = ["world", "cast", "plot", "state", "craft"];
+function bookLayout(meta) {
+  return meta.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1;
+}
+function beatsDir(layout) {
+  return layout === LAYOUT_V2 ? PLOT_BEATS_DIR : BEATS_DIR;
+}
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var COVERS_DIR = `${PRIVATE_DIR}/covers`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
@@ -523,9 +538,26 @@ function lorePath(group, name2) {
   const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
   return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
 }
-function beatsPath(chapterId) {
+function beatsPath(chapterId, layout = 1) {
   const rel = assertChapterPath(chapterId);
-  return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
+  return `${beatsDir(layout)}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
+}
+function assertDocPath(path) {
+  if (!path || path.trim() !== path) throw invalid("doc path is empty or padded");
+  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
+    throw invalid(`invalid doc path: ${path}`);
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`doc path must end with .md: ${path}`);
+  const segments = path.split("/").filter((part) => part.length > 0);
+  if (segments.length < 2 || segments.some((part) => part === "." || part === "..")) {
+    throw invalid(`invalid doc path: ${path}`);
+  }
+  const layer = segments[0];
+  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`);
+  if (layer === "plot" && segments[1] === "beats") {
+    throw invalid(`beats are not a document: ${path}`);
+  }
+  return segments.join("/");
 }
 function bookIdPattern(value) {
   return /^b_[a-z0-9]{6,}$/.test(value);
@@ -542,6 +574,739 @@ function newBookId(now = Date.now()) {
 function volumeDisplayNumber(volumeId) {
   const match = /^vol-(\S+)$/.exec(volumeId);
   return match ? match[1] : volumeId;
+}
+
+// src/core/docs.ts
+var DOC_SLOTS = {
+  "world.rules": {
+    layer: "world",
+    path: "world/rules.md",
+    title: { zh: "\u4E16\u754C\u89C2\u89C4\u5219", en: "World rules" }
+  },
+  "world.timeline": {
+    layer: "world",
+    path: "world/timeline.md",
+    title: { zh: "\u771F\u76F8\u65F6\u95F4\u7EBF", en: "True timeline" }
+  },
+  "world.clues": {
+    layer: "world",
+    path: "world/clues.md",
+    title: { zh: "\u7EBF\u7D22\u8D26\u672C", en: "Clue ledger" }
+  },
+  "cast.index": {
+    layer: "cast",
+    path: "cast/index.md",
+    title: { zh: "\u4EBA\u7269\u7D22\u5F15", en: "Cast index" }
+  },
+  "plot.machine": {
+    layer: "plot",
+    path: "plot/state-machine.md",
+    title: { zh: "\u60C5\u8282\u7EBF\u72B6\u6001\u673A", en: "Plot state machine" }
+  },
+  "plot.outline": {
+    layer: "plot",
+    path: "plot/outline.md",
+    title: { zh: "\u603B\u7EB2", en: "Master outline" }
+  },
+  "state.facts": {
+    layer: "state",
+    path: "state/facts.md",
+    title: { zh: "\u5DF2\u786E\u7ACB\u4E8B\u5B9E", en: "Established facts" }
+  },
+  "state.cast": {
+    layer: "state",
+    path: "state/cast-state.md",
+    title: { zh: "\u4EBA\u7269\u72B6\u6001", en: "Cast state" }
+  },
+  "state.foreshadowing": {
+    layer: "state",
+    path: "state/foreshadowing.md",
+    title: { zh: "\u4F0F\u7B14\u6E05\u5355", en: "Foreshadowing" }
+  },
+  "state.hooks": {
+    layer: "state",
+    path: "state/hooks.md",
+    title: { zh: "\u94A9\u5B50\u6E05\u5355", en: "Hooks" }
+  },
+  "state.tropes": {
+    layer: "state",
+    path: "state/tropes.md",
+    title: { zh: "\u6865\u6BB5\u8BB0\u5F55", en: "Trope log" }
+  },
+  "craft.style": {
+    layer: "craft",
+    path: "craft/style.md",
+    title: { zh: "\u6587\u98CE\u7EAA\u5F8B", en: "Style discipline" }
+  }
+};
+var DOC_SLOT_ORDER = [
+  "world.rules",
+  "world.timeline",
+  "world.clues",
+  "cast.index",
+  "plot.machine",
+  "plot.outline",
+  "state.facts",
+  "state.cast",
+  "state.foreshadowing",
+  "state.hooks",
+  "state.tropes",
+  "craft.style"
+];
+var DOC_LAYER_ORDER = ["world", "cast", "plot", "state", "craft"];
+function isDocSlot(value) {
+  return typeof value === "string" && value in DOC_SLOTS;
+}
+function slotOfPath(path) {
+  const hit = DOC_SLOT_ORDER.find((slot) => DOC_SLOTS[slot].path === path);
+  return hit;
+}
+function docRefForSlot(slot, exists) {
+  const definition = DOC_SLOTS[slot];
+  return { layer: definition.layer, path: definition.path, slot, title: definition.title.zh, exists };
+}
+function titleFromContent(path, content) {
+  const heading = /^#\s+(.+)$/m.exec(content);
+  if (heading?.[1]) return heading[1].trim().slice(0, 80);
+  const file = path.split("/").pop() ?? path;
+  return file.replace(/\.md$/i, "");
+}
+function layerOfDocPath(path) {
+  return assertDocPath(path).split("/")[0];
+}
+var SKELETON_DIRS = [
+  "world",
+  ARCS_DIR,
+  CAST_DIR,
+  "plot",
+  "plot/beats",
+  "state",
+  "craft"
+];
+
+// src/core/templates.ts
+var TITLE_TOKEN = "{title}";
+var FIRST_CHAPTER_TITLE = {
+  zh: "\u7B2C\u4E00\u7AE0",
+  en: "Chapter 1"
+};
+var DOCS = {
+  "README.md": {
+    zh: `# {title} \xB7 \u5DE5\u7A0B\u5BFC\u822A
+
+> \u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u5C31\u662F\u5DE5\u4F5C\u53F0\uFF1A\u516D\u5C42\u5404\u7BA1\u4E00\u7C7B\u4E1C\u897F\u3002\u65B0\u5EFA\u4E66\u65F6\u7531\u63D2\u4EF6\u751F\u6210\uFF0C\u4E4B\u540E\u7531\u4F5C\u8005\u4E0E\u5199\u4F5C Agent \u4E00\u8D77\u7EF4\u62A4\u3002
+> \u8BFB\u54EA\u4E2A\u3001\u5199\u54EA\u4E2A\u3001\u6BCF\u7AE0\u8981\u6539\u54EA\u4E9B\uFF0C\u90FD\u5728\u8FD9\u9875\u3002
+
+## \u516D\u5C42
+
+| \u8DEF\u5F84 | \u653E\u4EC0\u4E48 | \u9759\u6001\u8FD8\u662F\u6D3B |
+| --- | --- | --- |
+| world/ | \u4E16\u754C\u89C2\u89C4\u5219\u3001\u771F\u76F8\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5355\u5143 A/B \u9762 | \u9759\u6001\uFF08\u771F\u76F8\u5C42\uFF09 |
+| cast/ | \u4EBA\u7269\u7D22\u5F15\u4E0E\u4E00\u4EBA\u4E00\u5361 | \u534A\u9759\u6001\uFF0C\u6309\u9700\u589E\u8865 |
+| plot/ | \u4E09\u5377\u603B\u7EB2\u3001\u591A\u7EBF\u72B6\u6001\u673A\u3001\u6BCF\u7AE0\u7EC6\u7EB2 | \u9AA8\u67B6\uFF0C\u5199\u524D\u5B9A |
+| state/ | \u4E8B\u5B9E\u3001\u4EBA\u7269\u72B6\u6001\u3001\u4F0F\u7B14\u3001\u94A9\u5B50\u3001\u6865\u6BB5 | \u6D3B\u6587\u4EF6\uFF0C\u6BCF\u7AE0\u6539 |
+| chapters/ | \u6B63\u6587 | \u53EA\u5199\u6B63\u6587 |
+| craft/ | \u6587\u98CE\u7EAA\u5F8B | \u89C4\u8303\uFF0C\u5199\u524D\u5BF9\u4E00\u904D |
+
+world/arcs/ \u662F\u76EE\u5F55\uFF0C\u4E0D\u662F\u79CD\u5B50\u6587\u4EF6\uFF1A\u4E00\u4E2A\u5355\u5143\uFF08\u526F\u672C\u3001\u95E8\u6D3E\u3001\u6848\u4EF6\uFF09\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6B63\u6587\u53EA\u6709\u4E24\u8282\u2014\u2014## A \u9762 \xB7 \u8BFB\u8005\u89C6\u89D2 \u4E0E ## B \u9762 \xB7 \u8BBE\u5B9A\u771F\u76F8\u3002
+
+## \u5199\u4F5C\u65F6\u5148\u8BFB\u8FD9\u4E09\u4E2A
+
+- plot/outline.md\uFF1A\u8FD9\u4E00\u7AE0\u5728\u5168\u4E66\u91CC\u7684\u4F4D\u7F6E\u3002
+- state/facts.md \u4E0E state/cast-state.md\uFF1A\u5DF2\u9501\u6B7B\u7684\u4E8B\u5B9E\u3001\u4EBA\u7269\u6B64\u523B\u7684\u5904\u5883\u3002
+- world/rules.md\uFF1A\u4E0D\u80FD\u8FDD\u53CD\u7684\u89C4\u5219\u3002
+
+## \u6BCF\u7AE0\u843D\u5B9A\u8981\u66F4\u65B0\u8FD9\u4E94\u4E2A
+
+- state/facts.md\uFF1A\u65B0\u4E8B\u5B9E\u5E26\u7AE0\u53F7\u951A\u70B9\u3002
+- state/cast-state.md\uFF1A\u53EA\u6539\u771F\u7684\u53D8\u4E86\u7684\u884C\u3002
+- state/foreshadowing.md\uFF1A\u65B0\u57CB\u4F0F\u7B14\uFF0C\u6216\u6807\u8BB0\u7ED3\u7B97\u3002
+- state/hooks.md\uFF1A\u65B0\u94A9\u5B50\uFF0C\u6216\u6807\u8BB0\u63A5\u4F4F\u3002
+- state/tropes.md\uFF1A\u8FD9\u4E00\u7AE0\u7528\u4E86\u54EA\u6761\u6865\u6BB5\u3002
+
+chapters/ \u91CC\u662F\u6B63\u6587\uFF1B.motai/ \u662F\u63D2\u4EF6\u79C1\u6709\u7684\u6D3E\u751F\u6570\u636E\uFF08\u5B57\u6570\u3001\u72B6\u6001\u3001\u5C01\u9762\u7F13\u5B58\uFF09\uFF0C\u53EF\u4EE5\u968F\u65F6\u5220\u3002
+`,
+    en: `# {title} \xB7 project map
+
+> This folder is the workbench: six layers, one job each. The plugin writes the skeleton when the book is created, and the writer and the agent keep it current from then on.
+> This page says what to open, what to write, and what to update after each chapter.
+
+## The six layers
+
+| Path | Holds | Static or live |
+| --- | --- | --- |
+| world/ | World rules, true timeline, clue ledger, arc A/B sheets | Static (truth) |
+| cast/ | Cast index and one card per character | Mostly static, grows as needed |
+| plot/ | Three-volume outline, multi-line state machine, per-chapter beats | Skeleton, settled before writing |
+| state/ | Facts, cast state, foreshadowing, hooks, trope log | Live, updated every chapter |
+| chapters/ | The prose | Prose only |
+| craft/ | Style discipline | Rules, check before writing |
+
+world/arcs/ is a directory, not a seeded file: one file per arc (a dungeon, a sect, a case), with exactly two sections \u2014 ## Side A \xB7 reader view and ## Side B \xB7 author truth.
+
+## Read these three first
+
+- plot/outline.md: where this chapter sits in the book.
+- state/facts.md and state/cast-state.md: what is locked, and where everyone stands right now.
+- world/rules.md: the rules the prose cannot break.
+
+## Update these five after every chapter
+
+- state/facts.md: new facts carry a chapter anchor.
+- state/cast-state.md: rewrite only the rows that changed.
+- state/foreshadowing.md: plant a new one, or mark it settled.
+- state/hooks.md: open a hook, or mark it paid off.
+- state/tropes.md: which trope this chapter used.
+
+chapters/ holds the prose; .motai/ is plugin-private derived data (word counts, statuses, cover caches) and is safe to delete.
+`
+  },
+  "world/rules.md": {
+    zh: `# \u4E16\u754C\u89C2\u89C4\u5219
+
+> \u8FD9\u4E00\u5C42\u662F\u771F\u76F8\uFF1A\u8BFB\u8005\u6682\u65F6\u770B\u4E0D\u5230\uFF0C\u4F46\u4F5C\u8005\u4E0E Agent \u5199\u7684\u65F6\u5019\u5FC5\u987B\u9075\u5B88\u3002\u89C4\u5219\u8981\u53D8\uFF0C\u5148\u6539\u8FD9\u91CC\uFF0C\u518D\u6539\u6B63\u6587\u3002
+
+## \u4E00\u3001\u4E16\u754C\u57FA\u672C\u6CD5\u5219
+
+- \uFF08\u6CD5\u5219\u4E00\uFF1A\u5199\u6B7B\u7684\u4E1C\u897F\uFF0C\u4E0D\u80FD\u8FDD\u53CD\uFF09
+- \uFF08\u6CD5\u5219\u4E8C\uFF1A\u8FDD\u53CD\u7684\u4EE3\u4EF7\u662F\u4EC0\u4E48\uFF0C\u7531\u8C01\u627F\u62C5\uFF09
+
+## \u4E8C\u3001\u529B\u91CF\u3001\u6280\u672F\u3001\u5236\u5EA6\u7684\u8FB9\u754C
+
+- \uFF08\u80FD\u505A\u5230\u4EC0\u4E48\uFF1B\u4EE3\u4EF7\u662F\u4EC0\u4E48\uFF1B\u8C01\u6709\u6743\u505A\uFF09
+
+## \u4E09\u3001\u7981\u5FCC\u4E0E\u4F8B\u5916
+
+- \uFF08\u7EDD\u5BF9\u4E0D\u80FD\u53D1\u751F\u7684\u4E8B\uFF1B\u4EC0\u4E48\u6761\u4EF6\u4E0B\u53EF\u4EE5\u7834\u4F8B\uFF09
+
+## \u56DB\u3001\u5355\u5143\u8BBE\u5B9A\u7D22\u5F15
+
+world/arcs/ \u4E00\u4E2A\u5355\u5143\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6B63\u6587\u53EA\u6709\u4E24\u8282\uFF0C\u6807\u9898\u56FA\u5B9A\uFF1A## A \u9762 \xB7 \u8BFB\u8005\u89C6\u89D2 \u4E0E ## B \u9762 \xB7 \u8BBE\u5B9A\u771F\u76F8\u3002
+\u672C\u6587\u4EF6\u53EA\u653E\u8DE8\u5355\u5143\u5171\u7528\u7684\u89C4\u5219\uFF0C\u5355\u5143\u5185\u7684\u89C4\u5219\u5199\u8FDB\u5BF9\u5E94\u7684 arc \u6587\u4EF6\u3002
+`,
+    en: `# World rules
+
+> This is the truth layer: the reader cannot see it yet, and the writer and the agent must obey it. If a rule must change, change it here first, then change the text.
+
+## 1. Basic laws of the world
+
+- (Law one: something fixed, never contradicted)
+- (Law two: what breaking it costs, and who pays)
+
+## 2. Limits of power, technology, and institutions
+
+- (What can be done; what it costs; who is allowed to do it)
+
+## 3. Taboos and exceptions
+
+- (What must never happen; under what conditions the rule bends)
+
+## 4. Arc sheet index
+
+world/arcs/ holds one file per arc with exactly two fixed sections: ## Side A \xB7 reader view and ## Side B \xB7 author truth.
+Keep shared rules here; rules that belong to one arc go in that arc's file.
+`
+  },
+  "world/timeline.md": {
+    zh: `# \u771F\u76F8\u65F6\u95F4\u7EBF
+
+> \u53EA\u8BB0\u771F\u76F8\u5C42\u7684\u987A\u5E8F\uFF0C\u4E0D\u8BB0\u8BFB\u8005\u4EE5\u4E3A\u7684\u987A\u5E8F\u3002\u524D\u53F2\u4E0E\u73B0\u5728\u5206\u5F00\u5217\uFF1BAgent \u5199\u5230\u67D0\u5E74\u67D0\u4E8B\u65F6\uFF0C\u56DE\u8FD9\u91CC\u5BF9\u4E00\u773C\u3002
+
+## \u4E00\u3001\u7EAA\u5E74\u4E0E\u65F6\u95F4\u57FA\u51C6
+
+- \uFF08\u7EAA\u5E74\u65B9\u5F0F\uFF1B\u5F53\u524D\u5E74\u4EFD\uFF1B\u4E00\u7AE0\u5927\u7EA6\u8DE8\u591A\u4E45\uFF09
+
+## \u4E8C\u3001\u524D\u53F2\uFF08\u771F\u5B9E\u987A\u5E8F\uFF09
+
+- \uFF08\u4E4B\u524D\u53D1\u751F\u8FC7\u4EC0\u4E48\uFF1B\u7275\u6D89\u8C01\uFF1B\u8BFB\u8005\u662F\u5426\u77E5\u9053\uFF09
+
+## \u4E09\u3001\u4E3B\u7EBF\u65F6\u95F4\uFF08\u771F\u5B9E\u987A\u5E8F\uFF09
+
+- [ch-0000] \uFF08\u4E8B\u4EF6\uFF1B\u8C01\u505A\u4E86\u4EC0\u4E48\uFF1B\u9020\u6210\u4EC0\u4E48\u540E\u679C\uFF09
+
+## \u56DB\u3001\u8BFB\u8005\u4EE5\u4E3A\u7684\u987A\u5E8F
+
+- \uFF08\u8BFB\u8005\u76EE\u524D\u76F8\u4FE1\u4EC0\u4E48\uFF1B\u548C\u771F\u76F8\u5DEE\u5728\u54EA\uFF09
+`,
+    en: `# True timeline
+
+> Records the true order only, not the order the reader believes. Keep the backstory and the present apart, and have the agent check it whenever a date or an old event comes up.
+
+## 1. Calendar and time base
+
+- (How years are counted; the current year; roughly how long one chapter spans)
+
+## 2. Backstory (true order)
+
+- (What happened before the book; who was involved; whether the reader knows)
+
+## 3. Present (true order)
+
+- [ch-0000] (Event; who did what; the consequence)
+
+## 4. What the reader believes
+
+- (What the reader believes so far, and where that diverges from the truth)
+`
+  },
+  "world/clues.md": {
+    zh: `# \u7EBF\u7D22\u8D26\u672C
+
+> \u53EA\u8BB0\u4EC0\u4E48\u65F6\u5019\u7ED9\u8FC7\u8BFB\u8005\u4EC0\u4E48\uFF0C\u4E0D\u8BB0\u771F\u76F8\u672C\u8EAB\u3002Agent \u57CB\u4E0B\u65F6\u8BB0\u4E00\u884C\uFF0C\u89E3\u91CA\u6389\u6216\u56DE\u6536\u65F6\u8865\u7ED3\u7B97\u7AE0\u53F7\u3002
+
+## \u4E00\u3001\u4E3B\u7EBF\u7EBF\u7D22
+
+| \u7EBF\u7D22 | \u9996\u6B21\u51FA\u73B0 | \u6307\u5411 | \u72B6\u6001 |
+| --- | --- | --- | --- |
+| \uFF08\u7EBF\u7D22\uFF09 | ch-0000 | \uFF08\u6307\u5411\u54EA\u4E00\u6BB5\u771F\u76F8\uFF09 | \u672A\u7ED3\u7B97 |
+
+## \u4E8C\u3001\u5355\u5143\u7EBF\u7D22\uFF08\u5404\u81EA\u7ED3\u7B97\uFF09
+
+- \uFF08arc-01\uFF1A\u7EBF\u7D22\uFF1Bch-0000\uFF1B\u672A\u7ED3\u7B97\uFF09
+
+## \u4E09\u3001\u5DF2\u7ED3\u7B97
+
+- \uFF08\u7EBF\u7D22\uFF1Ach-0000 \u57CB\uFF1Bch-0000 \u7ED3\u7B97\uFF1B\u8BFB\u8005\u5E94\u5F97\u51FA\u7684\u7ED3\u8BBA\uFF09
+`,
+    en: `# Clue ledger
+
+> Records what the reader was given and when, not what it really means. The agent logs a line when planting a clue and adds the paying chapter when it lands.
+
+## 1. Main-line clues
+
+| Clue | First seen | Points to | Status |
+| --- | --- | --- | --- |
+| (clue) | ch-0000 | (which piece of truth) | open |
+
+## 2. Arc clues (settled per arc)
+
+- (arc-01: clue; ch-0000; open)
+
+## 3. Settled
+
+- (Clue: planted ch-0000; settled ch-0000; what the reader should conclude)
+`
+  },
+  "cast/index.md": {
+    zh: `# \u4EBA\u7269\u7D22\u5F15
+
+> \u8FD9\u5F20\u8868\u53EA\u505A\u7D22\u5F15\u4E0E\u5206\u5C42\uFF1B\u6BCF\u4E2A\u4EBA\u7684\u6863\u6848\u5728 cast/<slug>.md\uFF0C\u4E00\u4EBA\u4E00\u5361\u3002\u65B0\u589E\u4EBA\u7269\u7531 Agent \u5148\u767B\u8BB0\u5728\u8FD9\u91CC\uFF0C\u518D\u5EFA\u5361\u3002
+
+## \u4E00\u3001\u5206\u5C42\u7D22\u5F15
+
+| \u5C42\u7EA7 | \u4EBA\u7269 | \u5361\u7247 | \u4F5C\u7528 |
+| --- | --- | --- | --- |
+| S\uFF08\u5168\u4E66\u652F\u67F1\uFF09 | \uFF08\u59D3\u540D\uFF09 | cast/<slug>.md | \uFF08\u63A8\u52A8\u54EA\u6761\u7EBF\uFF09 |
+| A\uFF08\u4E00\u5377\u5185\u4E3B\u8981\uFF09 | \uFF08\u59D3\u540D\uFF09 | cast/<slug>.md | \uFF08\u2026\u2026\uFF09 |
+| B\uFF08\u5355\u5143\u5185\u91CD\u8981\uFF09 | \uFF08\u59D3\u540D\uFF09 | cast/<slug>.md | \uFF08\u2026\u2026\uFF09 |
+| C\uFF08\u4E00\u6B21\u6027\u3001\u80CC\u666F\uFF09 | \uFF08\u59D3\u540D\uFF09 | cast/<slug>.md | \uFF08\u2026\u2026\uFF09 |
+
+## \u4E8C\u3001\u5361\u7247\u683C\u5F0F
+
+- \u6BCF\u5F20\u5361\u9996\u90E8\u56FA\u5B9A\u4E24\u884C\uFF1Atier: S|A|B|C \u4E0E aliases: []\uFF08\u6CA1\u6709\u522B\u540D\u5C31\u7559\u7A7A\u6570\u7EC4\uFF09\u3002
+- \u7F3A tier \u7684\u5361\u5F52\u201C\u672A\u5206\u5C42\u201D\uFF0C\u4E0D\u53C2\u4E0E\u7D22\u5F15\u6392\u5E8F\u3002
+- \u6B63\u6587\u91CC\u51FA\u73B0\u522B\u540D\u65F6\u6309\u540C\u4E00\u4EBA\u5904\u7406\uFF0C\u522B\u540D\u7EDF\u4E00\u5199\u8FDB aliases\u3002
+`,
+    en: `# Cast index
+
+> An index and a ranking, nothing more. Each character has one card in cast/<slug>.md; the agent registers a character here first, then writes the card.
+
+## 1. Tier index
+
+| Tier | Character | Card | Role |
+| --- | --- | --- | --- |
+| S (book-wide pillar) | (name) | cast/<slug>.md | (which line they drive) |
+| A (major in one volume) | (name) | cast/<slug>.md | (\u2026) |
+| B (important in one arc) | (name) | cast/<slug>.md | (\u2026) |
+| C (one-scene, background) | (name) | cast/<slug>.md | (\u2026) |
+
+## 2. Card format
+
+- The first two lines of a card are fixed: tier: S|A|B|C and aliases: [] (an empty array when there are none).
+- A card without tier counts as unranked and is not sorted into this index.
+- An alias in the prose refers to the same person; record every alias in aliases.
+`
+  },
+  "plot/state-machine.md": {
+    zh: `# \u60C5\u8282\u7EBF\u72B6\u6001\u673A
+
+> \u6BCF\u6761\u7EBF\u5404\u8DD1\u4E00\u4E2A\u4E94\u9636\u6BB5\u5FAA\u73AF\uFF1A\u84C4\u52BF \u2192 \u89E6\u53D1 \u2192 \u5347\u7EA7 \u2192 \u9AD8\u6F6E \u2192 \u6536\u675F\u3002Agent \u6BCF\u7AE0\u52A8\u7B14\u524D\u770B\u5404\u7EBF\u5728\u7B2C\u51E0\u6BB5\u3001
+> \u4E0B\u4E00\u6B65\u505A\u4EC0\u4E48\uFF1B\u4E00\u7AE0\u53EF\u4EE5\u63A8\u8FDB\u4E24\u4E09\u6761\u7EBF\uFF0C\u4F46\u4E0D\u8981\u8BA9\u6240\u6709\u7EBF\u540C\u65F6\u9AD8\u6F6E\u3002
+
+## \u4E00\u3001\u4E94\u4E2A\u9636\u6BB5
+
+1. \u84C4\u52BF\uFF1A\uFF08\u628A\u8C01\u548C\u8C01\u538B\u5230\u4EC0\u4E48\u7A0B\u5EA6\uFF1B\u8BFB\u8005\u8BE5\u611F\u89C9\u5230\u4EC0\u4E48\uFF09
+2. \u89E6\u53D1\uFF1A\uFF08\u4EC0\u4E48\u4E8B\u4EF6\u6253\u7834\u5E73\u8861\uFF1B\u8C01\u5148\u52A8\u624B\uFF09
+3. \u5347\u7EA7\uFF1A\uFF08\u4EE3\u4EF7\u600E\u4E48\u52A0\u7801\uFF1B\u65E7\u529E\u6CD5\u4E3A\u4EC0\u4E48\u4E0D\u7BA1\u7528\uFF09
+4. \u9AD8\u6F6E\uFF1A\uFF08\u6B63\u9762\u5BF9\u649E\uFF1B\u53CC\u65B9\u5404\u5931\u53BB\u4EC0\u4E48\uFF09
+5. \u6536\u675F\uFF1A\uFF08\u7559\u4E0B\u4EC0\u4E48\u65B0\u5E38\u6001\uFF1B\u54EA\u6761\u7EBF\u63A5\u51FA\u53BB\uFF09
+
+## \u4E8C\u3001\u5404\u7EBF\u73B0\u72B6
+
+| \u7EBF | \u5F53\u524D\u9636\u6BB5 | \u4E0B\u4E00\u6B65 | \u6536\u675F\u6761\u4EF6 |
+| --- | --- | --- | --- |
+| \u4E3B\u7EBF | \u84C4\u52BF | \uFF08ch-0000 \u524D\u540E\u505A\u4EC0\u4E48\uFF09 | \uFF08\u4EC0\u4E48\u7B97\u7ED3\u675F\uFF09 |
+| \u611F\u60C5\u7EBF | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 |
+| \u60AC\u5FF5\u7EBF | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 |
+| \uFF08\u5176\u4ED6\u7EBF\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 |
+
+## \u4E09\u3001\u6362\u9636\u6BB5\u7EAA\u5F8B
+
+- \u4E00\u6761\u7EBF\u6362\u9636\u6BB5\uFF0C\u5199\u4E00\u884C\uFF1A\u7EBF\u540D\uFF1Ach-0000 \u4ECE\uFF08\u65E7\u9636\u6BB5\uFF09\u5230\uFF08\u65B0\u9636\u6BB5\uFF09\uFF0C\u56E0\u4E3A\uFF08\u2026\u2026\uFF09\u3002
+- \u9636\u6BB5\u6CA1\u6362\u5C31\u522B\u52A8\u8FD9\u91CC\uFF1B\u7EC6\u8282\u5199\u8FDB\u7EC6\u7EB2\uFF0C\u4E0D\u5199\u8FDB\u72B6\u6001\u673A\u3002
+`,
+    en: `# Plot state machine
+
+> Each line runs its own five-stage cycle: setup \u2192 trigger \u2192 escalation \u2192 climax \u2192 resolution.
+> Before writing a chapter, the agent checks which stage each line is in and what it owes next; one chapter can push two or three lines, but never let them all climax together.
+
+## 1. The five stages
+
+1. Setup: (who is pressed against whom; what the reader should feel)
+2. Trigger: (the event that breaks the balance; who moves first)
+3. Escalation: (how the cost is raised; why the old method stops working)
+4. Climax: (direct collision; what each side loses either way)
+5. Resolution: (what new normal is left; which line is handed off)
+
+## 2. Line status
+
+| Line | Current stage | Next move | Closes when |
+| --- | --- | --- | --- |
+| Main line | setup | (what happens around ch-0000) | (what counts as the end) |
+| Romance line | (\u2026) | (\u2026) | (\u2026) |
+| Mystery line | (\u2026) | (\u2026) | (\u2026) |
+| (Other line) | (\u2026) | (\u2026) | (\u2026) |
+
+## 3. Stage-change discipline
+
+- When a line changes stage, write one line: line: ch-0000 from (old) to (new), because (\u2026).
+- If the stage did not change, leave this file alone; the detail belongs in the beats.
+`
+  },
+  "plot/outline.md": {
+    zh: `# \u603B\u7EB2
+
+> \u5168\u4E66\u7C97\u9AA8\u67B6\uFF1A\u5F00\u5377\u524D\u7531\u4F5C\u8005\u4E0E Agent \u4E00\u8D77\u5B9A\uFF0C\u4E09\u5377\u5404\u5199\u76EE\u6807\u4E0E\u8F6C\u6298\uFF1B\u4E00\u7AE0\u7684\u62CD\u5B50\u5199\u8FDB\u7EC6\u7EB2\u3002
+
+## \u4E00\u3001\u4E00\u53E5\u8BDD\u6545\u4E8B
+
+- \uFF08\u4E3B\u89D2\u8981\u4EC0\u4E48\uFF1B\u8C01\u6216\u4EC0\u4E48\u62E6\u7740\uFF1B\u8F93\u4E86\u4F1A\u600E\u6837\uFF09
+
+## \u4E8C\u3001\u4E09\u5377\u603B\u7EB2
+
+| \u5377 | \u5377\u540D | \u76EE\u6807 | \u4E3B\u8981\u4E8B\u4EF6 | \u7ED3\u5C3E\u72B6\u6001 |
+| --- | --- | --- | --- | --- |
+| \u5377\u4E00 | \uFF08\u5377\u540D\uFF09 | \uFF08\u8FD9\u4E00\u5377\u8981\u62FF\u5230\u4EC0\u4E48\uFF09 | \uFF08\u4E09\u5230\u4E94\u4EF6\uFF0C\u6309\u987A\u5E8F\uFF09 | \uFF08\u4EBA\u7269\u3001\u5173\u7CFB\u3001\u4FE1\u606F\u5404\u53D8\u6210\u4EC0\u4E48\u6837\uFF09 |
+| \u5377\u4E8C | \uFF08\u5377\u540D\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 |
+| \u5377\u4E09 | \uFF08\u5377\u540D\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 | \uFF08\u2026\u2026\uFF09 |
+
+## \u4E09\u3001\u7AE0\u8282\u7EC6\u7EB2\u7D22\u5F15
+
+\u6BCF\u7AE0\u7EC6\u7EB2\u5728 plot/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md\uFF0C\u4E0E chapters/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md \u540C\u540D\u540C\u5C42\u955C\u50CF\uFF1B
+\u5377\u7EA7\u603B\u62CD\u5B50\u5199\u5728 plot/beats/<\u5377>/_index.md\u3002
+`,
+    en: `# Master outline
+
+> The book's coarse skeleton: the writer and the agent settle it before the first chapter, one goal and turn per volume. Chapter beats do not go in this file.
+
+## 1. One-sentence story
+
+- (What the protagonist wants; who or what blocks it; what losing costs)
+
+## 2. The three volumes
+
+| Volume | Name | Goal | Main events | End state |
+| --- | --- | --- | --- | --- |
+| One | (name) | (what this volume must win) | (three to five, in order) | (what changes for characters, relationships, knowledge) |
+| Two | (name) | (\u2026) | (\u2026) | (\u2026) |
+| Three | (name) | (\u2026) | (\u2026) | (\u2026) |
+
+## 3. Chapter beats index
+
+Per-chapter beats live in plot/beats/<volume>/<chapter file>.md, mirrored by name and depth from chapters/<volume>/<chapter file>.md;
+the volume-level plan lives in plot/beats/<volume>/_index.md.
+`
+  },
+  "state/facts.md": {
+    zh: `# \u5DF2\u786E\u7ACB\u4E8B\u5B9E
+
+> \u53EA\u8FFD\u52A0\u3002Agent \u6BCF\u7AE0\u843D\u5B9A\u628A\u65B0\u4E8B\u5B9E\u5199\u4E0A\u4E00\u884C\uFF0C\u5E26\u7AE0\u53F7\u951A\u70B9\uFF1B\u5199\u4E0B\u7684\u5C31\u9501\u6B7B\uFF0C\u6539\u53E3\u8981\u7559\u75D5\u3002
+
+## \u4E00\u3001\u4E8B\u5B9E\u6E05\u5355
+
+- [ch-0007] \uFF08\u5DF2\u7ECF\u53D1\u751F\u3001\u4E0D\u80FD\u7FFB\u4F9B\u7684\u4E8B\u5B9E\uFF1A\u8C01\u5728\u54EA\u3001\u505A\u4E86\u4EC0\u4E48\u3001\u9020\u6210\u4EC0\u4E48\u540E\u679C\uFF09
+- [ch-0000] \uFF08\u2026\u2026\uFF09
+
+## \u4E8C\u3001\u6539\u53E3\u89C4\u5219
+
+- \u8981\u6539\u4E00\u6761\u5DF2\u9501\u6B7B\u7684\u4E8B\u5B9E\uFF0C\u5728\u539F\u884C\u672B\u5C3E\u8FFD\u52A0\uFF1A\u6539\u4E8E ch-00xx\uFF1A\uFF08\u6539\u6210\u4EC0\u4E48\uFF1B\u4E3A\u4EC0\u4E48\uFF09\u3002
+- \u6B63\u6587\u4E0E\u524D\u6587\u51B2\u7A81\u65F6\u5148\u8BB0\u5728\u8FD9\u91CC\uFF0C\u518D\u56DE\u53BB\u6539\u6B63\u6587\uFF0C\u4E0D\u8981\u4E24\u5934\u90FD\u5BF9\u3002
+- \u540C\u4E00\u4EF6\u4E8B\u53EA\u7559\u4E00\u884C\uFF0C\u540E\u6765\u7684\u8865\u5145\u5E76\u8FDB\u539F\u884C\uFF0C\u4E0D\u53E6\u8D77\u4E00\u6761\u3002
+`,
+    en: `# Established facts
+
+> Append only. After each chapter the agent adds new facts with a chapter anchor; once written they are locked, and a change leaves a trace instead of quietly rewriting history.
+
+## 1. Facts
+
+- [ch-0007] (Something that happened and cannot be retracted: who, where, what, and the consequence)
+- [ch-0000] (\u2026)
+
+## 2. Changing a locked fact
+
+- To change a locked fact, append to the same line: changed at ch-00xx: (what it becomes, and why).
+- When the prose contradicts an earlier fact, record it here first, then go back and fix the prose.
+- One fact per line: fold later detail into the original line instead of adding a second entry.
+`
+  },
+  "state/cast-state.md": {
+    zh: `# \u4EBA\u7269\u72B6\u6001
+
+> \u6D3B\u72B6\u6001\uFF1A\u6BCF\u4E2A\u4EBA\u6B64\u523B\u5728\u54EA\u3001\u77E5\u9053\u4EC0\u4E48\u3001\u60F3\u8981\u4EC0\u4E48\u3001\u548C\u8C01\u662F\u4EC0\u4E48\u5173\u7CFB\u3002Agent \u6BCF\u7AE0\u843D\u5B9A\u53EA\u770B\u8FD9\u4E00\u5F20\u8868\uFF0C
+> \u53EA\u91CD\u5199\u771F\u7684\u53D8\u4E86\u7684\u884C\u3002
+
+## \u4E00\u3001\u72B6\u6001\u8868
+
+| \u4EBA\u7269 | \u4F4D\u7F6E | \u5DF2\u77E5\u4E0E\u672A\u77E5 | \u5F53\u524D\u76EE\u6807 | \u5BF9\u4E3B\u89D2\u7684\u5173\u7CFB | \u951A\u70B9 |
+| --- | --- | --- | --- | --- | --- |
+| \uFF08\u59D3\u540D\uFF09 | \uFF08\u5730\u70B9\uFF09 | \uFF08\u77E5\u9053\u4EC0\u4E48\uFF1B\u88AB\u7792\u7740\u4EC0\u4E48\uFF09 | \uFF08\u8FD9\u4E00\u9636\u6BB5\u8981\u4EC0\u4E48\uFF09 | \uFF08\u6001\u5EA6\uFF09 | ch-0000 |
+
+## \u4E8C\u3001\u8BA4\u77E5\u53D8\u5316
+
+- \uFF08\u8C01\u5728 ch-0000 \u77E5\u9053\u4E86\u4EC0\u4E48\uFF1B\u901A\u8FC7\u4EC0\u4E48\u77E5\u9053\u7684\uFF09
+
+## \u4E09\u3001\u66F4\u65B0\u7EAA\u5F8B
+
+- \u53EA\u6539\u6709\u53D8\u5316\u7684\u884C\uFF1B\u6CA1\u53D8\u5316\u7684\u884C\u4E00\u4E2A\u5B57\u90FD\u522B\u52A8\uFF0C\u4E0D\u8981\u6574\u8868\u91CD\u6392\u3002
+- \u6B7B\u4EA1\u3001\u79BB\u573A\u3001\u8EAB\u4EFD\u66B4\u9732\u8FD9\u7C7B\u786C\u53D8\u5316\uFF0C\u540C\u65F6\u56DE\u586B state/facts.md\u3002
+- \u8868\u91CC\u53EA\u5199\u5F53\u524D\u72B6\u6001\uFF0C\u4E0D\u5199\u5C65\u5386\uFF1B\u5C65\u5386\u5728 cast/ \u7684\u5361\u7247\u91CC\u3002
+`,
+    en: `# Cast state
+
+> The live state: where each person is, what they know, what they want, and how they stand with whom. After each chapter the agent touches only the rows that actually changed.
+
+## 1. State table
+
+| Character | Location | Knows / does not know | Current goal | Attitude to the lead | Anchor |
+| --- | --- | --- | --- | --- | --- |
+| (name) | (place) | (knows; is kept from) | (what they want now) | (stance) | ch-0000 |
+
+## 2. Changes in knowledge
+
+- (Who learned what at ch-0000, and how they learned it)
+
+## 3. Update discipline
+
+- Rewrite only rows that changed; leave unchanged rows exactly as they are and never re-sort the table.
+- Death, departure, or a revealed identity is a hard change: also record it in state/facts.md.
+- The table holds the present only; history belongs in the cast card.
+`
+  },
+  "state/foreshadowing.md": {
+    zh: `# \u4F0F\u7B14\u6E05\u5355
+
+> Agent \u6BCF\u7AE0\u843D\u5B9A\u53EA\u8FFD\u52A0\uFF1A\u57CB\u7684\u65F6\u5019\u5199\u6E05\u8BFB\u8005\u4F1A\u600E\u4E48\u731C\uFF0C\u7528\u6389\u6216\u89E3\u91CA\u6389\u65F6\u5728\u90A3\u4E00\u884C\u6807\u7ED3\u7B97\u7AE0\u53F7\u3002
+
+## \u4E00\u3001\u672A\u7ED3\u7B97
+
+- \uFF08\u4F0F\u7B14\uFF1Bch-0000\uFF1B\u8BFB\u8005\u73B0\u5728\u4F1A\u600E\u4E48\u731C\uFF09
+- \uFF08\u2026\u2026\uFF09
+
+## \u4E8C\u3001\u5DF2\u7ED3\u7B97
+
+- \uFF08\u4F0F\u7B14\uFF1Bch-0000 \u57CB\uFF09\u5DF2\u7ED3\u7B97\uFF08ch-0000\uFF09\uFF1A\uFF08\u771F\u76F8\uFF1B\u8BFB\u8005\u8BE5\u4ECE\u54EA\u7AE0\u5F00\u59CB\u660E\u767D\uFF09
+
+## \u4E09\u3001\u7EAA\u5F8B
+
+- \u65B0\u4F0F\u7B14\u8FFD\u52A0\u5728\u672A\u7ED3\u7B97\u672B\u5C3E\uFF0C\u6309\u57CB\u4E0B\u7684\u7AE0\u53F7\u987A\u5E8F\u3002
+- \u7ED3\u7B97\u65F6\u628A\u8FD9\u4E00\u884C\u632A\u5230\u5DF2\u7ED3\u7B97\uFF0C\u5E76\u5728\u884C\u5185\u6807\uFF1A\u5DF2\u7ED3\u7B97\uFF08ch-00xx\uFF09\u3002
+- \u57CB\u4E86\u4E8C\u5341\u7AE0\u8FD8\u6CA1\u7ED3\u7B97\u7684\uFF0C\u8981\u4E48\u7ED3\u7B97\uFF0C\u8981\u4E48\u5220\u6389\u3002
+`,
+    en: `# Foreshadowing
+
+> The agent appends only. When planting, write down what the reader will suspect; when it pays off or is explained, mark the line settled.
+
+## 1. Open
+
+- (Foreshadowing; ch-0000; what the reader suspects now)
+- (\u2026)
+
+## 2. Settled
+
+- (Foreshadowing; planted ch-0000) settled (ch-0000): (the truth; the chapter where the reader should see it)
+
+## 3. Discipline
+
+- Append new items to the end of Open, in planting order.
+- When one settles, move that line to Settled and mark it inline: settled (ch-00xx).
+- Anything still open after twenty chapters either settles or gets cut.
+`
+  },
+  "state/hooks.md": {
+    zh: `# \u94A9\u5B50\u6E05\u5355
+
+> \u7AE0\u672B\u94A9\u5B50\u7684\u8D26\uFF1A\u8FD9\u4E00\u7AE0\u9760\u4EC0\u4E48\u8BA9\u8BFB\u8005\u7FFB\u9875\uFF0C\u4E0B\u4E00\u7AE0\u7528\u4EC0\u4E48\u63A5\u4F4F\u3002Agent \u53EA\u8FFD\u52A0\uFF0C\u63A5\u4F4F\u540E\u6807\u7ED3\u7B97\u3002
+
+## \u4E00\u3001\u672A\u56DE\u6536
+
+- \uFF08\u94A9\u5B50\uFF1Bch-0000\uFF1B\u7C7B\u578B\uFF1A\u5371\u673A / \u7591\u95EE / \u53CD\u8F6C / \u671F\u5F85\uFF09
+- \uFF08\u2026\u2026\uFF09
+
+## \u4E8C\u3001\u5DF2\u56DE\u6536
+
+- \uFF08\u94A9\u5B50\uFF1Bch-0000 \u629B\uFF09\u5DF2\u7ED3\u7B97\uFF08ch-0000\uFF09\uFF1A\uFF08\u4E0B\u4E00\u7AE0\u600E\u4E48\u63A5\u4F4F\u7684\uFF09
+
+## \u4E09\u3001\u7EAA\u5F8B
+
+- \u6BCF\u7AE0\u7ED3\u5C3E\u81F3\u5C11\u4E00\u4E2A\u94A9\u5B50\uFF0C\u5199\u6E05\u7C7B\u578B\uFF0C\u4E0D\u8981\u53EA\u5199\u201C\u7559\u60AC\u5FF5\u201D\u3002
+- \u65B0\u94A9\u5B50\u8FFD\u52A0\u5728\u672B\u5C3E\uFF1B\u63A5\u4F4F\u540E\u5728\u884C\u5185\u6807\uFF1A\u5DF2\u7ED3\u7B97\uFF08ch-00xx\uFF09\u3002
+- \u8FDE\u7EED\u4E09\u7AE0\u540C\u4E00\u4E2A\u94A9\u5B50\u6CA1\u63A5\u4F4F\uFF0C\u8FD9\u7AE0\u5C31\u63A5\u6389\uFF0C\u6216\u8005\u6362\u6210\u65B0\u7684\u3002
+`,
+    en: `# Hooks
+
+> The ledger of chapter-end hooks: what makes the reader turn the page, and what pays it off next chapter. The agent appends only; mark a hook settled once it lands.
+
+## 1. Open
+
+- (Hook; ch-0000; kind: danger / question / reversal / promise)
+- (\u2026)
+
+## 2. Paid off
+
+- (Hook; opened ch-0000) settled (ch-0000): (how the next chapter caught it)
+
+## 3. Discipline
+
+- At least one hook per chapter end, with its kind named; "a cliffhanger" alone is not a note.
+- Append new hooks at the end; when one is caught, mark it inline: settled (ch-00xx).
+- A hook still open after three chapters lands now or is replaced.
+`
+  },
+  "state/tropes.md": {
+    zh: `# \u6865\u6BB5\u8BB0\u5F55
+
+> Agent \u6BCF\u7AE0\u843D\u5B9A\u8BB0\u4E00\u884C\uFF1A\u8FD9\u4E00\u7AE0\u7528\u4E86\u54EA\u4E9B\u6865\u6BB5\uFF0C\u907F\u514D\u8FDE\u7740\u51E0\u7AE0\u91CD\u590D\u540C\u4E00\u5957\u89E3\u6CD5\u3002\u53EA\u767B\u8BB0\uFF0C\u4E0D\u8BC4\u4EF7\u597D\u574F\u3002
+
+## \u4E00\u3001\u8BB0\u5F55
+
+| \u7AE0 | \u6865\u6BB5 | \u600E\u4E48\u7528\u7684 | \u4E0B\u6B21\u600E\u4E48\u53D8 |
+| --- | --- | --- | --- |
+| ch-0000 | \uFF08\u6865\u6BB5\u540D\uFF09 | \uFF08\u600E\u4E48\u7528\u7684\uFF09 | \uFF08\u6362\u89C6\u89D2\u3001\u6362\u4EE3\u4EF7\u6216\u6362\u7ED3\u679C\uFF09 |
+
+## \u4E8C\u3001\u7EAA\u5F8B
+
+- \u6BCF\u7AE0\u843D\u5B9A\u8865\u4E00\u884C\uFF1B\u4E00\u7AE0\u6700\u591A\u4E09\u6761\uFF0C\u53EA\u8BB0\u771F\u6B63\u8D77\u4F5C\u7528\u7684\u3002
+- \u5341\u7AE0\u5185\u4E0D\u8981\u539F\u6837\u590D\u7528\u540C\u4E00\u4E2A\u6865\u6BB5\uFF1B\u8981\u590D\u7528\u5C31\u6362\u89C6\u89D2\u3001\u6362\u4EE3\u4EF7\u3001\u6362\u7ED3\u679C\u3002
+- \u6865\u6BB5\u540D\u7528\u5E38\u89C1\u8BF4\u6CD5\uFF08\u8BEF\u4F1A\u3001\u626E\u732A\u5403\u864E\u3001\u5BC6\u5BA4\u5BF9\u5CD9\uFF09\uFF0C\u65B9\u4FBF\u68C0\u7D22\u3002
+`,
+    en: `# Trope log
+
+> After each chapter the agent logs which tropes were used, so the same trick does not repeat. Log them; do not grade them.
+
+## 1. Log
+
+| Chapter | Trope | How it was used | How to vary it next time |
+| --- | --- | --- | --- |
+| ch-0000 | (trope) | (how it worked) | (change the view, the cost, or the outcome) |
+
+## 2. Discipline
+
+- Add one row after each chapter; three at most, and only those that actually did work.
+- Do not reuse a trope as-is within ten chapters; if you must, change the viewpoint, the cost, or the outcome.
+- Use the common name (mistaken identity, hidden strength, locked-room standoff) so it is easy to search.
+`
+  },
+  "craft/style.md": {
+    zh: `# \u6587\u98CE\u7EAA\u5F8B
+
+> \u8FD9\u91CC\u7531\u4F5C\u8005\u5B9A\uFF0CAgent \u4E0D\u81EA\u884C\u6539\uFF1A\u5199\u6B63\u6587\u524D\u5BF9\u4E00\u904D\uFF0C\u6539\u7A3F\u4E5F\u6309\u8FD9\u4EFD\u6765\uFF1B\u5B9A\u4E86\u5C31\u7167\u7740\u5199\u3002
+
+## \u5199\u6B63\u6587\u524D\u8FC7\u4E00\u904D
+
+- [ ] \u53D9\u8FF0\u4EBA\u79F0\u4E0E\u65F6\u6001\uFF1A\uFF08\u7B2C\u4E00\u4EBA\u79F0 / \u7B2C\u4E09\u4EBA\u79F0\u9650\u77E5 / \u5168\u77E5\uFF1B\u8FC7\u53BB\u65F6\u8FD8\u662F\u73B0\u5728\u65F6\uFF09
+- [ ] \u53E5\u5B50\u8282\u594F\uFF1A\uFF08\u5E38\u89C4 15\u201330 \u5B57\uFF1B\u7D27\u5F20\u6BB5\u843D\u7528\u77ED\u53E5\uFF0C\u4E00\u53E5\u4E00\u4E2A\u52A8\u4F5C\uFF09
+- [ ] \u7981\u7528\u8BCD\u4E0E\u7981\u7528\u8154\uFF08AI \u8154\uFF09\uFF1A\uFF08\u4F5C\u8005\u5217\u51FA\uFF1B\u6392\u6BD4\u4E09\u6BB5\u3001\u201C\u4E0D\u662F\u2026\u2026\u800C\u662F\u2026\u2026\u201D\u8FDE\u7528\u3001\u7ED3\u5C3E\u5347\u534E\u90FD\u7B97\uFF09
+- [ ] \u89C6\u89D2\u7EAA\u5F8B\uFF1A\uFF08\u6BCF\u7AE0\u53EA\u8DDF\u4E00\u4E2A\u4EBA\uFF1B\u4E0D\u5199\u4ED6\u770B\u4E0D\u5230\u3001\u542C\u4E0D\u5230\u3001\u60F3\u4E0D\u5230\u7684\u4E1C\u897F\uFF09
+- [ ] \u8840\u8165\u4E0E\u6050\u6016\u7684\u63CF\u5199\u5C3A\u5EA6\uFF1A\uFF08\u5199\u5230\u54EA\u505C\uFF1B\u7528\u672A\u77E5\u3001\u4EE3\u4EF7\u3001\u65F6\u95F4\u538B\u529B\u66FF\u4EE3\u76F4\u5199\uFF09
+- [ ] \u6BCF\u7AE0\u5B57\u6570\u76EE\u6807\uFF1A\uFF08\u5E38\u89C4\u7EA6 3000 \u5B57\uFF1B\u9AD8\u6F6E\u7AE0\u7EA6 4000 \u5B57\uFF1B\u4F4E\u4E8E 2000 \u5B57\u5408\u5E76\u6216\u8865\u5199\uFF09
+
+## \u6539\u7A3F\u65F6
+
+- \u53EA\u6539\u88AB\u6307\u51FA\u7684\u95EE\u9898\uFF0C\u4E0D\u987A\u624B\u91CD\u5199\u6574\u7AE0\uFF1B\u6539\u5B8C\u5BF9\u7167\u4E0A\u9762\u6E05\u5355\u518D\u8BFB\u4E00\u904D\u3002
+- \u4F5C\u8005\u5B9A\u4E0B\u7684\u89C4\u5219\u4E0D\u81EA\u884C\u653E\u5BBD\uFF1B\u8981\u7834\u4F8B\u5148\u95EE\uFF0C\u7834\u4F8B\u5C31\u5199\u8FDB\u8FD9\u4E00\u9875\u3002
+`,
+    en: `# Style discipline
+
+> The writer sets these rules and the agent does not change them: check them before writing and when revising.
+
+## Before writing
+
+- [ ] Person and tense: (first person / third limited / omniscient; past or present)
+- [ ] Sentence rhythm: (normal 12\u201325 words; tense passages run short, one action per sentence)
+- [ ] Banned words and AI voice: (the writer lists them; three-part lists, chains of "not X but Y", a closing that explains the theme)
+- [ ] Point of view: (one viewpoint character per chapter; never write what they cannot see, hear, or think)
+- [ ] Violence and horror: (where the camera stops; the unknown and the cost carry the dread)
+- [ ] Chapter length: (about 2,000 words; 3,000 for a climax chapter; below 1,500 merge or extend)
+
+## When revising
+
+- Fix only what was pointed out; do not rewrite the whole chapter on the way past, and reread this list afterwards.
+- Do not quietly loosen a rule the writer set; ask first, and write the exception into this page.
+`
+  },
+  "chapters/_template.md": {
+    zh: `# \u7AE0\u8282\u9AA8\u67B6
+
+> \u8FD9\u662F\u7AE0\u8282\u9AA8\u67B6\uFF0C\u4E0D\u662F\u6B63\u6587\uFF1A\u65B0\u5EFA\u6216\u5F00\u5199\u4E00\u7AE0\u65F6\u590D\u5236\u5B83\uFF0C\u628A\u9996\u884C\u6362\u6210\u6587\u4EF6\u540D\u91CC\u7684\u7AE0\u540D\uFF08\u5982 # \u7B2C\u4E00\u7AE0\uFF09\uFF0C\u518D\u6309\u4E0B\u9762\u51E0\u8282\u5199\u3002
+> \u7AE0\u8282\u4E0D\u7559 YAML \u5934\uFF0C\u6807\u9898\u4E0E\u5E8F\u53F7\u53EA\u4ECE\u6587\u4EF6\u540D\u6765\u3002
+
+## \u5F00\u573A\u94A9\u5B50
+
+\uFF08\u7B2C\u4E00\u6BB5\u5C31\u7ED9\u51FA\u201C\u73B0\u5728\u8981\u53D1\u751F\u4EC0\u4E48\u201D\uFF0C\u7528\u52A8\u4F5C\u6216\u4E00\u53E5\u6709\u5206\u91CF\u7684\u8BDD\uFF0C\u4E0D\u7528\u80CC\u666F\u4ECB\u7ECD\u3002\uFF09
+
+## \u63A8\u8FDB
+
+\uFF08\u8FD9\u4E00\u7AE0\u53D8\u7684\u662F\u4EC0\u4E48\uFF1A\u8C01\u60F3\u8981\u4EC0\u4E48\u3001\u77E5\u9053\u4E86\u4EC0\u4E48\u3001\u88AB\u63A8\u5230\u54EA\u4E00\u6B65\u3002\u5199\u6E05\u8C01\u5148\u52A8\u624B\u3002\uFF09
+
+## \u8F6C\u6298
+
+\uFF08\u628A\u4E3B\u89D2\u7684\u65E7\u529E\u6CD5\u5835\u6B7B\uFF0C\u8BA9\u4EE3\u4EF7\u843D\u5230\u5177\u4F53\u7684\u4EBA\u6216\u4E8B\u4E0A\uFF0C\u4E0D\u9760\u5DE7\u5408\u89E3\u5F00\u3002\uFF09
+
+## \u7AE0\u672B\u94A9\u5B50
+
+\uFF08\u7ED3\u5C3E\u7ED9\u4E00\u4E2A\u8BFB\u8005\u60F3\u77E5\u9053\u7B54\u6848\u7684\u95EE\u9898\uFF0C\u6216\u4E00\u6761\u521A\u7838\u4E0B\u6765\u7684\u574F\u6D88\u606F\u3002\uFF09
+`,
+    en: `# Chapter skeleton
+
+> This is a chapter skeleton, not prose: copy it when starting a chapter, replace the first line with the file name's title (e.g. # Chapter 1), then write the sections below.
+> No YAML header; the title and number come from the file name alone.
+
+## Opening hook
+
+(State what is happening now in the first paragraph, through action or one loaded line \u2014 no background dump.)
+
+## Movement
+
+(What changes this chapter: what someone wants, learns, or is forced into. Make clear who moves first.)
+
+## Turn
+
+(Close the old way out for the protagonist and let the cost land on a person or a thing, not on coincidence.)
+
+## Closing hook
+
+(End on a question the reader wants answered, or on bad news that has just landed.)
+`
+  }
+};
+function firstChapterTitle(locale) {
+  return FIRST_CHAPTER_TITLE[locale];
+}
+function bookSkeleton(locale, title) {
+  return Object.entries(DOCS).map(([path, content]) => ({
+    path,
+    content: content[locale].replaceAll(TITLE_TOKEN, () => title)
+  }));
 }
 
 // src/core/lore.ts
@@ -773,6 +1538,12 @@ var STATE_DOC_FILES = {
   progress: "progress.md",
   characterStates: "character-states.md",
   style: "style.md"
+};
+var CONTEXT_DOC_ALIASES = {
+  outline: "plot.outline",
+  progress: "state.facts",
+  characterStates: "state.cast",
+  style: "craft.style"
 };
 var BEATS_MAX_BYTES = 32 * 1024;
 var LORE_MAX_BYTES = 128 * 1024;
@@ -1272,6 +2043,152 @@ var MotaiService = class {
       return { doc, path: relative, content: next, words: countWords(next) };
     });
   }
+  /* ------------------------------ layered docs ----------------------------- */
+  /**
+   * Every document a v2 book has: the seeded slots plus whatever the author added
+   * (`world/arcs/*`, cast cards). A v1 book has no layers — the panel keeps its old
+   * tabs there — so it answers `layout: 1` with an empty list.
+   */
+  async listDocs(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const layout = bookLayout(meta);
+    if (layout !== LAYOUT_V2) return { layout, layers: [] };
+    const layers = /* @__PURE__ */ new Map();
+    const push = (doc) => {
+      const bucket = layers.get(doc.layer) ?? [];
+      bucket.push(doc);
+      layers.set(doc.layer, bucket);
+    };
+    for (const slot of DOC_SLOT_ORDER) {
+      const definition = DOC_SLOTS[slot];
+      const exists = await this.repo.stat(this.absolute(bookId, definition.path)) !== null;
+      push(docRefForSlot(slot, exists));
+    }
+    for (const path of await this.discoverDocs(bookId)) {
+      const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
+      push({ layer: layerOfDocPath(path), path, title: titleFromContent(path, content), exists: true });
+    }
+    return {
+      layout,
+      layers: DOC_LAYER_ORDER.map((layer) => ({ layer, docs: layers.get(layer) ?? [] }))
+    };
+  }
+  /** Arc sheets and cast cards: the documents the author creates, not the seeds. */
+  async discoverDocs(bookId) {
+    const found = [];
+    for (const dir of [ARCS_DIR, CAST_DIR]) {
+      for (const relative of await this.walkLore(this.absolute(bookId, dir), "")) {
+        const path = assertDocPath(`${dir}/${relative}`);
+        if (slotOfPath(path) === void 0) found.push(path);
+      }
+    }
+    return found.sort();
+  }
+  /** Turn `{slot}` or `{path}` into a document reference, refusing v1 books. */
+  async resolveDocRef(bookId, meta, input) {
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const slot = input.slot?.trim() ?? "";
+    const wanted = input.path?.trim() ?? "";
+    if (slot.length > 0 && wanted.length > 0) throw invalid("pass slot or path, not both");
+    if (slot.length === 0 && wanted.length === 0) throw invalid("slot or path is required");
+    let target;
+    if (slot.length > 0) {
+      if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`);
+      target = DOC_SLOTS[slot].path;
+    } else {
+      target = assertDocPath(wanted);
+    }
+    const known = slotOfPath(target);
+    const absolute = this.absolute(bookId, target);
+    const exists = await this.repo.stat(absolute) !== null;
+    if (known !== void 0) return docRefForSlot(known, exists);
+    const content = exists ? await this.repo.readText(absolute) ?? "" : "";
+    return { layer: layerOfDocPath(target), path: target, title: titleFromContent(target, content), exists };
+  }
+  /**
+   * Resolve the name a caller uses for a context document onto its layer path.
+   *
+   * v1 books only have the four `setting/` names; v2 books answer to their slots
+   * (`state.facts`) and to any path inside the five layers. The old names keep
+   * working on a v2 book by mapping onto the nearest slot, so a prompt or tool
+   * written before the layout change does not need to know which book it is in.
+   */
+  contextDocPath(meta, name2) {
+    const clean = name2.trim();
+    if (clean.length === 0) throw invalid("doc name is required");
+    if (bookLayout(meta) !== LAYOUT_V2) {
+      const file = STATE_DOC_FILES[clean];
+      if (file === void 0) throw invalid(`unknown state document: ${clean}`);
+      return `${SETTING_DIR}/${file}`;
+    }
+    if (clean === README_FILE) return README_FILE;
+    const aliased = CONTEXT_DOC_ALIASES[clean];
+    if (aliased !== void 0) return DOC_SLOTS[aliased].path;
+    if (isDocSlot(clean)) return DOC_SLOTS[clean].path;
+    if (clean.includes("/")) return assertDocPath(clean);
+    throw invalid(`unknown document for this book: ${clean}`);
+  }
+  /** Read a context document by v1 name, v2 slot, or a path inside the book. */
+  async readContextDoc(bookId, name2) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const path = this.contextDocPath(meta, name2);
+    const content = await this.repo.readText(this.absolute(bookId, path));
+    if (content === null) return null;
+    return { path, content, words: countWords(content) };
+  }
+  /** Append a block to a context document (the agent's progress/state channel). */
+  async appendContextDoc(bookId, name2, text2) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const path = this.contextDocPath(meta, name2);
+    const addition = text2.trim();
+    if (addition.length === 0) throw invalid("text is required to append");
+    const absolute = this.absolute(bookId, path);
+    return this.withLock(`${bookId}\0${path}`, async () => {
+      const current = await this.repo.readText(absolute) ?? "";
+      const separator = current.length === 0 || current.endsWith("\n") ? "" : "\n";
+      const next = `${current}${separator}${addition}
+`;
+      if (byteLength(next) > STATE_DOC_MAX_BYTES) {
+        throw limitExceeded(`${path} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+      }
+      const parent = path.split("/").slice(0, -1).join("/");
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.writeText(absolute, next);
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+      return { path, words: countWords(next) };
+    });
+  }
+  /** Read one v2 document; `null` when the file is not there yet (a normal empty state). */
+  async readBookDoc(bookId, input) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const ref = await this.resolveDocRef(bookId, meta, input);
+    const content = await this.repo.readText(this.absolute(bookId, ref.path));
+    if (content === null) return null;
+    return { ref: { ...ref, exists: true }, content, words: countWords(content) };
+  }
+  /** Replace one v2 document; creating an arc sheet or a card is the same call. */
+  async saveBookDoc(bookId, input) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const ref = await this.resolveDocRef(bookId, meta, input);
+    if (byteLength(input.content) > STATE_DOC_MAX_BYTES) {
+      throw limitExceeded(`${ref.path} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+    }
+    const absolute = this.absolute(bookId, ref.path);
+    return this.withLock(`${bookId}\0${ref.path}`, async () => {
+      const next = input.content.replace(/\r\n/g, "\n");
+      const parent = ref.path.split("/").slice(0, -1).join("/");
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.writeText(absolute, next);
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+      const title = ref.slot === void 0 ? titleFromContent(ref.path, next) : ref.title;
+      return { ref: { ...ref, title, exists: true }, content: next, words: countWords(next) };
+    });
+  }
   /* ---------------------------------- lore --------------------------------- */
   /** Every lore entry in the book, grouped by directory in path order. */
   async listLore(bookId) {
@@ -1631,7 +2548,8 @@ ${content.content.trim()}`);
     if (await this.repo.stat(this.absolute(bookId, rel)) === null) {
       throw notFound(`chapter not found: ${rel}`);
     }
-    const path = beatsPath(rel);
+    const meta = await this.requireMeta(bookId);
+    const path = beatsPath(rel, bookLayout(meta));
     const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
     return {
       chapterId: rel,
@@ -1706,13 +2624,14 @@ ${content.content.trim()}`);
   async beatsOverview(bookId) {
     await this.ready();
     const tree = await this.readTree(bookId);
+    const layout = bookLayout(tree.book);
     const rows = [];
     let planned = 0;
     let words = 0;
     for (const volume of tree.volumes) {
       for (const chapter of volume.chapters) {
         words += chapter.words;
-        const path = beatsPath(chapter.id);
+        const path = beatsPath(chapter.id, layout);
         const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
         const beatsWords = countWords(content);
         if (beatsWords > 0) planned += 1;
@@ -1731,8 +2650,8 @@ ${content.content.trim()}`);
   /** Chapter ids (paths) that already have beats, for the tree's `beats` flag. */
   async listBeats(bookId) {
     await this.ready();
-    await this.requireMeta(bookId);
-    const root = join(this.bookDir(bookId), BEATS_DIR);
+    const meta = await this.requireMeta(bookId);
+    const root = join(this.bookDir(bookId), ...beatsDir(bookLayout(meta)).split("/"));
     const relative = await this.walkLore(root, "");
     return relative.map((path) => `${CHAPTERS_DIR}/${path}`);
   }
@@ -1745,13 +2664,17 @@ ${content.content.trim()}`);
     if (byteLength(input.content) > BEATS_MAX_BYTES) {
       throw limitExceeded(`beats exceed ${BEATS_MAX_BYTES} bytes`);
     }
-    const path = beatsPath(rel);
+    const meta = await this.requireMeta(input.bookId);
+    const path = beatsPath(rel, bookLayout(meta));
     const absolute = this.absolute(input.bookId, path);
     if (input.content.trim().length === 0) {
       await this.repo.remove(absolute);
       return { chapterId: rel, path, content: "", words: 0, exists: false };
     }
-    await this.repo.ensureDir(join(this.bookDir(input.bookId), BEATS_DIR, ...path.split("/").slice(2, -1)));
+    const beatsRoot = beatsDir(bookLayout(meta));
+    await this.repo.ensureDir(
+      join(this.bookDir(input.bookId), beatsRoot, ...path.split("/").slice(2, -1))
+    );
     await this.repo.writeText(absolute, input.content);
     return {
       chapterId: rel,
@@ -1772,7 +2695,7 @@ ${content.content.trim()}`);
     const now = iso();
     const order = (await this.allMetas()).reduce((max, meta2) => Math.max(max, meta2.order), 0) + 1;
     const meta = {
-      schemaVersion: 1,
+      schemaVersion: LAYOUT_V2,
       id,
       title,
       author: (input.author ?? "").trim(),
@@ -1788,28 +2711,39 @@ ${content.content.trim()}`);
       updatedAt: now
     };
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
-    await this.repo.ensureDir(join(dir, SETTING_DIR, "lore"));
+    for (const relative of SKELETON_DIRS) {
+      await this.repo.ensureDir(join(dir, ...relative.split("/")));
+    }
     await this.repo.ensureDir(join(dir, PRIVATE_DIR));
     await this.repo.ensureDir(join(dir, COVERS_DIR));
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
     await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
-    const template = TEMPLATES[locale];
-    await this.repo.writeText(join(dir, SETTING_DIR, "outline.md"), template.outline);
-    await this.repo.writeText(join(dir, SETTING_DIR, "progress.md"), template.progress);
-    await this.repo.writeText(
-      join(dir, SETTING_DIR, "character-states.md"),
-      template.characterStates
-    );
+    await this.writeSkeleton(id, locale, title);
     await this.createChapter({
       bookId: id,
       volume: DEFAULT_VOLUME,
-      title: template.firstChapter,
+      title: firstChapterTitle(locale),
       locale
     });
     await this.updateState((state) => ({ ...state, lastBookId: id }));
     const tree = await this.readTree(id);
     return { book: meta, tree };
+  }
+  /**
+   * Write the v2 seed documents: `README.md` navigation first, then the six layers.
+   *
+   * Runs once per book. Every file is a skeleton with hints, never example content,
+   * because an example the author did not write would be read back as a fact.
+   */
+  async writeSkeleton(bookId, locale, title) {
+    const dir = this.bookDir(bookId);
+    for (const file of bookSkeleton(locale, title)) {
+      const segments = file.path.split("/");
+      const parent = segments.slice(0, -1);
+      if (parent.length > 0) await this.repo.ensureDir(join(dir, ...parent));
+      await this.repo.writeText(join(dir, ...segments), file.content);
+    }
   }
   /**
    * Create a book from an existing manuscript (v0.3 §7.5). The split was previewed
@@ -1842,7 +2776,7 @@ ${content.content.trim()}`);
     const now = iso();
     const order = (await this.allMetas()).reduce((max, meta2) => Math.max(max, meta2.order), 0) + 1;
     const meta = {
-      schemaVersion: 1,
+      schemaVersion: LAYOUT_V2,
       id,
       title,
       author: (input.author ?? "").trim(),
@@ -1853,21 +2787,18 @@ ${content.content.trim()}`);
       updatedAt: now
     };
     await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
-    await this.repo.ensureDir(join(dir, SETTING_DIR, "lore"));
+    for (const relative of SKELETON_DIRS) {
+      await this.repo.ensureDir(join(dir, ...relative.split("/")));
+    }
     await this.repo.ensureDir(join(dir, PRIVATE_DIR));
     await this.repo.ensureDir(join(dir, COVERS_DIR));
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
     await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
-    const template = TEMPLATES[locale];
+    await this.writeSkeleton(id, locale, title);
     await this.repo.writeText(
-      join(dir, SETTING_DIR, "outline.md"),
+      join(dir, "plot", "outline.md"),
       outlineFromImport(title, split.chapters, locale)
-    );
-    await this.repo.writeText(join(dir, SETTING_DIR, "progress.md"), template.progress);
-    await this.repo.writeText(
-      join(dir, SETTING_DIR, "character-states.md"),
-      template.characterStates
     );
     const unfiled = split.chapters.some((chapter) => chapter.volume.length === 0);
     let nextVolume = unfiled ? 2 : 1;
@@ -1969,8 +2900,10 @@ ${content.content.trim()}`);
     const now = iso();
     const order = previous?.order ?? (await this.allMetas()).reduce((max, meta2) => Math.max(max, meta2.order), 0) + 1;
     const title = previous?.title?.trim() || dir;
+    const legacy = await this.repo.stat(join(absolute, SETTING_DIR)) !== null;
+    const layout = legacy ? 1 : LAYOUT_V2;
     const meta = {
-      schemaVersion: 1,
+      schemaVersion: layout,
       id: dir,
       title,
       author: previous?.author ?? "",
@@ -1984,20 +2917,31 @@ ${content.content.trim()}`);
       ...previous?.volumeTitles ? { volumeTitles: previous.volumeTitles } : {},
       ...previous?.model ? { model: previous.model } : {}
     };
-    const template = TEMPLATES[/[\u4e00-\u9fff]/.test(title) ? "zh" : "en"];
+    const locale = /[\u4e00-\u9fff]/.test(title) ? "zh" : "en";
     await this.repo.ensureDir(join(absolute, CHAPTERS_DIR, DEFAULT_VOLUME));
-    await this.repo.ensureDir(join(absolute, SETTING_DIR, "lore"));
     await this.repo.ensureDir(join(absolute, PRIVATE_DIR));
     await this.repo.ensureDir(join(absolute, COVERS_DIR));
     await this.writeMeta(dir, meta);
-    for (const [name2, content] of [
-      ["outline.md", template.outline],
-      ["progress.md", template.progress],
-      ["character-states.md", template.characterStates]
-    ]) {
-      const path = join(absolute, SETTING_DIR, name2);
-      if (await this.repo.stat(path) === null) {
-        await this.repo.writeText(path, content);
+    if (layout === LAYOUT_V2) {
+      for (const relative of SKELETON_DIRS) {
+        await this.repo.ensureDir(join(absolute, ...relative.split("/")));
+      }
+      for (const file of bookSkeleton(locale, title)) {
+        const path = join(absolute, ...file.path.split("/"));
+        if (await this.repo.stat(path) === null) await this.repo.writeText(path, file.content);
+      }
+    } else {
+      const template = TEMPLATES[locale];
+      await this.repo.ensureDir(join(absolute, SETTING_DIR, "lore"));
+      for (const [name2, content] of [
+        ["outline.md", template.outline],
+        ["progress.md", template.progress],
+        ["character-states.md", template.characterStates]
+      ]) {
+        const path = join(absolute, SETTING_DIR, name2);
+        if (await this.repo.stat(path) === null) {
+          await this.repo.writeText(path, content);
+        }
       }
     }
     if (previous && previous.id !== dir) {
@@ -2307,12 +3251,12 @@ ${content.content.trim()}`);
     const rel = assertChapterPath(input.chapterId);
     const absolute = this.absolute(input.bookId, rel);
     if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`);
+    const meta = await this.requireMeta(input.bookId);
     await this.repo.remove(absolute);
-    await this.repo.remove(this.absolute(input.bookId, beatsPath(rel))).catch(() => void 0);
+    await this.repo.remove(this.absolute(input.bookId, beatsPath(rel, bookLayout(meta)))).catch(() => void 0);
     const stats = await this.readStats(input.bookId);
     delete stats[rel];
     await this.writeStats(input.bookId, stats);
-    const meta = await this.requireMeta(input.bookId);
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
   }
   async setChapterStatus(input) {
@@ -2355,7 +3299,9 @@ ${content.content.trim()}`);
       const tags = normalizeTags(parsed.tags);
       const cover = readCoverField(parsed.cover);
       return {
-        schemaVersion: 1,
+        // A meta written before v2 has no field at all; an unknown value is treated
+        // as v1 rather than guessed, so a hand-edited file never half-migrates.
+        schemaVersion: parsed.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1,
         id: parsed.id,
         title: parsed.title,
         author: typeof parsed.author === "string" ? parsed.author : "",
@@ -2405,14 +3351,15 @@ ${content.content.trim()}`);
       });
     };
     for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
       if (entry.type === "file") {
         takeFile("", entry.name);
         continue;
       }
       const inner = await this.repo.listDir(join(root, entry.name)).catch(() => []);
       for (const child of inner) {
-        if (child.type !== "file" || child.name.startsWith(".")) continue;
+        if (child.type !== "file") continue;
+        if (child.name.startsWith(".") || child.name.startsWith("_")) continue;
         takeFile(entry.name, child.name);
       }
     }
@@ -2493,17 +3440,21 @@ ${content.content.trim()}`);
    * is the manuscript).
    */
   /** Mirror path without validating the file name: two-phase renumber uses temp names. */
-  beatsFileOf(chapterRel) {
-    return `${BEATS_DIR}/${chapterRel.slice(CHAPTERS_DIR.length + 1)}`;
+  beatsFileOf(chapterRel, layout) {
+    return `${beatsDir(layout)}/${chapterRel.slice(CHAPTERS_DIR.length + 1)}`;
   }
   async moveBeats(bookId, fromChapter, toChapter) {
-    const fromRel = this.beatsFileOf(fromChapter);
-    const toRel = this.beatsFileOf(toChapter);
+    const meta = await this.requireMeta(bookId);
+    const layout = bookLayout(meta);
+    const fromRel = this.beatsFileOf(fromChapter, layout);
+    const toRel = this.beatsFileOf(toChapter, layout);
     const from = this.absolute(bookId, fromRel);
     const to = this.absolute(bookId, toRel);
     if (await this.repo.stat(from) === null) return;
     try {
-      await this.repo.ensureDir(join(this.bookDir(bookId), BEATS_DIR, ...toRel.split("/").slice(2, -1)));
+      await this.repo.ensureDir(
+        join(this.bookDir(bookId), beatsDir(layout), ...toRel.split("/").slice(2, -1))
+      );
       await this.repo.rename(from, to);
     } catch {
     }
@@ -3072,11 +4023,14 @@ function registerMotaiTools(register, service) {
       }
     }
   });
+  const contextDocs = [...Object.keys(STATE_DOC_FILES), ...DOC_SLOT_ORDER];
   register({
     name: "motai_context",
-    description: `Read or append the setting documents that carry the story state: ${Object.keys(
+    description: `Read or append the documents that carry the story state. Names: ${Object.keys(
       STATE_DOC_FILES
-    ).map((doc) => `"${doc}" (setting/${STATE_DOC_FILES[doc]})`).join(", ")}. "append" adds text at the end and is the only way to record progress and character changes the next chapter relies on; it never rewrites existing text.`,
+    ).map((doc) => `"${doc}"`).join(", ")} on an older book, or a layer slot on a layered one: ${DOC_SLOT_ORDER.map(
+      (slot) => `"${slot}"`
+    ).join(", ")}; a path such as "world/arcs/arc-01.md" works too. "append" adds text at the end and is how facts, cast state, foreshadowing and hooks are recorded; it never rewrites existing text.`,
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -3088,8 +4042,8 @@ function registerMotaiTools(register, service) {
         },
         doc: {
           type: "string",
-          enum: Object.keys(STATE_DOC_FILES),
-          description: "Which setting document."
+          enum: contextDocs,
+          description: "Which document: a v1 name, a v2 slot, or a path inside the book."
         },
         text: { type: "string", description: "Markdown to append (append only)." },
         bookId: BOOK_ID_PARAM
@@ -3104,15 +4058,15 @@ function registerMotaiTools(register, service) {
       guard(exec);
       const input = args ?? {};
       const action = enumArg(input, "action", ["read", "append"]);
-      const doc = enumArg(input, "doc", Object.keys(STATE_DOC_FILES));
+      const doc = requireString(input, "doc", "the document to read");
       try {
         const bookId = await bookOf(input, exec);
         if (action === "read") {
-          const found = await service.readDoc(bookId, doc);
-          if (!found) return { bookId, found: false, path: `setting/${STATE_DOC_FILES[doc]}`, content: "" };
+          const found = await service.readContextDoc(bookId, doc);
+          if (!found) return { bookId, found: false, path: doc, content: "" };
           return { bookId, found: true, path: found.path, words: found.words, content: found.content };
         }
-        const written = await service.appendDoc(
+        const written = await service.appendContextDoc(
           bookId,
           doc,
           requireString(input, "text", "the block to append")

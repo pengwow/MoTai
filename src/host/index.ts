@@ -29,7 +29,7 @@ import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core
 import { previewManuscript } from '../core/import'
 import { REWRITE_CLOSE, REWRITE_OPEN } from '../core/rewrite'
 import { paletteHints } from '../core/palette'
-import { COVERS_DIR } from '../core/layout'
+import { COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
 import { MotaiError } from '../core/errors'
 import {
   MotaiService,
@@ -634,6 +634,7 @@ export function apply(ctx: HostContext) {
     if (body.mode === 'review') return 'review'
     if (body.mode === 'rewrite') return 'rewrite'
     if (body.mode === 'beats') return 'beats'
+    if (body.mode === 'state') return 'state'
     if (body.mode === 'cover') return 'cover'
     return 'continue'
   }
@@ -643,6 +644,7 @@ export function apply(ctx: HostContext) {
     review: '严格审这一章，只给问题清单',
     rewrite: '改写选中的片段',
     beats: '先把这一章的细纲写出来',
+    state: '按这一章更新状态文件（事实 / 人物状态 / 伏笔 / 钩子 / 桥段）',
     cover: '给这本书设计一张封面',
   }
 
@@ -712,17 +714,54 @@ export function apply(ctx: HostContext) {
       .slice(Math.max(0, index - 2), Math.max(1, index))
       .map((chapter) => `- ${chapter.id}（${chapter.title}，${chapter.words} 字）`)
     const settings = await service.readSettings()
-    const [outline, progress, lore] = await Promise.all([
-      service.readDoc(input.bookId, 'outline'),
-      service.readDoc(input.bookId, 'progress'),
-      service.loreIndex(input.bookId, settings.contextBudgetBytes),
-    ])
+    const layout = bookLayout(meta)
+    const layered = layout === LAYOUT_V2
+    const readContext = async (name: string): Promise<string> =>
+      ((await service.readContextDoc(input.bookId, name))?.content ?? '').trim()
     const trimTail = (text: string | null, maxChars: number): string => {
       if (!text) return ''
       const body = text.trim()
       return body.length > maxChars ? `…${body.slice(-maxChars)}` : body
     }
+    const trimHead = (text: string, maxChars: number): string =>
+      text.length > maxChars ? `${text.slice(0, maxChars)}…` : text
+    const outlineText = await readContext('outline')
     const beats = current ? await service.readBeats(input.bookId, current.id) : null
+
+    // A layered book is navigated, not dumped: README says what each of the six
+    // layers is for, the live state travels with every prompt because it changes
+    // every chapter, and the truth layer is read on demand through motai_context.
+    const layeredLines: string[] = []
+    if (layered) {
+      const [readme, rules, castIndex, facts, castState, foreshadow, hooks, tropes] =
+        await Promise.all([
+          readContext('README.md'),
+          readContext('world.rules'),
+          readContext('cast.index'),
+          readContext('state.facts'),
+          readContext('state.cast'),
+          readContext('state.foreshadowing'),
+          readContext('state.hooks'),
+          readContext('state.tropes'),
+        ])
+      layeredLines.push(
+        readme.length > 0
+          ? `这本书的工程导航（六层怎么分工、先读哪些、每章要更新哪些）：\n${trimHead(readme, 1600)}`
+          : '',
+        rules.length > 0 ? `世界观规则（不能违反，前 2000 字）：\n${trimHead(rules, 2000)}` : '',
+        castIndex.length > 0 ? `人物索引：\n${trimHead(castIndex, 1200)}` : '',
+        facts.length > 0 ? `已确立事实（锁死，改要写“改于 ch-00xx”）：\n${trimTail(facts, 1500)}` : '',
+        castState.length > 0 ? `人物当前状态：\n${trimTail(castState, 1200)}` : '',
+        foreshadow.length > 0 ? `未结算伏笔：\n${trimTail(foreshadow, 900)}` : '',
+        hooks.length > 0 ? `未接住的钩子：\n${trimTail(hooks, 700)}` : '',
+        tropes.length > 0 ? `桥段记录（避免重复用同一条）：\n${trimTail(tropes, 700)}` : '',
+        '真相层在 world/（时间线、线索账本、单元 A/B 面）：写到某个单元时再用 motai_context read 那个 arc，不要一次全读。',
+      )
+    }
+    const lore = layered
+      ? ''
+      : await service.loreIndex(input.bookId, settings.contextBudgetBytes)
+    const progress = layered ? null : await service.readDoc(input.bookId, 'progress')
     const lines = [
       `【写作任务】${MODE_LABEL[input.mode]}`,
       '',
@@ -735,12 +774,13 @@ export function apply(ctx: HostContext) {
       input.selection?.trim()
         ? `选中片段（属于当前章）：\n<<<\n${input.selection.trim()}\n>>>`
         : '',
-      outline?.content.trim() ? `大纲（前 4000 字）：\n${outline.content.trim().slice(0, 4000)}` : '',
+      outlineText.length > 0 ? `大纲（前 4000 字）：\n${trimHead(outlineText, 4000)}` : '',
       beats?.exists
         ? `本章细纲（${beats.path}，先按它写）：\n${beats.content.trim().slice(0, 4000)}`
         : beats
           ? `本章细纲：还没有，需要时写到 ${beats.path}（5–8 个 beat，一个 beat 一行）`
           : '',
+      ...layeredLines.filter((line) => line.length > 0),
       progress?.content.trim() ? `最近进度：\n${trimTail(progress.content, 1200)}` : '',
       lore.trim().length > 0 ? `资料索引（按分组，显示级别决定详细度；需要细节请 motai_lore read）：\n${lore}` : '',
       '',
@@ -755,13 +795,20 @@ export function apply(ctx: HostContext) {
           ].join('\n')
         : '',
       input.mode === 'beats'
-        ? `只做细纲：把 5–8 个 beat 写进 ${beats?.path ?? 'setting/beats/<卷>/<章文件名>.md'}（每行 \`- beat：目标 / 冲突 / 转折 / 结尾钩子\`），不要动正文，写完停手等作者确认。`
+        ? `只做细纲：把 5–8 个 beat 写进 ${beats?.path ?? (layered ? 'plot/beats/<卷>/<章文件名>.md' : 'setting/beats/<卷>/<章文件名>.md')}（每行 \`- beat：目标 / 冲突 / 转折 / 结尾钩子\`），不要动正文，写完停手等作者确认。`
         : input.mode === 'rewrite'
           ? '只交这一个片段：不写文件、不追加进度、不改角色状态。'
           : '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
+      input.mode === 'state'
+        ? '这次只整理状态、不改正文：按当前章核对 state/ 下的五份文件（facts / cast-state / foreshadowing / hooks / tropes），' +
+          '缺的用 motai_context append 补上，写错的直接改文件；拿不准的标 TODO，不要编一条事实。'
+        : '',
       input.mode === 'beats' || input.mode === 'rewrite'
         ? ''
-        : '改完用 motai_context append 往 progress 追加一行进展（人物有变化时也追加 characterStates）；只动当前章。',
+        : layered
+          ? '本章落定后用 motai_context append 更新：state.facts（新事实带 [ch-序号] 锚点）、state.cast（只改变了的行）、' +
+            'state.foreshadowing 或 state.hooks（新埋的伏笔 / 钩子，或标记结算）、state.tropes（这一章用了哪条桥段）；只动当前章。'
+          : '改完用 motai_context append 往 progress 追加一行进展（人物有变化时也追加 characterStates）；只动当前章。',
     ]
     return lines.filter((line) => line !== '').join('\n')
   }
@@ -1126,8 +1173,20 @@ export function apply(ctx: HostContext) {
       return { index: await service.loreIndex(bookId), entries: (await service.listLore(bookId)).length }
     }),
 
+    // v2 layered documents: one route for the slot the panel knows by name and the
+    // path of a document the author created (`world/arcs/*`, cast cards).
+    route('GET', '/docs', async (_request, url) => service.listDocs(query(url, 'bookId'))),
+
     route('GET', '/doc', async (_request, url) => {
       const bookId = query(url, 'bookId')
+      const slot = url.searchParams.get('slot')?.trim() ?? ''
+      const path = url.searchParams.get('path')?.trim() ?? ''
+      if (slot.length > 0 || path.length > 0) {
+        const found = await service.readBookDoc(bookId, { slot, path })
+        return found
+          ? { ref: found.ref, found: true, content: found.content, words: found.words }
+          : { ref: null, found: false, content: '', words: 0 }
+      }
       const doc = docOf(url, 'doc')
       const found = await service.readDoc(bookId, doc)
       return found
@@ -1160,11 +1219,14 @@ export function apply(ctx: HostContext) {
       const body = await readJson(request)
       const content = body.content
       if (typeof content !== 'string') throw invalid('content must be a string')
-      const written = await service.writeDoc(
-        requiredString(body, 'bookId', 80),
-        docOf(body, 'doc'),
-        content,
-      )
+      const bookId = requiredString(body, 'bookId', 80)
+      const slot = typeof body.slot === 'string' ? body.slot.trim() : ''
+      const path = typeof body.path === 'string' ? body.path.trim() : ''
+      if (slot.length > 0 || path.length > 0) {
+        const written = await service.saveBookDoc(bookId, { slot, path, content })
+        return { ref: written.ref, path: written.ref.path, words: written.words }
+      }
+      const written = await service.writeDoc(bookId, docOf(body, 'doc'), content)
       return { doc: written.doc, path: written.path, words: written.words }
     }),
 
