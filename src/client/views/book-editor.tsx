@@ -234,6 +234,13 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
     [adoptDraft],
   )
 
+  /**
+   * Temporary hold on 「让 AI 画封面」: the author asked for it to stay greyed out
+   * until they say it is ready. Flip to `true` to release it — nothing else reads
+   * this flag, and the whole flow behind it stays intact.
+   */
+  const AI_COVER_READY = false
+
   /** Ask the writing agent to design a cover, then wait for the file it writes. */
   const runAi = async (): Promise<void> => {
     if (!book || ai === 'waiting') return
@@ -521,7 +528,8 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
                 />
                 <button
                   style={primary}
-                  disabled={creating || ai === 'waiting' || coverBusy}
+                  disabled={!AI_COVER_READY || creating || ai === 'waiting' || coverBusy}
+                  title={AI_COVER_READY ? undefined : t('bookFormAiHold')}
                   onClick={() => void runAi()}
                 >
                   {ai === 'waiting' ? t('bookFormAiBusy') : t('bookFormAi')}
@@ -554,6 +562,8 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
                 </div>
               ) : ai === 'error' ? (
                 <span style={noteLineBad}>{aiNote}</span>
+              ) : !AI_COVER_READY ? (
+                <span style={hint}>{t('bookFormAiHold')}</span>
               ) : (
                 <span style={hint}>{t('bookFormAiHint')}</span>
               )}

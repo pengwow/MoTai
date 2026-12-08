@@ -764,6 +764,7 @@ var zh = {
   bookFormCoverHint: "\u4E0A\u4F20\u7684\u56FE\u7247\u4F1A\u5728\u6D4F\u89C8\u5668\u91CC\u88C1\u6210 480\xD7640 \u518D\u4FDD\u5B58\uFF0C\u4E0D\u4F1A\u628A\u539F\u56FE\u585E\u8FDB\u4E66\u91CC\u3002",
   bookFormAiField: "AI \u5C01\u9762",
   bookFormAi: "\u8BA9 AI \u753B\u5C01\u9762",
+  bookFormAiHold: "AI \u5C01\u9762\u6682\u65F6\u505C\u7528\uFF0C\u7B49\u4F5C\u8005\u8BF4\u597D\u518D\u5F00\u653E\u3002",
   bookFormAiBusy: "\u6B63\u5728\u753B\u2026",
   bookFormAiNote: "\u60F3\u753B\u6210\u4EC0\u4E48\u6837\uFF08\u53EF\u9009\uFF09",
   bookFormAiHint: "\u5199\u4F5C Agent \u4F1A\u6309\u4E66\u540D\u3001\u4F5C\u8005\u548C\u7B80\u4ECB\u753B\u6210 .motai/covers/cover.svg\uFF0C\u518D\u53D6\u56DE\u6765\u5B58\u8FDB\u4E66\u91CC\uFF1B\u5360\u5B83\u4E00\u6B21\u5BF9\u8BDD\u3002",
@@ -1034,6 +1035,7 @@ var en = {
   bookFormCoverHint: "Uploads are cropped to 480\xD7640 in the browser \u2014 the original never enters the book.",
   bookFormAiField: "AI cover",
   bookFormAi: "Draw cover with AI",
+  bookFormAiHold: "AI covers are paused for now; they come back when you say so.",
   bookFormAiBusy: "Drawing\u2026",
   bookFormAiNote: "Cover notes (optional)",
   bookFormAiHint: "The agent draws .motai/covers/cover.svg from the title, author and blurb, and the editor fetches it back \u2014 one turn of that conversation.",
@@ -35776,6 +35778,7 @@ function BookEditor({ ctx, book, onClose, onSaved, onError }) {
     },
     [adoptDraft]
   );
+  const AI_COVER_READY = false;
   const runAi = async () => {
     if (!book || ai === "waiting") return;
     const since = Date.now();
@@ -36058,7 +36061,8 @@ function BookEditor({ ctx, book, onClose, onSaved, onError }) {
                   "button",
                   {
                     style: primary,
-                    disabled: creating || ai === "waiting" || coverBusy,
+                    disabled: !AI_COVER_READY || creating || ai === "waiting" || coverBusy,
+                    title: AI_COVER_READY ? void 0 : t2("bookFormAiHold"),
                     onClick: () => void runAi(),
                     children: ai === "waiting" ? t2("bookFormAiBusy") : t2("bookFormAi")
                   }
@@ -36081,7 +36085,7 @@ function BookEditor({ ctx, book, onClose, onSaved, onError }) {
               ] }) : ai === "done" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: noteLine, children: t2("bookFormAiDone") }) : ai === "timeout" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { style: noteLineBad, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: aiNote || t2("bookFormAiTimeout") }),
                 /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { style: stopLink, onClick: () => void pickupDraft(), children: t2("bookFormAiPickup") })
-              ] }) : ai === "error" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: noteLineBad, children: aiNote }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: hint, children: t2("bookFormAiHint") })
+              ] }) : ai === "error" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: noteLineBad, children: aiNote }) : !AI_COVER_READY ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: hint, children: t2("bookFormAiHold") }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: hint, children: t2("bookFormAiHint") })
             ] })
           ] })
         ] }),
