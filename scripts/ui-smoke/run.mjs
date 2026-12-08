@@ -1,0 +1,144 @@
+/**
+ * UI smoke runner: builds the scenario against the fake transport, then drives it
+ * in headless Chrome once per flow and reads the assertions back out of the DOM.
+ *
+ * Why headless Chrome and not jsdom: the panel is CodeMirror + layout + CSS; the
+ * bugs this guards (selection colour, stuck menus, disabled controls, receipt
+ * placement) only exist once a browser has committed the DOM.
+ *
+ * Requirements: Chrome, and `npm i --no-save react react-dom` under
+ * `scripts/design-shots` (the plugin itself takes React from the host).
+ *
+ * Usage: node scripts/ui-smoke/run.mjs
+ *        CHROME=/path/to/chrome node scripts/ui-smoke/run.mjs
+ */
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { build } from '../../node_modules/esbuild/lib/main.js'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = join(here, '..', '..')
+const work = join(root, '.tmp', 'ui-smoke')
+mkdirSync(work, { recursive: true })
+
+const CHROME =
+  process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const STUB = join(here, '..', 'design-shots', 'api-stub.ts')
+
+await build({
+  entryPoints: [join(here, 'scenario.tsx')],
+  outfile: join(work, 'bundle.js'),
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: ['es2020'],
+  jsx: 'automatic',
+  nodePaths: [join(here, '..', 'design-shots', 'node_modules')],
+  logLevel: 'warning',
+  define: { 'process.env.NODE_ENV': '"development"' },
+  plugins: [
+    {
+      name: 'stub-api',
+      setup(pluginBuild) {
+        // Only the client half imports the transport; core/ has its own modules.
+        pluginBuild.onResolve({ filter: /^\.\.?\/api$/ }, (args) => {
+          if (args.importer.startsWith(join(root, 'src', 'client'))) return { path: STUB }
+          return undefined
+        })
+      },
+    },
+  ],
+})
+
+/** One page per flow: module state and stub counters start clean every time. */
+const cases = [
+  { id: 'shelf', query: '' },
+  { id: 'write', query: '' },
+  { id: 'rewrite', query: '' },
+  { id: 'settings', query: '' },
+  { id: 'cover', query: '' },
+  { id: 'empty', query: 'empty=1' },
+  { id: 'broken', query: 'broken=1' },
+]
+
+for (const item of cases) {
+  const html = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>ui-smoke ${item.id}</title>
+<style>html,body{margin:0;height:100%;background:#fff}#root{height:100%}</style>
+</head><body><div id="root"></div>
+<pre id="ui-result" data-done="0" hidden></pre>
+<script>window.__HARNESS_QUERY__ = ${JSON.stringify(item.query)}; window.__UI_CASE__ = ${JSON.stringify(item.id)}</script>
+<script src="bundle.js"></script>
+</body></html>`
+  writeFileSync(join(work, `${item.id}.html`), html, 'utf8')
+}
+
+function extract(dom) {
+  const match = /<pre id="ui-result"[^>]*>([A-Za-z0-9+/=]*)<\/pre>/.exec(dom)
+  if (match === null || match[1].length === 0) return null
+  try {
+    return JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'))
+  } catch {
+    return null
+  }
+}
+
+let failures = 0
+for (const item of cases) {
+  const page = join(work, `${item.id}.html`)
+  const run = spawnSync(
+    CHROME,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-breakpad',
+      '--disable-crash-reporter',
+      '--hide-scrollbars',
+      '--no-first-run',
+      '--disable-extensions',
+      // Long enough for the panel's 4s receipt poll to fire a few times.
+      '--virtual-time-budget=40000',
+      // Desktop width: the project view collapses its tree into a drawer below
+      // 1000px, which would hide the controls this smoke clicks.
+      '--window-size=1440,900',
+      `--user-data-dir=${join(work, 'chrome')}`,
+      '--dump-dom',
+      `file://${page}`,
+    ],
+    { encoding: 'utf8', timeout: 180000, maxBuffer: 64 * 1024 * 1024 },
+  )
+
+  const result = run.stdout ? extract(run.stdout) : null
+  if (result === null) {
+    failures += 1
+    console.log(`FAIL ${item.id} — 没有拿到断言结果`)
+    if (run.error) console.log(`     ${run.error.message}`)
+    if (run.stdout) console.log(`     dom ${run.stdout.length} bytes`)
+    continue
+  }
+  if (!result.done) {
+    failures += 1
+    console.log(`FAIL ${item.id} — 页面没跑完（虚拟时间用尽）`)
+    for (const check of result.results ?? []) {
+      console.log(`     ${check.ok ? 'ok  ' : 'FAIL'} ${check.name}${check.detail ? ` — ${check.detail}` : ''}`)
+    }
+    continue
+  }
+
+  const bad = (result.results ?? []).filter((check) => !check.ok)
+  if (bad.length > 0) failures += 1
+  console.log(`${bad.length === 0 ? 'ok  ' : 'FAIL'} ${item.id} (${result.results.length} 项断言)`)
+  for (const check of bad) {
+    console.log(`     FAIL ${check.name}${check.detail ? ` — ${check.detail}` : ''}`)
+  }
+}
+
+if (failures > 0) {
+  console.error(`\nui-smoke: ${failures}/${cases.length} 个流程失败`)
+  process.exit(1)
+}
+console.log(`\nui-smoke: ${cases.length} 个流程全部通过`)

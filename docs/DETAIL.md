@@ -109,6 +109,7 @@ Default library root is `~/Documents/MoTai` (`MOTAI_LIBRARY` overrides it; resta
 - Settings are library-wide; the library root is only changeable through the environment variable.
 - Import only creates a new book (it never merges into an existing volume); lore has no separate group manager; the
   blurb has no AI polish yet (the cover does).
-- The client is one ~1.4 MB bundle (CodeMirror 6 + markdown-it), cached after the first load.
+- The client is one ~748 KB bundle (766 KB on disk, gzip 257 KB; CodeMirror 6 + markdown-it, minified),
+  cached after the first load.
 
 Full design and implementation notes: `docs/specs/2026-12-08-motai-design-v0.3.md` and `README.md`.

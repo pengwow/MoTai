@@ -569,6 +569,16 @@ esbuild src/client/index.tsx \
 > 菜单用 portal 挂到 `<body>`（composer 有 `overflow:auto`，绝对定位的弹层会被裁掉），并带上 `.motai-root`
 > 才能取到 `--mt-*` token。
 
+> **0.23.1：把「能上线」变成「可验收」**。① **设置页没有保存反馈**：`onSaved` 把刚写回的 settings 作为新
+> prop 传下来，而同步表单的 effect 顺手 `setSaved(false)`，于是「已保存」在同一帧里出现又消失；改为只在
+> 用户改字段时清标记。② **客户端产物减半**：`scripts/build.mjs` 的客户端构建加 `minify: true`，1,427,862 →
+> 766,109 字节（gzip 257 KB），功能和源码不动。③ **UI 层第一次有断言**：`scripts/ui-smoke/` 在无头 Chrome 里
+> 用真组件 + `design-shots/api-stub.ts` 假传输点 7 个流程（书架/菜单点空白关闭、续写/审稿/拟细纲投递与回执、
+> 改写卡片与采纳落盘、设置往返、暂停的 AI 封面置灰、首启、接回旧目录），45 条断言，`npm run ui-smoke`；
+> 断言结果以 base64 JSON 写进 `#ui-result`，由 `--dump-dom` 读回。真模型那段仍要人跑，清单在
+> `docs/ACCEPTANCE.md`。④ **规模实测**：`scripts/bench-library.mjs`，1000 章冷启动 `state()` 84–94 ms / 热 14–15 ms，
+> 5000 章冷约 360 ms——之前「没测过 1000 章」的风险解除。
+
 > **M5 收尾（0.23.0）：可以给别人装的一版**。三件事：① **`readMeta` 只挑字段，把 `tags`/`cover` 落在外面**——
 > 全服务 18 处 `writeMeta({...meta})` 都用它刷时间戳，于是封面和标签在写好后的第一次保存就被删掉（截图里的假数据
 > 掩盖了这件事，而 443 条断言里没有一条做往返）。现在两个字段都读回，smoke 加「建书 → 改章节 → 改名 → 逐项检查」
@@ -1014,8 +1024,9 @@ core   ──▶ 无
 - **`Config` 不可用**：手写链接式 bundle 解析不到 `schemastery`，M1 起改用环境变量 + `.motai/state.json`（§8.2）。
 - **`storageDomain` 不可达**：索引退化为扫描书库根，`.motai/state.json` 承担 `lastBookId`（§9.1）。
 - **`ctx.fs` 无 `mkdir`**：文件层直接用 `node:fs/promises`（§8.2）。
-- **客户端产物体积**：CodeMirror 6 + `markdown-it` 内联后 `client.js` ≈ 1.2 MB。本机加载无感，但这是单文件全量解析；
-  若后续再加图表/虚拟列表类依赖，应改为按需动态 `require`（页面模块表允许）或拆第二个客户端入口。
+- **客户端产物体积**：CodeMirror 6 + `markdown-it` 内联后 `client.js` 未压缩 ≈ 1.4 MB（0.23.1 起构建时 minify，
+  766,109 字节 / gzip 257 KB）。本机加载无感，但这是单文件全量解析；客户端模块表只有 react 那几个模块，
+  动态 `require` 拉不到第三方包，所以再加图表/虚拟列表类依赖只能拆第二个客户端入口。
 
 ## 附录 D：分发形态（只记方向，不排期）
 

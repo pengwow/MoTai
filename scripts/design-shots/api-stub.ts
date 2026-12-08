@@ -9,6 +9,7 @@ import { generatedCover } from '../../src/client/cover'
 import type {
   BeatsContent,
   BookTree,
+  BrokenBook,
   ChapterContent,
   CoverDraft,
   LoreContent,
@@ -266,13 +267,38 @@ const versions: SnapshotEntry[] = [
   },
 ]
 
+/** Everything the panel asked the Host to do, in order, for the UI smoke. */
+export const calls: {
+  writeRequest: Array<Record<string, unknown>>
+  saveChapter: Array<{ bookId: string; chapterId: string; content: string }>
+  adopt: string[]
+} = { writeRequest: [], saveChapter: [], adopt: [] }
+
+/** Last write mode asked for; the fake session answers accordingly. */
+let lastMode = 'continue'
+
+/** Folders the repair strip offers; `adoptBook` takes one off the list. */
+let broken: BrokenBook[] = [
+  { dir: '旧稿子', reason: 'missing-meta', chapterCount: 12 },
+  { dir: '改过名的', reason: 'id-mismatch', id: 'b_00k9x2zq', title: '长夜灯行', chapterCount: 38 },
+  { dir: '副本', reason: 'duplicate-id', id: 'b_0001', title: '望春台', chapterCount: 4 },
+]
+
+/**
+ * The chapter as it currently is on "disk". `saveChapter` moves it, so the
+ * panel's post-save read-back (the agent's file-adoption poll) sees its own
+ * write instead of the fixture.
+ */
+let liveText = content.content
+let liveEtag = 'e1'
+
 /** Set once the editor asks for a cover — until then there is nothing to fetch. */
 let coverAsked = false
 /** Stands in for the SVG the agent would write; same shape, same size class. */
 const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
 
 const base = {
-  health: async () => ({ version: '0.23.0', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  health: async () => ({ version: '0.23.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   // `empty=1`: a library nobody has written in yet — the first screen a new user
   // sees, which the shelf's layout has to survive without any content at all.
   state: async () =>
@@ -288,17 +314,23 @@ const base = {
       : params.get('broken') === '1'
         ? {
             ...state,
-            broken: [
-              { dir: '旧稿子', reason: 'missing-meta', chapterCount: 12 },
-              { dir: '改过名的', reason: 'id-mismatch', id: 'b_00k9x2zq', title: '长夜灯行', chapterCount: 38 },
-              { dir: '副本', reason: 'duplicate-id', id: 'b_0001', title: '望春台', chapterCount: 4 },
-            ],
+            broken: [...broken],
           }
         : state,
   tree: async () => tree,
   openBook: async () => tree,
-  readChapter: async () => content,
-  saveChapter: async () => ({ etag: 'e2', savedAt: new Date().toISOString() }),
+  readChapter: async (): Promise<ChapterContent> => ({ ...content, content: liveText, etag: liveEtag }),
+  saveChapter: async (input: { bookId: string; chapterId: string; content: string }) => {
+    calls.saveChapter.push(input)
+    liveText = input.content
+    liveEtag = `e${calls.saveChapter.length + 1}`
+    return { etag: liveEtag, savedAt: new Date().toISOString() }
+  },
+  adoptBook: async (dir: string) => {
+    calls.adopt.push(dir)
+    broken = broken.filter((item) => item.dir !== dir)
+    return { book: book(dir, dir, '', '#2b3350', 1, 100), tree }
+  },
   saveSettings: async (next: MotaiSettings) => next,
   listLore: async () => lore,
   searchLore: async () => lore,
@@ -312,10 +344,26 @@ const base = {
     exists: false,
   }),
   listVersions: async () => versions,
-  writeRequest: async () => {
-    coverAsked = true
-    return { ok: true }
+  writeRequest: async (input: Record<string, unknown>) => {
+    calls.writeRequest.push(input)
+    lastMode = typeof input.mode === 'string' ? input.mode : 'continue'
+    // The cover flow shares this channel; the draft only appears once it is asked for.
+    if (lastMode === 'cover') coverAsked = true
+    return { sessionId: 's1', requestId: 'req-1', mode: lastMode }
   },
+  /**
+   * The answer a real session would eventually give: a review paragraph for review
+   * modes, and a marked fragment for a selection rewrite (which is what the panel
+   * turns into the before/after bar).
+   */
+  sessionReceipt: async () => ({
+    sessionId: 's1',
+    truncated: false,
+    text:
+      lastMode === 'rewrite'
+        ? '<<<改写\n雨停了七天，江烬指缝里的黑泥仍旧洗不干净。\n>>>'
+        : '节奏可以，但第七段的信息给得太满；建议把「十七斤灯渣」挪到下一段再用。',
+  }),
   /**
    * Mirrors the real seam: the agent leaves a file, the editor polls for it.
    * Without `ai=done` the answer stays "nothing yet", which is what the waiting
