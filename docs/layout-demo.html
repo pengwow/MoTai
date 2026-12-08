@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>墨台面板布局提案</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --bg-soft: #f6f6f7;
+        --bg-sunken: #fbfbfc;
+        --line: #e9e9ec;
+        --line-strong: #dcdce1;
+        --text: #1b1c1f;
+        --text-2: #5b5d63;
+        --text-3: #95969c;
+        --brand: #3d5bf5;
+        --brand-soft: #eef1ff;
+        --warn: #b26a00;
+        --ok: #1f8f5f;
+        --shadow: 0 1px 2px rgba(20, 20, 30, 0.05), 0 8px 24px rgba(20, 20, 30, 0.06);
+        --r: 12px;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: #eff0f3;
+        color: var(--text);
+        font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        padding: 28px 32px 56px;
+      }
+      .pagehead { max-width: 1120px; margin: 0 auto 18px; display: flex; align-items: baseline; gap: 12px; }
+      .pagehead h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: 0.2px; }
+      .pagehead p { margin: 0; color: var(--text-3); font-size: 12.5px; }
+      .frame {
+        max-width: 1120px;
+        margin: 0 auto 30px;
+        background: var(--bg);
+        border: 1px solid var(--line-strong);
+        border-radius: 16px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        position: relative;
+      }
+      .frame > .label {
+        position: absolute; top: -11px; left: 18px; z-index: 3;
+        background: #1b1c1f; color: #fff; font-size: 11.5px; letter-spacing: 0.3px;
+        padding: 3px 10px; border-radius: 999px;
+      }
+      .screen { height: 720px; display: flex; flex-direction: column; position: relative; }
+      .screen.short { height: 545px; }
+
+      /* shared chrome ------------------------------------------------------- */
+      .appbar {
+        height: 48px; flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+        padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--bg);
+      }
+      .brand { display: flex; align-items: center; gap: 7px; font-weight: 650; font-size: 13.5px; }
+      .brand i {
+        width: 20px; height: 20px; border-radius: 6px; background: linear-gradient(135deg, #3d5bf5, #7a5af8);
+        display: inline-block;
+      }
+      .sep { width: 1px; height: 18px; background: var(--line-strong); margin: 0 4px; }
+      .crumb { color: var(--text-2); font-size: 13px; }
+      .crumb b { color: var(--text); font-weight: 550; }
+      .grow { flex: 1 1 auto; }
+      .iconbtn, .btn {
+        border: 1px solid var(--line-strong); background: var(--bg); color: var(--text-2);
+        border-radius: 9px; height: 30px; padding: 0 10px; font: inherit; font-size: 12.5px;
+        display: inline-flex; align-items: center; gap: 6px; cursor: default;
+      }
+      .iconbtn { width: 30px; padding: 0; justify-content: center; }
+      .btn.primary { background: var(--brand); border-color: transparent; color: #fff; }
+      .btn.ghost { border-color: transparent; color: var(--text-2); }
+      .chip {
+        font-size: 11.5px; color: var(--text-2); background: var(--bg-soft);
+        border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px;
+      }
+      .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: var(--ok); }
+
+      /* shelf --------------------------------------------------------------- */
+      .shelf { flex: 1 1 auto; display: flex; flex-direction: column; background: var(--bg-sunken); overflow: hidden; }
+      .shelfhead { display: flex; align-items: center; gap: 12px; padding: 20px 24px 10px; }
+      .shelfhead h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: 0.2px; }
+      .search {
+        margin-left: auto; width: 220px; height: 32px; border: 1px solid var(--line-strong);
+        border-radius: 9px; background: var(--bg); color: var(--text-3); font-size: 12.5px;
+        display: flex; align-items: center; padding: 0 10px; gap: 6px;
+      }
+      .grid { padding: 8px 24px 22px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+      .card {
+        background: var(--bg); border: 1px solid var(--line); border-radius: var(--r);
+        padding: 14px; display: flex; flex-direction: column; gap: 10px; position: relative;
+      }
+      .card.open { border-color: #c7cffb; box-shadow: 0 0 0 3px var(--brand-soft); }
+      .cover { height: 74px; border-radius: 9px; display: flex; align-items: flex-end; padding: 9px; color: #fff; font-size: 12px; letter-spacing: 1px; opacity: 0.92; }
+      .card h3 { margin: 0; font-size: 14.5px; font-weight: 600; }
+      .card .meta { color: var(--text-3); font-size: 11.5px; display: flex; gap: 10px; }
+      .card .row { display: flex; align-items: center; gap: 6px; }
+      .card .more { position: absolute; top: 10px; right: 10px; opacity: 0.55; }
+      .shelfempty {
+        margin: 6px 24px 24px; border: 1px dashed var(--line-strong); border-radius: var(--r);
+        padding: 16px; color: var(--text-3); font-size: 12.5px; background: var(--bg);
+      }
+
+      /* project ------------------------------------------------------------- */
+      .project { flex: 1 1 auto; display: flex; min-height: 0; background: var(--bg); }
+      .tree {
+        width: 236px; flex: 0 0 auto; border-right: 1px solid var(--line);
+        background: var(--bg-soft); display: flex; flex-direction: column; min-height: 0;
+      }
+      .bookpick { padding: 12px; border-bottom: 1px solid var(--line); }
+      .bookpick .name { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+      .bookpick .sub { color: var(--text-3); font-size: 11.5px; margin-top: 2px; }
+      .treelist { flex: 1 1 auto; overflow: hidden; padding: 8px 8px 0; }
+      .vol { margin-top: 8px; }
+      .volhead {
+        display: flex; align-items: center; gap: 6px; padding: 4px 8px;
+        color: var(--text-3); font-size: 11px; letter-spacing: 0.6px; text-transform: uppercase;
+      }
+      .volhead .add { margin-left: auto; opacity: 0.6; }
+      .ch {
+        display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px;
+        color: var(--text-2); font-size: 13px;
+      }
+      .ch:hover { background: #eceef2; }
+      .ch.active { background: #e7ebfd; color: var(--text); font-weight: 550; }
+      .ch .t { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .ch .w { font-size: 11px; color: var(--text-3); }
+      .ch .rowmore { opacity: 0; font-size: 12px; color: var(--text-3); }
+      .ch:hover .rowmore { opacity: 1; }
+      .trefoot { border-top: 1px solid var(--line); padding: 8px; display: flex; gap: 6px; }
+      .trefoot .btn { flex: 1 1 0; justify-content: center; }
+
+      .main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; position: relative; }
+      .chapterbar {
+        height: 44px; flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+        padding: 0 18px; border-bottom: 1px solid var(--line);
+      }
+      .chapterbar .title { font-size: 14.5px; font-weight: 600; }
+      .chapterbar .title span { color: var(--text-3); font-weight: 400; margin-left: 6px; font-size: 12px; }
+      .chapterbar .state { color: var(--text-3); font-size: 11.5px; display: flex; align-items: center; gap: 6px; }
+      .paper { flex: 1 1 auto; overflow: hidden; padding: 30px 0 128px; background: var(--bg); }
+      .paper .body { max-width: 44rem; margin: 0 auto; padding: 0 32px; }
+      .paper h1 { font-size: 22px; margin: 0 0 20px; font-weight: 650; letter-spacing: 0.3px; }
+      .paper p { font-size: 15.5px; line-height: 1.95; margin: 0 0 15px; color: #26272b; font-family: ui-serif, "Songti SC", serif; }
+      .paper p.sel { background: #fff3c4; border-radius: 3px; }
+      .paper .caret { display: inline-block; width: 1.5px; height: 1.05em; background: var(--brand); vertical-align: -2px; margin-left: 1px; }
+
+      /* AI composer */
+      .composer {
+        position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px;
+        width: min(620px, calc(100% - 96px)); background: var(--bg);
+        border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow);
+        padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+      }
+      .composer .input { color: var(--text-3); font-size: 13px; padding: 2px 2px 4px; }
+      .composer .actions { display: flex; align-items: center; gap: 6px; }
+      .composer .actions .hint { margin-left: auto; color: var(--text-3); font-size: 11px; }
+      .pill {
+        border: 1px solid var(--line-strong); background: var(--bg-soft); border-radius: 8px;
+        padding: 4px 10px; font-size: 12px; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center;
+      }
+      .pill.send { margin-left: 4px; background: var(--brand); color: #fff; border-color: transparent; }
+
+      /* right rail */
+      .rail { width: 300px; flex: 0 0 auto; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg); }
+      .railtabs { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); }
+      .railtab {
+        padding: 7px 10px; font-size: 12.5px; color: var(--text-3); border-radius: 8px 8px 0 0; border: 1px solid transparent; border-bottom: none;
+      }
+      .railtab.on { color: var(--text); background: var(--bg-sunken); border-color: var(--line); }
+      .railbody { overflow: hidden; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+      .railtool { display: flex; gap: 6px; }
+      .loregroup { color: var(--text-3); font-size: 11px; letter-spacing: 0.5px; margin: 6px 0 2px; }
+      .lore {
+        display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--bg); font-size: 12.5px;
+      }
+      .lore .lv { margin-left: auto; font-size: 10.5px; color: var(--text-3); border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; }
+      .railnote { color: var(--text-3); font-size: 11.5px; border-top: 1px solid var(--line); padding-top: 8px; }
+
+      /* collapsible rail strip (screen 2) */
+      .railstrip {
+        width: 40px; flex: 0 0 auto; border-left: 1px solid var(--line); background: var(--bg-soft);
+        display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0;
+      }
+      .railstrip .s {
+        width: 26px; height: 26px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+        color: var(--text-3); font-size: 12px; border: 1px solid transparent;
+      }
+      .railstrip .s.on { background: var(--bg); border-color: var(--line-strong); color: var(--text); }
+
+      /* numbered pins instead of floating captions: the legend below carries the text */
+      .pin {
+        position: absolute; z-index: 5; width: 18px; height: 18px; border-radius: 50%;
+        background: #1b1c1f; color: #fff; font-size: 10.5px; font-weight: 600;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+      }
+      .legend { max-width: 1120px; margin: -16px auto 30px; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--text-2); font-size: 12px; padding: 0 6px; }
+      .legend span b { color: var(--brand); }
+      .foot { max-width: 1120px; margin: 0 auto; color: var(--text-3); font-size: 12px; line-height: 1.8; }
+      .foot code { background: #e7e9ef; border-radius: 4px; padding: 1px 5px; font-size: 11.5px; color: var(--text-2); }
+    </style>
+  </head>
+  <body>
+    <div class="pagehead">
+      <h1>墨台 · 面板布局提案 v1</h1>
+      <p>三屏：书架 / 写作（默认）/ 写作（右栏展开）。所有配色按 DSH 的 <code>--dsw-alias-*</code> token 走，暗色自动跟随。</p>
+    </div>
+
+    <!-- ============================ SCREEN 1: 书架 ============================ -->
+    <div class="frame">
+      <div class="label">① 书架</div>
+      <div class="screen short">
+        <div class="appbar">
+          <div class="brand"><i></i>墨台</div>
+          <div class="sep"></div>
+          <div class="crumb">书架</div>
+          <div class="grow"></div>
+          <div class="iconbtn">⌕</div>
+          <button class="btn primary">+ 新建书</button>
+          <button class="iconbtn">⋯</button>
+        </div>
+        <div class="shelf">
+          <div class="shelfhead">
+            <h2>书架</h2>
+            <span class="chip">3 本 · 12.4 万字</span>
+            <div class="search">⌕ 搜索书名或章节</div>
+          </div>
+          <div class="grid">
+            <div class="card open">
+              <div class="more">⋯</div>
+              <div class="cover" style="background: linear-gradient(135deg,#2f3b6b,#5b4a8a)">第 2 章 第一盏灯</div>
+              <h3>长夜灯行</h3>
+              <div class="meta"><span>无籍客</span><span>2 章</span><span>7 400 字</span></div>
+              <div class="row"><span class="chip">今天 15:57</span><span class="grow"></span><button class="btn primary">继续写</button></div>
+            </div>
+            <div class="card">
+              <div class="more">⋯</div>
+              <div class="cover" style="background: linear-gradient(135deg,#1f4d44,#3b7864)">第 1 章 雨夜</div>
+              <h3>望春台</h3>
+              <div class="meta"><span>无籍客</span><span>18 章</span><span>9.2 万字</span></div>
+              <div class="row"><span class="chip">3 天前</span><span class="grow"></span><button class="btn">打开</button></div>
+            </div>
+            <div class="card">
+              <div class="more">⋯</div>
+              <div class="cover" style="background: linear-gradient(135deg,#6b3a2f,#9a5b3b)">未开篇</div>
+              <h3>旧港的灯</h3>
+              <div class="meta"><span>无籍客</span><span>0 章</span><span>0 字</span></div>
+              <div class="row"><span class="chip">昨天</span><span class="grow"></span><button class="btn">打开</button></div>
+            </div>
+          </div>
+          <div class="shelfempty">＋ 拖一个已有书稿目录进来，或从「新建书」开始 —— 每本书就是一个能直接用 git 备份的目录。</div>
+        </div>
+        <div class="pin" style="left: 392px; top: 122px">①</div>
+        <div class="pin" style="right: 74px; top: 56px">③</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><b>①</b> 单层：书架只做「挑一本书」，主操作就是点卡片</span>
+      <span><b>②</b> 卡片上只留最近状态与一个主按钮</span>
+      <span><b>③</b> 全局动作（搜索、新建、更多）留在顶栏</span>
+    </div>
+
+    <!-- ============================ SCREEN 2: 写作默认 ============================ -->
+    <div class="frame">
+      <div class="label">② 写作 · 默认</div>
+      <div class="screen">
+        <div class="appbar">
+          <div class="brand"><i></i>墨台</div>
+          <div class="sep"></div>
+          <div class="crumb">长夜灯行 <span style="color: var(--text-3)">/ 第一卷 / 第 2 章 第一盏灯</span></div>
+          <div class="grow"></div>
+          <div class="state" style="color: var(--text-3); font-size: 11.5px; display: flex; gap: 6px; align-items: center">
+            <span class="dot"></span>已保存 · 4 012 字
+          </div>
+          <button class="btn">导出</button>
+          <button class="btn">回到会话</button>
+          <button class="iconbtn">⋯</button>
+        </div>
+        <div class="project">
+          <div class="tree">
+            <div class="bookpick">
+              <div class="name">长夜灯行 <span style="color: var(--text-3); font-size: 11px">▾</span></div>
+              <div class="sub">2 章 · 7 400 字 · 3 个版本</div>
+            </div>
+            <div class="treelist">
+              <div class="vol">
+                <div class="volhead">第一卷 灯芯 <span class="add">＋</span></div>
+                <div class="ch"><span class="t">第 1 章 无籍</span><span class="w">3 388</span></div>
+                <div class="ch active"><span class="t">第 2 章 第一盏灯</span><span class="w">4 012</span><span class="rowmore">⋯</span></div>
+                <div class="ch"><span class="t">第 3 章 夜髓</span><span class="w">草稿</span></div>
+              </div>
+              <div class="vol">
+                <div class="volhead">第二卷 上城 <span class="add">＋</span></div>
+                <div class="ch" style="color: var(--text-3)"><span class="t">＋ 新建章节</span></div>
+              </div>
+            </div>
+            <div class="trefoot">
+              <button class="btn">大纲</button>
+              <button class="btn">进度</button>
+              <button class="btn">角色</button>
+            </div>
+          </div>
+
+          <div class="main">
+            <div class="chapterbar">
+              <div class="title">第 2 章 第一盏灯 <span>草稿 · 4 012 字</span></div>
+              <div class="grow"></div>
+              <button class="btn ghost">预览</button>
+              <button class="btn ghost">⋯</button>
+            </div>
+            <div class="paper">
+              <div class="body">
+                <h1>第二章 第一盏灯</h1>
+                <p>雨停的时候，江烬正蹲在灯柱底下数铜板。他数到第七个，指腹摸到一枚豁了口子的，便把它翻过来对着天看——缺口里没有光，只有一层薄灰。</p>
+                <p>“又是赊的。”老瞎子在他背后开口，声音像砂纸擦过木头，“你爹当年也这么数，数到第七个就停，说剩下的留着买灯油。”</p>
+                <p class="sel">江烬没接话。他把铜板一枚枚码回掌心，指节抵着掌纹，像在按住什么东西不让它跳出来。<span class="caret"></span></p>
+                <p>巷口那盏天灯忽地一暗，又亮起来。亮得比方才更白，白得把青石板照出骨头的颜色。江烬抬头去看，眼里映着那一豆火，忽然觉得后颈发凉。</p>
+                <p>老瞎子伸手按住他的肩：“别看了。灯会数到第七盏就有人来。”</p>
+              </div>
+            </div>
+            <div class="composer">
+              <div class="input">告诉墨台要改什么…（选中正文可直接「改写选区」）</div>
+              <div class="actions">
+                <span class="pill">⏎ 续写</span>
+                <span class="pill">审稿</span>
+                <span class="pill">改写选区</span>
+                <span class="hint">⌘J 续写 · ⌘S 保存</span>
+                <span class="pill send">投递给墨台 ↑</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="railstrip">
+            <div class="s on">资</div>
+            <div class="s">纲</div>
+            <div class="s">进</div>
+            <div class="s">角</div>
+            <div class="s">版</div>
+          </div>
+        </div>
+        <div class="pin" style="left: 292px; bottom: 44px">⑥</div>
+        <div class="pin" style="right: 11px; top: 148px">⑦</div>
+        <div class="pin" style="left: 229px; top: 372px">⑤</div>
+        <div class="pin" style="right: 300px; top: 52px">④</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><b>④</b> 顶栏只留全局：导出、回到会话、更多</span>
+      <span><b>⑤</b> 章节行 hover 出 ⋯（改名/状态/删除/移动），不再占顶栏</span>
+      <span><b>⑥</b> 写作动作贴近正文，带快捷键</span>
+    </div>
+
+    <!-- ============================ SCREEN 3: 写作 + 右栏 ============================ -->
+    <div class="frame">
+      <div class="label">③ 写作 · 右栏展开「资料」</div>
+      <div class="screen">
+        <div class="appbar">
+          <div class="brand"><i></i>墨台</div>
+          <div class="sep"></div>
+          <div class="crumb">长夜灯行 <span style="color: var(--text-3)">/ 第一卷 / 第 2 章 第一盏灯</span></div>
+          <div class="grow"></div>
+          <div class="state" style="color: var(--text-3); font-size: 11.5px; display: flex; gap: 6px; align-items: center">
+            <span class="dot"></span>已保存 · 4 012 字
+          </div>
+          <button class="btn">导出</button>
+          <button class="btn">回到会话</button>
+          <button class="iconbtn">⋯</button>
+        </div>
+        <div class="project">
+          <div class="tree">
+            <div class="bookpick">
+              <div class="name">长夜灯行 <span style="color: var(--text-3); font-size: 11px">▾</span></div>
+              <div class="sub">2 章 · 7 400 字 · 3 个版本</div>
+            </div>
+            <div class="treelist">
+              <div class="vol">
+                <div class="volhead">第一卷 灯芯 <span class="add">＋</span></div>
+                <div class="ch"><span class="t">第 1 章 无籍</span><span class="w">3 388</span></div>
+                <div class="ch active"><span class="t">第 2 章 第一盏灯</span><span class="w">4 012</span><span class="rowmore">⋯</span></div>
+                <div class="ch"><span class="t">第 3 章 夜髓</span><span class="w">草稿</span></div>
+              </div>
+            </div>
+            <div class="trefoot">
+              <button class="btn">大纲</button>
+              <button class="btn">进度</button>
+              <button class="btn">角色</button>
+            </div>
+          </div>
+          <div class="main">
+            <div class="chapterbar">
+              <div class="title">第 2 章 第一盏灯 <span>草稿 · 4 012 字</span></div>
+              <div class="grow"></div>
+              <button class="btn ghost">预览</button>
+              <button class="btn ghost">⋯</button>
+            </div>
+            <div class="paper" style="padding-bottom: 30px">
+              <div class="body" style="opacity: 0.35">
+                <h1>第二章 第一盏灯</h1>
+                <p>雨停的时候，江烬正蹲在灯柱底下数铜板。他数到第七个，指腹摸到一枚豁了口子的…</p>
+                <p>“又是赊的。”老瞎子在他背后开口，声音像砂纸擦过木头…</p>
+                <p>江烬没接话。他把铜板一枚枚码回掌心，指节抵着掌纹…</p>
+              </div>
+            </div>
+          </div>
+          <div class="rail">
+            <div class="railtabs">
+              <div class="railtab on">资料</div>
+              <div class="railtab">大纲</div>
+              <div class="railtab">进度</div>
+              <div class="railtab">版本</div>
+            </div>
+            <div class="railbody">
+              <div class="railtool">
+                <div class="search" style="margin: 0; flex: 1 1 auto; height: 28px">⌕ 人物 / 地点 / 设定</div>
+                <button class="btn" style="height: 28px">＋</button>
+              </div>
+              <div class="loregroup">人物</div>
+              <div class="lore">江烬 <span class="lv">brief</span></div>
+              <div class="lore">老瞎子 <span class="lv">full</span></div>
+              <div class="lore">阿蘅 <span class="lv">brief</span></div>
+              <div class="loregroup">地点</div>
+              <div class="lore">黑巷七区 <span class="lv">name</span></div>
+              <div class="lore">上城灯台 <span class="lv">brief</span></div>
+              <div class="loregroup">设定</div>
+              <div class="lore">吞夜与失忆 <span class="lv">full</span></div>
+              <div class="railnote">
+                选中正文的一段 → 右键「存为资料」，会带上来源章节；显示级别决定写下一章时注入多少。
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pin" style="right: 316px; top: 196px">⑧</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><b>⑦</b> 右栏一个标签位装下「资料/大纲/进度/版本」，不再堆顶栏按钮</span>
+      <span><b>⑧</b> 资料显示级别（name/brief/full）直接写在条目上，和上下文预算对应</span>
+    </div>
+
+    <div class="foot">
+      <p>
+        <b>和现在比，主要动了四处：</b>
+        ① 顶栏只留全局动作（导出/回到会话/更多），章节级操作收进章节行的 ⋯；
+        ② AI 三个动作从右上角搬进编辑器底部的 composer，和正文在同一个视线里，并带快捷键；
+        ③ 版本、资料、大纲/进度/角色都进右栏标签位（默认收起成 40px 书签条）；
+        ④ 书架卡片整体可点，主按钮只有「继续写/打开」。
+      </p>
+      <p style="margin-top: 10px">
+        尺寸：左栏 236px 固定、右栏 300px（收起 40px）、正文最大 44rem、行高 1.95（serif）。
+        这些都是建议值，可以直接改。
+      </p>
+    </div>
+  </body>
+</html>
