@@ -192,14 +192,14 @@ export function registerMotaiTools(
   register({
     name: 'motai_structure',
     description:
-      'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls, "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done. Never write chapter text through this tool — edit the .md file instead.',
+      'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls, "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done, "move" moves a chapter into another volume and renumbers both volumes, "renumber" compacts chapter numbers (whole book or one volume). Never write chapter text through this tool — edit the .md file instead.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         action: {
           type: 'string',
-          enum: ['tree', 'create', 'rename', 'delete', 'status'],
+          enum: ['tree', 'create', 'rename', 'delete', 'status', 'move', 'renumber'],
           description: 'The structural operation to run.',
         },
         bookId: BOOK_ID_PARAM,
@@ -228,7 +228,15 @@ export function registerMotaiTools(
     async execute(args, exec) {
       guard(exec)
       const input = (args ?? {}) as Record<string, unknown>
-      const action = enumArg(input, 'action', ['tree', 'create', 'rename', 'delete', 'status'] as const)
+      const action = enumArg(input, 'action', [
+        'tree',
+        'create',
+        'rename',
+        'delete',
+        'status',
+        'move',
+        'renumber',
+      ] as const)
       try {
         const bookId = await bookOf(input, exec)
         const chapter = stringArg(input, 'chapter').trim()
@@ -260,6 +268,13 @@ export function registerMotaiTools(
           })
           return { bookId, chapter: node }
         }
+        if (action === 'renumber') {
+          const result = await service.renumberChapters({
+            bookId,
+            volume: stringArg(input, 'volume') || undefined,
+          })
+          return { bookId, ...result }
+        }
         if (chapter.length === 0) throw new Error('chapter is required for this action')
         if (action === 'rename') {
           const node = await service.renameChapter({
@@ -273,12 +288,110 @@ export function registerMotaiTools(
           await service.deleteChapter({ bookId, chapterId: chapter })
           return { bookId, deleted: chapter }
         }
+        if (action === 'move') {
+          const node = await service.moveChapter({
+            bookId,
+            chapterId: chapter,
+            volume: requireString(input, 'volume', 'the target volume id, e.g. vol-02'),
+          })
+          return { bookId, moved: node }
+        }
         const node = await service.setChapterStatus({
           bookId,
           chapterId: chapter,
           status: stringArg(input, 'status').trim() === 'done' ? 'done' : 'draft',
         })
         return { bookId, chapter: node }
+      } catch (cause) {
+        rethrow(cause)
+      }
+    },
+  })
+
+  register({
+    name: 'motai_lore',
+    description:
+      'The story bible: read, search, create, or edit lore entries grouped by kind (人物/地点/设定…). Each entry has a title, optional aliases, a display level (name | brief | full) that decides how much the next writing turn receives, and a Markdown body. Search before creating so the same person does not end up twice; use "save" with `path` to edit an existing entry.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'read', 'search', 'save', 'delete'],
+          description: 'What to do with the lore.',
+        },
+        bookId: BOOK_ID_PARAM,
+        path: {
+          type: 'string',
+          description: 'Entry path from "list", e.g. `setting/lore/人物/江烬.md` (read, save-edit, delete).',
+        },
+        group: {
+          type: 'string',
+          description: 'Group directory for a new entry, e.g. `人物` or `地点` (save-create).',
+        },
+        title: { type: 'string', description: 'Entry title (save).' },
+        level: {
+          type: 'string',
+          enum: ['name', 'brief', 'full'],
+          description: 'How much of this entry the writing context injects (save).',
+        },
+        aliases: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Other names the same thing goes by (save).',
+        },
+        content: { type: 'string', description: 'Markdown body (save).' },
+        query: { type: 'string', description: 'Substring to search for (search).' },
+      },
+      required: ['action'],
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => json(value),
+    },
+    async execute(args, exec) {
+      guard(exec)
+      const input = (args ?? {}) as Record<string, unknown>
+      const action = enumArg(input, 'action', ['list', 'read', 'search', 'save', 'delete'] as const)
+      try {
+        const bookId = await bookOf(input, exec)
+        if (action === 'list') return { bookId, entries: await service.listLore(bookId) }
+        if (action === 'search') {
+          return {
+            bookId,
+            entries: await service.searchLore(bookId, requireString(input, 'query', 'what to look for')),
+          }
+        }
+        if (action === 'read') {
+          const entry = await service.readLore(
+            bookId,
+            requireString(input, 'path', 'the entry path from "list"'),
+          )
+          return { bookId, entry }
+        }
+        if (action === 'delete') {
+          const path = requireString(input, 'path', 'the entry path from "list"')
+          await service.deleteLore(bookId, path)
+          return { bookId, deleted: path }
+        }
+        const path = stringArg(input, 'path').trim()
+        const title = stringArg(input, 'title').trim()
+        if (path.length === 0 && title.length === 0) {
+          throw new Error('save needs `path` (edit) or `title` + `group` (create)')
+        }
+        const entry = await service.saveLore({
+          bookId,
+          ...(path.length > 0 ? { path } : {}),
+          group: stringArg(input, 'group'),
+          title: title.length > 0 ? title : (path.split('/').pop() ?? '').replace(/\.md$/, ''),
+          ...(typeof input.level === 'string' ? { level: input.level as never } : {}),
+          aliases: Array.isArray(input.aliases)
+            ? input.aliases.filter((alias): alias is string => typeof alias === 'string')
+            : undefined,
+          content: stringArg(input, 'content'),
+        })
+        return { bookId, entry }
       } catch (cause) {
         rethrow(cause)
       }

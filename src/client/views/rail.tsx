@@ -1,0 +1,601 @@
+/**
+ * The right rail: 资料 / 大纲 / 进度 / 角色 / 版本 (layout proposal v1).
+ *
+ * Everything that used to be a toolbar button lives here, so the chapter bar can
+ * stay about the chapter and the top bar about the whole book. The rail does its
+ * own fetching: each tab loads when opened, not on mount, because a book with a
+ * large lore tree should not slow down opening a chapter.
+ */
+import * as React from 'react'
+import type {
+  LoreContent,
+  LoreEntry,
+  LoreLevel,
+  SnapshotEntry,
+} from '../../core/types'
+import { api, messageOf } from '../api'
+import type { ClientContext, Translate } from '../ctx'
+
+export type RailTab = 'lore' | 'outline' | 'progress' | 'characterStates' | 'versions'
+
+export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
+  { id: 'lore', icon: '资' },
+  { id: 'outline', icon: '纲' },
+  { id: 'progress', icon: '进' },
+  { id: 'characterStates', icon: '角' },
+  { id: 'versions', icon: '版' },
+]
+
+const panel: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  minHeight: 0,
+  height: '100%',
+}
+const tabs: React.CSSProperties = {
+  display: 'flex',
+  gap: 2,
+  padding: '8px 8px 0',
+  borderBottom: '1px solid var(--dsw-alias-border-l1)',
+  flex: '0 0 auto',
+}
+const tabStyle = (active: boolean): React.CSSProperties => ({
+  padding: '6px 9px',
+  fontSize: 12,
+  borderRadius: '8px 8px 0 0',
+  border: '1px solid transparent',
+  borderBottom: 'none',
+  cursor: 'pointer',
+  background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
+  borderColor: active ? 'var(--dsw-alias-border-l1)' : 'transparent',
+})
+const body: React.CSSProperties = {
+  flex: '1 1 auto',
+  minHeight: 0,
+  overflowY: 'auto',
+  padding: 10,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+}
+const row: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+}
+const input: React.CSSProperties = {
+  flex: '1 1 auto',
+  minWidth: 0,
+  height: 28,
+  padding: '0 8px',
+  fontSize: 12,
+  borderRadius: 7,
+  border: '1px solid var(--dsw-alias-border-l2)',
+  background: 'var(--dsw-alias-bg-base)',
+  color: 'var(--dsw-alias-label-primary)',
+  font: 'inherit',
+}
+const textarea: React.CSSProperties = {
+  width: '100%',
+  minHeight: 160,
+  padding: 8,
+  fontSize: 12.5,
+  lineHeight: 1.7,
+  borderRadius: 8,
+  border: '1px solid var(--dsw-alias-border-l2)',
+  background: 'var(--dsw-alias-bg-base)',
+  color: 'var(--dsw-alias-label-primary)',
+  font: 'inherit',
+  resize: 'vertical',
+}
+const button: React.CSSProperties = {
+  height: 28,
+  padding: '0 9px',
+  fontSize: 12,
+  borderRadius: 7,
+  border: '1px solid var(--dsw-alias-border-l2)',
+  background: 'transparent',
+  color: 'var(--dsw-alias-label-primary)',
+  font: 'inherit',
+  cursor: 'pointer',
+  flex: '0 0 auto',
+}
+const primary: React.CSSProperties = {
+  ...button,
+  background: 'var(--dsw-alias-button-primary-fill)',
+  color: 'var(--dsw-alias-label-on-color)',
+  borderColor: 'transparent',
+}
+const groupLabel: React.CSSProperties = {
+  fontSize: 11,
+  color: 'var(--dsw-alias-label-tertiary)',
+  marginTop: 4,
+}
+const entry = (active: boolean): React.CSSProperties => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  padding: '6px 8px',
+  borderRadius: 7,
+  border: '1px solid var(--dsw-alias-border-l1)',
+  background: active ? 'var(--dsw-alias-bg-layer-3)' : 'var(--dsw-alias-bg-base)',
+  color: 'var(--dsw-alias-label-primary)',
+  fontSize: 12.5,
+  cursor: 'pointer',
+})
+const badge: React.CSSProperties = {
+  marginLeft: 'auto',
+  fontSize: 10,
+  color: 'var(--dsw-alias-label-tertiary)',
+  border: '1px solid var(--dsw-alias-border-l1)',
+  borderRadius: 999,
+  padding: '0 6px',
+}
+const hint: React.CSSProperties = {
+  fontSize: 11.5,
+  color: 'var(--dsw-alias-label-tertiary)',
+  lineHeight: 1.6,
+}
+
+const LEVELS: readonly LoreLevel[] = ['name', 'brief', 'full']
+
+export interface RailProps {
+  ctx: ClientContext
+  t: Translate
+  locale: 'zh' | 'en'
+  bookId: string
+  tab: RailTab
+  onTab: (tab: RailTab) => void
+  onError: (message: string) => void
+  /** Called after a change that the editor should observe (version restore, doc save). */
+  onChanged: () => void
+  /** Collapse the rail back to its bookmark strip. */
+  onClose: () => void
+}
+
+export function MotaiRail({
+  t,
+  locale,
+  bookId,
+  tab,
+  onTab,
+  onError,
+  onChanged,
+  onClose,
+}: RailProps) {
+  return (
+    <div style={panel}>
+      <div style={tabs}>
+        {RAIL_TABS.map((item) => (
+          <button key={item.id} style={tabStyle(tab === item.id)} onClick={() => onTab(item.id)}>
+            {t(`rail_${item.id}`)}
+          </button>
+        ))}
+        <button
+          style={{ ...tabStyle(false), marginLeft: 'auto' }}
+          title={t('railClose')}
+          onClick={onClose}
+        >
+          ›
+        </button>
+      </div>
+      <div style={body}>
+        {tab === 'lore' ? (
+          <LoreTab bookId={bookId} t={t} onError={onError} onChanged={onChanged} />
+        ) : tab === 'versions' ? (
+          <VersionsTab
+            bookId={bookId}
+            t={t}
+            locale={locale}
+            onError={onError}
+            onChanged={onChanged}
+          />
+        ) : (
+          <DocTab bookId={bookId} doc={tab} t={t} onError={onError} onChanged={onChanged} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ---------------------------------- lore ---------------------------------- */
+
+function LoreTab({
+  bookId,
+  t,
+  onError,
+  onChanged,
+}: {
+  bookId: string
+  t: Translate
+  onError: (message: string) => void
+  onChanged: () => void
+}) {
+  const [entries, setEntries] = React.useState<LoreEntry[] | null>(null)
+  const [query, setQuery] = React.useState('')
+  const [open, setOpen] = React.useState<LoreContent | null>(null)
+  const [title, setTitle] = React.useState('')
+  const [level, setLevel] = React.useState<LoreLevel>('brief')
+  const [aliases, setAliases] = React.useState('')
+  const [draft, setDraft] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+
+  const load = React.useCallback(async () => {
+    try {
+      setEntries(await api.listLore(bookId))
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }, [bookId, onError])
+
+  React.useEffect(() => {
+    void load()
+  }, [load])
+
+  const startCreate = (): void => {
+    setOpen(null)
+    setTitle('')
+    setLevel('brief')
+    setAliases('')
+    setDraft('')
+  }
+
+  const edit = async (item: LoreEntry): Promise<void> => {
+    try {
+      const full = await api.readLore(bookId, item.path)
+      setOpen(full)
+      setTitle(full.title)
+      setLevel(full.level)
+      setAliases(full.aliases.join('，'))
+      setDraft(full.content)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const save = async (): Promise<void> => {
+    if (title.trim().length === 0) return
+    setBusy(true)
+    try {
+      await api.saveLore({
+        bookId,
+        ...(open ? { path: open.path } : {}),
+        group: open ? open.group : '人物',
+        title: title.trim(),
+        level,
+        aliases: aliases.split(/[,，]/).map((part) => part.trim()).filter(Boolean),
+        content: draft,
+      })
+      await load()
+      onChanged()
+      setOpen(null)
+      setTitle('')
+      setDraft('')
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (): Promise<void> => {
+    if (!open) return
+    setBusy(true)
+    try {
+      await api.deleteLore({ bookId, path: open.path })
+      await load()
+      onChanged()
+      setOpen(null)
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const visible = (entries ?? []).filter((item) => {
+    const needle = query.trim().toLowerCase()
+    if (needle.length === 0) return true
+    return [item.title, item.name, ...item.aliases, item.summary]
+      .join(' ')
+      .toLowerCase()
+      .includes(needle)
+  })
+  const groups = new Map<string, LoreEntry[]>()
+  for (const item of visible) {
+    const key = item.group.length > 0 ? item.group : t('ungrouped')
+    groups.set(key, [...(groups.get(key) ?? []), item])
+  }
+
+  return (
+    <>
+      <div style={row}>
+        <input
+          style={input}
+          value={query}
+          placeholder={t('loreSearch')}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <button style={button} title={t('loreNew')} onClick={startCreate}>
+          ＋
+        </button>
+      </div>
+
+      {title.length > 0 || open ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <input style={input} value={title} onChange={(event) => setTitle(event.target.value)} />
+          <div style={row}>
+            <select
+              value={level}
+              onChange={(event) => setLevel(event.target.value as LoreLevel)}
+              style={{ ...input, flex: '0 0 88px' }}
+            >
+              {LEVELS.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+            <input
+              style={input}
+              value={aliases}
+              placeholder={t('loreAliases')}
+              onChange={(event) => setAliases(event.target.value)}
+            />
+          </div>
+          <textarea
+            style={textarea}
+            value={draft}
+            placeholder={t('loreBody')}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <div style={row}>
+            <button style={primary} disabled={busy} onClick={() => void save()}>
+              {t('save')}
+            </button>
+            {open ? (
+              <button style={button} disabled={busy} onClick={() => void remove()}>
+                {t('deleteBook')}
+              </button>
+            ) : null}
+            <button style={button} onClick={startCreate}>
+              {t('cancel')}
+            </button>
+            <span style={{ ...hint, marginLeft: 'auto' }}>
+              {open ? open.path : t('loreCreateHint')}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <>
+          {entries === null ? (
+            <div style={hint}>{t('loading')}</div>
+          ) : visible.length === 0 ? (
+            <div style={hint}>{t('loreEmpty')}</div>
+          ) : (
+            [...groups].map(([group, items]) => (
+              <div key={group}>
+                <div style={groupLabel}>{group}</div>
+                {items.map((item) => (
+                  <div
+                    key={item.path}
+                    style={entry(false)}
+                    onClick={() => void edit(item)}
+                    title={item.summary}
+                  >
+                    <span>{item.title}</span>
+                    <span style={badge}>{item.level}</span>
+                  </div>
+                ))}
+              </div>
+            ))
+          )}
+          <div style={hint}>{t('loreHint')}</div>
+        </>
+      )}
+    </>
+  )
+}
+
+/* ---------------------------------- docs ---------------------------------- */
+
+function DocTab({
+  bookId,
+  doc,
+  t,
+  onError,
+  onChanged,
+}: {
+  bookId: string
+  doc: 'outline' | 'progress' | 'characterStates'
+  t: Translate
+  onError: (message: string) => void
+  onChanged: () => void
+}) {
+  const [content, setContent] = React.useState<string | null>(null)
+  const [draft, setDraft] = React.useState('')
+  const [addition, setAddition] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const appendOnly = doc !== 'outline'
+
+  const load = React.useCallback(async () => {
+    try {
+      const result = await api.readDoc(bookId, doc)
+      setContent(result.content)
+      setDraft(result.content)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }, [bookId, doc, onError])
+
+  React.useEffect(() => {
+    void load()
+  }, [load])
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      await api.appendDoc({ bookId, doc, text: addition })
+      setAddition('')
+      await load()
+      onChanged()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveFull = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      await api.writeDoc({ bookId, doc, content: draft })
+      await load()
+      onChanged()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (content === null) return <div style={hint}>{t('loading')}</div>
+
+  return (
+    <>
+      {appendOnly ? (
+        <>
+          <div style={{ ...hint, whiteSpace: 'pre-wrap', maxHeight: 220, overflowY: 'auto' }}>
+            {content.trim().length > 0 ? content : t('docEmpty')}
+          </div>
+          <textarea
+            style={{ ...textarea, minHeight: 80 }}
+            value={addition}
+            placeholder={t('docAppendPlaceholder')}
+            onChange={(event) => setAddition(event.target.value)}
+          />
+          <div style={row}>
+            <button
+              style={primary}
+              disabled={busy || addition.trim().length === 0}
+              onClick={() => void save()}
+            >
+              {t('docAppend')}
+            </button>
+            <span style={hint}>{t('docAppendHint')}</span>
+          </div>
+        </>
+      ) : (
+        <>
+          <textarea
+            style={{ ...textarea, minHeight: 320 }}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <div style={row}>
+            <button style={primary} disabled={busy} onClick={() => void saveFull()}>
+              {t('save')}
+            </button>
+            <span style={hint}>{t('docEditHint')}</span>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+/* -------------------------------- versions -------------------------------- */
+
+function VersionsTab({
+  bookId,
+  t,
+  locale,
+  onError,
+  onChanged,
+}: {
+  bookId: string
+  t: Translate
+  locale: 'zh' | 'en'
+  onError: (message: string) => void
+  onChanged: () => void
+}) {
+  const [versions, setVersions] = React.useState<SnapshotEntry[] | null>(null)
+  const [busy, setBusy] = React.useState(false)
+
+  const load = React.useCallback(async () => {
+    try {
+      const result = await api.listVersions(bookId)
+      setVersions(result.versions)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }, [bookId, onError])
+
+  React.useEffect(() => {
+    void load()
+  }, [load])
+
+  const snapshot = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      await api.createVersion({ bookId, reason: '手动快照' })
+      await load()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const restore = async (ref: string): Promise<void> => {
+    setBusy(true)
+    try {
+      await api.restoreVersion({ bookId, ref })
+      await load()
+      onChanged()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <div style={row}>
+        <button style={button} disabled={busy} onClick={() => void snapshot()}>
+          {t('snapshotNow')}
+        </button>
+        <span style={hint}>{t('versionHint')}</span>
+      </div>
+      {versions === null ? (
+        <div style={hint}>{t('loading')}</div>
+      ) : versions.length === 0 ? (
+        <div style={hint}>{t('versionEmpty')}</div>
+      ) : (
+        versions.map((version) => (
+          <div key={version.ref} style={{ ...entry(false), cursor: 'default' }}>
+            <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>
+              {new Date(version.time).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
+            </span>
+            <span
+              style={{
+                flex: '1 1 auto',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+              title={version.subject}
+            >
+              {version.subject}
+            </span>
+            <button style={button} disabled={busy} onClick={() => void restore(version.ref)}>
+              {t('restore')}
+            </button>
+          </div>
+        ))
+      )}
+    </>
+  )
+}

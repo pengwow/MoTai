@@ -9,6 +9,7 @@ export const BOOK_META_FILE = 'book.json'
 export const CHAPTERS_DIR = 'chapters'
 export const SETTING_DIR = 'setting'
 export const PRIVATE_DIR = '.motai'
+export const LORE_DIR = `${SETTING_DIR}/lore`
 export const STATS_FILE = `${PRIVATE_DIR}/stats.json`
 export const PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`
 export const DEFAULT_VOLUME = 'vol-01'
@@ -79,6 +80,45 @@ export function assertChapterPath(chapterId: string): string {
     throw notFound(`chapter outside ${CHAPTERS_DIR}/: ${chapterId}`)
   }
   return segments.join('/')
+}
+
+const LORE_PATTERN = /\.md$/i
+
+/**
+ * Validate a lore path: always `setting/lore/<group?>/<name>.md`, never escaping
+ * the book directory. Groups are directory names; the file name is the entry name.
+ */
+export function assertLorePath(path: string): string {
+  if (!path || path.trim() !== path) throw invalid('lore path is empty or padded')
+  if (path.includes('\0') || path.includes('\\') || path.startsWith('/') || path.includes('..')) {
+    throw invalid(`invalid lore path: ${path}`)
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`lore path must end with .md: ${path}`)
+  const segments = path.split('/').filter((part) => part.length > 0)
+  if (segments.some((part) => part === '.' || part === '..')) {
+    throw invalid(`invalid lore path: ${path}`)
+  }
+  if (segments.length < 3 || segments[0] !== SETTING_DIR || segments[1] !== 'lore') {
+    throw notFound(`lore path outside ${LORE_DIR}/: ${path}`)
+  }
+  return segments.join('/')
+}
+
+/** `setting/lore/人物/江烬.md` → group `人物`, name `江烬`. */
+export function splitLorePath(path: string): { group: string; name: string } {
+  const segments = assertLorePath(path).split('/')
+  const file = segments[segments.length - 1] ?? ''
+  const name = file.replace(LORE_PATTERN, '')
+  const group = segments.slice(2, -1).join('/')
+  return { group, name }
+}
+
+export function lorePath(group: string, name: string): string {
+  const cleanedName = sanitizeTitle(name)
+  const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : ''
+  return cleanGroup.length > 0
+    ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}`
+    : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`
 }
 
 export function joinUnder(root: string, relativePath: string): string {

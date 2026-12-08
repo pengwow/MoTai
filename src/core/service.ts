@@ -9,6 +9,11 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type {
   BookListEntry,
+  ExportResult,
+  ExportScope,
+  LoreContent,
+  LoreEntry,
+  LoreLevel,
   BookMeta,
   BookTree,
   ChapterContent,
@@ -25,17 +30,29 @@ import { countWords } from './words'
 import {
   BOOK_META_FILE,
   CHAPTERS_DIR,
+  LORE_DIR,
   DEFAULT_VOLUME,
   PRIVATE_DIR,
   SETTING_DIR,
   STATS_FILE,
   assertChapterPath,
+  assertLorePath,
   chapterFileName,
+  lorePath,
   newBookId,
   parseChapterFileName,
+  sanitizeTitle,
   sanitizeVolume,
+  splitLorePath,
+  volumeDisplayNumber,
 } from './layout'
 import type { BookRepo } from './repo'
+import {
+  DEFAULT_LORE_LEVEL,
+  parseLoreDocument,
+  serializeLoreDocument,
+  summarizeLoreBody,
+} from './lore'
 
 export interface PluginState {
   lastBookId: string | null
@@ -76,6 +93,9 @@ export const STATE_DOC_FILES: Record<StateDocName, string> = {
   characterStates: 'character-states.md',
   style: 'style.md',
 }
+
+/** Upper bound for one lore entry body. */
+export const LORE_MAX_BYTES = 128 * 1024
 
 /** Appending past this keeps one setting document readable by an agent. */
 export const STATE_DOC_MAX_BYTES = 256 * 1024
@@ -328,6 +348,27 @@ export class MotaiService {
     return { doc, path: relative, content, words: countWords(content) }
   }
 
+  /** Replace one setting document outright (outline/style are authored documents). */
+  async writeDoc(bookId: string, doc: StateDocName, content: string): Promise<StateDocContent> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const name = STATE_DOC_FILES[doc]
+    if (!name) throw invalid(`unknown state document: ${String(doc)}`)
+    if (byteLength(content) > STATE_DOC_MAX_BYTES) {
+      throw limitExceeded(`${STATE_DOC_FILES[doc]} exceeds ${STATE_DOC_MAX_BYTES} bytes`)
+    }
+    const relative = `${SETTING_DIR}/${name}`
+    const absolute = this.absolute(bookId, relative)
+    const lockKey = `${bookId}\u0000${relative}`
+    return this.withLock(lockKey, async () => {
+      const next = content.replace(/\r\n/g, '\n')
+      await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR))
+      await this.repo.writeText(absolute, next)
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+      return { doc, path: relative, content: next, words: countWords(next) }
+    })
+  }
+
   /** Append to a setting document, creating its parent directory when needed. */
   async appendDoc(bookId: string, doc: StateDocName, text: string): Promise<StateDocContent> {
     await this.ready()
@@ -351,6 +392,246 @@ export class MotaiService {
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
       return { doc, path: relative, content: next, words: countWords(next) }
     })
+  }
+
+  /* ---------------------------------- lore --------------------------------- */
+
+  /** Every lore entry in the book, grouped by directory in path order. */
+  async listLore(bookId: string): Promise<LoreEntry[]> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const root = this.absolute(bookId, LORE_DIR)
+    const paths = await this.walkLore(root, '')
+    const entries: LoreEntry[] = []
+    for (const relative of paths) {
+      const entry = await this.loreEntry(bookId, relative)
+      if (entry) entries.push(entry)
+    }
+    return entries.sort(
+      (a, b) => a.group.localeCompare(b.group) || a.title.localeCompare(b.title),
+    )
+  }
+
+  async readLore(bookId: string, path: string): Promise<LoreContent> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const relative = assertLorePath(path)
+    const raw = await this.repo.readText(this.absolute(bookId, relative))
+    if (raw === null) throw notFound(`lore entry not found: ${relative}`)
+    const { group, name } = splitLorePath(relative)
+    const document = parseLoreDocument(raw, name)
+    return {
+      path: relative,
+      group,
+      name,
+      title: document.title,
+      level: document.level,
+      aliases: document.aliases,
+      words: countWords(document.body),
+      summary: summarizeLoreBody(document.body),
+      content: document.body,
+    }
+  }
+
+  /** Create or overwrite one entry. `path` alone edits; group+title creates. */
+  async saveLore(input: {
+    bookId: string
+    path?: string
+    group?: string
+    title: string
+    level?: LoreLevel
+    aliases?: string[]
+    content: string
+  }): Promise<LoreContent> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    const title = input.title.trim()
+    if (title.length === 0) throw invalid('title is required')
+    const relative = input.path
+      ? assertLorePath(input.path)
+      : lorePath(input.group ?? '', title)
+    const absolute = this.absolute(input.bookId, relative)
+    const lockKey = `${input.bookId}\u0000${relative}`
+    return this.withLock(lockKey, async () => {
+      const level = input.level && ['name', 'brief', 'full'].includes(input.level)
+        ? input.level
+        : DEFAULT_LORE_LEVEL
+      const body = input.content.replace(/\r\n/g, '\n')
+      if (byteLength(body) > LORE_MAX_BYTES) {
+        throw limitExceeded(`lore entry exceeds ${LORE_MAX_BYTES} bytes`)
+      }
+      const serialized = serializeLoreDocument({
+        title,
+        aliases: (input.aliases ?? []).map((alias) => alias.trim()).filter((alias) => alias.length > 0),
+        level,
+        body,
+      })
+      await this.repo.ensureDir(join(absolute, '..'))
+      await this.repo.writeText(absolute, serialized)
+      await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+      return this.readLore(input.bookId, relative)
+    })
+  }
+
+  async deleteLore(bookId: string, path: string): Promise<void> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const relative = assertLorePath(path)
+    const absolute = this.absolute(bookId, relative)
+    if ((await this.repo.stat(absolute)) === null) {
+      throw notFound(`lore entry not found: ${relative}`)
+    }
+    await this.repo.remove(absolute)
+    await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+  }
+
+  /** Substring search over title, aliases, and body. */
+  async searchLore(bookId: string, query: string): Promise<LoreEntry[]> {
+    await this.ready()
+    const needle = query.trim().toLowerCase()
+    if (needle.length === 0) return []
+    const entries = await this.listLore(bookId)
+    const matches: LoreEntry[] = []
+    for (const entry of entries) {
+      const haystack = [entry.title, entry.name, ...entry.aliases, entry.summary]
+        .join('\n')
+        .toLowerCase()
+      if (haystack.includes(needle)) {
+        matches.push(entry)
+        continue
+      }
+      const full = await this.readLore(bookId, entry.path)
+      if (full.content.toLowerCase().includes(needle)) matches.push(entry)
+    }
+    return matches
+  }
+
+  /**
+   * Grouped digest for the writing context (§12.4). Degrades level by level when
+   * over budget and always reports what was left out — a silent truncation would
+   * make the agent believe it saw everything.
+   */
+  async loreIndex(bookId: string, budgetBytes = 32 * 1024): Promise<string> {
+    await this.ready()
+    const entries = await this.listLore(bookId)
+    if (entries.length === 0) return ''
+    const groups = new Map<string, LoreEntry[]>()
+    for (const entry of entries) {
+      const bucket = groups.get(entry.group) ?? []
+      bucket.push(entry)
+      groups.set(entry.group, bucket)
+    }
+    const blocks: string[] = []
+    const skipped: Array<{ group: string; count: number }> = []
+    let used = 0
+    const detail: Record<LoreLevel, number> = { name: 0, brief: 260, full: 1600 }
+    for (const [group, items] of groups) {
+      const lines: string[] = [`## ${group.length > 0 ? group : '未分组'}`]
+      const omitted: string[] = []
+      for (const item of items) {
+        const allowed = detail[item.level]
+        const label = `- ${item.title}${item.aliases.length > 0 ? `（别名：${item.aliases.join('、')}）` : ''}`
+        let line = label
+        if (allowed > 0) {
+          const excerpt = item.level === 'full'
+            ? await this.readLore(bookId, item.path).then((full) => full.content.slice(0, allowed))
+            : item.summary.slice(0, allowed)
+          if (excerpt.trim().length > 0) line += `：${excerpt.replace(/\s+/g, ' ').trim()}`
+        }
+        const size = byteLength(line) + 1
+        if (used + size > budgetBytes) {
+          omitted.push(item.title)
+          continue
+        }
+        used += size
+        lines.push(line)
+      }
+      if (omitted.length > 0) {
+        lines.push(`- （${omitted.length} 条未注入：${omitted.slice(0, 6).join('、')}${omitted.length > 6 ? '…' : ''}）`)
+        skipped.push({ group: group.length > 0 ? group : '未分组', count: omitted.length })
+      }
+      blocks.push(lines.join('\n'))
+    }
+    return blocks.join('\n\n')
+  }
+
+  private async walkLore(root: string, prefix: string): Promise<string[]> {
+    const entries = await this.repo.listDir(root).catch(() => [])
+    const found: string[] = []
+    for (const entry of entries) {
+      const relative = prefix.length > 0 ? `${prefix}/${entry.name}` : entry.name
+      if (entry.type === 'directory') {
+        found.push(...(await this.walkLore(join(root, entry.name), relative)))
+      } else if (/\.md$/i.test(entry.name)) {
+        found.push(relative)
+      }
+    }
+    return found
+  }
+
+  private async loreEntry(bookId: string, relative: string): Promise<LoreEntry | null> {
+    const path = assertLorePath(`${LORE_DIR}/${relative}`)
+    const raw = await this.repo.readText(this.absolute(bookId, path))
+    if (raw === null) return null
+    const { group, name } = splitLorePath(path)
+    const document = parseLoreDocument(raw, name)
+    return {
+      path,
+      group,
+      name,
+      title: document.title,
+      level: document.level,
+      aliases: document.aliases,
+      words: countWords(document.body),
+      summary: summarizeLoreBody(document.body),
+    }
+  }
+
+  /* -------------------------------- export --------------------------------- */
+
+  /** Assemble the manuscript as one Markdown document (§7.5 export scope). */
+  async exportBook(input: {
+    bookId: string
+    scope?: ExportScope
+    volume?: string
+    chapterId?: string
+  }): Promise<ExportResult> {
+    await this.ready()
+    const tree = await this.readTree(input.bookId)
+    const title = tree.book.title
+    const scope: ExportScope =
+      input.scope === 'volume' || input.scope === 'chapter' ? input.scope : 'book'
+    const blocks: string[] = []
+    let chapters = 0
+    let words = 0
+    for (const volume of tree.volumes) {
+      if (scope === 'volume' && input.volume && volume.id !== input.volume) continue
+      const volumes: string[] = []
+      for (const node of volume.chapters) {
+        if (scope === 'chapter' && input.chapterId && node.id !== input.chapterId) continue
+        if (scope === 'volume' && input.volume && volume.id !== input.volume) continue
+        const content = await this.readChapter(input.bookId, node.id)
+        volumes.push(`## ${node.title}\n\n${content.content.trim()}`)
+        chapters += 1
+        words += node.words
+      }
+      if (volumes.length === 0) continue
+      blocks.push(
+        [
+          volume.id.length > 0 ? `# ${volumeDisplayNumber(volume.id)} · ${volume.title}` : `# ${volume.title}`,
+          '',
+          volumes.join('\n\n'),
+        ].join('\n'),
+      )
+    }
+    const heading = scope === 'book' ? `# ${title}\n\n` : `# ${title}\n\n`
+    const name = scope === 'book' ? title : scope === 'chapter' ? '单章导出' : '单卷导出'
+    return {
+      filename: `${sanitizeTitle(name)}.md`,
+      content: `${heading}${blocks.join('\n\n')}\n`,
+      chapters,
+      words,
+    }
   }
 
   /* ------------------------------- write side ------------------------------ */
@@ -515,6 +796,95 @@ export class MotaiService {
       words: stats[nextRel]?.words ?? 0,
       status: stats[nextRel]?.status ?? 'draft',
     }
+  }
+
+  /** Move a chapter to another volume, then compact both volumes' numbers. */
+  async moveChapter(input: {
+    bookId: string
+    chapterId: string
+    volume: string
+  }): Promise<ChapterNode> {
+    await this.ready()
+    const rel = assertChapterPath(input.chapterId)
+    const meta = await this.requireMeta(input.bookId)
+    const so = await this.scanChapters(input.bookId)
+    const source = so.find((chapter) => chapter.id === rel)
+    if (!source) throw notFound(`chapter not found: ${rel}`)
+    const target = sanitizeVolume(input.volume)
+    if (target === source.volumeId) {
+      const tree = await this.readTree(input.bookId)
+      const node = tree.volumes
+        .flatMap((volume) => volume.chapters)
+        .find((chapter) => chapter.id === rel)
+      if (!node) throw notFound(`chapter not found: ${rel}`)
+      return node
+    }
+    const fileName = rel.split('/').pop() ?? ''
+    const nextRel = `${CHAPTERS_DIR}/${target}/${fileName}`
+    if ((await this.repo.stat(this.absolute(input.bookId, nextRel))) !== null) {
+      throw conflict(`chapter already exists in ${target}: ${fileName}`)
+    }
+    await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target))
+    await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel))
+    await this.moveStats(input.bookId, rel, nextRel)
+    await this.renumberVolume(input.bookId, target)
+    if (source.volumeId.length > 0) await this.renumberVolume(input.bookId, source.volumeId)
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+    const tree = await this.readTree(input.bookId)
+    const node = tree.volumes
+      .filter((volume) => volume.id === target)
+      .flatMap((volume) => volume.chapters)
+      .find((chapter) => chapter.title === source.title)
+    if (!node) throw notFound(`chapter not found after move: ${nextRel}`)
+    return node
+  }
+
+  /** Renumber chapters sequentially (whole book or one volume) without touching text. */
+  async renumberChapters(input: {
+    bookId: string
+    volume?: string
+  }): Promise<{ renamed: number }> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    const scanned = await this.scanChapters(input.bookId)
+    const volumes = new Set(scanned.map((chapter) => chapter.volumeId))
+    const targets = input.volume ? [sanitizeVolume(input.volume)] : [...volumes]
+    let renamed = 0
+    for (const volumeId of targets) renamed += await this.renumberVolume(input.bookId, volumeId)
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+    return { renamed }
+  }
+
+  /**
+   * Two-phase rename (temp name, then final name) so a number that shifts onto an
+   * occupied file never collides mid-way.
+   */
+  private async renumberVolume(bookId: string, volumeId: string): Promise<number> {
+    const scanned = await this.scanChapters(bookId)
+    const chapters = scanned
+      .filter((chapter) => chapter.volumeId === volumeId)
+      .sort((a, b) => a.number - b.number)
+    const plans = chapters
+      .map((chapter, index) => {
+        const target = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(index + 1, chapter.title)}`
+        return { from: chapter.id, to: target }
+      })
+      .filter((plan) => plan.from !== plan.to)
+    if (plans.length === 0) return 0
+    const stamp = Date.now().toString(36)
+    const temps = plans.map((plan, index) => ({
+      ...plan,
+      temp: `${plan.from}.renumber-${stamp}-${index}`,
+    }))
+    for (const plan of temps) {
+      await this.repo.rename(this.absolute(bookId, plan.from), this.absolute(bookId, plan.temp))
+      await this.moveStats(bookId, plan.from, plan.temp)
+    }
+    for (const plan of temps) {
+      await this.repo.rename(this.absolute(bookId, plan.temp), this.absolute(bookId, plan.to))
+      await this.moveStats(bookId, plan.temp, plan.to)
+    }
+    return plans.length
   }
 
   async deleteChapter(input: { bookId: string; chapterId: string }): Promise<void> {

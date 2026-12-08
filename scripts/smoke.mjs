@@ -43,6 +43,18 @@ const expectedRoutes = [
   '/api/motai/health',
   '/api/motai/session/open',
   '/api/motai/state',
+  '/api/motai/lore/list',
+  '/api/motai/lore',
+  '/api/motai/lore/save',
+  '/api/motai/lore/delete',
+  '/api/motai/lore/search',
+  '/api/motai/lore/index',
+  '/api/motai/doc',
+  '/api/motai/doc/append',
+  '/api/motai/doc/save',
+  '/api/motai/export',
+  '/api/motai/chapter/move',
+  '/api/motai/chapter/renumber',
   '/api/motai/version/create',
   '/api/motai/version/list',
   '/api/motai/version/restore',
@@ -69,14 +81,19 @@ const expectedRoutes = [
   host.apply(ctx)
 
   const byPath = new Map(registered.map((route) => [route.path, route]))
-  assert.deepEqual([...byPath.keys()].sort(), expectedRoutes, 'host: route set')
+  assert.deepEqual([...byPath.keys()].sort(), [...expectedRoutes].sort(), 'host: route set')
   for (const route of registered) {
     assert.ok(route.path.startsWith('/api/'), `host: ${route.path} below /api`)
     assert.deepEqual([...route.methods], [route.path.endsWith('/tree') ||
       route.path.endsWith('/chapter') ||
       route.path.endsWith('/health') ||
       route.path.endsWith('/state') ||
-      route.path.endsWith('/version/list')
+      route.path.endsWith('/version/list') ||
+      route.path.endsWith('/lore/list') ||
+      route.path.endsWith('/lore/search') ||
+      route.path.endsWith('/lore/index') ||
+      route.path.endsWith('/lore') ||
+      route.path.endsWith('/doc')
       ? 'GET'
       : 'POST'], `host: ${route.path} verb`)
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
@@ -280,14 +297,14 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(sections[0].name, 'motai:writing-protocol', 'preset: section name')
   assert.equal(typeof sections[0].order, 'number', 'preset: section order')
   assert.equal(sections[0].interpolate, false, 'preset: section is literal text')
-  for (const tool of ['motai_book', 'motai_structure', 'motai_context']) {
+  for (const tool of ['motai_book', 'motai_structure', 'motai_context', 'motai_lore']) {
     assert.ok(sections[0].text.includes(tool), `preset: protocol mentions ${tool}`)
   }
 
   assert.deepEqual(
     tools.map((tool) => tool.name).sort(),
-    ['motai_book', 'motai_context', 'motai_structure'],
-    'preset: three tools registered',
+    ['motai_book', 'motai_context', 'motai_lore', 'motai_structure'],
+    'preset: four tools registered',
   )
   for (const tool of tools) {
     assert.ok(tool.description.length > 80, `preset: ${tool.name} description`)
@@ -389,6 +406,64 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     /title is required/,
     'preset: rename needs a title',
   )
+
+  /* ---- lore: create, read, search, index, delete ---- */
+  const lore = tool('motai_lore')
+  const createdLore = await lore.execute(
+    {
+      action: 'save',
+      bookId,
+      group: '人物',
+      title: '江烬',
+      level: 'full',
+      aliases: ['阿烬'],
+      content: '# 江烬\n\n能吞夜，每吞一段丢一段记忆。',
+    },
+    owner,
+  )
+  assert.equal(createdLore.entry.title, '江烬', 'preset: lore create title')
+  assert.equal(createdLore.entry.level, 'full', 'preset: lore level persists')
+  assert.match(createdLore.entry.path, /^setting\/lore\/人物\/江烬\.md$/, 'preset: lore path')
+
+  const loreList = await lore.execute({ action: 'list', bookId }, owner)
+  assert.equal(loreList.entries.length, 1, 'preset: lore list')
+  assert.deepEqual(loreList.entries[0].aliases, ['阿烬'], 'preset: lore aliases')
+
+  const loreRead = await lore.execute({ action: 'read', bookId, path: createdLore.entry.path }, owner)
+  assert.ok(loreRead.entry.content.includes('吞夜'), 'preset: lore body read back')
+
+  const loreSearch = await lore.execute({ action: 'search', bookId, query: '阿烬' }, owner)
+  assert.equal(loreSearch.entries.length, 1, 'preset: lore search by alias')
+
+  const loreIndex = await presetService.loreIndex(bookId, 4000)
+  assert.ok(loreIndex.includes('江烬'), 'preset: lore index mentions the entry')
+  const tinyIndex = await presetService.loreIndex(bookId, 40)
+  assert.ok(tinyIndex.includes('未注入'), 'preset: lore index reports degradation')
+
+  /* ---- structure: move + renumber ---- */
+  const second = await tool('motai_structure').execute(
+    { action: 'create', bookId, volume: 'vol-02', title: '外传' },
+    owner,
+  )
+  assert.match(second.chapter.id, /vol-02/, 'preset: created in another volume')
+  const moved = await tool('motai_structure').execute(
+    { action: 'move', bookId, chapter: second.chapter.id, volume: 'vol-01' },
+    owner,
+  )
+  assert.match(moved.moved.id, /vol-01/, 'preset: move changes the volume')
+  const renumbered = await tool('motai_structure').execute({ action: 'renumber', bookId }, owner)
+  assert.ok(renumbered.renamed >= 0, 'preset: renumber returns a count')
+
+  /* ---- export ---- */
+  const exported = await presetService.exportBook({ bookId, scope: 'book' })
+  assert.ok(exported.content.includes('预设测试书'), 'preset: export has the book title')
+  assert.ok(exported.chapters >= 2, 'preset: export covers chapters')
+  assert.ok(exported.filename.endsWith('.md'), 'preset: export filename')
+
+  const deletedLore = await lore.execute({ action: 'delete', bookId, path: createdLore.entry.path }, owner)
+  assert.ok(deletedLore.deleted, 'preset: lore delete')
+  const afterDelete = await tool('motai_lore').execute({ action: 'list', bookId }, owner)
+  assert.equal(afterDelete.entries.length, 0, 'preset: lore list after delete')
 }
 
 /* --------------------------- Writing session ----------------------------- */

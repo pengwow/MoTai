@@ -103,6 +103,34 @@ var zh = {
   versionHint: "\u6062\u590D\u4F1A\u628A\u4E66\u7A3F\u6587\u4EF6\u9000\u56DE\u8FD9\u4E2A\u7248\u672C\uFF0C\u5E76\u5148\u5B58\u4E00\u4E2A\u5F53\u524D\u72B6\u6001\u7684\u5FEB\u7167\u3002",
   backToConsole: "\u56DE\u5230\u4F1A\u8BDD",
   hostOffline: "\u5BBF\u4E3B\u8DEF\u7531\u4E0D\u53EF\u7528",
+  bookCount: "\u672C",
+  shelfSearch: "\u641C\u7D22\u4E66\u540D\u6216\u4F5C\u8005",
+  continueWriting: "\u7EE7\u7EED\u5199",
+  more: "\u66F4\u591A",
+  renameBook: "\u91CD\u547D\u540D",
+  exportBook: "\u5BFC\u51FA",
+  moveChapter: "\u79FB\u52A8\u5230\u5377",
+  movePrompt: "\u8F93\u5165\u76EE\u6807\u5377 id\uFF08\u5982 vol-02\uFF09\uFF1A",
+  composerPlaceholder: "\u544A\u8BC9\u58A8\u53F0\u8981\u6539\u4EC0\u4E48\u2026\uFF08\u9009\u4E2D\u6B63\u6587\u53EF\u76F4\u63A5\u300C\u6539\u5199\u9009\u533A\u300D\uFF09",
+  rail_lore: "\u8D44\u6599",
+  rail_outline: "\u5927\u7EB2",
+  rail_progress: "\u8FDB\u5EA6",
+  rail_characterStates: "\u89D2\u8272",
+  rail_versions: "\u7248\u672C",
+  railClose: "\u6536\u8D77",
+  loreSearch: "\u641C\u4EBA\u7269 / \u5730\u70B9 / \u8BBE\u5B9A",
+  loreNew: "\u65B0\u5EFA\u6761\u76EE",
+  loreAliases: "\u522B\u540D\uFF0C\u7528\u9017\u53F7\u5206\u9694",
+  loreBody: "\u6B63\u6587\uFF08Markdown\uFF09",
+  loreEmpty: "\u8FD8\u6CA1\u6709\u8D44\u6599\uFF1A\u4EBA\u7269\u3001\u5730\u70B9\u3001\u8BBE\u5B9A\u90FD\u53EF\u4EE5\u5EFA\u6761\u76EE\u3002",
+  loreHint: "\u663E\u793A\u7EA7\u522B\u51B3\u5B9A\u5199\u4E0B\u4E00\u7AE0\u65F6\u6CE8\u5165\u591A\u5C11\uFF1Aname \u53EA\u7ED9\u540D\u5B57\uFF0Cbrief \u7ED9\u6458\u8981\uFF0Cfull \u7ED9\u6B63\u6587\u7247\u6BB5\u3002",
+  loreCreateHint: "\u4FDD\u5B58\u540E\u5199\u5165 setting/lore/",
+  docEmpty: "\u8FD9\u4E2A\u6587\u6863\u8FD8\u662F\u6A21\u677F\u5185\u5BB9\u3002",
+  docAppend: "\u8FFD\u52A0",
+  docAppendPlaceholder: "\u53EA\u8FFD\u52A0\uFF0C\u4E0D\u6539\u65E7\u884C\uFF1A\u4F8B\u5982\u4E00\u884C\u8FDB\u5C55\uFF0C\u6216\u4E00\u6761\u89D2\u8272\u53D8\u5316",
+  docAppendHint: "\u8FDB\u5EA6\u4E0E\u89D2\u8272\u72B6\u6001\u662F\u53EA\u8FFD\u52A0\u7684\u6587\u6863\uFF0CAgent \u4E5F\u5F80\u8FD9\u91CC\u5199\u3002",
+  docEditHint: "\u5927\u7EB2\u662F\u4F5C\u8005\u6587\u6863\uFF0C\u4FDD\u5B58\u4F1A\u6574\u7BC7\u8986\u76D6\u3002",
+  save: "\u4FDD\u5B58",
   untitledChapter: "\u672A\u547D\u540D\u7AE0\u8282",
   renamePrompt: "\u65B0\u7684\u7AE0\u8282\u6807\u9898",
   bookMissing: "\u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u4E0D\u89C1\u4E86"
@@ -168,6 +196,34 @@ var en = {
   versionHint: "Restoring rewinds the manuscript files and snapshots the current state first.",
   backToConsole: "Back to conversation",
   hostOffline: "Host routes unavailable",
+  bookCount: "books",
+  shelfSearch: "Search title or author",
+  continueWriting: "Continue",
+  more: "More",
+  renameBook: "Rename",
+  exportBook: "Export",
+  moveChapter: "Move to volume",
+  movePrompt: "Target volume id (e.g. vol-02):",
+  composerPlaceholder: "Tell MoTai what to change\u2026 (select text to rewrite it)",
+  rail_lore: "Lore",
+  rail_outline: "Outline",
+  rail_progress: "Progress",
+  rail_characterStates: "Cast",
+  rail_versions: "Versions",
+  railClose: "Collapse",
+  loreSearch: "Search people / places / rules",
+  loreNew: "New entry",
+  loreAliases: "Aliases, comma separated",
+  loreBody: "Body (Markdown)",
+  loreEmpty: "No lore yet: add entries for people, places, and rules.",
+  loreHint: "Display level decides how much the next chapter receives: name, brief, or full.",
+  loreCreateHint: "Saved under setting/lore/",
+  docEmpty: "This document still holds the template text.",
+  docAppend: "Append",
+  docAppendPlaceholder: "Append only: a progress line, or one character change",
+  docAppendHint: "Progress and cast sheets are append-only; the agent writes here too.",
+  docEditHint: "The outline is your document; saving replaces it entirely.",
+  save: "Save",
   untitledChapter: "Untitled chapter",
   renamePrompt: "New chapter title",
   bookMissing: "This book directory is missing"
@@ -222,7 +278,7 @@ function PanelIcon({ size, active }) {
 }
 
 // src/client/panel.tsx
-var React5 = __toESM(require("react"), 1);
+var React6 = __toESM(require("react"), 1);
 
 // src/client/api.ts
 var BASE = "/api/motai";
@@ -247,19 +303,19 @@ async function call(path, init) {
     ...init,
     headers: { accept: "application/json", ...init?.headers ?? {} }
   });
-  const body2 = await response.json().catch(() => null);
-  if (!body2 || body2.ok !== true) {
-    const code3 = body2 && body2.ok === false ? body2.code : "internal";
-    const message = body2 && body2.ok === false ? body2.message : `HTTP ${response.status}`;
-    throw new ApiError(code3, message, response.status, body2 && body2.ok === false ? body2.details : void 0);
+  const body3 = await response.json().catch(() => null);
+  if (!body3 || body3.ok !== true) {
+    const code3 = body3 && body3.ok === false ? body3.code : "internal";
+    const message = body3 && body3.ok === false ? body3.message : `HTTP ${response.status}`;
+    throw new ApiError(code3, message, response.status, body3 && body3.ok === false ? body3.details : void 0);
   }
-  return body2.data;
+  return body3.data;
 }
-function post(path, body2) {
+function post(path, body3) {
   return call(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body2)
+    body: JSON.stringify(body3)
   });
 }
 var api = {
@@ -267,23 +323,34 @@ var api = {
   state: () => call("/state"),
   tree: (bookId) => call(`/book/tree?bookId=${encodeURIComponent(bookId)}`),
   openBook: (bookId) => post("/book/open", { bookId }),
-  createBook: (input2) => post("/book/create", input2),
-  updateBook: (input2) => post("/book/update", input2),
+  createBook: (input3) => post("/book/create", input3),
+  updateBook: (input3) => post("/book/update", input3),
   deleteBook: (bookId) => post("/book/delete", { bookId }),
   readChapter: (bookId, chapterId) => call(
     `/chapter?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`
   ),
-  saveChapter: (input2) => post("/chapter/save", input2),
-  createChapter: (input2) => post("/chapter/create", input2),
-  renameChapter: (input2) => post("/chapter/rename", input2),
-  deleteChapter: (input2) => post("/chapter/delete", input2),
-  setChapterStatus: (input2) => post("/chapter/status", input2),
+  saveChapter: (input3) => post("/chapter/save", input3),
+  createChapter: (input3) => post("/chapter/create", input3),
+  renameChapter: (input3) => post("/chapter/rename", input3),
+  deleteChapter: (input3) => post("/chapter/delete", input3),
+  setChapterStatus: (input3) => post("/chapter/status", input3),
+  listLore: (bookId) => call(`/lore/list?bookId=${encodeURIComponent(bookId)}`),
+  searchLore: (bookId, q) => call(`/lore/search?bookId=${encodeURIComponent(bookId)}&q=${encodeURIComponent(q)}`),
+  readLore: (bookId, path) => call(`/lore?bookId=${encodeURIComponent(bookId)}&path=${encodeURIComponent(path)}`),
+  saveLore: (input3) => post("/lore/save", input3),
+  deleteLore: (input3) => post("/lore/delete", input3),
+  readDoc: (bookId, doc2) => call(`/doc?bookId=${encodeURIComponent(bookId)}&doc=${doc2}`),
+  writeDoc: (input3) => post("/doc/save", input3),
+  appendDoc: (input3) => post("/doc/append", input3),
+  exportBook: (input3) => post("/export", input3),
+  moveChapter: (input3) => post("/chapter/move", input3),
+  renumberChapters: (input3) => post("/chapter/renumber", input3),
   openSession: (bookId) => post("/session/open", { bookId }),
   /** Hand a writing request to the book's `motai-writer` session. */
-  writeRequest: (input2) => post("/write-request", input2),
+  writeRequest: (input3) => post("/write-request", input3),
   listVersions: (bookId, limit = 30) => call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),
-  createVersion: (input2) => post("/version/create", input2),
-  restoreVersion: (input2) => post("/version/restore", input2)
+  createVersion: (input3) => post("/version/create", input3),
+  restoreVersion: (input3) => post("/version/restore", input3)
 };
 function messageOf(cause) {
   if (cause instanceof ApiError) return `[${cause.code}] ${cause.message}`;
@@ -305,7 +372,7 @@ function useLocaleId(ctx) {
 }
 
 // src/client/views/project.tsx
-var React3 = __toESM(require("react"), 1);
+var React4 = __toESM(require("react"), 1);
 
 // node_modules/mdurl/index.mjs
 var mdurl_exports = {};
@@ -742,14 +809,14 @@ var BASE91_INVERSE = /* @__PURE__ */ (() => {
   }
   return table2;
 })();
-function decodeTrieDict(input2, resultLength, atomCount, dict1AtomCount, ngramCount, dictSize) {
+function decodeTrieDict(input3, resultLength, atomCount, dict1AtomCount, ngramCount, dictSize) {
   const base3 = 91;
-  const inputLength = input2.length;
+  const inputLength = input3.length;
   const twoCharBias = dictSize * (base3 - 1);
   let pos = 0;
   const readSlotCode = () => {
-    const c12 = BASE91_INVERSE[input2.charCodeAt(pos++)];
-    return c12 < dictSize ? c12 : c12 * base3 - twoCharBias + BASE91_INVERSE[input2.charCodeAt(pos++)];
+    const c12 = BASE91_INVERSE[input3.charCodeAt(pos++)];
+    return c12 < dictSize ? c12 : c12 * base3 - twoCharBias + BASE91_INVERSE[input3.charCodeAt(pos++)];
   };
   const dict2AtomCount = atomCount - dict1AtomCount;
   const slotCount = atomCount + ngramCount;
@@ -763,18 +830,18 @@ function decodeTrieDict(input2, resultLength, atomCount, dict1AtomCount, ngramCo
     let slot = off;
     const end = off + count2;
     while (slot < end) {
-      const code3 = BASE91_INVERSE[input2.charCodeAt(pos++)];
+      const code3 = BASE91_INVERSE[input3.charCodeAt(pos++)];
       if (code3 < 89) {
         previous += code3;
         single[slot++] = previous;
       } else if (code3 === 89) {
-        let runLength = BASE91_INVERSE[input2.charCodeAt(pos++)] + 2;
+        let runLength = BASE91_INVERSE[input3.charCodeAt(pos++)] + 2;
         while (runLength--)
           single[slot++] = ++previous;
       } else {
-        const next = BASE91_INVERSE[input2.charCodeAt(pos++)];
+        const next = BASE91_INVERSE[input3.charCodeAt(pos++)];
         previous += 89 + // eslint-disable-next-line unicorn/prefer-minimal-ternary -- branches read a different number of side-effecting input bytes
-        (next < 90 ? next * base3 + BASE91_INVERSE[input2.charCodeAt(pos++)] : BASE91_INVERSE[input2.charCodeAt(pos++)] * 8281 + BASE91_INVERSE[input2.charCodeAt(pos++)] * base3 + BASE91_INVERSE[input2.charCodeAt(pos++)]);
+        (next < 90 ? next * base3 + BASE91_INVERSE[input3.charCodeAt(pos++)] : BASE91_INVERSE[input3.charCodeAt(pos++)] * 8281 + BASE91_INVERSE[input3.charCodeAt(pos++)] * base3 + BASE91_INVERSE[input3.charCodeAt(pos++)]);
         single[slot++] = previous;
       }
     }
@@ -819,9 +886,9 @@ function decodeTrieDict(input2, resultLength, atomCount, dict1AtomCount, ngramCo
   const out = new Uint16Array(resultLength);
   let outIndex = 0;
   while (pos < inputLength) {
-    let slot = BASE91_INVERSE[input2.charCodeAt(pos++)];
+    let slot = BASE91_INVERSE[input3.charCodeAt(pos++)];
     if (slot >= dictSize) {
-      slot = slot * base3 - twoCharBias + BASE91_INVERSE[input2.charCodeAt(pos++)];
+      slot = slot * base3 - twoCharBias + BASE91_INVERSE[input3.charCodeAt(pos++)];
     }
     const value = single[slot];
     if (value < 0) {
@@ -934,15 +1001,15 @@ function readTrieValue(decodeTree, nodeIndex, valueLength) {
   }
   return String.fromCharCode(decodeTree[nodeIndex + 1], decodeTree[nodeIndex + 2]);
 }
-function parseNumericEntity(input2, numberStart, inputLength) {
+function parseNumericEntity(input3, numberStart, inputLength) {
   let offset = numberStart + 1;
   let cp = 0;
   let digitStart = offset;
-  if (offset < inputLength && (input2.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
+  if (offset < inputLength && (input3.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
     offset += 1;
     digitStart = offset;
     while (offset < inputLength) {
-      const char = input2.charCodeAt(offset);
+      const char = input3.charCodeAt(offset);
       if (isNumber(char)) {
         cp = cp * 16 + (char - CharCodes.ZERO);
       } else if (isHexadecimalCharacter(char)) {
@@ -954,7 +1021,7 @@ function parseNumericEntity(input2, numberStart, inputLength) {
     }
   } else {
     while (offset < inputLength) {
-      const digit = input2.charCodeAt(offset) - CharCodes.ZERO;
+      const digit = input3.charCodeAt(offset) - CharCodes.ZERO;
       if (digit >>> 0 > 9)
         break;
       cp = cp * 10 + digit;
@@ -963,7 +1030,7 @@ function parseNumericEntity(input2, numberStart, inputLength) {
   }
   if (offset === digitStart)
     return 0;
-  if (offset < inputLength && input2.charCodeAt(offset) === CharCodes.SEMI) {
+  if (offset < inputLength && input3.charCodeAt(offset) === CharCodes.SEMI) {
     offset += 1;
   }
   if (cp > 1114111)
@@ -975,12 +1042,12 @@ function parseNumericEntity(input2, numberStart, inputLength) {
   }
   return consumed << CONSUMED_SHIFT | cp;
 }
-function decodeWithTrie(input2, isStrict, isAttribute) {
+function decodeWithTrie(input3, isStrict, isAttribute) {
   const decodeTree = htmlDecodeTree;
-  let offset = input2.indexOf("&");
+  let offset = input3.indexOf("&");
   if (offset < 0)
-    return input2;
-  const inputLength = input2.length;
+    return input3;
+  const inputLength = input3.length;
   let chunkStart = 0;
   let result = "";
   const root = decodeTree[0];
@@ -988,13 +1055,13 @@ function decodeWithTrie(input2, isStrict, isAttribute) {
   const rootBranchCount = (root & BinTrieFlags.BRANCH_LENGTH) >> 7;
   do {
     const entityStart = offset + 1;
-    const firstChar = input2.charCodeAt(entityStart);
+    const firstChar = input3.charCodeAt(entityStart);
     let consumed;
     let value;
     if (firstChar === CharCodes.NUM) {
-      const packed = parseNumericEntity(input2, entityStart, inputLength);
+      const packed = parseNumericEntity(input3, entityStart, inputLength);
       consumed = unpackConsumed(packed);
-      if (isStrict && consumed > 0 && input2.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI) {
+      if (isStrict && consumed > 0 && input3.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI) {
         consumed = 0;
       }
       value = consumed === 0 ? "" : codePointToString(packed & CODE_POINT_MASK);
@@ -1021,11 +1088,11 @@ function decodeWithTrie(input2, isStrict, isAttribute) {
           const jumpOffset = current & BinTrieFlags.JUMP_TABLE;
           const branchCount = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
           if (branchCount === 0) {
-            if (input2.charCodeAt(index) !== jumpOffset)
+            if (input3.charCodeAt(index) !== jumpOffset)
               break trie;
             nodeIndex += 1;
           } else {
-            const slot = input2.charCodeAt(index) - jumpOffset;
+            const slot = input3.charCodeAt(index) - jumpOffset;
             if (slot >>> 0 >= branchCount)
               break trie;
             const stored = decodeTree[nodeIndex + 1 + slot];
@@ -1040,7 +1107,7 @@ function decodeWithTrie(input2, isStrict, isAttribute) {
         }
         if ((current & (BinTrieFlags.VALUE_LENGTH | BinTrieFlags.FLAG13)) === BinTrieFlags.FLAG13) {
           const runLength = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
-          if (input2.charCodeAt(index) !== (current & BinTrieFlags.JUMP_TABLE)) {
+          if (input3.charCodeAt(index) !== (current & BinTrieFlags.JUMP_TABLE)) {
             break;
           }
           index += 1;
@@ -1049,16 +1116,16 @@ function decodeWithTrie(input2, isStrict, isAttribute) {
           let charIndexInPacked = 0;
           for (; charIndexInPacked + 1 < remaining; charIndexInPacked += 2) {
             const packed = decodeTree[wordIndex];
-            if (input2.charCodeAt(index) !== (packed & 255))
+            if (input3.charCodeAt(index) !== (packed & 255))
               break trie;
             index += 1;
-            if (input2.charCodeAt(index) !== (packed >> 8 & 255))
+            if (input3.charCodeAt(index) !== (packed >> 8 & 255))
               break trie;
             index += 1;
             wordIndex += 1;
           }
           if (charIndexInPacked < remaining) {
-            if (input2.charCodeAt(index) !== (decodeTree[wordIndex] & 255))
+            if (input3.charCodeAt(index) !== (decodeTree[wordIndex] & 255))
               break;
             index += 1;
           }
@@ -1067,7 +1134,7 @@ function decodeWithTrie(input2, isStrict, isAttribute) {
           continue;
         }
         const valueLength = current >>> 14;
-        const char = input2.charCodeAt(index);
+        const char = input3.charCodeAt(index);
         if (valueLength !== 0) {
           if (char === CharCodes.SEMI) {
             consumed = index - entityStart + 1;
@@ -1104,20 +1171,20 @@ function decodeWithTrie(input2, isStrict, isAttribute) {
       consumed = 0;
       value = "";
     }
-    if (consumed === 0 || isAttribute && firstChar !== CharCodes.NUM && input2.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI && entityStart + consumed < inputLength && isEntityInAttributeInvalidEnd(input2.charCodeAt(entityStart + consumed))) {
+    if (consumed === 0 || isAttribute && firstChar !== CharCodes.NUM && input3.charCodeAt(entityStart + consumed - 1) !== CharCodes.SEMI && entityStart + consumed < inputLength && isEntityInAttributeInvalidEnd(input3.charCodeAt(entityStart + consumed))) {
       offset = entityStart;
     } else {
       if (chunkStart < offset) {
-        result += input2.slice(chunkStart, offset);
+        result += input3.slice(chunkStart, offset);
       }
       result += value;
       offset = chunkStart = entityStart + consumed;
     }
-    if (input2.charCodeAt(offset) !== CharCodes.AMP) {
-      offset = input2.indexOf("&", offset);
+    if (input3.charCodeAt(offset) !== CharCodes.AMP) {
+      offset = input3.indexOf("&", offset);
     }
   } while (offset >= 0);
-  return result + input2.slice(chunkStart);
+  return result + input3.slice(chunkStart);
 }
 function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
@@ -1778,21 +1845,21 @@ var adapt = function(delta, numPoints, firstTime) {
   }
   return floor(k + (baseMinusTMin + 1) * delta / (delta + skew));
 };
-var decode2 = function(input2) {
+var decode2 = function(input3) {
   const output = [];
-  const inputLength = input2.length;
+  const inputLength = input3.length;
   let i2 = 0;
   let n = initialN;
   let bias = initialBias;
-  let basic = input2.lastIndexOf(delimiter);
+  let basic = input3.lastIndexOf(delimiter);
   if (basic < 0) {
     basic = 0;
   }
   for (let j = 0; j < basic; ++j) {
-    if (input2.charCodeAt(j) >= 128) {
+    if (input3.charCodeAt(j) >= 128) {
       error("not-basic");
     }
-    output.push(input2.charCodeAt(j));
+    output.push(input3.charCodeAt(j));
   }
   for (let index = basic > 0 ? basic + 1 : 0; index < inputLength; ) {
     const oldi = i2;
@@ -1800,7 +1867,7 @@ var decode2 = function(input2) {
       if (index >= inputLength) {
         error("invalid-input");
       }
-      const digit = basicToDigit(input2.charCodeAt(index++));
+      const digit = basicToDigit(input3.charCodeAt(index++));
       if (digit >= base) {
         error("invalid-input");
       }
@@ -1829,14 +1896,14 @@ var decode2 = function(input2) {
   }
   return String.fromCodePoint(...output);
 };
-var encode2 = function(input2) {
+var encode2 = function(input3) {
   const output = [];
-  input2 = ucs2decode(input2);
-  const inputLength = input2.length;
+  input3 = ucs2decode(input3);
+  const inputLength = input3.length;
   let n = initialN;
   let delta = 0;
   let bias = initialBias;
-  for (const currentValue of input2) {
+  for (const currentValue of input3) {
     if (currentValue < 128) {
       output.push(stringFromCharCode(currentValue));
     }
@@ -1848,7 +1915,7 @@ var encode2 = function(input2) {
   }
   while (handledCPCount < inputLength) {
     let m = maxInt;
-    for (const currentValue of input2) {
+    for (const currentValue of input3) {
       if (currentValue >= n && currentValue < m) {
         m = currentValue;
       }
@@ -1859,7 +1926,7 @@ var encode2 = function(input2) {
     }
     delta += (m - n) * handledCPCountPlusOne;
     n = m;
-    for (const currentValue of input2) {
+    for (const currentValue of input3) {
       if (currentValue < n && ++delta > maxInt) {
         error("overflow");
       }
@@ -1888,13 +1955,13 @@ var encode2 = function(input2) {
   }
   return output.join("");
 };
-var toUnicode = function(input2) {
-  return mapDomain(input2, function(string2) {
+var toUnicode = function(input3) {
+  return mapDomain(input3, function(string2) {
     return regexPunycode.test(string2) ? decode2(string2.slice(4).toLowerCase()) : string2;
   });
 };
-var toASCII = function(input2) {
-  return mapDomain(input2, function(string2) {
+var toASCII = function(input3) {
+  return mapDomain(input3, function(string2) {
     return regexNonASCII.test(string2) ? "xn--" + encode2(string2) : string2;
   });
 };
@@ -3889,20 +3956,20 @@ function reference(state, startLine, _endLine, silent) {
     }
   }
   if (pos < max && src.charCodeAt(pos) !== 10) return false;
-  const label2 = normalizeReference(rawLabel);
-  if (!label2) return false;
+  const label = normalizeReference(rawLabel);
+  if (!label) return false;
   if (silent) return true;
   if (typeof state.env.references === "undefined") state.env.references = {};
-  if (typeof state.env.references[label2] === "undefined") state.env.references[label2] = {
+  if (typeof state.env.references[label] === "undefined") state.env.references[label] = {
     title: title2,
     href
   };
   const token = state.push("reference_definition", "", 0);
   token.map = [startLine, nextLine];
   token.hidden = true;
-  const meta3 = /* @__PURE__ */ Object.create(null);
-  meta3.label = label2;
-  token.meta = meta3;
+  const meta4 = /* @__PURE__ */ Object.create(null);
+  meta4.label = label;
+  token.meta = meta4;
   state.line = nextLine;
   return true;
 }
@@ -4705,7 +4772,7 @@ var emphasis_default = {
   postProcess: emphasis_post_process
 };
 function link(state, silent) {
-  let code3, label2, res, ref;
+  let code3, label, res, ref;
   let href = "";
   let title2 = "";
   let start = state.pos;
@@ -4754,12 +4821,12 @@ function link(state, silent) {
     if (pos < max && state.src.charCodeAt(pos) === 91) {
       start = pos + 1;
       pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label2 = state.src.slice(start, pos++);
+      if (pos >= 0) label = state.src.slice(start, pos++);
       else pos = labelEnd + 1;
     } else pos = labelEnd + 1;
-    if (!label2) label2 = state.src.slice(labelStart, labelEnd);
-    label2 = normalizeReference(label2);
-    ref = state.env.references[label2];
+    if (!label) label = state.src.slice(labelStart, labelEnd);
+    label = normalizeReference(label);
+    ref = state.env.references[label];
     if (!ref) {
       state.pos = oldPos;
       return false;
@@ -4774,10 +4841,10 @@ function link(state, silent) {
     const attrs = [["href", href]];
     token_o.attrs = attrs;
     if (title2) attrs.push(["title", title2]);
-    if (label2) {
-      const meta3 = /* @__PURE__ */ Object.create(null);
-      meta3.label = label2;
-      token_o.meta = meta3;
+    if (label) {
+      const meta4 = /* @__PURE__ */ Object.create(null);
+      meta4.label = label;
+      token_o.meta = meta4;
     }
     state.linkLevel++;
     state.md.inline.tokenize(state);
@@ -4789,7 +4856,7 @@ function link(state, silent) {
   return true;
 }
 function image(state, silent) {
-  let code3, content2, label2, pos, ref, res, title2, start;
+  let code3, content2, label, pos, ref, res, title2, start;
   let href = "";
   const oldPos = state.pos;
   const max = state.posMax;
@@ -4837,12 +4904,12 @@ function image(state, silent) {
     if (pos < max && state.src.charCodeAt(pos) === 91) {
       start = pos + 1;
       pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label2 = state.src.slice(start, pos++);
+      if (pos >= 0) label = state.src.slice(start, pos++);
       else pos = labelEnd + 1;
     } else pos = labelEnd + 1;
-    if (!label2) label2 = state.src.slice(labelStart, labelEnd);
-    label2 = normalizeReference(label2);
-    ref = state.env.references[label2];
+    if (!label) label = state.src.slice(labelStart, labelEnd);
+    label = normalizeReference(label);
+    ref = state.env.references[label];
     if (!ref) {
       state.pos = oldPos;
       return false;
@@ -4860,10 +4927,10 @@ function image(state, silent) {
     token.children = tokens;
     token.content = content2;
     if (title2) attrs.push(["title", title2]);
-    if (label2) {
-      const meta3 = /* @__PURE__ */ Object.create(null);
-      meta3.label = label2;
-      token.meta = meta3;
+    if (label) {
+      const meta4 = /* @__PURE__ */ Object.create(null);
+      meta4.label = label;
+      token.meta = meta4;
     }
   }
   state.pos = pos;
@@ -5637,6 +5704,11 @@ function countWords(text2) {
   const cjk = text2.match(CJK)?.length ?? 0;
   const latin = text2.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
   return cjk + latin;
+}
+function formatCount(value) {
+  if (value < 1e4) return String(value);
+  const wan = value / 1e4;
+  return `${wan >= 100 ? Math.round(wan) : wan.toFixed(1)}w`;
 }
 
 // src/client/editor.tsx
@@ -13963,9 +14035,9 @@ function textFilter(state, facet, text2) {
     text2 = filter(text2, state);
   return text2;
 }
-function doPaste(view, input2) {
-  input2 = textFilter(view.state, clipboardInputFilter, input2);
-  let { state } = view, changes, i2 = 1, text2 = state.toText(input2);
+function doPaste(view, input3) {
+  input3 = textFilter(view.state, clipboardInputFilter, input3);
+  let { state } = view, changes, i2 = 1, text2 = state.toText(input3);
   let byLine = text2.lines == state.selection.ranges.length;
   let linewise = lastLinewiseCopy != null && state.selection.ranges.every((r) => r.empty) && lastLinewiseCopy == text2.toString();
   if (linewise) {
@@ -13975,7 +14047,7 @@ function doPaste(view, input2) {
       if (line.from == lastLine)
         return { range };
       lastLine = line.from;
-      let insert2 = state.toText((byLine ? text2.line(i2++).text : input2) + state.lineBreak);
+      let insert2 = state.toText((byLine ? text2.line(i2++).text : input3) + state.lineBreak);
       return {
         changes: { from: line.from, insert: insert2 },
         range: EditorSelection.cursor(range.from + insert2.length, -1)
@@ -16849,8 +16921,8 @@ var EditorView = class _EditorView {
         this.requestMeasure();
       });
   }
-  dispatch(...input2) {
-    let trs = input2.length == 1 && input2[0] instanceof Transaction ? input2 : input2.length == 1 && Array.isArray(input2[0]) ? input2[0] : [this.state.update(...input2)];
+  dispatch(...input3) {
+    let trs = input3.length == 1 && input3[0] instanceof Transaction ? input3 : input3.length == 1 && Array.isArray(input3[0]) ? input3[0] : [this.state.update(...input3)];
     this.dispatchTransactions(trs, this);
   }
   /**
@@ -17501,9 +17573,9 @@ var EditorView = class _EditorView {
     if (line.length > MaxBidiLine)
       return trivialOrder(line.length);
     let dir = this.textDirectionAt(line.from), isolates;
-    for (let entry of this.bidiCache) {
-      if (entry.from == line.from && entry.dir == dir && (entry.fresh || isolatesEq(entry.isolates, isolates = getIsolatedRanges(this, line))))
-        return entry.order;
+    for (let entry2 of this.bidiCache) {
+      if (entry2.from == line.from && entry2.dir == dir && (entry2.fresh || isolatesEq(entry2.isolates, isolates = getIsolatedRanges(this, line))))
+        return entry2.order;
     }
     if (!isolates)
       isolates = getIsolatedRanges(this, line);
@@ -17730,9 +17802,9 @@ var CachedOrder = class _CachedOrder {
       return cache2;
     let result = [], lastDir = cache2.length ? cache2[cache2.length - 1].dir : Direction.LTR;
     for (let i2 = Math.max(0, cache2.length - 10); i2 < cache2.length; i2++) {
-      let entry = cache2[i2];
-      if (entry.dir == lastDir && !changes.touchesRange(entry.from, entry.to))
-        result.push(new _CachedOrder(changes.mapPos(entry.from, 1), changes.mapPos(entry.to, -1), entry.dir, entry.isolates, false, entry.order));
+      let entry2 = cache2[i2];
+      if (entry2.dir == lastDir && !changes.touchesRange(entry2.from, entry2.to))
+        result.push(new _CachedOrder(changes.mapPos(entry2.from, 1), changes.mapPos(entry2.to, -1), entry2.dir, entry2.isolates, false, entry2.order));
     }
     return result;
   }
@@ -17751,11 +17823,11 @@ function normalizeKeyName(name2, platform) {
   let result = parts[parts.length - 1];
   if (result == "Space")
     result = " ";
-  let alt, ctrl, shift2, meta3;
+  let alt, ctrl, shift2, meta4;
   for (let i2 = 0; i2 < parts.length - 1; ++i2) {
     const mod = parts[i2];
     if (/^(cmd|meta|m)$/i.test(mod))
-      meta3 = true;
+      meta4 = true;
     else if (/^a(lt)?$/i.test(mod))
       alt = true;
     else if (/^(c|ctrl|control)$/i.test(mod))
@@ -17764,7 +17836,7 @@ function normalizeKeyName(name2, platform) {
       shift2 = true;
     else if (/^mod$/i.test(mod)) {
       if (platform == "mac")
-        meta3 = true;
+        meta4 = true;
       else
         ctrl = true;
     } else
@@ -17774,7 +17846,7 @@ function normalizeKeyName(name2, platform) {
     result = "Alt-" + result;
   if (ctrl)
     result = "Ctrl-" + result;
-  if (meta3)
+  if (meta4)
     result = "Meta-" + result;
   if (shift2)
     result = "Shift-" + result;
@@ -18818,9 +18890,9 @@ var lineNumberGutter = /* @__PURE__ */ activeGutters.compute([lineNumberConfig],
   initialSpacer(view) {
     return new NumberMarker(formatNumber(view, maxLineNumber(view.state.doc.lines)));
   },
-  updateSpacer(spacer3, update) {
+  updateSpacer(spacer4, update) {
     let max = formatNumber(update.view, maxLineNumber(update.view.state.doc.lines));
-    return max == spacer3.number ? spacer3 : new NumberMarker(max);
+    return max == spacer4.number ? spacer4 : new NumberMarker(max);
   },
   domEventHandlers: state.facet(lineNumberConfig).domEventHandlers,
   side: "before"
@@ -20487,17 +20559,17 @@ var Parser = class {
   ranges, to parse only those ranges. The tree returned in that
   case will start at `ranges[0].from`.
   */
-  startParse(input2, fragments, ranges) {
-    if (typeof input2 == "string")
-      input2 = new StringInput(input2);
-    ranges = !ranges ? [new Range2(0, input2.length)] : ranges.length ? ranges.map((r) => new Range2(r.from, r.to)) : [new Range2(0, 0)];
-    return this.createParse(input2, fragments || [], ranges);
+  startParse(input3, fragments, ranges) {
+    if (typeof input3 == "string")
+      input3 = new StringInput(input3);
+    ranges = !ranges ? [new Range2(0, input3.length)] : ranges.length ? ranges.map((r) => new Range2(r.from, r.to)) : [new Range2(0, 0)];
+    return this.createParse(input3, fragments || [], ranges);
   }
   /**
   Run a full parse, returning the resulting tree.
   */
-  parse(input2, fragments, ranges) {
-    let parse = this.startParse(input2, fragments, ranges);
+  parse(input3, fragments, ranges) {
+    let parse = this.startParse(input3, fragments, ranges);
     for (; ; ) {
       let done = parse.advance();
       if (done)
@@ -20523,7 +20595,7 @@ var StringInput = class {
   }
 };
 function parseMixed(nest) {
-  return (parse, input2, fragments, ranges) => new MixedParse(parse, nest, input2, fragments, ranges);
+  return (parse, input3, fragments, ranges) => new MixedParse(parse, nest, input3, fragments, ranges);
 }
 var InnerParse = class {
   constructor(parser5, parse, overlay, bracketed, target, from) {
@@ -20563,9 +20635,9 @@ var InnerScan = class {
   }
 };
 var MixedParse = class {
-  constructor(base3, nest, input2, fragments, ranges) {
+  constructor(base3, nest, input3, fragments, ranges) {
     this.nest = nest;
-    this.input = input2;
+    this.input = input3;
     this.fragments = fragments;
     this.ranges = ranges;
     this.inner = [];
@@ -21997,7 +22069,7 @@ var ParseContext = class _ParseContext {
   */
   static getSkippingParser(until) {
     return new class extends Parser {
-      createParse(input2, fragments, ranges) {
+      createParse(input3, fragments, ranges) {
         let from = ranges[0].from, to = ranges[ranges.length - 1].to;
         let parser5 = {
           parsedPos: from,
@@ -24047,10 +24119,10 @@ function toSet(chars) {
 }
 function prefixMatch(options) {
   let first = /* @__PURE__ */ Object.create(null), rest = /* @__PURE__ */ Object.create(null);
-  for (let { label: label2 } of options) {
-    first[label2[0]] = true;
-    for (let i2 = 1; i2 < label2.length; i2++)
-      rest[label2[i2]] = true;
+  for (let { label } of options) {
+    first[label[0]] = true;
+    for (let i2 = 1; i2 < label.length; i2++)
+      rest[label[i2]] = true;
   }
   let source = toSet(first) + toSet(rest) + "*$";
   return [new RegExp("^" + source), new RegExp(source)];
@@ -24239,11 +24311,11 @@ var Snippet = class _Snippet {
     let lineObj = state.doc.lineAt(pos), baseIndent = /^\s*/.exec(lineObj.text)[0];
     for (let line of this.lines) {
       if (text2.length) {
-        let indent = baseIndent, tabs = /^\t*/.exec(line)[0].length;
-        for (let i2 = 0; i2 < tabs; i2++)
+        let indent = baseIndent, tabs2 = /^\t*/.exec(line)[0].length;
+        for (let i2 = 0; i2 < tabs2; i2++)
           indent += state.facet(indentUnit);
-        lineStart.push(pos + indent.length - tabs);
-        line = indent + line.slice(tabs);
+        lineStart.push(pos + indent.length - tabs2);
+        line = indent + line.slice(tabs2);
       }
       text2.push(line);
       pos += line.length + 1;
@@ -25079,9 +25151,9 @@ var BlockContext = class {
   /**
   @internal
   */
-  constructor(parser5, input2, fragments, ranges) {
+  constructor(parser5, input3, fragments, ranges) {
     this.parser = parser5;
-    this.input = input2;
+    this.input = input3;
     this.ranges = ranges;
     this.line = new Line2();
     this.atEnd = false;
@@ -25092,7 +25164,7 @@ var BlockContext = class {
     this.lineStart = this.absoluteLineStart = this.absoluteLineEnd = ranges[0].from;
     this.block = CompositeBlock.create(Type.Document, 0, this.lineStart, 0, 0);
     this.stack = [this.block];
-    this.fragments = fragments.length ? new FragmentCursor2(fragments, input2) : null;
+    this.fragments = fragments.length ? new FragmentCursor2(fragments, input3) : null;
     this.readLine();
   }
   get parsedPos() {
@@ -25421,10 +25493,10 @@ var MarkdownParser = class _MarkdownParser extends Parser {
     for (let t2 of nodeSet.types)
       this.nodeTypes[t2.name] = t2.id;
   }
-  createParse(input2, fragments, ranges) {
-    let parse = new BlockContext(this, input2, fragments, ranges);
+  createParse(input3, fragments, ranges) {
+    let parse = new BlockContext(this, input3, fragments, ranges);
     for (let w of this.wrappers)
-      parse = w(parse, input2, fragments, ranges);
+      parse = w(parse, input3, fragments, ranges);
     return parse;
   }
   /**
@@ -25561,7 +25633,7 @@ function resolveConfig(spec) {
     parseBlock: conc2(conf.parseBlock, rest.parseBlock),
     parseInline: conc2(conf.parseInline, rest.parseInline),
     remove: conc2(conf.remove, rest.remove),
-    wrap: !wrapA ? wrapB : !wrapB ? wrapA : (inner, input2, fragments, ranges) => wrapA(wrapB(inner, input2, fragments, ranges), input2, fragments, ranges)
+    wrap: !wrapA ? wrapB : !wrapB ? wrapA : (inner, input3, fragments, ranges) => wrapA(wrapB(inner, input3, fragments, ranges), input3, fragments, ranges)
   };
 }
 function findName(names, name2) {
@@ -25829,10 +25901,10 @@ function finishLink(cx, content2, type, start, startPos) {
       content2.push(elt(Type.LinkMark, pos, endPos));
     }
   } else if (next == 91) {
-    let label2 = parseLinkLabel2(text2, startPos - cx.offset, cx.offset, false);
-    if (label2) {
-      content2.push(label2);
-      endPos = label2.to;
+    let label = parseLinkLabel2(text2, startPos - cx.offset, cx.offset, false);
+    if (label) {
+      content2.push(label);
+      endPos = label.to;
     }
   }
   return elt(type, start, endPos, content2);
@@ -26095,10 +26167,10 @@ function injectMarks(elements, marks2) {
   }
   return elts;
 }
-function findBlankLine(from, to, input2) {
+function findBlankLine(from, to, input3) {
   for (let pos = to, inBlank = false; pos > from; ) {
     let start = Math.max(from, pos - 256);
-    let chunk = input2.read(start, pos);
+    let chunk = input3.read(start, pos);
     for (let i2 = chunk.length - 1; i2 >= 0; i2--) {
       let ch = chunk.charCodeAt(i2);
       if (ch == 10) {
@@ -26115,9 +26187,9 @@ function findBlankLine(from, to, input2) {
 }
 var NotLast = [Type.CodeBlock, Type.ListItem, Type.OrderedList, Type.BulletList];
 var FragmentCursor2 = class {
-  constructor(fragments, input2) {
+  constructor(fragments, input3) {
     this.fragments = fragments;
-    this.input = input2;
+    this.input = input3;
     this.i = 0;
     this.fragment = null;
     this.fragmentEnd = -1;
@@ -26263,14 +26335,14 @@ function leftOverSpace(node, from, to) {
 }
 function parseCode(config2) {
   let { codeParser, htmlParser } = config2;
-  let wrap = parseMixed((node, input2) => {
+  let wrap = parseMixed((node, input3) => {
     let id2 = node.type.id;
     if (codeParser && (id2 == Type.CodeBlock || id2 == Type.FencedCode)) {
       let info = "";
       if (id2 == Type.FencedCode) {
         let infoNode = node.node.getChild(Type.CodeInfo);
         if (infoNode)
-          info = input2.read(infoNode.from, infoNode.to);
+          info = input3.read(infoNode.from, infoNode.to);
       }
       let parser5 = codeParser(info);
       if (parser5)
@@ -27094,14 +27166,14 @@ var StackBufferCursor = class _StackBufferCursor {
     return new _StackBufferCursor(this.stack, this.pos, this.index);
   }
 };
-function decodeArray(input2, Type2 = Uint16Array) {
-  if (typeof input2 != "string")
-    return input2;
+function decodeArray(input3, Type2 = Uint16Array) {
+  if (typeof input3 != "string")
+    return input3;
   let array = null;
-  for (let pos = 0, out = 0; pos < input2.length; ) {
+  for (let pos = 0, out = 0; pos < input3.length; ) {
     let value = 0;
     for (; ; ) {
-      let next = input2.charCodeAt(pos++), stop = false;
+      let next = input3.charCodeAt(pos++), stop = false;
       if (next == 126) {
         value = 65535;
         break;
@@ -27143,8 +27215,8 @@ var InputStream = class {
   /**
   @internal
   */
-  constructor(input2, ranges) {
-    this.input = input2;
+  constructor(input3, ranges) {
+    this.input = input3;
     this.ranges = ranges;
     this.chunk = "";
     this.chunkOff = 0;
@@ -27354,9 +27426,9 @@ var TokenGroup = class {
     this.data = data2;
     this.id = id2;
   }
-  token(input2, stack) {
+  token(input3, stack) {
     let { parser: parser5 } = stack.p;
-    readToken(this.data, input2, stack, this.id, parser5.data, parser5.tokenPrecTable);
+    readToken(this.data, input3, stack, this.id, parser5.data, parser5.tokenPrecTable);
   }
 };
 TokenGroup.prototype.contextual = TokenGroup.prototype.fallback = TokenGroup.prototype.extend = false;
@@ -27366,12 +27438,12 @@ var LocalTokenGroup = class {
     this.elseToken = elseToken;
     this.data = typeof data2 == "string" ? decodeArray(data2) : data2;
   }
-  token(input2, stack) {
-    let start = input2.pos, skipped = 0;
+  token(input3, stack) {
+    let start = input3.pos, skipped = 0;
     for (; ; ) {
-      let atEof = input2.next < 0, nextPos = input2.resolveOffset(1, 1);
-      readToken(this.data, input2, stack, 0, this.data, this.precTable);
-      if (input2.token.value > -1)
+      let atEof = input3.next < 0, nextPos = input3.resolveOffset(1, 1);
+      readToken(this.data, input3, stack, 0, this.data, this.precTable);
+      if (input3.token.value > -1)
         break;
       if (this.elseToken == null)
         return;
@@ -27379,11 +27451,11 @@ var LocalTokenGroup = class {
         skipped++;
       if (nextPos == null)
         break;
-      input2.reset(nextPos, input2.token);
+      input3.reset(nextPos, input3.token);
     }
     if (skipped) {
-      input2.reset(start, input2.token);
-      input2.acceptToken(this.elseToken, skipped);
+      input3.reset(start, input3.token);
+      input3.acceptToken(this.elseToken, skipped);
     }
   }
 };
@@ -27403,7 +27475,7 @@ var ExternalTokenizer = class {
     this.extend = !!options.extend;
   }
 };
-function readToken(data2, input2, stack, group, precTable, precOffset) {
+function readToken(data2, input3, stack, group, precTable, precOffset) {
   let state = 0, groupMask = 1 << group, { dialect } = stack.p.parser;
   scan: for (; ; ) {
     if ((groupMask & data2[state]) == 0)
@@ -27412,13 +27484,13 @@ function readToken(data2, input2, stack, group, precTable, precOffset) {
     for (let i2 = state + 3; i2 < accEnd; i2 += 2)
       if ((data2[i2 + 1] & groupMask) > 0) {
         let term = data2[i2];
-        if (dialect.allows(term) && (input2.token.value == -1 || input2.token.value == term || overrides(term, input2.token.value, precTable, precOffset))) {
-          input2.acceptToken(term);
+        if (dialect.allows(term) && (input3.token.value == -1 || input3.token.value == term || overrides(term, input3.token.value, precTable, precOffset))) {
+          input3.acceptToken(term);
           break;
         }
       }
-    let next = input2.next, low = 0, high = data2[state + 2];
-    if (input2.next < 0 && high > low && data2[accEnd + high * 3 - 3] == 65535) {
+    let next = input3.next, low = 0, high = data2[state + 2];
+    if (input3.next < 0 && high > low && data2[accEnd + high * 3 - 3] == 65535) {
       state = data2[accEnd + high * 3 - 1];
       continue scan;
     }
@@ -27432,7 +27504,7 @@ function readToken(data2, input2, stack, group, precTable, precOffset) {
         low = mid + 1;
       else {
         state = data2[index + 2];
-        input2.advance();
+        input3.advance();
         continue scan;
       }
     }
@@ -27683,9 +27755,9 @@ var TokenCache = class {
   }
 };
 var Parse = class {
-  constructor(parser5, input2, fragments, ranges) {
+  constructor(parser5, input3, fragments, ranges) {
     this.parser = parser5;
-    this.input = input2;
+    this.input = input3;
     this.ranges = ranges;
     this.recovering = 0;
     this.nextStackID = 9812;
@@ -27695,7 +27767,7 @@ var Parse = class {
     this.lastBigReductionStart = -1;
     this.lastBigReductionSize = 0;
     this.bigReductionCount = 0;
-    this.stream = new InputStream(input2, ranges);
+    this.stream = new InputStream(input3, ranges);
     this.tokens = new TokenCache(parser5, this.stream);
     this.topTerm = parser5.top[1];
     let { from } = ranges[0];
@@ -27865,10 +27937,10 @@ var Parse = class {
       while (stack.stack.length > 6e3 && stack.forceReduce()) {
       }
     }
-    let actions2 = this.tokens.getActions(stack);
-    for (let i2 = 0; i2 < actions2.length; ) {
-      let action = actions2[i2++], term = actions2[i2++], end = actions2[i2++];
-      let last2 = i2 == actions2.length || !split;
+    let actions = this.tokens.getActions(stack);
+    for (let i2 = 0; i2 < actions.length; ) {
+      let action = actions[i2++], term = actions[i2++], end = actions[i2++];
+      let last2 = i2 == actions.length || !split;
       let localStack = last2 ? stack : stack.split();
       let main = this.tokens.mainToken;
       localStack.apply(action, term, main ? main.start : localStack.pos, end);
@@ -27979,10 +28051,10 @@ function pushStackDedup(stack, newStacks) {
   newStacks.push(stack);
 }
 var Dialect = class {
-  constructor(source, flags, disabled2) {
+  constructor(source, flags, disabled) {
     this.source = source;
     this.flags = flags;
-    this.disabled = disabled2;
+    this.disabled = disabled;
   }
   allows(term) {
     return !this.disabled || this.disabled[term] == 0;
@@ -27994,7 +28066,7 @@ function wrapContextOp(op) {
     return id;
   if (op.length < 3)
     return op;
-  return (context, arg, stack, input2, pos) => op(context, arg, stack, input2.reset(pos));
+  return (context, arg, stack, input3, pos) => op(context, arg, stack, input3.reset(pos));
 }
 var ContextTracker = class {
   /**
@@ -28079,10 +28151,10 @@ var LRParser = class _LRParser extends Parser {
     this.dialect = this.parseDialect();
     this.top = this.topRules[Object.keys(this.topRules)[0]];
   }
-  createParse(input2, fragments, ranges) {
-    let parse = new Parse(this, input2, fragments, ranges);
+  createParse(input3, fragments, ranges) {
+    let parse = new Parse(this, input3, fragments, ranges);
     for (let w of this.wrappers)
-      parse = w(parse, input2, fragments, ranges);
+      parse = w(parse, input3, fragments, ranges);
     return parse;
   }
   /**
@@ -28291,13 +28363,13 @@ var LRParser = class _LRParser extends Parser {
         if (id2 >= 0)
           flags[id2] = true;
       }
-    let disabled2 = null;
+    let disabled = null;
     for (let i2 = 0; i2 < values2.length; i2++)
       if (!flags[i2]) {
         for (let j = this.dialects[values2[i2]], id2; (id2 = this.data[j++]) != 65535; )
-          (disabled2 || (disabled2 = new Uint8Array(this.maxTerm + 1)))[id2] = 1;
+          (disabled || (disabled = new Uint8Array(this.maxTerm + 1)))[id2] = 1;
       }
-    return new Dialect(dialect, flags, disabled2);
+    return new Dialect(dialect, flags, disabled);
   }
   /**
   Used by the output of the parser generator. Not available to
@@ -28449,16 +28521,16 @@ function nameChar(ch) {
 var cachedName = null;
 var cachedInput = null;
 var cachedPos = 0;
-function tagNameAfter(input2, offset) {
-  let pos = input2.pos + offset;
-  if (cachedPos == pos && cachedInput == input2) return cachedName;
-  let next = input2.peek(offset), name2 = "";
+function tagNameAfter(input3, offset) {
+  let pos = input3.pos + offset;
+  if (cachedPos == pos && cachedInput == input3) return cachedName;
+  let next = input3.peek(offset), name2 = "";
   for (; ; ) {
     if (!nameChar(next)) break;
     name2 += String.fromCharCode(next);
-    next = input2.peek(++offset);
+    next = input3.peek(++offset);
   }
-  cachedInput = input2;
+  cachedInput = input3;
   cachedPos = pos;
   return cachedName = name2 ? name2.toLowerCase() : next == question || next == bang ? void 0 : null;
 }
@@ -28475,60 +28547,60 @@ function ElementContext(name2, parent) {
 var startTagTerms = [StartTag, StartSelfClosingTag, StartScriptTag, StartStyleTag, StartTextareaTag];
 var elementContext = new ContextTracker({
   start: null,
-  shift(context, term, stack, input2) {
-    return startTagTerms.indexOf(term) > -1 ? new ElementContext(tagNameAfter(input2, 1) || "", context) : context;
+  shift(context, term, stack, input3) {
+    return startTagTerms.indexOf(term) > -1 ? new ElementContext(tagNameAfter(input3, 1) || "", context) : context;
   },
   reduce(context, term) {
     return term == Element2 && context ? context.parent : context;
   },
-  reuse(context, node, stack, input2) {
+  reuse(context, node, stack, input3) {
     let type = node.type.id;
-    return type == StartTag || type == OpenTag ? new ElementContext(tagNameAfter(input2, 1) || "", context) : context;
+    return type == StartTag || type == OpenTag ? new ElementContext(tagNameAfter(input3, 1) || "", context) : context;
   },
   strict: false
 });
-var tagStart = new ExternalTokenizer((input2, stack) => {
-  if (input2.next != lessThan) {
-    if (input2.next < 0 && stack.context) input2.acceptToken(missingCloseTag);
+var tagStart = new ExternalTokenizer((input3, stack) => {
+  if (input3.next != lessThan) {
+    if (input3.next < 0 && stack.context) input3.acceptToken(missingCloseTag);
     return;
   }
-  input2.advance();
-  let close = input2.next == slash;
-  if (close) input2.advance();
-  let name2 = tagNameAfter(input2, 0);
+  input3.advance();
+  let close = input3.next == slash;
+  if (close) input3.advance();
+  let name2 = tagNameAfter(input3, 0);
   if (name2 === void 0) return;
-  if (!name2) return input2.acceptToken(close ? IncompleteCloseTag : IncompleteTag);
+  if (!name2) return input3.acceptToken(close ? IncompleteCloseTag : IncompleteTag);
   let parent = stack.context ? stack.context.name : null;
   if (close) {
-    if (name2 == parent) return input2.acceptToken(StartCloseTag);
-    if (parent && implicitlyClosed[parent]) return input2.acceptToken(missingCloseTag, -2);
-    if (stack.dialectEnabled(Dialect_noMatch)) return input2.acceptToken(NoMatchStartCloseTag);
+    if (name2 == parent) return input3.acceptToken(StartCloseTag);
+    if (parent && implicitlyClosed[parent]) return input3.acceptToken(missingCloseTag, -2);
+    if (stack.dialectEnabled(Dialect_noMatch)) return input3.acceptToken(NoMatchStartCloseTag);
     for (let cx = stack.context; cx; cx = cx.parent) if (cx.name == name2) return;
-    input2.acceptToken(MismatchedStartCloseTag);
+    input3.acceptToken(MismatchedStartCloseTag);
   } else {
-    if (name2 == "script") return input2.acceptToken(StartScriptTag);
-    if (name2 == "style") return input2.acceptToken(StartStyleTag);
-    if (name2 == "textarea") return input2.acceptToken(StartTextareaTag);
-    if (selfClosers.hasOwnProperty(name2)) return input2.acceptToken(StartSelfClosingTag);
-    if (parent && closeOnOpen[parent] && closeOnOpen[parent][name2]) input2.acceptToken(missingCloseTag, -1);
-    else input2.acceptToken(StartTag);
+    if (name2 == "script") return input3.acceptToken(StartScriptTag);
+    if (name2 == "style") return input3.acceptToken(StartStyleTag);
+    if (name2 == "textarea") return input3.acceptToken(StartTextareaTag);
+    if (selfClosers.hasOwnProperty(name2)) return input3.acceptToken(StartSelfClosingTag);
+    if (parent && closeOnOpen[parent] && closeOnOpen[parent][name2]) input3.acceptToken(missingCloseTag, -1);
+    else input3.acceptToken(StartTag);
   }
 }, { contextual: true });
-var commentContent = new ExternalTokenizer((input2) => {
+var commentContent = new ExternalTokenizer((input3) => {
   for (let dashes = 0, i2 = 0; ; i2++) {
-    if (input2.next < 0) {
-      if (i2) input2.acceptToken(commentContent$1);
+    if (input3.next < 0) {
+      if (i2) input3.acceptToken(commentContent$1);
       break;
     }
-    if (input2.next == dash) {
+    if (input3.next == dash) {
       dashes++;
-    } else if (input2.next == greaterThan && dashes >= 2) {
-      if (i2 >= 3) input2.acceptToken(commentContent$1, -2);
+    } else if (input3.next == greaterThan && dashes >= 2) {
+      if (i2 >= 3) input3.acceptToken(commentContent$1, -2);
       break;
     } else {
       dashes = 0;
     }
-    input2.advance();
+    input3.advance();
   }
 });
 function inForeignElement(context) {
@@ -28536,38 +28608,38 @@ function inForeignElement(context) {
     if (context.name == "svg" || context.name == "math") return true;
   return false;
 }
-var endTag = new ExternalTokenizer((input2, stack) => {
-  if (input2.next == slash && input2.peek(1) == greaterThan) {
+var endTag = new ExternalTokenizer((input3, stack) => {
+  if (input3.next == slash && input3.peek(1) == greaterThan) {
     let selfClosing = stack.dialectEnabled(Dialect_selfClosing) || inForeignElement(stack.context);
-    input2.acceptToken(selfClosing ? SelfClosingEndTag : EndTag, 2);
-  } else if (input2.next == greaterThan) {
-    input2.acceptToken(EndTag, 1);
+    input3.acceptToken(selfClosing ? SelfClosingEndTag : EndTag, 2);
+  } else if (input3.next == greaterThan) {
+    input3.acceptToken(EndTag, 1);
   }
 });
 function contentTokenizer(tag, textToken, endToken) {
   let lastState = 2 + tag.length;
-  return new ExternalTokenizer((input2) => {
+  return new ExternalTokenizer((input3) => {
     for (let state = 0, matchedLen = 0, i2 = 0; ; i2++) {
-      if (input2.next < 0) {
-        if (i2) input2.acceptToken(textToken);
+      if (input3.next < 0) {
+        if (i2) input3.acceptToken(textToken);
         break;
       }
-      if (state == 0 && input2.next == lessThan || state == 1 && input2.next == slash || state >= 2 && state < lastState && input2.next == tag.charCodeAt(state - 2)) {
+      if (state == 0 && input3.next == lessThan || state == 1 && input3.next == slash || state >= 2 && state < lastState && input3.next == tag.charCodeAt(state - 2)) {
         state++;
         matchedLen++;
-      } else if (state == lastState && input2.next == greaterThan) {
+      } else if (state == lastState && input3.next == greaterThan) {
         if (i2 > matchedLen)
-          input2.acceptToken(textToken, -matchedLen);
+          input3.acceptToken(textToken, -matchedLen);
         else
-          input2.acceptToken(endToken, -(matchedLen - 2));
+          input3.acceptToken(endToken, -(matchedLen - 2));
         break;
-      } else if ((input2.next == 10 || input2.next == 13) && i2) {
-        input2.acceptToken(textToken, 1);
+      } else if ((input3.next == 10 || input3.next == 13) && i2) {
+        input3.acceptToken(textToken, 1);
         break;
       } else {
         state = matchedLen = 0;
       }
-      input2.advance();
+      input3.advance();
     }
   });
 }
@@ -28610,43 +28682,43 @@ var parser2 = LRParser.deserialize({
   dialects: { noMatch: 0, selfClosing: 515 },
   tokenPrec: 517
 });
-function getAttrs2(openTag, input2) {
+function getAttrs2(openTag, input3) {
   let attrs = /* @__PURE__ */ Object.create(null);
   for (let att of openTag.getChildren(Attribute)) {
     let name2 = att.getChild(AttributeName), value = att.getChild(AttributeValue) || att.getChild(UnquotedAttributeValue);
-    if (name2) attrs[input2.read(name2.from, name2.to)] = !value ? "" : value.type.id == AttributeValue ? input2.read(value.from + 1, value.to - 1) : input2.read(value.from, value.to);
+    if (name2) attrs[input3.read(name2.from, name2.to)] = !value ? "" : value.type.id == AttributeValue ? input3.read(value.from + 1, value.to - 1) : input3.read(value.from, value.to);
   }
   return attrs;
 }
-function findTagName(openTag, input2) {
+function findTagName(openTag, input3) {
   let tagNameNode = openTag.getChild(TagName);
-  return tagNameNode ? input2.read(tagNameNode.from, tagNameNode.to) : " ";
+  return tagNameNode ? input3.read(tagNameNode.from, tagNameNode.to) : " ";
 }
-function maybeNest(node, input2, tags3) {
+function maybeNest(node, input3, tags3) {
   let attrs;
   for (let tag of tags3) {
-    if (!tag.attrs || tag.attrs(attrs || (attrs = getAttrs2(node.node.parent.firstChild, input2))))
+    if (!tag.attrs || tag.attrs(attrs || (attrs = getAttrs2(node.node.parent.firstChild, input3))))
       return { parser: tag.parser, bracketed: true };
   }
   return null;
 }
 function configureNesting(tags3 = [], attributes = []) {
-  let script = [], style = [], textarea = [], other = [];
+  let script = [], style = [], textarea2 = [], other = [];
   for (let tag of tags3) {
-    let array = tag.tag == "script" ? script : tag.tag == "style" ? style : tag.tag == "textarea" ? textarea : other;
+    let array = tag.tag == "script" ? script : tag.tag == "style" ? style : tag.tag == "textarea" ? textarea2 : other;
     array.push(tag);
   }
   let attrs = attributes.length ? /* @__PURE__ */ Object.create(null) : null;
   for (let attr of attributes) (attrs[attr.name] || (attrs[attr.name] = [])).push(attr);
-  return parseMixed((node, input2) => {
+  return parseMixed((node, input3) => {
     let id2 = node.type.id;
-    if (id2 == ScriptText) return maybeNest(node, input2, script);
-    if (id2 == StyleText) return maybeNest(node, input2, style);
-    if (id2 == TextareaText) return maybeNest(node, input2, textarea);
+    if (id2 == ScriptText) return maybeNest(node, input3, script);
+    if (id2 == StyleText) return maybeNest(node, input3, style);
+    if (id2 == TextareaText) return maybeNest(node, input3, textarea2);
     if (id2 == Element2 && other.length) {
-      let n = node.node, open = n.firstChild, tagName = open && findTagName(open, input2), attrs2;
+      let n = node.node, open = n.firstChild, tagName = open && findTagName(open, input3), attrs2;
       if (tagName) for (let tag of other) {
-        if (tag.tag == tagName && (!tag.attrs || tag.attrs(attrs2 || (attrs2 = getAttrs2(open, input2))))) {
+        if (tag.tag == tagName && (!tag.attrs || tag.attrs(attrs2 || (attrs2 = getAttrs2(open, input3))))) {
           let close = n.lastChild;
           let to = close.type.id == CloseTag ? close.from : n.to;
           if (to > open.to)
@@ -28657,9 +28729,9 @@ function configureNesting(tags3 = [], attributes = []) {
     if (attrs && id2 == Attribute) {
       let n = node.node, nameNode;
       if (nameNode = n.firstChild) {
-        let matches = attrs[input2.read(nameNode.from, nameNode.to)];
+        let matches = attrs[input3.read(nameNode.from, nameNode.to)];
         if (matches) for (let attr of matches) {
-          if (attr.tagName && attr.tagName != findTagName(n.parent, input2)) continue;
+          if (attr.tagName && attr.tagName != findTagName(n.parent, input3)) continue;
           let value = n.lastChild;
           if (value.type.id == AttributeValue) {
             let from = value.from + 1;
@@ -28733,26 +28805,26 @@ function isDigit(ch) {
 function isHex(ch) {
   return isDigit(ch) || ch >= 97 && ch <= 102 || ch >= 65 && ch <= 70;
 }
-var identifierTokens = (id2, varName, callee2) => (input2, stack) => {
+var identifierTokens = (id2, varName, callee2) => (input3, stack) => {
   for (let inside = false, dashes = 0, i2 = 0; ; i2++) {
-    let { next } = input2;
+    let { next } = input3;
     if (isAlpha2(next) || next == dash2 || next == underscore || inside && isDigit(next)) {
       if (!inside && (next != dash2 || i2 > 0)) inside = true;
       if (dashes === i2 && next == dash2) dashes++;
-      input2.advance();
-    } else if (next == backslash && input2.peek(1) != newline2) {
-      input2.advance();
-      if (isHex(input2.next)) {
+      input3.advance();
+    } else if (next == backslash && input3.peek(1) != newline2) {
+      input3.advance();
+      if (isHex(input3.next)) {
         do {
-          input2.advance();
-        } while (isHex(input2.next));
-        if (input2.next == 32) input2.advance();
-      } else if (input2.next > -1) {
-        input2.advance();
+          input3.advance();
+        } while (isHex(input3.next));
+        if (input3.next == 32) input3.advance();
+      } else if (input3.next > -1) {
+        input3.advance();
       }
       inside = true;
     } else {
-      if (inside) input2.acceptToken(
+      if (inside) input3.acceptToken(
         dashes >= 2 && stack.canShift(VariableName) ? varName : next == parenL ? callee2 : id2
       );
       break;
@@ -28767,25 +28839,25 @@ var queryIdentifiers = new ExternalTokenizer(
   identifierTokens(queryIdentifier, queryVariableName, QueryCallee),
   { contextual: true }
 );
-var descendant = new ExternalTokenizer((input2) => {
-  if (space2.includes(input2.peek(-1))) {
-    let { next } = input2;
-    if (isAlpha2(next) || next == underscore || next == hash || next == period || next == asterisk || next == bracketL || next == colon && isAlpha2(input2.peek(1)) || next == dash2 || next == ampersand)
-      input2.acceptToken(descendantOp);
+var descendant = new ExternalTokenizer((input3) => {
+  if (space2.includes(input3.peek(-1))) {
+    let { next } = input3;
+    if (isAlpha2(next) || next == underscore || next == hash || next == period || next == asterisk || next == bracketL || next == colon && isAlpha2(input3.peek(1)) || next == dash2 || next == ampersand)
+      input3.acceptToken(descendantOp);
   }
 });
-var unitToken = new ExternalTokenizer((input2) => {
-  if (!space2.includes(input2.peek(-1))) {
-    let { next } = input2;
+var unitToken = new ExternalTokenizer((input3) => {
+  if (!space2.includes(input3.peek(-1))) {
+    let { next } = input3;
     if (next == percent) {
-      input2.advance();
-      input2.acceptToken(Unit);
+      input3.advance();
+      input3.acceptToken(Unit);
     }
     if (isAlpha2(next)) {
       do {
-        input2.advance();
-      } while (isAlpha2(input2.next) || isDigit(input2.next));
-      input2.acceptToken(Unit);
+        input3.advance();
+      } while (isAlpha2(input3.next) || isDigit(input3.next));
+      input3.acceptToken(Unit);
     }
   }
 });
@@ -29604,7 +29676,7 @@ var atRules = /* @__PURE__ */ [
   "@starting-style",
   "@supports",
   "@view-transition"
-].map((label2) => ({ type: "keyword", label: label2 }));
+].map((label) => ({ type: "keyword", label }));
 var identifier2 = /^(\w[\w-]*|-\w[\w-]*|)$/;
 var variable = /^-(-[\w-]*)?$/;
 function isVarArg(node, doc2) {
@@ -29774,72 +29846,72 @@ var trackNewline = new ContextTracker({
   },
   strict: false
 });
-var insertSemicolon = new ExternalTokenizer((input2, stack) => {
-  let { next } = input2;
+var insertSemicolon = new ExternalTokenizer((input3, stack) => {
+  let { next } = input3;
   if (next == braceR || next == -1 || stack.context)
-    input2.acceptToken(insertSemi);
+    input3.acceptToken(insertSemi);
 }, { contextual: true, fallback: true });
-var noSemicolon = new ExternalTokenizer((input2, stack) => {
-  let { next } = input2, after;
+var noSemicolon = new ExternalTokenizer((input3, stack) => {
+  let { next } = input3, after;
   if (space3.indexOf(next) > -1) return;
-  if (next == slash2 && ((after = input2.peek(1)) == slash2 || after == star)) return;
+  if (next == slash2 && ((after = input3.peek(1)) == slash2 || after == star)) return;
   if (next != braceR && next != semicolon && next != -1 && !stack.context)
-    input2.acceptToken(noSemi);
+    input3.acceptToken(noSemi);
 }, { contextual: true });
-var noSemicolonType = new ExternalTokenizer((input2, stack) => {
-  if (input2.next == bracketL2 && !stack.context) input2.acceptToken(noSemiType);
+var noSemicolonType = new ExternalTokenizer((input3, stack) => {
+  if (input3.next == bracketL2 && !stack.context) input3.acceptToken(noSemiType);
 }, { contextual: true });
-var operatorToken = new ExternalTokenizer((input2, stack) => {
-  let { next } = input2;
+var operatorToken = new ExternalTokenizer((input3, stack) => {
+  let { next } = input3;
   if (next == plus || next == minus) {
-    input2.advance();
-    if (next == input2.next) {
-      input2.advance();
+    input3.advance();
+    if (next == input3.next) {
+      input3.advance();
       let mayPostfix = !stack.context && stack.canShift(incdec);
-      input2.acceptToken(mayPostfix ? incdec : incdecPrefix);
+      input3.acceptToken(mayPostfix ? incdec : incdecPrefix);
     }
-  } else if (next == question2 && input2.peek(1) == dot) {
-    input2.advance();
-    input2.advance();
-    if (input2.next < 48 || input2.next > 57)
-      input2.acceptToken(questionDot);
+  } else if (next == question2 && input3.peek(1) == dot) {
+    input3.advance();
+    input3.advance();
+    if (input3.next < 48 || input3.next > 57)
+      input3.acceptToken(questionDot);
   }
 }, { contextual: true });
 function identifierChar(ch, start) {
   return ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122 || ch == 95 || ch >= 192 || !start && ch >= 48 && ch <= 57;
 }
-var jsx2 = new ExternalTokenizer((input2, stack) => {
-  if (input2.next != lt || !stack.dialectEnabled(Dialect_jsx)) return;
-  input2.advance();
-  if (input2.next == slash2) return;
+var jsx2 = new ExternalTokenizer((input3, stack) => {
+  if (input3.next != lt || !stack.dialectEnabled(Dialect_jsx)) return;
+  input3.advance();
+  if (input3.next == slash2) return;
   let back = 0;
-  while (space3.indexOf(input2.next) > -1) {
-    input2.advance();
+  while (space3.indexOf(input3.next) > -1) {
+    input3.advance();
     back++;
   }
-  if (identifierChar(input2.next, true)) {
-    input2.advance();
+  if (identifierChar(input3.next, true)) {
+    input3.advance();
     back++;
-    while (identifierChar(input2.next, false)) {
-      input2.advance();
+    while (identifierChar(input3.next, false)) {
+      input3.advance();
       back++;
     }
-    while (space3.indexOf(input2.next) > -1) {
-      input2.advance();
+    while (space3.indexOf(input3.next) > -1) {
+      input3.advance();
       back++;
     }
-    if (input2.next == comma) return;
+    if (input3.next == comma) return;
     for (let i2 = 0; ; i2++) {
       if (i2 == 7) {
-        if (!identifierChar(input2.next, true)) return;
+        if (!identifierChar(input3.next, true)) return;
         break;
       }
-      if (input2.next != "extends".charCodeAt(i2)) break;
-      input2.advance();
+      if (input3.next != "extends".charCodeAt(i2)) break;
+      input3.advance();
       back++;
     }
   }
-  input2.acceptToken(JSXStartTag, -back);
+  input3.acceptToken(JSXStartTag, -back);
 });
 var jsHighlight = styleTags({
   "get set async static": tags.modifier,
@@ -31520,8 +31592,483 @@ function MarkdownEditor({
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { ref: host, style: container });
 }
 
-// src/client/views/project.tsx
+// src/client/views/rail.tsx
+var React3 = __toESM(require("react"), 1);
 var import_jsx_runtime3 = require("react/jsx-runtime");
+var RAIL_TABS = [
+  { id: "lore", icon: "\u8D44" },
+  { id: "outline", icon: "\u7EB2" },
+  { id: "progress", icon: "\u8FDB" },
+  { id: "characterStates", icon: "\u89D2" },
+  { id: "versions", icon: "\u7248" }
+];
+var panel = {
+  display: "flex",
+  flexDirection: "column",
+  minHeight: 0,
+  height: "100%"
+};
+var tabs = {
+  display: "flex",
+  gap: 2,
+  padding: "8px 8px 0",
+  borderBottom: "1px solid var(--dsw-alias-border-l1)",
+  flex: "0 0 auto"
+};
+var tabStyle = (active) => ({
+  padding: "6px 9px",
+  fontSize: 12,
+  borderRadius: "8px 8px 0 0",
+  border: "1px solid transparent",
+  borderBottom: "none",
+  cursor: "pointer",
+  background: active ? "var(--dsw-alias-bg-layer-2)" : "transparent",
+  color: active ? "var(--dsw-alias-label-primary)" : "var(--dsw-alias-label-tertiary)",
+  borderColor: active ? "var(--dsw-alias-border-l1)" : "transparent"
+});
+var body = {
+  flex: "1 1 auto",
+  minHeight: 0,
+  overflowY: "auto",
+  padding: 10,
+  display: "flex",
+  flexDirection: "column",
+  gap: 8
+};
+var row = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6
+};
+var input = {
+  flex: "1 1 auto",
+  minWidth: 0,
+  height: 28,
+  padding: "0 8px",
+  fontSize: 12,
+  borderRadius: 7,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit"
+};
+var textarea = {
+  width: "100%",
+  minHeight: 160,
+  padding: 8,
+  fontSize: 12.5,
+  lineHeight: 1.7,
+  borderRadius: 8,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit",
+  resize: "vertical"
+};
+var button = {
+  height: 28,
+  padding: "0 9px",
+  fontSize: 12,
+  borderRadius: 7,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "transparent",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit",
+  cursor: "pointer",
+  flex: "0 0 auto"
+};
+var primary = {
+  ...button,
+  background: "var(--dsw-alias-button-primary-fill)",
+  color: "var(--dsw-alias-label-on-color)",
+  borderColor: "transparent"
+};
+var groupLabel = {
+  fontSize: 11,
+  color: "var(--dsw-alias-label-tertiary)",
+  marginTop: 4
+};
+var entry = (active) => ({
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "6px 8px",
+  borderRadius: 7,
+  border: "1px solid var(--dsw-alias-border-l1)",
+  background: active ? "var(--dsw-alias-bg-layer-3)" : "var(--dsw-alias-bg-base)",
+  color: "var(--dsw-alias-label-primary)",
+  fontSize: 12.5,
+  cursor: "pointer"
+});
+var badge = {
+  marginLeft: "auto",
+  fontSize: 10,
+  color: "var(--dsw-alias-label-tertiary)",
+  border: "1px solid var(--dsw-alias-border-l1)",
+  borderRadius: 999,
+  padding: "0 6px"
+};
+var hint = {
+  fontSize: 11.5,
+  color: "var(--dsw-alias-label-tertiary)",
+  lineHeight: 1.6
+};
+var LEVELS = ["name", "brief", "full"];
+function MotaiRail({
+  t: t2,
+  locale,
+  bookId,
+  tab,
+  onTab,
+  onError,
+  onChanged,
+  onClose
+}) {
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: panel, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: tabs, children: [
+      RAIL_TABS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: tabStyle(tab === item.id), onClick: () => onTab(item.id), children: t2(`rail_${item.id}`) }, item.id)),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "button",
+        {
+          style: { ...tabStyle(false), marginLeft: "auto" },
+          title: t2("railClose"),
+          onClick: onClose,
+          children: "\u203A"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: body, children: tab === "lore" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(LoreTab, { bookId, t: t2, onError, onChanged }) : tab === "versions" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      VersionsTab,
+      {
+        bookId,
+        t: t2,
+        locale,
+        onError,
+        onChanged
+      }
+    ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(DocTab, { bookId, doc: tab, t: t2, onError, onChanged }) })
+  ] });
+}
+function LoreTab({
+  bookId,
+  t: t2,
+  onError,
+  onChanged
+}) {
+  const [entries, setEntries] = React3.useState(null);
+  const [query, setQuery] = React3.useState("");
+  const [open, setOpen] = React3.useState(null);
+  const [title2, setTitle] = React3.useState("");
+  const [level, setLevel] = React3.useState("brief");
+  const [aliases, setAliases] = React3.useState("");
+  const [draft, setDraft] = React3.useState("");
+  const [busy, setBusy] = React3.useState(false);
+  const load = React3.useCallback(async () => {
+    try {
+      setEntries(await api.listLore(bookId));
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  }, [bookId, onError]);
+  React3.useEffect(() => {
+    void load();
+  }, [load]);
+  const startCreate = () => {
+    setOpen(null);
+    setTitle("");
+    setLevel("brief");
+    setAliases("");
+    setDraft("");
+  };
+  const edit = async (item) => {
+    try {
+      const full = await api.readLore(bookId, item.path);
+      setOpen(full);
+      setTitle(full.title);
+      setLevel(full.level);
+      setAliases(full.aliases.join("\uFF0C"));
+      setDraft(full.content);
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const save = async () => {
+    if (title2.trim().length === 0) return;
+    setBusy(true);
+    try {
+      await api.saveLore({
+        bookId,
+        ...open ? { path: open.path } : {},
+        group: open ? open.group : "\u4EBA\u7269",
+        title: title2.trim(),
+        level,
+        aliases: aliases.split(/[,，]/).map((part) => part.trim()).filter(Boolean),
+        content: draft
+      });
+      await load();
+      onChanged();
+      setOpen(null);
+      setTitle("");
+      setDraft("");
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove2 = async () => {
+    if (!open) return;
+    setBusy(true);
+    try {
+      await api.deleteLore({ bookId, path: open.path });
+      await load();
+      onChanged();
+      setOpen(null);
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const visible = (entries ?? []).filter((item) => {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0) return true;
+    return [item.title, item.name, ...item.aliases, item.summary].join(" ").toLowerCase().includes(needle);
+  });
+  const groups = /* @__PURE__ */ new Map();
+  for (const item of visible) {
+    const key = item.group.length > 0 ? item.group : t2("ungrouped");
+    groups.set(key, [...groups.get(key) ?? [], item]);
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "input",
+        {
+          style: input,
+          value: query,
+          placeholder: t2("loreSearch"),
+          onChange: (event) => setQuery(event.target.value)
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, title: t2("loreNew"), onClick: startCreate, children: "\uFF0B" })
+    ] }),
+    title2.length > 0 || open ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { style: input, value: title2, onChange: (event) => setTitle(event.target.value) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          "select",
+          {
+            value: level,
+            onChange: (event) => setLevel(event.target.value),
+            style: { ...input, flex: "0 0 88px" },
+            children: LEVELS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: item, children: item }, item))
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          "input",
+          {
+            style: input,
+            value: aliases,
+            placeholder: t2("loreAliases"),
+            onChange: (event) => setAliases(event.target.value)
+          }
+        )
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "textarea",
+        {
+          style: textarea,
+          value: draft,
+          placeholder: t2("loreBody"),
+          onChange: (event) => setDraft(event.target.value)
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: primary, disabled: busy, onClick: () => void save(), children: t2("save") }),
+        open ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, disabled: busy, onClick: () => void remove2(), children: t2("deleteBook") }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: startCreate, children: t2("cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { ...hint, marginLeft: "auto" }, children: open ? open.path : t2("loreCreateHint") })
+      ] })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+      entries === null ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loading") }) : visible.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loreEmpty") }) : [...groups].map(([group, items]) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: groupLabel, children: group }),
+        items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          "div",
+          {
+            style: entry(false),
+            onClick: () => void edit(item),
+            title: item.summary,
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: item.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: badge, children: item.level })
+            ]
+          },
+          item.path
+        ))
+      ] }, group)),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loreHint") })
+    ] })
+  ] });
+}
+function DocTab({
+  bookId,
+  doc: doc2,
+  t: t2,
+  onError,
+  onChanged
+}) {
+  const [content2, setContent] = React3.useState(null);
+  const [draft, setDraft] = React3.useState("");
+  const [addition, setAddition] = React3.useState("");
+  const [busy, setBusy] = React3.useState(false);
+  const appendOnly = doc2 !== "outline";
+  const load = React3.useCallback(async () => {
+    try {
+      const result = await api.readDoc(bookId, doc2);
+      setContent(result.content);
+      setDraft(result.content);
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  }, [bookId, doc2, onError]);
+  React3.useEffect(() => {
+    void load();
+  }, [load]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.appendDoc({ bookId, doc: doc2, text: addition });
+      setAddition("");
+      await load();
+      onChanged();
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveFull = async () => {
+    setBusy(true);
+    try {
+      await api.writeDoc({ bookId, doc: doc2, content: draft });
+      await load();
+      onChanged();
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (content2 === null) return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loading") });
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_jsx_runtime3.Fragment, { children: appendOnly ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { ...hint, whiteSpace: "pre-wrap", maxHeight: 220, overflowY: "auto" }, children: content2.trim().length > 0 ? content2 : t2("docEmpty") }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      "textarea",
+      {
+        style: { ...textarea, minHeight: 80 },
+        value: addition,
+        placeholder: t2("docAppendPlaceholder"),
+        onChange: (event) => setAddition(event.target.value)
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "button",
+        {
+          style: primary,
+          disabled: busy || addition.trim().length === 0,
+          onClick: () => void save(),
+          children: t2("docAppend")
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: hint, children: t2("docAppendHint") })
+    ] })
+  ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      "textarea",
+      {
+        style: { ...textarea, minHeight: 320 },
+        value: draft,
+        onChange: (event) => setDraft(event.target.value)
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: primary, disabled: busy, onClick: () => void saveFull(), children: t2("save") }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: hint, children: t2("docEditHint") })
+    ] })
+  ] }) });
+}
+function VersionsTab({
+  bookId,
+  t: t2,
+  locale,
+  onError,
+  onChanged
+}) {
+  const [versions, setVersions] = React3.useState(null);
+  const [busy, setBusy] = React3.useState(false);
+  const load = React3.useCallback(async () => {
+    try {
+      const result = await api.listVersions(bookId);
+      setVersions(result.versions);
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  }, [bookId, onError]);
+  React3.useEffect(() => {
+    void load();
+  }, [load]);
+  const snapshot = async () => {
+    setBusy(true);
+    try {
+      await api.createVersion({ bookId, reason: "\u624B\u52A8\u5FEB\u7167" });
+      await load();
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async (ref) => {
+    setBusy(true);
+    try {
+      await api.restoreVersion({ bookId, ref });
+      await load();
+      onChanged();
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: row, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, disabled: busy, onClick: () => void snapshot(), children: t2("snapshotNow") }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: hint, children: t2("versionHint") })
+    ] }),
+    versions === null ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("loading") }) : versions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: hint, children: t2("versionEmpty") }) : versions.map((version) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { ...entry(false), cursor: "default" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 11, color: "var(--dsw-alias-label-tertiary)" }, children: new Date(version.time).toLocaleString(locale === "en" ? "en-US" : "zh-CN") }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "span",
+        {
+          style: {
+            flex: "1 1 auto",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap"
+          },
+          title: version.subject,
+          children: version.subject
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, disabled: busy, onClick: () => void restore(version.ref), children: t2("restore") })
+    ] }, version.ref))
+  ] });
+}
+
+// src/client/views/project.tsx
+var import_jsx_runtime4 = require("react/jsx-runtime");
 var md = new MarkdownItCallable({ html: false, linkify: true, breaks: true });
 var page = {
   display: "flex",
@@ -31535,8 +32082,8 @@ var treePane = {
   flex: "0 0 auto",
   display: "flex",
   flexDirection: "column",
-  gap: 10,
-  padding: "14px 10px 14px 14px",
+  gap: 2,
+  padding: "12px 8px",
   borderRight: "1px solid var(--dsw-alias-border-l1)",
   overflowY: "auto",
   background: "var(--dsw-alias-bg-layer-1)"
@@ -31545,34 +32092,35 @@ var mainPane = {
   flex: "1 1 auto",
   minWidth: 0,
   display: "flex",
-  flexDirection: "column"
+  flexDirection: "column",
+  position: "relative"
 };
-var toolbar = {
+var chapterBar = {
   display: "flex",
   alignItems: "center",
   gap: 10,
-  padding: "10px 16px",
+  padding: "8px 16px",
   borderBottom: "1px solid var(--dsw-alias-border-l1)",
-  flexWrap: "wrap"
+  flex: "0 0 auto"
 };
 var bookTitle = {
   margin: 0,
-  fontSize: 15,
+  fontSize: 13.5,
   fontWeight: 600,
-  maxWidth: 320,
+  maxWidth: 260,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap"
 };
-var spacer = { flex: "1 1 auto" };
 var meta2 = {
-  fontSize: 12,
+  fontSize: 11.5,
   color: "var(--dsw-alias-label-tertiary)",
   display: "flex",
   gap: 10,
   alignItems: "center"
 };
-var button = {
+var spacer = { flex: "1 1 auto" };
+var button2 = {
   padding: "4px 10px",
   borderRadius: 8,
   border: "1px solid var(--dsw-alias-border-l2)",
@@ -31582,25 +32130,27 @@ var button = {
   cursor: "pointer",
   font: "inherit"
 };
-var primary = {
-  ...button,
+var primary2 = {
+  ...button2,
   background: "var(--dsw-alias-button-primary-fill)",
   color: "var(--dsw-alias-label-on-color)",
   borderColor: "transparent"
 };
 var linkButton = {
-  ...button,
+  ...button2,
   border: "none",
   padding: "2px 4px",
   color: "var(--dsw-alias-label-secondary)"
 };
 var volumeTitle = {
-  margin: "6px 0 2px",
+  margin: "8px 0 2px",
   fontSize: 11,
   fontWeight: 600,
   letterSpacing: 0.4,
   color: "var(--dsw-alias-label-tertiary)",
-  textTransform: "uppercase"
+  display: "flex",
+  alignItems: "center",
+  gap: 6
 };
 var chapterList = {
   listStyle: "none",
@@ -31636,39 +32186,6 @@ var chapterWords = {
   color: "var(--dsw-alias-label-tertiary)",
   flex: "0 0 auto"
 };
-var versionPanel = {
-  borderBottom: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-layer-1)",
-  padding: "8px 16px 10px",
-  display: "flex",
-  flexDirection: "column",
-  gap: 6,
-  maxHeight: 220,
-  overflowY: "auto"
-};
-var versionRow = {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  fontSize: 12,
-  color: "var(--dsw-alias-label-secondary)"
-};
-var versionTime = {
-  flex: "0 0 auto",
-  color: "var(--dsw-alias-label-tertiary)",
-  fontVariantNumeric: "tabular-nums"
-};
-var versionSubject = {
-  flex: "1 1 auto",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap"
-};
-var versionRef = {
-  flex: "0 0 auto",
-  fontSize: 11,
-  color: "var(--dsw-alias-label-tertiary)"
-};
 var doneDot = {
   width: 6,
   height: 6,
@@ -31676,12 +32193,90 @@ var doneDot = {
   background: "var(--dsw-alias-state-success)",
   flex: "0 0 auto"
 };
+var rowMenu = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 2,
+  margin: "2px 0 6px 22px",
+  padding: 4,
+  borderRadius: 8,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)"
+};
+var railPane = {
+  width: 300,
+  flex: "0 0 auto",
+  borderLeft: "1px solid var(--dsw-alias-border-l1)",
+  minHeight: 0,
+  background: "var(--dsw-alias-bg-base)"
+};
+var railStrip = {
+  width: 40,
+  flex: "0 0 auto",
+  borderLeft: "1px solid var(--dsw-alias-border-l1)",
+  background: "var(--dsw-alias-bg-layer-1)",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: 4,
+  padding: "10px 0"
+};
+var stripButton = (active) => ({
+  width: 26,
+  height: 26,
+  borderRadius: 8,
+  border: active ? "1px solid var(--dsw-alias-border-l2)" : "1px solid transparent",
+  background: active ? "var(--dsw-alias-bg-base)" : "transparent",
+  color: active ? "var(--dsw-alias-label-primary)" : "var(--dsw-alias-label-tertiary)",
+  fontSize: 11.5,
+  cursor: "pointer",
+  font: "inherit"
+});
 var editorWrap = { flex: "1 1 auto", minHeight: 0, overflow: "hidden" };
 var previewWrap = {
   flex: "1 1 auto",
   minHeight: 0,
   overflowY: "auto",
   padding: "28px 32px 45vh"
+};
+var composer = {
+  position: "absolute",
+  left: "50%",
+  transform: "translateX(-50%)",
+  bottom: 16,
+  width: "min(620px, calc(100% - 64px))",
+  display: "flex",
+  flexDirection: "column",
+  gap: 8,
+  padding: "10px 12px",
+  borderRadius: 14,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  boxShadow: "0 8px 24px rgba(20,20,30,0.10)"
+};
+var composerInput = {
+  border: "none",
+  outline: "none",
+  background: "transparent",
+  color: "var(--dsw-alias-label-primary)",
+  fontSize: 13,
+  font: "inherit",
+  width: "100%"
+};
+var composerRow = { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" };
+var pill = {
+  padding: "4px 10px",
+  borderRadius: 8,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-layer-1)",
+  color: "var(--dsw-alias-label-secondary)",
+  fontSize: 12,
+  cursor: "pointer",
+  font: "inherit"
+};
+var hint2 = {
+  fontSize: 11,
+  color: "var(--dsw-alias-label-tertiary)"
 };
 var banner = (tone) => ({
   margin: "8px 16px 0",
@@ -31704,6 +32299,9 @@ var PREVIEW_CSS = `
 .motai-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2); }
 .motai-preview pre { padding: 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); overflow-x: auto; }
 .motai-preview hr { border: none; border-top: 1px solid var(--dsw-alias-border-l1); margin: 1.6em 0; }
+.motai-row .motai-row-more { opacity: 0; transition: opacity .12s ease; }
+.motai-row:hover .motai-row-more, .motai-row-more:focus-visible { opacity: 1; }
+.motai-row { display: flex; align-items: center; gap: 2px; }
 `;
 function findChapter(tree, id2) {
   for (const volume of tree.volumes) {
@@ -31721,30 +32319,31 @@ function firstChapter(tree) {
 function Project({ ctx, bookId, onBack, onError }) {
   const t2 = useTranslate(ctx);
   const locale = useLocaleId(ctx);
-  const [tree, setTree] = React3.useState(null);
-  const [chapterId, setChapterId] = React3.useState(null);
-  const [content2, setContent] = React3.useState("");
-  const [etag, setEtag] = React3.useState(null);
-  const [saveState, setSaveState] = React3.useState("idle");
-  const [preview, setPreview] = React3.useState(false);
-  const [confirmDelete, setConfirmDelete] = React3.useState(false);
-  const [sessionBusy, setSessionBusy] = React3.useState(false);
-  const [aiBusy, setAiBusy] = React3.useState(null);
-  const [selection, setSelection] = React3.useState("");
-  const [versions, setVersions] = React3.useState(null);
-  const [versionBusy, setVersionBusy] = React3.useState(false);
-  const [showVersions, setShowVersions] = React3.useState(false);
-  const dirty = React3.useRef(false);
-  const composing = React3.useRef(false);
-  const contentRef = React3.useRef(content2);
+  const [tree, setTree] = React4.useState(null);
+  const [chapterId, setChapterId] = React4.useState(null);
+  const [content2, setContent] = React4.useState("");
+  const [etag, setEtag] = React4.useState(null);
+  const [saveState, setSaveState] = React4.useState("idle");
+  const [preview, setPreview] = React4.useState(false);
+  const [sessionBusy, setSessionBusy] = React4.useState(false);
+  const [aiBusy, setAiBusy] = React4.useState(null);
+  const [selection, setSelection] = React4.useState("");
+  const [instruction, setInstruction] = React4.useState("");
+  const [railOpen, setRailOpen] = React4.useState(false);
+  const [railTab, setRailTab] = React4.useState("lore");
+  const [menuChapter, setMenuChapter] = React4.useState(null);
+  const [confirmDelete, setConfirmDelete] = React4.useState(false);
+  const dirty = React4.useRef(false);
+  const composing = React4.useRef(false);
+  const contentRef = React4.useRef(content2);
   contentRef.current = content2;
-  const etagRef = React3.useRef(etag);
+  const etagRef = React4.useRef(etag);
   etagRef.current = etag;
-  const chapterRef = React3.useRef(chapterId);
+  const chapterRef = React4.useRef(chapterId);
   chapterRef.current = chapterId;
-  const saveStateRef = React3.useRef(saveState);
+  const saveStateRef = React4.useRef(saveState);
   saveStateRef.current = saveState;
-  const refreshTree = React3.useCallback(async () => {
+  const refreshTree = React4.useCallback(async () => {
     try {
       const next = await api.tree(bookId);
       setTree(next);
@@ -31754,7 +32353,7 @@ function Project({ ctx, bookId, onBack, onError }) {
       return null;
     }
   }, [bookId, onError]);
-  const openBook = React3.useCallback(async () => {
+  const openBook = React4.useCallback(async () => {
     try {
       const next = await api.openBook(bookId);
       setTree(next);
@@ -31765,10 +32364,10 @@ function Project({ ctx, bookId, onBack, onError }) {
       onError(messageOf(cause));
     }
   }, [bookId, onError]);
-  React3.useEffect(() => {
+  React4.useEffect(() => {
     void openBook();
   }, [openBook]);
-  React3.useEffect(() => {
+  React4.useEffect(() => {
     if (!chapterId) {
       setContent("");
       setEtag(null);
@@ -31792,7 +32391,7 @@ function Project({ ctx, bookId, onBack, onError }) {
       cancelled = true;
     };
   }, [bookId, chapterId, onError]);
-  const save = React3.useCallback(
+  const save = React4.useCallback(
     async (force = false) => {
       const id2 = chapterRef.current;
       if (!id2) return;
@@ -31819,7 +32418,52 @@ function Project({ ctx, bookId, onBack, onError }) {
     },
     [bookId]
   );
-  React3.useEffect(() => {
+  const reloadChapter = React4.useCallback(async () => {
+    const id2 = chapterRef.current;
+    if (!id2) return;
+    try {
+      const data2 = await api.readChapter(bookId, id2);
+      dirty.current = false;
+      setContent(data2.content);
+      setEtag(data2.etag);
+      setSaveState("idle");
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  }, [bookId, onError]);
+  const requestWriting = React4.useCallback(
+    async (mode) => {
+      if (!chapterRef.current) return;
+      setAiBusy(mode);
+      try {
+        await save(false);
+        const base3 = mode === "continue" ? "\u63A5\u7740\u8FD9\u4E00\u7AE0\u7684\u7ED3\u5C3E\u5F80\u4E0B\u5199\uFF0C\u4FDD\u6301\u4EBA\u79F0\u4E0E\u89C6\u89D2\u3002" : mode === "review" ? "\u6309 motai-workflow \u7B2C 4 \u6B65\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u8F93\u51FA\u95EE\u9898\u6E05\u5355\uFF0C\u4E0D\u8981\u6539\u6587\u4EF6\u3002" : "\u6309\u5BA1\u7A3F\u610F\u89C1\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5\uFF0C\u53EA\u6539\u8FD9\u4E00\u6BB5\u3002";
+        const extra = instruction.trim();
+        const result = await api.writeRequest({
+          bookId,
+          chapterId: chapterRef.current,
+          mode,
+          instruction: extra.length > 0 ? `${base3}
+${extra}` : base3,
+          ...mode === "rewrite" && selection.trim().length > 0 ? { selection } : {}
+        });
+        setInstruction("");
+        const uiWorkspace = ctx.get("uiWorkspace");
+        if (!uiWorkspace) {
+          onError(t2("sessionUnavailable"));
+          return;
+        }
+        uiWorkspace.openSession(result.sessionId);
+        ctx.layout.selectPanel(null);
+      } catch (cause) {
+        onError(messageOf(cause));
+      } finally {
+        setAiBusy(null);
+      }
+    },
+    [bookId, ctx, instruction, onError, save, selection, t2]
+  );
+  React4.useEffect(() => {
     if (!chapterId || !dirty.current || composing.current) return;
     if (saveState === "saving" || saveState === "conflict") return;
     const handle = window.setTimeout(() => {
@@ -31827,11 +32471,15 @@ function Project({ ctx, bookId, onBack, onError }) {
     }, 800);
     return () => window.clearTimeout(handle);
   }, [content2, chapterId, saveState, save]);
-  React3.useEffect(() => {
+  React4.useEffect(() => {
     const onKeyDown = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         void save();
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        void requestWriting("continue");
       }
     };
     const onBeforeUnload = (event) => {
@@ -31845,7 +32493,7 @@ function Project({ ctx, bookId, onBack, onError }) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [save]);
+  }, [requestWriting, save]);
   const handleChange = (next) => {
     dirty.current = true;
     setContent(next);
@@ -31853,17 +32501,16 @@ function Project({ ctx, bookId, onBack, onError }) {
   };
   const switchChapter = async (next) => {
     if (next === chapterRef.current) return;
-    if (dirty.current && saveStateRef.current !== "conflict") {
-      await save();
-    }
+    if (dirty.current && saveStateRef.current !== "conflict") await save();
     dirty.current = false;
     setChapterId(next);
+    setMenuChapter(null);
     setConfirmDelete(false);
   };
-  const addChapter = async () => {
+  const addChapter = async (volumeId) => {
     if (!tree) return;
     const volumes = tree.volumes.filter((volume2) => volume2.id !== "");
-    const volume = volumes.at(-1)?.id;
+    const volume = volumeId ?? volumes.at(-1)?.id;
     try {
       const chapter = await api.createChapter({ bookId, volume, locale });
       await refreshTree();
@@ -31873,26 +32520,26 @@ function Project({ ctx, bookId, onBack, onError }) {
       onError(messageOf(cause));
     }
   };
-  const renameChapter = async () => {
-    if (!chapterId || !tree) return;
-    const current2 = findChapter(tree, chapterId);
-    if (!current2) return;
-    const next = window.prompt(t2("renamePrompt"), current2.title);
-    if (!next || !next.trim() || next.trim() === current2.title) return;
+  const renameChapter = async (id2) => {
+    if (!tree) return;
+    const target = findChapter(tree, id2);
+    if (!target) return;
+    const next = window.prompt(t2("renamePrompt"), target.title);
+    if (!next || !next.trim() || next.trim() === target.title) return;
     try {
-      const node = await api.renameChapter({ bookId, chapterId, title: next.trim() });
+      await api.renameChapter({ bookId, chapterId: id2, title: next.trim() });
       await refreshTree();
       dirty.current = false;
-      setChapterId(node.id);
+      setChapterId(id2);
     } catch (cause) {
       onError(messageOf(cause));
     }
   };
-  const deleteChapter = async () => {
-    if (!chapterId) return;
+  const deleteChapter = async (id2) => {
     try {
-      await api.deleteChapter({ bookId, chapterId });
+      await api.deleteChapter({ bookId, chapterId: id2 });
       setConfirmDelete(false);
+      setMenuChapter(null);
       dirty.current = false;
       const next = await refreshTree();
       setChapterId(next ? firstChapter(next)?.id ?? null : null);
@@ -31900,116 +32547,54 @@ function Project({ ctx, bookId, onBack, onError }) {
       onError(messageOf(cause));
     }
   };
-  const toggleStatus = async () => {
-    if (!chapterId || !tree) return;
-    const current2 = findChapter(tree, chapterId);
-    if (!current2) return;
+  const toggleStatus = async (id2) => {
+    if (!tree) return;
+    const target = findChapter(tree, id2);
+    if (!target) return;
     try {
       await api.setChapterStatus({
         bookId,
-        chapterId,
-        status: current2.status === "done" ? "draft" : "done"
+        chapterId: id2,
+        status: target.status === "done" ? "draft" : "done"
       });
       await refreshTree();
     } catch (cause) {
       onError(messageOf(cause));
     }
   };
-  const revealSession = (sessionId) => {
-    const uiWorkspace = ctx.get("uiWorkspace");
-    if (!uiWorkspace) {
-      onError(t2("sessionUnavailable"));
-      return;
-    }
-    uiWorkspace.openSession(sessionId);
-    ctx.layout.selectPanel(null);
-  };
-  const openSession = async () => {
-    setSessionBusy(true);
+  const moveChapter = async (id2) => {
+    if (!tree) return;
+    const options = tree.volumes.map((volume) => `${volume.id}:${volume.title}`).join("\n");
+    const next = window.prompt(`${t2("movePrompt")}
+${options}`, tree.volumes[0]?.id ?? "vol-01");
+    if (!next || next.trim().length === 0) return;
     try {
-      const result = await api.openSession(bookId);
-      revealSession(result.sessionId);
-    } catch (cause) {
-      onError(messageOf(cause));
-    } finally {
-      setSessionBusy(false);
-    }
-  };
-  const requestWriting = async (mode) => {
-    if (!chapterId) return;
-    setAiBusy(mode);
-    try {
-      await save(false);
-      const instruction = mode === "continue" ? "\u63A5\u7740\u8FD9\u4E00\u7AE0\u7684\u7ED3\u5C3E\u5F80\u4E0B\u5199\uFF0C\u4FDD\u6301\u4EBA\u79F0\u4E0E\u89C6\u89D2\u3002" : mode === "review" ? "\u6309 motai-workflow \u7B2C 4 \u6B65\u4E25\u683C\u5BA1\u8FD9\u4E00\u7AE0\uFF0C\u53EA\u8F93\u51FA\u95EE\u9898\u6E05\u5355\uFF0C\u4E0D\u8981\u6539\u6587\u4EF6\u3002" : "\u6309\u5BA1\u7A3F\u610F\u89C1\u6539\u5199\u9009\u4E2D\u7684\u7247\u6BB5\uFF0C\u53EA\u6539\u8FD9\u4E00\u6BB5\u3002";
-      const result = await api.writeRequest({
-        bookId,
-        chapterId,
-        mode,
-        instruction,
-        ...mode === "rewrite" && selection.trim().length > 0 ? { selection } : {}
-      });
-      revealSession(result.sessionId);
-    } catch (cause) {
-      onError(messageOf(cause));
-    } finally {
-      setAiBusy(null);
-    }
-  };
-  const loadVersions = async () => {
-    try {
-      const result = await api.listVersions(bookId);
-      setVersions(result.versions);
-    } catch (cause) {
-      onError(messageOf(cause));
-    }
-  };
-  const toggleVersions = () => {
-    setShowVersions((current2) => {
-      if (!current2) void loadVersions();
-      return !current2;
-    });
-  };
-  const snapshotNow = async () => {
-    setVersionBusy(true);
-    try {
-      await save(false);
-      await api.createVersion({ bookId, reason: "\u624B\u52A8\u5FEB\u7167" });
-      await loadVersions();
-    } catch (cause) {
-      onError(messageOf(cause));
-    } finally {
-      setVersionBusy(false);
-    }
-  };
-  const restoreVersion = async (ref) => {
-    setVersionBusy(true);
-    try {
-      await save(false);
-      await api.restoreVersion({ bookId, ref });
+      await api.moveChapter({ bookId, chapterId: id2, volume: next.trim() });
       await refreshTree();
-      await reloadChapter();
-      await loadVersions();
+      setMenuChapter(null);
     } catch (cause) {
       onError(messageOf(cause));
-    } finally {
-      setVersionBusy(false);
     }
   };
-  const reloadChapter = async () => {
-    const id2 = chapterRef.current;
-    if (!id2) return;
+  const exportBook = async () => {
     try {
-      const data2 = await api.readChapter(bookId, id2);
-      dirty.current = false;
-      setContent(data2.content);
-      setEtag(data2.etag);
-      setSaveState("idle");
+      await save(false);
+      const result = await api.exportBook({ bookId, scope: "book" });
+      const blob = new Blob([result.content], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = result.filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
     } catch (cause) {
       onError(messageOf(cause));
     }
   };
-  const overwriteChapter = async () => {
-    await save(true);
+  const openWritingSession = () => openSessionById(bookId, ctx, onError, t2, setSessionBusy);
+  const openRail = (tab) => {
+    setRailTab(tab);
+    setRailOpen(true);
   };
   const volumeLabel = (volume) => {
     if (volume.id === "") return t2("ungrouped");
@@ -32026,134 +32611,126 @@ function Project({ ctx, bookId, onBack, onError }) {
     error: t2("saveError"),
     conflict: t2("conflictTitle")
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: page, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("aside", { style: treePane, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("button", { style: linkButton, onClick: onBack, children: [
+  const chapterMenu = (id2) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: rowMenu, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void renameChapter(id2), children: t2("renameChapter") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void toggleStatus(id2), children: findChapter(tree, id2)?.status === "done" ? t2("markDraft") : t2("markDone") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void moveChapter(id2), children: t2("moveChapter") }),
+    confirmDelete && menuChapter === id2 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void deleteChapter(id2), children: t2("deleteChapterConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => setConfirmDelete(true), children: t2("deleteChapter") })
+  ] });
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: page, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("style", { children: PREVIEW_CSS }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { style: treePane, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: linkButton, onClick: onBack, children: [
         "\u2190 ",
         t2("backToShelf")
       ] }),
-      tree ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-        tree.volumes.map((volume) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("section", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h3", { style: volumeTitle, children: volumeLabel(volume) }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("ul", { style: chapterList, children: volume.chapters.map((chapter) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-            "button",
-            {
-              style: chapterRow(chapter.id === chapterId),
-              onClick: () => void switchChapter(chapter.id),
-              title: chapter.title,
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: chapterName, children: chapter.title }),
-                chapter.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: doneDot }) : null,
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: chapterWords, children: chapter.words })
-              ]
-            }
-          ) }, chapter.id)) })
+      tree ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { padding: "4px 6px 8px" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 13.5, fontWeight: 600 }, children: tree.book.title }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...hint2, marginTop: 2 }, children: [
+            tree.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0),
+            " ",
+            t2("chaptersUnit"),
+            " \xB7 ",
+            tree.words,
+            " ",
+            t2("wordsUnit")
+          ] })
+        ] }),
+        tree.volumes.map((volume) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("h3", { style: volumeTitle, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: volumeLabel(volume) }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              "button",
+              {
+                style: { ...linkButton, padding: "0 4px" },
+                title: t2("newChapter"),
+                onClick: () => void addChapter(volume.id),
+                children: "\uFF0B"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("ul", { style: chapterList, children: volume.chapters.map((chapter) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("li", { className: "motai-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "button",
+              {
+                style: chapterRow(chapter.id === chapterId),
+                onClick: () => void switchChapter(chapter.id),
+                title: chapter.title,
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: chapterName, children: chapter.title }),
+                  chapter.status === "done" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: doneDot }) : null,
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: chapterWords, children: chapter.words || "" })
+                ]
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              "span",
+              {
+                className: "motai-row-more",
+                style: { ...linkButton, padding: "2px 4px" },
+                role: "button",
+                "aria-label": t2("more"),
+                onClick: () => setMenuChapter(menuChapter === chapter.id ? null : chapter.id),
+                children: "\u22EF"
+              }
+            )
+          ] }, chapter.id)) }),
+          menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter) ? chapterMenu(menuChapter) : null
         ] }, volume.id || "ungrouped")),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("button", { style: button, onClick: () => void addChapter(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { style: { ...button2, marginTop: 8 }, onClick: () => void addChapter(), children: [
           "+ ",
           t2("newChapter")
         ] })
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { style: meta2, children: t2("loading") })
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { style: meta2, children: t2("loading") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: spacer }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, paddingTop: 8 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("outline"), children: t2("rail_outline") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("progress"), children: t2("rail_progress") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: linkButton, onClick: () => openRail("characterStates"), children: t2("rail_characterStates") })
+      ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: mainPane, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: toolbar, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h2", { style: bookTitle, title: tree?.book.title, children: tree?.book.title ?? t2("loading") }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { style: meta2, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: statusText[saveState] }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: mainPane, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: chapterBar, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { style: bookTitle, title: current?.title, children: current ? current.title : t2("untitledChapter") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: meta2, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: statusText[saveState] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
             words,
             " ",
             t2("wordsUnit")
           ] }),
-          current ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: current.status === "done" ? t2("chapterDone") : t2("chapterDraft") }) : null
+          current ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: current.status === "done" ? t2("chapterDone") : t2("chapterDraft") }) : null
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: spacer }),
-        current ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => setPreview((value) => !value), children: preview ? t2("editorLabel") : t2("previewLabel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void toggleStatus(), children: current.status === "done" ? t2("markDraft") : t2("markDone") }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void renameChapter(), children: t2("renameChapter") }),
-          confirmDelete ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void deleteChapter(), children: t2("deleteChapterConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => setConfirmDelete(true), children: t2("deleteChapter") })
-        ] }) : null,
-        current ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            "button",
-            {
-              style: button,
-              disabled: aiBusy !== null,
-              onClick: () => void requestWriting("continue"),
-              children: aiBusy === "continue" ? t2("aiSending") : t2("aiContinue")
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            "button",
-            {
-              style: button,
-              disabled: aiBusy !== null,
-              onClick: () => void requestWriting("review"),
-              children: aiBusy === "review" ? t2("aiSending") : t2("aiReview")
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            "button",
-            {
-              style: button,
-              disabled: aiBusy !== null || selection.trim().length === 0,
-              title: selection.trim().length === 0 ? t2("aiRewriteHint") : void 0,
-              onClick: () => void requestWriting("rewrite"),
-              children: aiBusy === "rewrite" ? t2("aiSending") : t2("aiRewrite")
-            }
-          )
-        ] }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: toggleVersions, children: showVersions ? t2("cancel") : t2("versions") }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: spacer }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => setPreview((value) => !value), children: preview ? t2("editorLabel") : t2("previewLabel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void exportBook(), children: t2("exportBook") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "button",
           {
-            style: sessionBusy ? button : primary,
+            style: sessionBusy ? button2 : primary2,
             disabled: sessionBusy,
-            onClick: () => void openSession(),
+            onClick: () => void openWritingSession(),
             children: sessionBusy ? t2("sessionOpening") : t2("openSession")
           }
         )
       ] }),
-      showVersions ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: versionPanel, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: versionRow, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: versionSubject, children: t2("versionHint") }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, disabled: versionBusy, onClick: () => void snapshotNow(), children: versionBusy ? t2("restoring") : t2("snapshotNow") })
-        ] }),
-        versions === null ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: versionRow, children: t2("loading") }) : versions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: versionRow, children: t2("versionEmpty") }) : versions.map((version) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: versionRow, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: versionTime, children: new Date(version.time).toLocaleString(locale === "en" ? "en-US" : "zh-CN") }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: versionSubject, title: version.subject, children: version.subject }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("code", { style: versionRef, children: version.short }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-            "button",
-            {
-              style: button,
-              disabled: versionBusy,
-              onClick: () => void restoreVersion(version.ref),
-              children: t2("restore")
-            }
-          )
-        ] }, version.ref))
+      saveState === "conflict" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: banner("warn"), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: t2("conflictTitle") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void reloadChapter(), children: t2("conflictReload") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void save(true), children: t2("conflictOverwrite") })
       ] }) : null,
-      saveState === "conflict" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: banner("warn"), children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: t2("conflictTitle") }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void reloadChapter(), children: t2("conflictReload") }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void overwriteChapter(), children: t2("conflictOverwrite") })
+      saveState === "error" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: banner("error"), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: t2("saveError") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => void save(), children: t2("retrySave") })
       ] }) : null,
-      saveState === "error" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: banner("error"), children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: t2("saveError") }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void save(), children: t2("retrySave") })
-      ] }) : null,
-      preview ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: previewWrap, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("style", { children: PREVIEW_CSS }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-          "div",
-          {
-            className: "motai-preview",
-            dangerouslySetInnerHTML: { __html: md.render(content2) }
-          }
-        )
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: editorWrap, children: chapterId ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      preview ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: previewWrap, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "div",
+        {
+          className: "motai-preview",
+          dangerouslySetInnerHTML: { __html: md.render(content2) }
+        }
+      ) }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { ...editorWrap, paddingBottom: 110 }, children: chapterId ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         MarkdownEditor,
         {
           value: content2,
@@ -32164,134 +32741,278 @@ function Project({ ctx, bookId, onBack, onError }) {
             composing.current = composingNow;
           }
         }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { ...previewWrap, color: "var(--dsw-alias-label-tertiary)" }, children: t2("emptyShelf") }) })
+      ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { ...previewWrap, color: "var(--dsw-alias-label-tertiary)" }, children: t2("emptyShelf") }) }),
+      chapterId && !preview ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: composer, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "input",
+          {
+            style: composerInput,
+            value: instruction,
+            placeholder: t2("composerPlaceholder"),
+            onChange: (event) => setInstruction(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                void requestWriting("continue");
+              }
+            }
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: composerRow, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+            "button",
+            {
+              style: pill,
+              disabled: aiBusy !== null,
+              onClick: () => void requestWriting("continue"),
+              children: [
+                "\u23CE ",
+                aiBusy === "continue" ? t2("aiSending") : t2("aiContinue")
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "button",
+            {
+              style: pill,
+              disabled: aiBusy !== null,
+              onClick: () => void requestWriting("review"),
+              children: aiBusy === "review" ? t2("aiSending") : t2("aiReview")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "button",
+            {
+              style: pill,
+              disabled: aiBusy !== null || selection.trim().length === 0,
+              title: selection.trim().length === 0 ? t2("aiRewriteHint") : void 0,
+              onClick: () => void requestWriting("rewrite"),
+              children: aiBusy === "rewrite" ? t2("aiSending") : t2("aiRewrite")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { ...hint2, marginLeft: "auto" }, children: [
+            "\u2318J ",
+            t2("aiContinue"),
+            " \xB7 \u2318S ",
+            t2("save")
+          ] })
+        ] })
+      ] }) : null
+    ] }),
+    railOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("aside", { style: railPane, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      MotaiRail,
+      {
+        ctx,
+        t: t2,
+        locale,
+        bookId,
+        tab: railTab,
+        onTab: setRailTab,
+        onError,
+        onChanged: () => void reloadChapter(),
+        onClose: () => setRailOpen(false)
+      }
+    ) }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { style: railStrip, children: [
+      RAIL_TABS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
+        {
+          style: stripButton(false),
+          title: t2(`rail_${item.id}`),
+          onClick: () => openRail(item.id),
+          children: item.icon
+        },
+        item.id
+      )),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: spacer }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
+        {
+          style: stripButton(false),
+          title: t2("railClose"),
+          onClick: () => setRailOpen(true),
+          children: "\u2039"
+        }
+      )
     ] })
   ] });
 }
+async function openSessionById(bookId, ctx, onError, t2, setBusy) {
+  setBusy(true);
+  try {
+    const result = await api.openSession(bookId);
+    const uiWorkspace = ctx.get("uiWorkspace");
+    if (!uiWorkspace) {
+      onError(t2("sessionUnavailable"));
+      return;
+    }
+    uiWorkspace.openSession(result.sessionId);
+    ctx.layout.selectPanel(null);
+  } catch (cause) {
+    onError(messageOf(cause));
+  } finally {
+    setBusy(false);
+  }
+}
 
 // src/client/views/shelf.tsx
-var React4 = __toESM(require("react"), 1);
-var import_jsx_runtime4 = require("react/jsx-runtime");
+var React5 = __toESM(require("react"), 1);
+var import_jsx_runtime5 = require("react/jsx-runtime");
 var page2 = {
   display: "flex",
   flexDirection: "column",
-  gap: 18,
-  padding: "28px 32px 40px",
-  maxWidth: 1e3
+  gap: 14,
+  padding: "22px 26px 36px",
+  maxWidth: 1060
 };
 var header = {
   display: "flex",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: 12
+  gap: 10
 };
-var h1 = { margin: 0, fontSize: 20, fontWeight: 600 };
-var hint = {
-  margin: 0,
-  fontSize: 12,
-  lineHeight: 1.7,
-  color: "var(--dsw-alias-label-tertiary)"
+var h1 = { margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: 0.2 };
+var chip = {
+  fontSize: 11.5,
+  color: "var(--dsw-alias-label-tertiary)",
+  border: "1px solid var(--dsw-alias-border-l1)",
+  borderRadius: 999,
+  padding: "2px 9px"
+};
+var spacer2 = { flex: "1 1 auto" };
+var input2 = {
+  height: 30,
+  padding: "0 10px",
+  fontSize: 12.5,
+  borderRadius: 9,
+  border: "1px solid var(--dsw-alias-border-l2)",
+  background: "var(--dsw-alias-bg-base)",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit"
 };
 var grid = {
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+  gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
   gap: 14
 };
 var card = {
+  position: "relative",
   display: "flex",
   flexDirection: "column",
-  gap: 8,
+  gap: 9,
   padding: 14,
   borderRadius: 12,
   border: "1px solid var(--dsw-alias-border-l1)",
-  background: "var(--dsw-alias-bg-layer-1)"
+  background: "var(--dsw-alias-bg-layer-1)",
+  cursor: "pointer",
+  textAlign: "left"
 };
 var cover = (color) => ({
-  height: 6,
-  borderRadius: 999,
-  background: color,
-  marginBottom: 4
+  height: 72,
+  borderRadius: 9,
+  background: `linear-gradient(135deg, ${color}, ${color}bb 60%, ${color}77)`,
+  display: "flex",
+  alignItems: "flex-end",
+  padding: 9,
+  color: "#fff",
+  fontSize: 11.5,
+  letterSpacing: 0.6,
+  opacity: 0.94,
+  overflow: "hidden"
 });
 var cardTitle = {
   margin: 0,
-  fontSize: 15,
+  fontSize: 14.5,
   fontWeight: 600,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap"
 };
-var cardMeta = {
-  fontSize: 12,
+var meta3 = {
+  fontSize: 11.5,
   color: "var(--dsw-alias-label-tertiary)",
   display: "flex",
   gap: 10
 };
-var actions = { display: "flex", gap: 8, marginTop: 4 };
-var button2 = {
-  padding: "5px 12px",
+var row2 = { display: "flex", alignItems: "center", gap: 8, marginTop: 2 };
+var button3 = {
+  height: 28,
+  padding: "0 11px",
+  fontSize: 12.5,
   borderRadius: 8,
   border: "1px solid var(--dsw-alias-border-l2)",
-  background: "var(--dsw-alias-button-primary-fill)",
-  color: "var(--dsw-alias-label-on-color)",
-  fontSize: 13,
+  background: "transparent",
+  color: "var(--dsw-alias-label-primary)",
+  font: "inherit",
   cursor: "pointer"
 };
-var quiet = {
-  ...button2,
-  background: "transparent",
-  color: "var(--dsw-alias-label-primary)"
+var primary3 = {
+  ...button3,
+  background: "var(--dsw-alias-button-primary-fill)",
+  color: "var(--dsw-alias-label-on-color)",
+  borderColor: "transparent"
 };
-var danger = {
-  ...quiet,
-  color: "var(--dsw-alias-state-error)",
-  borderColor: "var(--dsw-alias-state-error)"
-};
-var disabled = (base3) => ({
-  ...base3,
-  cursor: "not-allowed",
-  opacity: 0.6
-});
-var input = {
-  padding: "6px 10px",
-  borderRadius: 8,
+var menu = {
+  position: "absolute",
+  top: 10,
+  right: 10,
+  zIndex: 3,
+  display: "flex",
+  flexDirection: "column",
+  gap: 2,
+  padding: 4,
+  borderRadius: 9,
   border: "1px solid var(--dsw-alias-border-l2)",
   background: "var(--dsw-alias-bg-base)",
-  color: "var(--dsw-alias-label-primary)",
-  fontSize: 13,
-  font: "inherit",
-  minWidth: 180
+  boxShadow: "0 8px 20px rgba(0,0,0,0.12)"
 };
-var form = {
+var createCard = {
   ...card,
-  gap: 10,
-  maxWidth: 520
+  cursor: "default",
+  borderStyle: "dashed",
+  gap: 8
 };
-var formRow = { display: "flex", gap: 10, alignItems: "center" };
-var label = {
+var hint3 = {
   fontSize: 12,
-  color: "var(--dsw-alias-label-secondary)",
-  width: 44,
-  flex: "0 0 auto"
+  color: "var(--dsw-alias-label-tertiary)",
+  lineHeight: 1.7
 };
+var SHELF_CSS = `
+.motai-book .motai-more { opacity: 0; transition: opacity .12s ease; }
+.motai-book:hover .motai-more, .motai-book .motai-more:focus-visible { opacity: 1; }
+.motai-book:hover { border-color: var(--dsw-alias-border-l2); }
+`;
+function updatedLabel(iso, locale) {
+  const time = new Date(iso).getTime();
+  if (!Number.isFinite(time)) return "";
+  const minutes = Math.round((Date.now() - time) / 6e4);
+  if (minutes < 1) return locale === "en" ? "just now" : "\u521A\u521A";
+  if (minutes < 60) return locale === "en" ? `${minutes}m ago` : `${minutes} \u5206\u949F\u524D`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return locale === "en" ? `${hours}h ago` : `${hours} \u5C0F\u65F6\u524D`;
+  const days = Math.round(hours / 24);
+  return locale === "en" ? `${days}d ago` : `${days} \u5929\u524D`;
+}
 function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
   const t2 = useTranslate(ctx);
   const locale = useLocaleId(ctx);
-  const [creating, setCreating] = React4.useState(false);
-  const [title2, setTitle] = React4.useState("");
-  const [author, setAuthor] = React4.useState("");
-  const [busy, setBusy] = React4.useState(false);
-  const [confirmId, setConfirmId] = React4.useState(null);
-  const titleRef = React4.useRef(null);
-  React4.useEffect(() => {
-    if (creating) titleRef.current?.focus();
-  }, [creating]);
-  const submit = async () => {
-    const trimmed = title2.trim();
-    if (!trimmed || busy) return;
+  const [query, setQuery] = React5.useState("");
+  const [creating, setCreating] = React5.useState(false);
+  const [title2, setTitle] = React5.useState("");
+  const [author, setAuthor] = React5.useState("");
+  const [busy, setBusy] = React5.useState(false);
+  const [menuFor, setMenuFor] = React5.useState(null);
+  const [confirmFor, setConfirmFor] = React5.useState(null);
+  const books = state?.books ?? [];
+  const visible = books.filter((book) => {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0) return true;
+    return `${book.title} ${book.author}`.toLowerCase().includes(needle);
+  });
+  const totalWords = books.reduce((sum, book) => sum + book.words, 0);
+  const create = async () => {
+    if (title2.trim().length === 0) return;
     setBusy(true);
     try {
       const created = await api.createBook({
-        title: trimmed,
+        title: title2.trim(),
         author: author.trim() || void 0,
         locale
       });
@@ -32306,11 +33027,23 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
       setBusy(false);
     }
   };
-  const remove2 = async (bookId) => {
+  const rename = async (book) => {
+    setMenuFor(null);
+    const next = window.prompt(t2("bookTitleLabel"), book.title);
+    if (!next || next.trim().length === 0 || next.trim() === book.title) return;
+    try {
+      await api.updateBook({ bookId: book.id, title: next.trim() });
+      await onRefresh();
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const remove2 = async (book) => {
+    setMenuFor(null);
     setBusy(true);
     try {
-      await api.deleteBook(bookId);
-      setConfirmId(null);
+      await api.deleteBook(book.id);
+      setConfirmFor(null);
       await onRefresh();
     } catch (cause) {
       onError(messageOf(cause));
@@ -32318,101 +33051,144 @@ function Shelf({ ctx, state, onOpen, onRefresh, onError }) {
       setBusy(false);
     }
   };
-  const books = state?.books ?? [];
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: page2, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("header", { style: header, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h1", { style: h1, children: t2("shelfTitle") }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-        "button",
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: page2, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("style", { children: SHELF_CSS }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: header, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h1", { style: h1, children: t2("shelfTitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: chip, children: [
+        books.length,
+        " ",
+        t2("bookCount"),
+        " \xB7 ",
+        formatCount(totalWords),
+        " ",
+        t2("wordsUnit")
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "input",
         {
-          style: creating ? disabled(quiet) : button2,
-          disabled: creating,
-          onClick: () => setCreating(true),
-          children: t2("newBook")
+          style: { ...input2, width: 200 },
+          value: query,
+          placeholder: t2("shelfSearch"),
+          onChange: (event) => setQuery(event.target.value)
         }
-      )
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { style: primary3, onClick: () => setCreating(true), children: [
+        "\uFF0B ",
+        t2("newBook")
+      ] })
     ] }),
-    creating ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: form, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: formRow, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: label, children: t2("bookTitleLabel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: grid, children: [
+      visible.map((book) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+        "div",
+        {
+          className: "motai-book",
+          style: card,
+          role: "button",
+          tabIndex: 0,
+          onClick: () => onOpen(book.id),
+          onKeyDown: (event) => {
+            if (event.key === "Enter" || event.key === " ") onOpen(book.id);
+          },
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: cover(book.coverColor), children: book.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h3", { style: cardTitle, children: book.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: meta3, children: [
+              book.author.trim().length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: book.author }) : null,
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                book.chapterCount,
+                " ",
+                t2("chaptersUnit")
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                formatCount(book.words),
+                " ",
+                t2("wordsUnit")
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: updatedLabel(book.updatedAt, locale) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "button",
+                {
+                  style: primary3,
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    onOpen(book.id);
+                  },
+                  children: book.chapterCount > 0 ? t2("continueWriting") : t2("openBook")
+                }
+              )
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "span",
+              {
+                className: "motai-more",
+                style: { position: "absolute", top: 8, right: 8 },
+                onClick: (event) => {
+                  event.stopPropagation();
+                  setMenuFor(menuFor === book.id ? null : book.id);
+                },
+                role: "button",
+                "aria-label": t2("more"),
+                children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: button3, children: "\u22EF" })
+              }
+            ),
+            menuFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: menu, onClick: (event) => event.stopPropagation(), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void rename(book), children: t2("renameBook") }),
+              confirmFor === book.id ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, disabled: busy, onClick: () => void remove2(book), children: t2("deleteBookConfirm") }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => setConfirmFor(book.id), children: t2("deleteBook") })
+            ] }) : null
+          ]
+        },
+        book.id
+      )),
+      creating ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: createCard, onClick: (event) => event.stopPropagation(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 13, fontWeight: 600 }, children: t2("newBook") }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
           "input",
           {
-            ref: titleRef,
-            style: input,
+            style: input2,
+            autoFocus: true,
             value: title2,
             placeholder: t2("bookTitlePlaceholder"),
             onChange: (event) => setTitle(event.target.value),
             onKeyDown: (event) => {
-              if (event.key === "Enter") void submit();
+              if (event.key === "Enter") void create();
               if (event.key === "Escape") setCreating(false);
             }
           }
-        )
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: formRow, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: label, children: t2("authorLabel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
           "input",
           {
-            style: input,
+            style: input2,
             value: author,
             placeholder: t2("authorPlaceholder"),
             onChange: (event) => setAuthor(event.target.value)
           }
-        )
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: actions, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          "button",
-          {
-            style: busy || !title2.trim() ? disabled(button2) : button2,
-            disabled: busy || !title2.trim(),
-            onClick: () => void submit(),
-            children: t2("createBook")
-          }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: quiet, onClick: () => setCreating(false), children: t2("cancel") })
-      ] })
-    ] }) : null,
-    books.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: form, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { style: { ...hint, fontSize: 13, color: "var(--dsw-alias-label-secondary)" }, children: t2("emptyShelf") }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { style: hint, children: t2("emptyShelfHint") })
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: grid, children: books.map((book) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("article", { style: card, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: cover(book.coverColor) }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { style: cardTitle, title: book.title, children: book.title }),
-      book.author ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: cardMeta, children: book.author }) : null,
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: cardMeta, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
-          book.chapterCount,
-          " ",
-          t2("chaptersUnit")
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
-          book.words,
-          " ",
-          t2("wordsUnit")
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: row2, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "button",
+            {
+              style: primary3,
+              disabled: busy || title2.trim().length === 0,
+              onClick: () => void create(),
+              children: t2("createBook")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => setCreating(false), children: t2("cancel") })
         ] })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: actions, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: button2, onClick: () => onOpen(book.id), children: t2("openBook") }),
-        confirmId === book.id ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          "button",
-          {
-            style: busy ? disabled(danger) : danger,
-            disabled: busy,
-            onClick: () => void remove2(book.id),
-            title: t2("deleteBookConfirm"),
-            children: t2("deleteBookConfirm")
-          }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { style: quiet, onClick: () => setConfirmId(book.id), children: t2("deleteBook") })
-      ] })
-    ] }, book.id)) })
+      ] }) : null
+    ] }),
+    books.length === 0 && !creating ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: hint3, children: t2("emptyShelfHint") }) : null
   ] });
 }
 
 // src/client/panel.tsx
-var import_jsx_runtime5 = require("react/jsx-runtime");
+var import_jsx_runtime6 = require("react/jsx-runtime");
 var page3 = {
   height: "100%",
   display: "flex",
@@ -32442,8 +33218,8 @@ var status = {
   fontSize: 12,
   color: "var(--dsw-alias-label-tertiary)"
 };
-var spacer2 = { flex: "1 1 auto" };
-var button3 = {
+var spacer3 = { flex: "1 1 auto" };
+var button4 = {
   padding: "4px 10px",
   borderRadius: 8,
   border: "1px solid var(--dsw-alias-border-l2)",
@@ -32465,14 +33241,14 @@ var banner2 = {
   color: "var(--dsw-alias-state-error)",
   fontSize: 12
 };
-var body = { flex: "1 1 auto", minHeight: 0, overflow: "auto" };
+var body2 = { flex: "1 1 auto", minHeight: 0, overflow: "auto" };
 function MotaiPanel({ ctx }) {
   const t2 = useTranslate(ctx);
-  const [state, setState] = React5.useState(null);
-  const [view, setView] = React5.useState({ kind: "shelf" });
-  const [error2, setError] = React5.useState(null);
-  const [health, setHealth] = React5.useState(null);
-  const refresh = React5.useCallback(async () => {
+  const [state, setState] = React6.useState(null);
+  const [view, setView] = React6.useState({ kind: "shelf" });
+  const [error2, setError] = React6.useState(null);
+  const [health, setHealth] = React6.useState(null);
+  const refresh = React6.useCallback(async () => {
     try {
       setState(await api.state());
       setError(null);
@@ -32480,7 +33256,7 @@ function MotaiPanel({ ctx }) {
       setError(messageOf(cause));
     }
   }, []);
-  React5.useEffect(() => {
+  React6.useEffect(() => {
     void refresh();
     void api.health().then((report) => setHealth(report)).catch(() => setHealth(null));
   }, [refresh]);
@@ -32493,13 +33269,13 @@ function MotaiPanel({ ctx }) {
     setView({ kind: "shelf" });
     void refresh();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: page3, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: topbar, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h1", { style: title, children: t2("title") }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: subtitle, children: t2("subtitle") }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: spacer2 }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: status, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: page3, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: topbar, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h1", { style: title, children: t2("title") }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: subtitle, children: t2("subtitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { style: spacer3 }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { style: status, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           "span",
           {
             style: {
@@ -32512,18 +33288,18 @@ function MotaiPanel({ ctx }) {
         ),
         health ? `v${health.version}` : t2("hostOffline")
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => ctx.layout.selectPanel(null), children: t2("backToConsole") })
     ] }),
-    error2 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: banner2, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+    error2 ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { style: banner2, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { children: [
         t2("errorPrefix"),
         ": ",
         error2
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => void refresh(), children: t2("retry") }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { style: button3, onClick: () => setError(null), children: t2("cancel") })
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => void refresh(), children: t2("retry") }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { style: button4, onClick: () => setError(null), children: t2("cancel") })
     ] }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: body, children: view.kind === "project" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: body2, children: view.kind === "project" ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
       Project,
       {
         ctx,
@@ -32531,7 +33307,7 @@ function MotaiPanel({ ctx }) {
         onBack: backToShelf,
         onError: (message) => setError(message)
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
       Shelf,
       {
         ctx,
@@ -32545,7 +33321,7 @@ function MotaiPanel({ ctx }) {
 }
 
 // src/client/index.tsx
-var import_jsx_runtime6 = require("react/jsx-runtime");
+var import_jsx_runtime7 = require("react/jsx-runtime");
 var inject = ["slots", "locale", "layout"];
 function apply(ctx) {
   ctx.effect(() => ctx.locale.register("motai", dict));
@@ -32558,12 +33334,12 @@ function apply(ctx) {
         order: -10,
         label: () => ctx.locale.bind("motai")("title")
       },
-      ({ size, active }) => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(PanelIcon, { size, active })
+      ({ size, active }) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(PanelIcon, { size, active })
     )
   );
   ctx.slots.inject(
     "main",
-    () => ctx.slots.register({ name: "main", key: "motai" }, () => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(MotaiPanel, { ctx }))
+    () => ctx.slots.register({ name: "main", key: "motai" }, () => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(MotaiPanel, { ctx }))
   );
 }
     return module.exports;
