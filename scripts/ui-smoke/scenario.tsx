@@ -203,6 +203,66 @@ const cases: Record<string, Case> = {
   write: async () => {
     await openFirstBook()
 
+    // Action placement is part of the design: export ships the manuscript, so it
+    // lives in the chapter tree; a chapter's own state is marked from its bar.
+    const preview = byExact('预览')
+    const bar = preview?.parentElement
+    // 导出收在书名那一行的 ⋯ 里（和卷行的 ⋯ 同一列），点开才看得到那四项。
+    const bookExport = Array.from(document.querySelectorAll('aside button')).find(
+      (node) => node.getAttribute('aria-label') === '导出',
+    ) as HTMLElement | undefined
+    const mark = buttons().find((node) =>
+      ['标记完成', '改回草稿'].includes((node.textContent ?? '').trim()))
+    expect('导出在左侧章节栏的 ⋯ 里', bookExport !== undefined)
+    expect('这个 ⋯ 只有省略号，不占一整行按钮', (bookExport?.textContent ?? '').trim() === '⋯')
+
+    // 导出只有这一个入口，而目录栏是可滚动的：2600 章的书滚起来有七万多个像素，
+    // 书头一旦跟着滚走，导出就等于不存在。所以书头必须 sticky 在栏顶。
+    const railHead = (bookExport?.closest('[data-motai-rail-head]') as HTMLElement | null) ?? null
+    const rail = (railHead?.closest('aside') as HTMLElement | null) ?? null
+    expect('导出收在目录栏顶部的书头里', railHead !== null && rail !== null)
+    expect(
+      '书头是 sticky 的',
+      railHead !== null && getComputedStyle(railHead).position === 'sticky',
+    )
+    if (railHead !== null && rail !== null) {
+      const railTop = Math.round(rail.getBoundingClientRect().top)
+      const before = Math.round(railHead.getBoundingClientRect().top)
+      const natural = rail.style.height
+      rail.style.height = '140px'
+      rail.scrollTop = 400
+      await sleep(80)
+      const scrolled = rail.scrollTop
+      const after = Math.round(railHead.getBoundingClientRect().top)
+      const stillVisible = bookExport.getBoundingClientRect().bottom > 0
+      rail.style.height = natural
+      rail.scrollTop = 0
+      await sleep(80)
+      expect('目录滚得动（测试前提）', scrolled > 0, String(scrolled))
+      expect('目录滚动后书头贴着栏顶', after >= railTop - 1 && after <= railTop + 12, `${railTop} / ${before} → ${after}`)
+      expect('目录滚动后导出 ⋯ 仍看得见', stillVisible)
+    }
+    bookExport?.click()
+    // 浮层菜单要查 DOM：它有 position: absolute，`innerText` 不会把它算进页面文字。
+    const menuItems = (): string[] =>
+      Array.from(document.querySelectorAll('.motai-menu button'))
+        .map((node) => (node.textContent ?? '').trim())
+    await until(() => menuItems().includes('导出整书'), '导出菜单')
+    expect('点 ⋯ 弹出导出菜单', true)
+    expect(
+      '菜单里有整书 / 本卷 / 本章 / EPUB',
+      ['导出整书', '导出本卷', '导出本章', '整书 EPUB'].every((label) => menuItems().includes(label)),
+    )
+    bookExport?.click()
+    await until(() => menuItems().length === 0, '导出菜单收起')
+    expect('再点一次收起', true)
+    expect('章节状态标记在正文上边', mark !== undefined && mark.parentElement === bar)
+    expect(
+      '导出不再占正文上边',
+      !Array.from(bar?.querySelectorAll('button') ?? []).some((node) =>
+        (node.textContent ?? '').includes('导出')),
+    )
+
     await press('续写')
     await until(() => calls.writeRequest.length === 1, '续写请求')
     const first = calls.writeRequest[0] as Record<string, unknown>
@@ -282,6 +342,43 @@ const cases: Record<string, Case> = {
     expect('采纳后提示已保存并打快照', true)
     await until(() => document.querySelector('.motai-review') === null, '改写卡片收起')
     expect('采纳后改写卡片收起', true)
+    // 正文变了就不该还挂着「完成」：编辑器上面那一格自动变回「标记完成」。
+    await until(() => byExact('标记完成') !== undefined, '采纳后这一章退回草稿')
+    expect('采纳改写后这一章自动退回草稿', true)
+  },
+
+  /**
+   * 「完成」= 这一版正文定稿，不是锁：可以随时改回草稿，标完成时要说清楚规则，
+   * 否则正文一改、绿点自己掉了，看着像是标记丢了。
+   */
+  settle: async () => {
+    await openFirstBook()
+    await until(() => byExact('改回草稿') !== undefined, '这一章的完成态')
+    expect('第一张章的徽章写着已完成', text().includes('已完成'))
+
+    await press('改回草稿')
+    await until(() => byExact('标记完成') !== undefined, '改回草稿后的按钮')
+    expect('点「改回草稿」立刻变草稿', !text().includes('已完成'))
+
+    await press('标记完成')
+    await until(() => byExact('改回草稿') !== undefined, '回到完成态')
+    await until(() => text().includes('已定稿：之后正文一改就自动退回草稿'), '定稿说明')
+    expect('标完成时说明「正文一改就退回草稿」', true)
+  },
+
+  /**
+   * The Agent writes the open chapter (the panel's poll adopts the file): a settled
+   * chapter must reopen, and the receipt has to say so instead of a bare "已同步".
+   */
+  sync: async () => {
+    await openFirstBook()
+    await until(() => byExact('改回草稿') !== undefined, '进来时这一章是完成态')
+    await press('续写')
+    await until(() => text().includes('正文被改过，这一章已退回草稿'), '退回草稿回执')
+    expect('会话改了正文，回执说明这一章退回草稿', true)
+    await until(() => byExact('标记完成') !== undefined, '徽章变回草稿')
+    expect('徽章和按钮跟着变回草稿', true)
+    expect('没有倒退成"哪本书"的错误', !text().includes('加载失败'))
   },
 
   /** Settings round trip: open from the shelf, save, and come back. */

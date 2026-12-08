@@ -56,6 +56,8 @@ await build({
 const cases = [
   { id: 'shelf', query: '' },
   { id: 'write', query: '' },
+  { id: 'settle', query: '' },
+  { id: 'sync', query: 'sync=1' },
   { id: 'rewrite', query: '' },
   { id: 'settings', query: '' },
   { id: 'cover', query: '' },

@@ -215,6 +215,11 @@ export interface SaveChapterResult {
   etag: string
   words: number
   updatedAt: string
+  /**
+   * The chapter's status after this write. A write that changes the text reopens a
+   * settled chapter (`draft`); an unchanged one keeps it.
+   */
+  status: ChapterStatus
 }
 
 export interface OpenSessionResult {

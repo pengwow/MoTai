@@ -181,8 +181,9 @@ if (host) {
         ;(railButton as HTMLElement | undefined)?.click()
       }
       if (params.get('export') === '1') {
-        const exportButton = Array.from(document.querySelectorAll('button')).find((node) =>
-          node.textContent?.includes('导出'),
+        // 导出是书名那行的 ⋯（只有 aria-label），不是一段可见文字。
+        const exportButton = Array.from(document.querySelectorAll('button')).find(
+          (node) => node.getAttribute('aria-label') === '导出' || node.textContent?.includes('导出'),
         )
         ;(exportButton as HTMLElement | undefined)?.click()
       }

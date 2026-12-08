@@ -232,7 +232,9 @@ export function registerMotaiTools(
         status: {
           type: 'string',
           enum: ['draft', 'done'],
-          description: 'Chapter status (status).',
+          description:
+            'Chapter status (status). "done" means 已定稿 for the current text, not a lock: any later '
+            + 'change to the chapter file reopens it as a draft automatically.',
         },
       },
       required: ['action'],

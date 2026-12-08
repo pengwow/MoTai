@@ -9,7 +9,7 @@
  *    registration options, dictionaries and locale metadata are asserted.
  */
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -446,6 +446,15 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.match(bookId, /^b_[a-z0-9]{6,}$/, 'service: book id shape')
   const bookDir = join(libraryRoot, bookId)
   assert.equal((await stat(bookDir)).isDirectory(), true, 'service: book directory created')
+  // A Session's cwd is the Workspace path, which the Host resolves through
+  // `realpath` (on macOS `/tmp` is a symlink to `/private/tmp`); that spelling still
+  // has to map back to the book it belongs to.
+  const canonicalDir = await realpath(bookDir)
+  assert.equal(
+    (await service.bookFromDir(canonicalDir))?.id,
+    bookId,
+    'service: a canonical book directory resolves to its book',
+  )
   const bookMeta = JSON.parse(await readFile(join(bookDir, 'book.json'), 'utf8'))
   assert.equal(bookMeta.schemaVersion, 2, 'service: new books use the v2 layout')
   // The whole skeleton lands in one call: navigation page, six layers, chapter template.
@@ -536,6 +545,40 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     withStatus.volumes[0].chapters.find((chapter) => chapter.id === renamed.id)?.status,
     'done',
     'service: chapter status persisted',
+  )
+
+  /* 「完成」= 这一版正文定稿，不是权限：内容一动就退回草稿，没动就保持。 */
+  const noopSave = await service.saveChapter({
+    bookId,
+    chapterId: renamed.id,
+    content: '',
+    force: true,
+  })
+  assert.equal(noopSave.status, 'done', 'service: an unchanged save keeps the chapter settled')
+  const reopened = await service.saveChapter({
+    bookId,
+    chapterId: renamed.id,
+    content: '改过的正文',
+    force: true,
+  })
+  assert.equal(reopened.status, 'draft', 'service: changing the text reopens the chapter')
+  assert.equal(
+    (await service.readTree(bookId)).volumes[0].chapters.find((chapter) => chapter.id === renamed.id)?.status,
+    'draft',
+    'service: the tree reports the reopened status',
+  )
+
+  // 会话用原生文件工具改正文，不经过 saveChapter：读回时也要退回草稿，而且不能先被
+  // readChapter 的 mtime 回写"洗掉"——面板的轮询正是先 read 再 refreshTree。
+  await service.setChapterStatus({ bookId, chapterId: renamed.id, status: 'done' })
+  const untouched = new Date(Date.now() + 4000)
+  await nodeBookRepo.writeText(join(bookDir, renamed.id), 'Agent 改过的正文')
+  await utimes(join(bookDir, renamed.id), untouched, untouched)
+  await service.readChapter(bookId, renamed.id)
+  assert.equal(
+    (await service.readTree(bookId)).volumes[0].chapters.find((chapter) => chapter.id === renamed.id)?.status,
+    'draft',
+    'service: a file written behind the panel reopens the chapter',
   )
 
   await service.deleteChapter({ bookId, chapterId: renamed.id })
@@ -1945,6 +1988,8 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const routes = []
   const prompts = []
   const created = []
+  /** Workspaces the fake registry owns, so membership and titles can be inspected. */
+  const workspaces = new Map()
   /** Models installed on the writing Session, and defaults pushed to the Host. */
   const selections = []
   const savedDefaults = []
@@ -1966,11 +2011,28 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     get(name) {
       if (name === 'workspaceRegistry') {
         return {
-          async resolveByPath() {
-            return undefined
+          async resolveByPath(path) {
+            return [...workspaces.values()].find((workspace) => workspace.path === path)
           },
-          async create(_path, title) {
-            return { id: `w_${title ?? 'book'}` }
+          async create(path, title) {
+            const workspace = {
+              id: `w_${workspaces.size + 1}`,
+              path,
+              title: title ?? path.split('/').pop(),
+              sessionIds: [],
+              titles: [],
+              attached: [],
+              async setTitle(next) {
+                workspace.title = next
+                workspace.titles.push(next)
+              },
+              async attachSession(sessionId) {
+                workspace.attached.push(sessionId)
+                if (!workspace.sessionIds.includes(sessionId)) workspace.sessionIds.push(sessionId)
+              },
+            }
+            workspaces.set(workspace.id, workspace)
+            return workspace
           },
         }
       }
@@ -2065,13 +2127,91 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(opened.ok, true, 'session: open ok')
   assert.equal(typeof opened.data.sessionId, 'string', 'session: id returned')
   assert.equal(opened.data.sessionCreated, true, 'session: first open creates')
+  assert.equal(opened.data.workspaceCreated, true, 'session: first open registers the workspace')
   assert.equal(created[0].agentPreset, 'motai-writer', 'session: created with the writing preset')
-  assert.ok(created[0].cwd.endsWith(bookId), 'session: cwd is the book directory')
+  // The Client labels a conversation from `Workspace.sessionIds`; a Session created
+  // with only a `cwd` is not a member, which is what showed "选择工作区" over a book.
+  assert.equal(created[0].workspaceId, opened.data.workspaceId, 'session: created by workspace')
+  assert.equal(created[0].cwd, undefined, 'session: no cwd beside the workspace')
+  const bookWorkspace = workspaces.get(opened.data.workspaceId)
+  assert.equal(bookWorkspace.title, '投递测试书', 'session: workspace carries the book title')
+  assert.deepEqual(
+    bookWorkspace.sessionIds,
+    [opened.data.sessionId],
+    'session: the writing session is a workspace member',
+  )
 
   const reopened = await (await post('/api/motai/session/open', { bookId })).json()
   assert.equal(reopened.data.sessionId, opened.data.sessionId, 'session: bound session is reused')
   assert.equal(reopened.data.sessionCreated, false, 'session: reuse does not create')
   assert.equal(created.length, 1, 'session: one creation for two opens')
+  assert.equal(workspaces.size, 1, 'session: one workspace for two opens')
+  assert.deepEqual(
+    bookWorkspace.sessionIds,
+    [opened.data.sessionId],
+    'session: reuse keeps one membership',
+  )
+
+  /* A book bound by an older build: its Session was created with only a `cwd`, and
+     its workspace was registered without the book title. Opening it repairs both,
+     without creating anything. */
+  const legacy = await seed.createBook({ title: '旧绑定', locale: 'zh' })
+  const legacyId = legacy.book.id
+  // The seed service above keeps its state in memory; the Host half reads the real
+  // file, so the legacy binding is written where the plugin will look for it.
+  const stateFile = join(process.env.MOTAI_LIBRARY, '.motai', 'state.json')
+  await mkdir(dirname(stateFile), { recursive: true })
+  const stateBefore = JSON.parse(await readFile(stateFile, 'utf8').catch(() => '{}'))
+  await writeFile(
+    stateFile,
+    JSON.stringify({ ...stateBefore, sessions: { ...(stateBefore.sessions ?? {}), [legacyId]: 's_legacy' } }),
+  )
+  const legacyWorkspace = {
+    id: 'w_legacy',
+    path: join(process.env.MOTAI_LIBRARY, legacyId),
+    title: legacyId,
+    sessionIds: [],
+    titles: [],
+    attached: [],
+    async setTitle(next) {
+      legacyWorkspace.title = next
+      legacyWorkspace.titles.push(next)
+    },
+    async attachSession(sessionId) {
+      legacyWorkspace.attached.push(sessionId)
+      if (!legacyWorkspace.sessionIds.includes(sessionId)) legacyWorkspace.sessionIds.push(sessionId)
+    },
+  }
+  workspaces.set(legacyWorkspace.id, legacyWorkspace)
+  const legacyOpened = await (await post('/api/motai/session/open', { bookId: legacyId })).json()
+  assert.equal(legacyOpened.data.workspaceId, 'w_legacy', 'session: an owned directory reuses its workspace')
+  assert.equal(legacyOpened.data.workspaceCreated, false, 'session: repair registers nothing')
+  assert.equal(legacyOpened.data.sessionId, 's_legacy', 'session: the bound session is reused')
+  assert.deepEqual(legacyWorkspace.attached, ['s_legacy'], 'session: a cwd-only session is attached')
+  assert.deepEqual(legacyWorkspace.sessionIds, ['s_legacy'], 'session: repaired membership')
+  assert.equal(legacyWorkspace.title, '旧绑定', 'session: an automatic workspace title becomes the book title')
+  assert.equal(created.length, 1, 'session: repair creates no second session')
+
+  /* A title the reader chose in the sidebar is theirs: only automatic ones are replaced. */
+  const renamed = await seed.createBook({ title: '我的书房', locale: 'zh' })
+  const renamedWorkspace = {
+    id: 'w_renamed',
+    path: join(process.env.MOTAI_LIBRARY, renamed.book.id),
+    title: '书房非书名',
+    sessionIds: [],
+    titles: [],
+    async setTitle(next) {
+      renamedWorkspace.title = next
+      renamedWorkspace.titles.push(next)
+    },
+    async attachSession(sessionId) {
+      if (!renamedWorkspace.sessionIds.includes(sessionId)) renamedWorkspace.sessionIds.push(sessionId)
+    },
+  }
+  workspaces.set(renamedWorkspace.id, renamedWorkspace)
+  await (await post('/api/motai/session/open', { bookId: renamed.book.id })).json()
+  assert.deepEqual(renamedWorkspace.titles, [], 'session: a renamed workspace keeps its name')
+  assert.equal(renamedWorkspace.sessionIds.length, 1, 'session: the book still gets a member')
 
   const written = await (
     await post('/api/motai/write-request', {
@@ -2196,6 +2336,17 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     !rewritePrompt.includes('追加一行进展'),
     'write-request: rewrite does not ask for a progress note',
   )
+
+  // 「完成」是作者对这一版正文的判断，不是禁止编辑：提示词要说清楚该不该动它，
+  // 以及改了之后状态会自己退回去（否则 Agent 会额外去"修"状态）。
+  await seed.setChapterStatus({ bookId, chapterId, status: 'done' })
+  const settledRequest = await (
+    await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue' })
+  ).json()
+  assert.equal(settledRequest.data.sessionId, opened.data.sessionId, 'write-request: settled chapter still delivers')
+  const settledPrompt = prompts[prompts.length - 1].content[0].text
+  assert.ok(settledPrompt.includes('已标记完成（定稿）'), 'write-request: 定稿约定进入提示词')
+  assert.ok(settledPrompt.includes('自动退回草稿'), 'write-request: 提示词说明了自动退回')
 
   /* ---- models: one default for new books, one pin per book ---- */
   const catalogOf = async (target) =>

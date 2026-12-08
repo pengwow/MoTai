@@ -1,6 +1,6 @@
 // src/host/index.ts
 import { Buffer as Buffer2 } from "node:buffer";
-import { join as join6 } from "node:path";
+import { basename as basename2, join as join6 } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -396,7 +396,7 @@ function volumeDisplayNumber(volumeId) {
 
 // src/core/service.ts
 import { createHash } from "node:crypto";
-import { extname, join } from "node:path";
+import { basename, extname, join } from "node:path";
 
 // src/core/epub.ts
 var CRC_TABLE = (() => {
@@ -2159,7 +2159,8 @@ var MotaiService = class {
     const stat4 = await this.repo.stat(absolute);
     await this.patchStats(bookId, rel, {
       words: countWords(content),
-      mtimeMs: stat4?.mtimeMs ?? Date.now()
+      mtimeMs: stat4?.mtimeMs ?? Date.now(),
+      reopenOnMtime: true
     });
     return {
       id: rel,
@@ -2189,12 +2190,23 @@ var MotaiService = class {
       return { ...state, sessions };
     });
   }
-  /** Match a session working directory back to its book (the agent works in the book dir). */
+  /**
+   * Match a session working directory back to its book (the agent works in the
+   * book directory).
+   *
+   * Two spellings reach this: the configured library path, and the canonical path
+   * of the book's DSH workspace — the Host resolves a Session's cwd through
+   * `realpath`, so a symlinked library root (or a symlinked `~/Documents`) makes
+   * the two differ. The book id is the directory name, so a directory that matches
+   * the library's own folder name plus a known id still resolves.
+   */
   async bookFromDir(dir) {
     await this.ready();
     const normalized = dir.replace(/[\\/]+$/, "");
+    const leaf = basename(normalized);
+    const parent = basename(normalized.slice(0, Math.max(0, normalized.length - leaf.length - 1)));
     const books = await this.listBooks();
-    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized);
+    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized || leaf === entry.id && parent === basename(this.libraryRoot));
     return hit ? this.readBook(hit.id) : null;
   }
   /** Read one setting document; `null` when the file is absent (e.g. `style.md`). */
@@ -3305,16 +3317,18 @@ ${content.content.trim()}`);
           content: current ?? ""
         });
       }
+      const changed = input.content !== (current ?? "");
       await this.repo.writeText(absolute, input.content);
       const stat4 = await this.repo.stat(absolute);
       const words = countWords(input.content);
-      await this.patchStats(input.bookId, rel, {
+      const saved = await this.patchStats(input.bookId, rel, {
         words,
-        mtimeMs: stat4?.mtimeMs ?? Date.now()
+        mtimeMs: stat4?.mtimeMs ?? Date.now(),
+        ...changed ? { status: "draft" } : {}
       });
       const updatedAt = iso();
       await this.writeMeta(input.bookId, { ...meta, updatedAt });
-      return { etag: hash(input.content), words, updatedAt };
+      return { etag: hash(input.content), words, updatedAt, status: saved.status };
     });
   }
   async renameChapter(input) {
@@ -3675,7 +3689,7 @@ ${content.content.trim()}`);
       next[chapter.id] = {
         words: countWords(content),
         mtimeMs: stat4.mtimeMs,
-        status: previous?.status ?? "draft"
+        status: "draft"
       };
       dirty = true;
     }
@@ -3715,14 +3729,26 @@ ${content.content.trim()}`);
 `
     );
   }
+  /**
+   * Write one chapter's entry, keeping its status unless the patch says otherwise.
+   *
+   * `reopenOnMtime` is for the readers (chapter open, tree scan): a file whose mtime
+   * moved since it was indexed was written by an editor or an Agent turn, and a
+   * settled chapter reopens — 「完成」 describes this version of the text, not a
+   * permission, so it cannot outlive the text it was given for.
+   */
   async patchStats(bookId, chapterId, patch) {
     const stats = await this.readStats(bookId);
-    stats[chapterId] = {
+    const previous = stats[chapterId];
+    const moved = previous !== void 0 && previous.mtimeMs !== patch.mtimeMs;
+    const next = {
       words: patch.words,
       mtimeMs: patch.mtimeMs,
-      status: patch.status ?? stats[chapterId]?.status ?? "draft"
+      status: patch.status ?? (patch.reopenOnMtime === true && moved ? "draft" : previous?.status ?? "draft")
     };
+    stats[chapterId] = next;
     await this.writeStats(bookId, stats);
+    return next;
   }
   /**
    * Beats follow their chapter. Best-effort: a missing beats file is normal, and a
@@ -4478,37 +4504,70 @@ function apply(ctx) {
       }
     });
   };
-  const ensureWorkspace = async (bookId) => {
+  const bookWorkspace = async (bookId) => {
     const registry = serviceOf("workspaceRegistry");
-    if (!registry) {
-      throw new MotaiError("unavailable", "workspaceRegistry is unavailable in this profile", 503);
-    }
+    if (!registry) return void 0;
     const meta = await service.readBook(bookId);
     const dir = join6(library, bookId);
     const existing = await registry.resolveByPath(dir);
-    const workspace = existing ?? await registry.create(dir, meta.title);
-    const workspaceCreated = !existing;
-    const session = await ensureSession(bookId);
-    return { workspaceId: workspace.id, workspaceCreated, ...session };
+    if (!existing) return { workspace: await registry.create(dir, meta.title), created: true };
+    const automatic = !existing.title || existing.title === basename2(dir);
+    if (automatic && existing.title !== meta.title && typeof existing.setTitle === "function") {
+      try {
+        await existing.setTitle(meta.title);
+      } catch (cause) {
+        console.warn(
+          `[motai] workspace title not updated for ${bookId}:`,
+          cause instanceof Error ? cause.message : cause
+        );
+      }
+    }
+    return { workspace: existing, created: false };
   };
-  const ensureSession = async (bookId) => {
+  const attachToWorkspace = async (workspace, sessionId) => {
+    if (typeof workspace.attachSession !== "function") return;
+    try {
+      await workspace.attachSession(sessionId);
+    } catch (cause) {
+      console.warn(
+        `[motai] session ${sessionId} not attached to workspace ${workspace.id}:`,
+        cause instanceof Error ? cause.message : cause
+      );
+    }
+  };
+  const ensureSession = async (bookId, workspace) => {
     const controller = serviceOf("sessionController");
     if (!controller) {
       throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
     }
     await service.readBook(bookId);
+    const target = workspace ?? (await bookWorkspace(bookId))?.workspace;
     const stored = await service.sessionFor(bookId);
     if (stored) {
+      if (target) await attachToWorkspace(target, stored);
       await seedBookModel(bookId);
       return { sessionId: stored, sessionCreated: false };
     }
     const created = await controller.create({
-      cwd: join6(library, bookId),
+      ...target ? { workspaceId: target.id } : { cwd: join6(library, bookId) },
       agentPreset: WRITER_PRESET
     });
+    if (target) await attachToWorkspace(target, created.sessionId);
     await service.bindSession(bookId, created.sessionId);
     await seedBookModel(bookId);
     return { sessionId: created.sessionId, sessionCreated: true };
+  };
+  const openWritingSession = async (bookId) => {
+    const target = await bookWorkspace(bookId);
+    if (!target) {
+      throw new MotaiError("unavailable", "workspaceRegistry is unavailable in this profile", 503);
+    }
+    const session = await ensureSession(bookId, target.workspace);
+    return {
+      workspaceId: target.workspace.id,
+      workspaceCreated: target.created,
+      ...session
+    };
   };
   const codeOf = (cause) => {
     const code = cause?.code;
@@ -4618,6 +4677,9 @@ ${trimTail(tropes, 700)}` : "",
       "",
       `\u4E66\uFF1A\u300A${meta.title}\u300B`,
       current ? `\u5F53\u524D\u7AE0\uFF1A${current.id}\uFF08${current.title}\uFF0C${current.words} \u5B57\uFF0C${current.status === "done" ? "\u5DF2\u5B8C\u6210" : "\u8349\u7A3F"}\uFF09` : "\u5F53\u524D\u7AE0\uFF1A\u672A\u6307\u5B9A\uFF0C\u8BF7\u5148\u7528 motai_structure \u7684 tree \u786E\u8BA4\u8981\u5199\u54EA\u4E00\u7AE0",
+      // 「完成」是作者对这一版正文的判断，不是禁止编辑：正文一改它就会退回草稿，
+      // 所以这里约定的是"什么时候该动它"，不是"能不能动"。
+      current?.status === "done" ? "\u8FD9\u4E00\u7AE0\u5DF2\u6807\u8BB0\u5B8C\u6210\uFF08\u5B9A\u7A3F\uFF09\uFF1A\u4F5C\u8005\u6CA1\u6709\u660E\u786E\u8981\u6C42\u5C31\u4E0D\u8981\u6539\u5199\u5B83\u7684\u6B63\u6587\uFF1B\u53EA\u6539\u4ED6\u6307\u51FA\u6765\u7684\u5730\u65B9\u3002\u6539\u5199\u4E4B\u540E\u5B83\u4F1A\u81EA\u52A8\u9000\u56DE\u8349\u7A3F\uFF0C\u4E0D\u9700\u8981\u4F60\u53E6\u5916\u6807\u8BB0\u3002" : "",
       recent.length > 0 ? `\u524D\u6587\u7AE0\u8282\uFF1A
 ${recent.join("\n")}` : "",
       input.instruction?.trim() ? `\u4F5C\u8005\u8981\u6C42\uFF1A${input.instruction.trim()}` : "",
@@ -4901,7 +4963,7 @@ ${lore}` : "",
     }),
     route("POST", "/session/open", async (request) => {
       const body = await readJson(request);
-      return ensureWorkspace(requiredString(body, "bookId", 80));
+      return openWritingSession(requiredString(body, "bookId", 80));
     }),
     route(
       "GET",
