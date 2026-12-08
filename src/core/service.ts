@@ -1,0 +1,668 @@
+/**
+ * The one write entry point for the book library (v0.3 §8.1).
+ *
+ * Files under the library root are the source of truth. Everything in `.motai/`
+ * (chapter word counts, statuses, and the plugin's last-book pointer) is derived
+ * and safe to delete.
+ */
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+import type {
+  BookListEntry,
+  BookMeta,
+  BookTree,
+  ChapterContent,
+  ChapterNode,
+  ChapterStatus,
+  MotaiSettings,
+  MotaiState,
+  SaveChapterResult,
+  VolumeNode,
+} from './types'
+import { CHAPTER_MAX_BYTES } from './types'
+import { conflict, invalid, limitExceeded, notFound } from './errors'
+import { countWords } from './words'
+import {
+  BOOK_META_FILE,
+  CHAPTERS_DIR,
+  DEFAULT_VOLUME,
+  PRIVATE_DIR,
+  SETTING_DIR,
+  STATS_FILE,
+  assertChapterPath,
+  chapterFileName,
+  newBookId,
+  parseChapterFileName,
+  sanitizeVolume,
+} from './layout'
+import type { BookRepo } from './repo'
+
+export interface PluginState {
+  lastBookId: string | null
+}
+
+/** Persisted by the Host under `<libraryRoot>/.motai/state.json`. */
+export interface StatePort {
+  read(): Promise<PluginState>
+  write(state: PluginState): Promise<void>
+}
+
+interface StatsEntry {
+  words: number
+  mtimeMs: number
+  status: ChapterStatus
+}
+
+interface Stats {
+  chapters: Record<string, StatsEntry>
+}
+
+interface ScannedChapter {
+  id: string
+  volumeId: string
+  number: number
+  title: string
+}
+
+export const DEFAULT_SETTINGS: MotaiSettings = {
+  autosaveMs: 800,
+  contextBudgetBytes: 32 * 1024,
+  defaultExportFormat: 'md',
+}
+
+const STATE_SCHEMA = 'motai/1'
+const COVER_COLORS = ['#3b5b8c', '#7a5a8f', '#2f6f63', '#8c5a3b', '#4d5f8a', '#7a6a3b']
+
+const TEMPLATES: Record<'zh' | 'en', Record<string, string>> = {
+  zh: {
+    outline: '# 大纲\n\n## 主线\n\n## 支线\n',
+    progress: '# 进度\n\n- 已写到：\n- 下一章打算写：\n',
+    characterStates: '# 角色状态\n\n| 角色 | 所在 | 知道什么 | 关系变化 |\n| --- | --- | --- | --- |\n',
+    firstChapter: '第一章',
+  },
+  en: {
+    outline: '# Outline\n\n## Main line\n\n## Subplots\n',
+    progress: '# Progress\n\n- Written through:\n- Next chapter:\n',
+    characterStates: '# Character states\n\n| Character | Location | Knows | Relationship changes |\n| --- | --- | --- | --- |\n',
+    firstChapter: 'Chapter 1',
+  },
+}
+
+function hash(content: string): string {
+  return createHash('sha1').update(content, 'utf8').digest('hex').slice(0, 16)
+}
+
+function byteLength(content: string): number {
+  return new TextEncoder().encode(content).length
+}
+
+function iso(now: number = Date.now()): string {
+  return new Date(now).toISOString()
+}
+
+export interface CreateBookInput {
+  title: string
+  author?: string
+  locale?: 'zh' | 'en'
+}
+
+export interface CreateChapterInput {
+  bookId: string
+  volume?: string
+  title?: string
+  locale?: 'zh' | 'en'
+}
+
+export interface SaveChapterInput {
+  bookId: string
+  chapterId: string
+  content: string
+  etag?: string | null
+  force?: boolean
+}
+
+export interface UpdateBookInput {
+  bookId: string
+  title?: string
+  author?: string
+  summary?: string
+}
+
+export class MotaiService {
+  private readonly writeLocks = new Map<string, Promise<unknown>>()
+
+  constructor(
+    private readonly repo: BookRepo,
+    private readonly statePort: StatePort,
+    readonly libraryRoot: string,
+  ) {}
+
+  /** Creates the library root and its private directory once. */
+  private init: Promise<void> | null = null
+
+  private async ready(): Promise<void> {
+    this.init ??= (async () => {
+      await this.repo.ensureDir(this.libraryRoot)
+      await this.repo.ensureDir(join(this.libraryRoot, PRIVATE_DIR))
+    })()
+    await this.init
+  }
+
+  /* ------------------------------- read side ------------------------------- */
+
+  async state(): Promise<MotaiState> {
+    const [books, pluginState] = await Promise.all([this.listBooks(), this.readState()])
+    return {
+      schemaVersion: STATE_SCHEMA,
+      books,
+      lastBookId: pluginState.lastBookId,
+      settings: DEFAULT_SETTINGS,
+    }
+  }
+
+  async listBooks(): Promise<BookListEntry[]> {
+    await this.ready()
+    const entries = await this.repo.listDir(this.libraryRoot).catch(() => [])
+    const books: Array<BookListEntry & { order: number }> = []
+    for (const entry of entries) {
+      if (entry.type !== 'directory' || entry.name.startsWith('.')) continue
+      const meta = await this.readMeta(entry.name)
+      if (!meta) continue
+      const scanned = await this.scanChapters(entry.name)
+      const stats = await this.ensureStats(entry.name, scanned)
+      books.push({
+        id: meta.id,
+        title: meta.title,
+        author: meta.author,
+        summary: meta.summary,
+        coverColor: meta.coverColor,
+        chapterCount: scanned.length,
+        words: Object.values(stats).reduce((sum, item) => sum + item.words, 0),
+        updatedAt: meta.updatedAt,
+        order: meta.order,
+      })
+    }
+    return books
+      .sort((a, b) => b.order - a.order || b.updatedAt.localeCompare(a.updatedAt))
+      .map((book) => ({
+        id: book.id,
+        title: book.title,
+        author: book.author,
+        summary: book.summary,
+        coverColor: book.coverColor,
+        chapterCount: book.chapterCount,
+        words: book.words,
+        updatedAt: book.updatedAt,
+      }))
+  }
+
+  /** Records the book the panel last opened (a derived pointer, safe to lose). */
+  async markOpened(bookId: string): Promise<void> {
+    await this.requireMeta(bookId)
+    await this.writeState({ lastBookId: bookId })
+  }
+
+  async readBook(bookId: string): Promise<BookMeta> {
+    await this.ready()
+    return this.requireMeta(bookId)
+  }
+
+  async readTree(bookId: string): Promise<BookTree> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const scanned = await this.scanChapters(bookId)
+    const stats = await this.ensureStats(bookId, scanned)
+    const volumes = new Map<string, VolumeNode>()
+    for (const chapter of scanned) {
+      const bucket = volumes.get(chapter.volumeId) ?? {
+        id: chapter.volumeId,
+        title: chapter.volumeId,
+        chapters: [],
+      }
+      bucket.chapters.push({
+        id: chapter.id,
+        title: chapter.title,
+        number: chapter.number,
+        words: stats[chapter.id]?.words ?? 0,
+        status: stats[chapter.id]?.status ?? 'draft',
+      })
+      volumes.set(chapter.volumeId, bucket)
+    }
+    const ordered = [...volumes.values()].sort((a, b) => {
+      if (a.id === '') return 1
+      if (b.id === '') return -1
+      return a.id.localeCompare(b.id)
+    })
+    const words = Object.values(stats).reduce((sum, item) => sum + item.words, 0)
+    return { book: meta, volumes: ordered, words }
+  }
+
+  async readChapter(bookId: string, chapterId: string): Promise<ChapterContent> {
+    await this.ready()
+    const rel = assertChapterPath(chapterId)
+    const absolute = this.absolute(bookId, rel)
+    const content = await this.repo.readText(absolute)
+    if (content === null) throw notFound(`chapter not found: ${rel}`)
+    const parsed = parseChapterFileName(rel.split('/').pop() ?? '')
+    const stat = await this.repo.stat(absolute)
+    await this.patchStats(bookId, rel, {
+      words: countWords(content),
+      mtimeMs: stat?.mtimeMs ?? Date.now(),
+    })
+    return {
+      id: rel,
+      title: parsed?.title ?? rel,
+      content,
+      etag: hash(content),
+      words: countWords(content),
+    }
+  }
+
+  /* ------------------------------- write side ------------------------------ */
+
+  async createBook(input: CreateBookInput): Promise<{ book: BookMeta; tree: BookTree }> {
+    await this.ready()
+    const title = input.title?.trim()
+    if (!title) throw invalid('title is required')
+    const locale = input.locale === 'en' ? 'en' : 'zh'
+    const id = newBookId()
+    const dir = this.bookDir(id)
+    const now = iso()
+    const order =
+      (await this.allMetas()).reduce((max, meta) => Math.max(max, meta.order), 0) + 1
+    const meta: BookMeta = {
+      schemaVersion: 1,
+      id,
+      title,
+      author: (input.author ?? '').trim(),
+      summary: '',
+      coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0]!,
+      order,
+      createdAt: now,
+      updatedAt: now,
+    }
+    await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME))
+    await this.repo.ensureDir(join(dir, SETTING_DIR, 'lore'))
+    await this.repo.ensureDir(join(dir, PRIVATE_DIR))
+    await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
+    await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
+    const template = TEMPLATES[locale]
+    await this.repo.writeText(join(dir, SETTING_DIR, 'outline.md'), template.outline)
+    await this.repo.writeText(join(dir, SETTING_DIR, 'progress.md'), template.progress)
+    await this.repo.writeText(
+      join(dir, SETTING_DIR, 'character-states.md'),
+      template.characterStates,
+    )
+    await this.createChapter({
+      bookId: id,
+      volume: DEFAULT_VOLUME,
+      title: template.firstChapter,
+      locale,
+    })
+    await this.writeState({ lastBookId: id })
+    const tree = await this.readTree(id)
+    return { book: meta, tree }
+  }
+
+  async updateBook(input: UpdateBookInput): Promise<BookMeta> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    const next: BookMeta = {
+      ...meta,
+      title: input.title === undefined ? meta.title : input.title.trim() || meta.title,
+      author: input.author === undefined ? meta.author : input.author.trim(),
+      summary: input.summary === undefined ? meta.summary : input.summary,
+      updatedAt: iso(),
+    }
+    if (!next.title) throw invalid('title is required')
+    await this.writeMeta(input.bookId, next)
+    return next
+  }
+
+  async deleteBook(bookId: string): Promise<void> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    await this.repo.remove(this.bookDir(bookId))
+    const state = await this.readState()
+    if (state.lastBookId === bookId) await this.writeState({ lastBookId: null })
+  }
+
+  async createChapter(input: CreateChapterInput): Promise<ChapterNode> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    const scanned = await this.scanChapters(input.bookId)
+    const nextNumber = scanned.reduce((max, chapter) => Math.max(max, chapter.number), 0) + 1
+    const volume = input.volume ? sanitizeVolume(input.volume) : this.defaultVolume(scanned)
+    const locale = input.locale === 'en' ? 'en' : 'zh'
+    const title = input.title?.trim() || (locale === 'en' ? `Chapter ${nextNumber}` : `第${nextNumber}章`)
+    const name = chapterFileName(nextNumber, title)
+    const id = `${CHAPTERS_DIR}/${volume}/${name}`
+    const absolute = this.absolute(input.bookId, id)
+    await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume))
+    await this.repo.writeText(absolute, '')
+    const stat = await this.repo.stat(absolute)
+    await this.patchStats(input.bookId, id, {
+      words: 0,
+      mtimeMs: stat?.mtimeMs ?? Date.now(),
+    })
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+    return {
+      id,
+      title: parseChapterFileName(name)?.title ?? title,
+      number: nextNumber,
+      words: 0,
+      status: 'draft',
+    }
+  }
+
+  async saveChapter(input: SaveChapterInput): Promise<SaveChapterResult> {
+    await this.ready()
+    const rel = assertChapterPath(input.chapterId)
+    if (byteLength(input.content) > CHAPTER_MAX_BYTES) {
+      throw limitExceeded(`chapter exceeds ${CHAPTER_MAX_BYTES} bytes`)
+    }
+    const lockKey = `${input.bookId}\u0000${rel}`
+    return this.withLock(lockKey, async () => {
+      const meta = await this.requireMeta(input.bookId)
+      const absolute = this.absolute(input.bookId, rel)
+      const current = await this.repo.readText(absolute)
+      const currentEtag = current === null ? null : hash(current)
+      if (!input.force && input.etag != null && input.etag !== currentEtag) {
+        throw conflict('chapter changed elsewhere', {
+          etag: currentEtag,
+          content: current ?? '',
+        })
+      }
+      await this.repo.writeText(absolute, input.content)
+      const stat = await this.repo.stat(absolute)
+      const words = countWords(input.content)
+      await this.patchStats(input.bookId, rel, {
+        words,
+        mtimeMs: stat?.mtimeMs ?? Date.now(),
+      })
+      const updatedAt = iso()
+      await this.writeMeta(input.bookId, { ...meta, updatedAt })
+      return { etag: hash(input.content), words, updatedAt }
+    })
+  }
+
+  async renameChapter(input: {
+    bookId: string
+    chapterId: string
+    title: string
+  }): Promise<ChapterNode> {
+    await this.ready()
+    const rel = assertChapterPath(input.chapterId)
+    const oldName = rel.split('/').pop() ?? ''
+    const parsed = parseChapterFileName(oldName)
+    if (!parsed) throw invalid(`not a chapter file: ${rel}`)
+    const name = chapterFileName(parsed.number, input.title)
+    const nextRel = rel.replace(/[^/]+$/, name)
+    const absolute = this.absolute(input.bookId, rel)
+    if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`)
+    if (nextRel !== rel) {
+      const target = this.absolute(input.bookId, nextRel)
+      if (await this.repo.stat(target)) throw conflict(`chapter already exists: ${nextRel}`)
+      await this.repo.rename(absolute, target)
+      await this.moveStats(input.bookId, rel, nextRel)
+    }
+    const meta = await this.requireMeta(input.bookId)
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+    const stats = await this.readStats(input.bookId)
+    return {
+      id: nextRel,
+      title: parseChapterFileName(name)?.title ?? input.title,
+      number: parsed.number,
+      words: stats[nextRel]?.words ?? 0,
+      status: stats[nextRel]?.status ?? 'draft',
+    }
+  }
+
+  async deleteChapter(input: { bookId: string; chapterId: string }): Promise<void> {
+    await this.ready()
+    const rel = assertChapterPath(input.chapterId)
+    const absolute = this.absolute(input.bookId, rel)
+    if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`)
+    await this.repo.remove(absolute)
+    const stats = await this.readStats(input.bookId)
+    delete stats[rel]
+    await this.writeStats(input.bookId, stats)
+    const meta = await this.requireMeta(input.bookId)
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+  }
+
+  async setChapterStatus(input: {
+    bookId: string
+    chapterId: string
+    status: ChapterStatus
+  }): Promise<{ words: number; mtimeMs: number; status: ChapterStatus }> {
+    await this.ready()
+    const rel = assertChapterPath(input.chapterId)
+    const stats = await this.readStats(input.bookId)
+    const previous = stats[rel]
+    if (!previous) throw notFound(`chapter not indexed: ${rel}`)
+    const next: StatsEntry = { ...previous, status: input.status }
+    stats[rel] = next
+    await this.writeStats(input.bookId, stats)
+    return next
+  }
+
+  /* -------------------------------- helpers -------------------------------- */
+
+  private bookDir(bookId: string): string {
+    if (!/^b_[a-z0-9]{6,}$/.test(bookId)) throw invalid(`invalid book id: ${bookId}`)
+    return join(this.libraryRoot, bookId)
+  }
+
+  private absolute(bookId: string, rel: string): string {
+    return join(this.bookDir(bookId), ...rel.split('/'))
+  }
+
+  private defaultVolume(scanned: ScannedChapter[]): string {
+    const volumes = scanned
+      .map((chapter) => chapter.volumeId)
+      .filter((id) => id.length > 0)
+      .sort((a, b) => a.localeCompare(b))
+    return volumes.at(-1) ?? DEFAULT_VOLUME
+  }
+
+  private async requireMeta(bookId: string): Promise<BookMeta> {
+    const meta = await this.readMeta(bookId)
+    if (!meta) throw notFound(`book not found: ${bookId}`)
+    return meta
+  }
+
+  private async readMeta(bookId: string): Promise<BookMeta | null> {
+    if (!/^b_[a-z0-9]{6,}$/.test(bookId)) return null
+    const raw = await this.repo.readText(join(this.libraryRoot, bookId, BOOK_META_FILE))
+    if (raw === null) return null
+    try {
+      const parsed = JSON.parse(raw) as Partial<BookMeta>
+      if (typeof parsed.title !== 'string' || typeof parsed.id !== 'string') return null
+      return {
+        schemaVersion: 1,
+        id: parsed.id,
+        title: parsed.title,
+        author: typeof parsed.author === 'string' ? parsed.author : '',
+        summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+        coverColor: typeof parsed.coverColor === 'string' ? parsed.coverColor : COVER_COLORS[0]!,
+        order: typeof parsed.order === 'number' ? parsed.order : 0,
+        createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : iso(),
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : iso(),
+      }
+    } catch {
+      return null
+    }
+  }
+
+  private async writeMeta(bookId: string, meta: BookMeta): Promise<void> {
+    await this.repo.writeText(
+      join(this.libraryRoot, bookId, BOOK_META_FILE),
+      `${JSON.stringify(meta, null, 2)}\n`,
+    )
+  }
+
+  private async allMetas(): Promise<BookMeta[]> {
+    const entries = await this.repo.listDir(this.libraryRoot).catch(() => [])
+    const metas: BookMeta[] = []
+    for (const entry of entries) {
+      if (entry.type !== 'directory' || entry.name.startsWith('.')) continue
+      const meta = await this.readMeta(entry.name)
+      if (meta) metas.push(meta)
+    }
+    return metas
+  }
+
+  private async scanChapters(bookId: string): Promise<ScannedChapter[]> {
+    const root = join(this.libraryRoot, bookId, CHAPTERS_DIR)
+    const entries = await this.repo.listDir(root).catch(() => [])
+    const out: ScannedChapter[] = []
+    const takeFile = (volumeId: string, name: string): void => {
+      const parsed = parseChapterFileName(name)
+      if (!parsed) return
+      out.push({
+        id: volumeId ? `${CHAPTERS_DIR}/${volumeId}/${name}` : `${CHAPTERS_DIR}/${name}`,
+        volumeId,
+        number: parsed.number,
+        title: parsed.title,
+      })
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      if (entry.type === 'file') {
+        takeFile('', entry.name)
+        continue
+      }
+      const inner = await this.repo.listDir(join(root, entry.name)).catch(() => [])
+      for (const child of inner) {
+        if (child.type !== 'file' || child.name.startsWith('.')) continue
+        takeFile(entry.name, child.name)
+      }
+    }
+    return out.sort((a, b) => {
+      if (a.volumeId !== b.volumeId) return a.volumeId.localeCompare(b.volumeId)
+      return a.number - b.number || a.title.localeCompare(b.title)
+    })
+  }
+
+  private async ensureStats(
+    bookId: string,
+    scanned: ScannedChapter[],
+  ): Promise<Record<string, StatsEntry>> {
+    const stats = await this.readStats(bookId)
+    let dirty = false
+    const next: Record<string, StatsEntry> = {}
+    for (const chapter of scanned) {
+      const absolute = this.absolute(bookId, chapter.id)
+      const stat = await this.repo.stat(absolute)
+      if (!stat) continue
+      const previous = stats[chapter.id]
+      if (previous && previous.mtimeMs === stat.mtimeMs) {
+        next[chapter.id] = previous
+        continue
+      }
+      const content = (await this.repo.readText(absolute)) ?? ''
+      next[chapter.id] = {
+        words: countWords(content),
+        mtimeMs: stat.mtimeMs,
+        status: previous?.status ?? 'draft',
+      }
+      dirty = true
+    }
+    if (dirty || Object.keys(next).length !== Object.keys(stats).length) {
+      await this.writeStats(bookId, next)
+    }
+    return next
+  }
+
+  private async readStats(bookId: string): Promise<Record<string, StatsEntry>> {
+    const raw = await this.repo.readText(join(this.libraryRoot, bookId, STATS_FILE))
+    if (raw === null) return {}
+    try {
+      const parsed = JSON.parse(raw) as Stats
+      const chapters = parsed?.chapters
+      if (!chapters || typeof chapters !== 'object') return {}
+      const clean: Record<string, StatsEntry> = {}
+      for (const [key, value] of Object.entries(chapters)) {
+        if (
+          value &&
+          typeof value === 'object' &&
+          typeof (value as StatsEntry).words === 'number' &&
+          typeof (value as StatsEntry).mtimeMs === 'number'
+        ) {
+          const entry = value as StatsEntry
+          clean[key] = {
+            words: entry.words,
+            mtimeMs: entry.mtimeMs,
+            status: entry.status === 'done' ? 'done' : 'draft',
+          }
+        }
+      }
+      return clean
+    } catch {
+      return {}
+    }
+  }
+
+  private async writeStats(bookId: string, chapters: Record<string, StatsEntry>): Promise<void> {
+    await this.repo.ensureDir(join(this.libraryRoot, bookId, PRIVATE_DIR))
+    await this.repo.writeText(
+      join(this.libraryRoot, bookId, STATS_FILE),
+      `${JSON.stringify({ chapters }, null, 2)}\n`,
+    )
+  }
+
+  private async patchStats(
+    bookId: string,
+    chapterId: string,
+    patch: Partial<StatsEntry> & { words: number; mtimeMs: number },
+  ): Promise<void> {
+    const stats = await this.readStats(bookId)
+    stats[chapterId] = {
+      words: patch.words,
+      mtimeMs: patch.mtimeMs,
+      status: patch.status ?? stats[chapterId]?.status ?? 'draft',
+    }
+    await this.writeStats(bookId, stats)
+  }
+
+  private async moveStats(bookId: string, from: string, to: string): Promise<void> {
+    const stats = await this.readStats(bookId)
+    const entry = stats[from]
+    if (!entry) return
+    delete stats[from]
+    stats[to] = entry
+    await this.writeStats(bookId, stats)
+  }
+
+  private async readState(): Promise<PluginState> {
+    return this.statePort.read()
+  }
+
+  private async writeState(state: PluginState): Promise<void> {
+    await this.statePort.write(state)
+  }
+
+  private async withLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.writeLocks.get(key) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    this.writeLocks.set(
+      key,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    )
+    try {
+      return await next
+    } finally {
+      if (this.writeLocks.get(key) === next) this.writeLocks.delete(key)
+    }
+  }
+
+  /** Exposed for the Host's state file implementation. */
+  get stateFile(): string {
+    return join(this.libraryRoot, PRIVATE_DIR, 'state.json')
+  }
+
+}

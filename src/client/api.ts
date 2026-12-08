@@ -1,0 +1,123 @@
+/**
+ * Typed access to the Host routes.
+ *
+ * Reads and writes both go through `/api/motai/*` for now: the editor must work
+ * before a writing workspace exists (S5 in the design tracks moving book reads to
+ * the host Remote + file watch once agent turns land).
+ */
+import type {
+  ApiResult,
+  BookMeta,
+  BookTree,
+  ChapterContent,
+  ChapterNode,
+  ChapterStatus,
+  HealthReport,
+  MotaiState,
+  OpenSessionResult,
+  SaveChapterResult,
+} from '../core/types'
+
+const BASE = '/api/motai'
+
+export class ApiError extends Error {
+  readonly code: string
+  readonly status: number
+  readonly details: unknown
+
+  constructor(code: string, message: string, status: number, details?: unknown) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+    this.status = status
+    this.details = details
+  }
+
+  get isConflict(): boolean {
+    return this.code === 'conflict'
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, {
+    credentials: 'same-origin',
+    ...init,
+    headers: { accept: 'application/json', ...(init?.headers ?? {}) },
+  })
+  const body = (await response.json().catch(() => null)) as ApiResult<T> | null
+  if (!body || body.ok !== true) {
+    const code = body && body.ok === false ? body.code : 'internal'
+    const message = body && body.ok === false ? body.message : `HTTP ${response.status}`
+    throw new ApiError(code, message, response.status, body && body.ok === false ? body.details : undefined)
+  }
+  return body.data
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return call<T>(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export const api = {
+  health: (): Promise<HealthReport> => call('/health'),
+  state: (): Promise<MotaiState> => call('/state'),
+
+  tree: (bookId: string): Promise<BookTree> =>
+    call(`/book/tree?bookId=${encodeURIComponent(bookId)}`),
+  openBook: (bookId: string): Promise<BookTree> => post('/book/open', { bookId }),
+  createBook: (input: {
+    title: string
+    author?: string
+    locale: 'zh' | 'en'
+  }): Promise<{ book: BookMeta; tree: BookTree }> => post('/book/create', input),
+  updateBook: (input: {
+    bookId: string
+    title?: string
+    author?: string
+    summary?: string
+  }): Promise<BookMeta> => post('/book/update', input),
+  deleteBook: (bookId: string): Promise<{ deleted: true }> =>
+    post('/book/delete', { bookId }),
+
+  readChapter: (bookId: string, chapterId: string): Promise<ChapterContent> =>
+    call(
+      `/chapter?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`,
+    ),
+  saveChapter: (input: {
+    bookId: string
+    chapterId: string
+    content: string
+    etag: string | null
+    force?: boolean
+  }): Promise<SaveChapterResult> => post('/chapter/save', input),
+  createChapter: (input: {
+    bookId: string
+    volume?: string
+    title?: string
+    locale: 'zh' | 'en'
+  }): Promise<ChapterNode> => post('/chapter/create', input),
+  renameChapter: (input: {
+    bookId: string
+    chapterId: string
+    title: string
+  }): Promise<ChapterNode> => post('/chapter/rename', input),
+  deleteChapter: (input: { bookId: string; chapterId: string }): Promise<{ deleted: true }> =>
+    post('/chapter/delete', input),
+  setChapterStatus: (input: {
+    bookId: string
+    chapterId: string
+    status: ChapterStatus
+  }): Promise<unknown> => post('/chapter/status', input),
+
+  openSession: (bookId: string): Promise<OpenSessionResult> =>
+    post('/session/open', { bookId }),
+}
+
+/** Human-readable message for an unknown failure. */
+export function messageOf(cause: unknown): string {
+  if (cause instanceof ApiError) return `[${cause.code}] ${cause.message}`
+  return cause instanceof Error ? cause.message : String(cause)
+}

@@ -1,0 +1,26 @@
+/**
+ * Storage seam for the book library. The Host implements it over `node:fs`;
+ * tests implement it over a temporary directory. Paths are absolute strings.
+ */
+export interface DirEntry {
+  name: string
+  type: 'file' | 'directory'
+}
+
+export interface FileStat {
+  type: 'file' | 'directory'
+  size: number
+  mtimeMs: number
+}
+
+export interface BookRepo {
+  /** Create the directory and any missing parents; succeeds when it exists. */
+  ensureDir(path: string): Promise<void>
+  listDir(path: string): Promise<DirEntry[]>
+  readText(path: string): Promise<string | null>
+  writeText(path: string, content: string): Promise<void>
+  stat(path: string): Promise<FileStat | null>
+  /** Remove a file or a directory tree. */
+  remove(path: string): Promise<void>
+  rename(from: string, to: string): Promise<void>
+}

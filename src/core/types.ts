@@ -1,14 +1,12 @@
 /**
  * Wire types shared by the Host half and the Client half.
  *
- * This file is deliberately free of Host imports: it is the seed of `src/core/`
- * described in docs/specs/2026-12-08-motai-design-v0.3.md §8.1. Business services
- * (books, chapters, snapshots) land in the next milestone; today it carries the
- * skeleton's health/state contract only.
+ * No Host imports and no Node built-ins: the Client bundle imports this module for
+ * types only, and nothing here may pull runtime weight into the browser.
  */
 
 /** HTTP verbs this bundle registers on the gated `/api/motai` prefix. */
-export type ApiVerb = 'GET' | 'HEAD' | 'POST'
+export type ApiVerb = 'GET' | 'POST'
 
 /** M0 spike verdicts (docs/specs/2026-12-08-motai-design-v0.3.md §14.1). */
 export type SpikeId = 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6'
@@ -24,9 +22,21 @@ export interface ApiErr {
   ok: false
   code: string
   message: string
+  details?: unknown
 }
 
 export type ApiResult<T> = ApiOk<T> | ApiErr
+
+/** Stable machine codes; the Client localizes them, the Host logs `message`. */
+export type MotaiErrorCode =
+  | 'not_found'
+  | 'conflict'
+  | 'invalid_argument'
+  | 'limit_exceeded'
+  | 'unavailable'
+  | 'internal'
+
+export type ChapterStatus = 'draft' | 'done'
 
 export interface HealthReport {
   /** Bundle version from package.json. */
@@ -34,14 +44,76 @@ export interface HealthReport {
   api: { prefix: string; verbs: ApiVerb[] }
   /** Host services this bundle can see right now (`ctx.get(name)`). */
   capabilities: Record<string, boolean>
-  /** What each M0 spike still needs; the panel fills S1/S2 from its own render. */
+  /** Where books live on disk. */
+  libraryRoot: string
   spikes: Record<SpikeId, SpikeStatus>
 }
 
-export interface BookSummary {
+/** `book.json` on disk. The file is the source of truth; ids stay stable. */
+export interface BookMeta {
+  schemaVersion: 1
   id: string
   title: string
+  author: string
+  summary: string
+  coverColor: string
+  order: number
+  createdAt: string
   updatedAt: string
+}
+
+export interface BookListEntry {
+  id: string
+  title: string
+  author: string
+  summary: string
+  coverColor: string
+  chapterCount: number
+  words: number
+  updatedAt: string
+}
+
+export interface ChapterNode {
+  /** Path relative to the book directory, e.g. `chapters/vol-01/ch-0001-开端.md`. */
+  id: string
+  title: string
+  /** Display number parsed from the file name; 0 when the name has none. */
+  number: number
+  words: number
+  status: ChapterStatus
+}
+
+export interface VolumeNode {
+  /** Volume directory name, e.g. `vol-01`; empty string for the ungrouped root. */
+  id: string
+  title: string
+  chapters: ChapterNode[]
+}
+
+export interface BookTree {
+  book: BookMeta
+  volumes: VolumeNode[]
+  words: number
+}
+
+export interface ChapterContent {
+  id: string
+  title: string
+  content: string
+  /** Content hash the Client must echo back to save. */
+  etag: string
+  words: number
+}
+
+export interface SaveChapterResult {
+  etag: string
+  words: number
+  updatedAt: string
+}
+
+export interface OpenSessionResult {
+  workspaceId: string
+  created: boolean
 }
 
 export interface MotaiSettings {
@@ -52,8 +124,13 @@ export interface MotaiSettings {
 
 export interface MotaiState {
   schemaVersion: string
-  /** Empty until the bookshelf lands (M1). */
-  books: BookSummary[]
+  books: BookListEntry[]
   lastBookId: string | null
   settings: MotaiSettings
 }
+
+/** Upper bound for one chapter body (v0.3 §8.1). */
+export const CHAPTER_MAX_BYTES = 2 * 1024 * 1024
+
+/** Upper bound for any JSON request body this bundle accepts. */
+export const REQUEST_MAX_BYTES = 4 * 1024 * 1024
