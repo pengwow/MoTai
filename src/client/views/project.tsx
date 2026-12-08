@@ -11,6 +11,7 @@ import MarkdownIt from 'markdown-it'
 import type {
   BookTree,
   ChapterNode,
+  ChapterStatus,
   MotaiSettings,
   VolumeNode,
   WriteMode,
@@ -386,6 +387,23 @@ function findChapter(tree: BookTree, id: string): ChapterNode | undefined {
   return undefined
 }
 
+/**
+ * One chapter's status replaced, everything else shared.
+ *
+ * 「完成」是对这一版正文的判断，所以保存回来的 `status` 必须立刻落到树上：左侧绿点、
+ * 头栏徽章和按钮都读 `tree`，等下一次整树刷新会看到"标了完成却还绿着"。
+ */
+function withChapterStatus(tree: BookTree, id: string, status: ChapterStatus): BookTree {
+  return {
+    ...tree,
+    volumes: tree.volumes.map((volume) => ({
+      ...volume,
+      chapters: volume.chapters.map((chapter) =>
+        chapter.id === id ? { ...chapter, status } : chapter),
+    })),
+  }
+}
+
 /** The volume a delete should merge into: the named volume right before `volume`. */
 function previousVolume(tree: BookTree, volume: string): string | null {
   const named = tree.volumes.filter((item) => item.id !== '')
@@ -450,6 +468,8 @@ export function Project({
   const [handoff, setHandoff] = React.useState<{ sessionId: string; mode: WriteMode; chapterId: string } | null>(null)
   /** The session rewrote the open chapter while we watched; the buffer was replaced. */
   const [synced, setSynced] = React.useState(false)
+  /** That write reopened a settled chapter: the receipt says 退回草稿, not just 已同步. */
+  const [syncedReopen, setSyncedReopen] = React.useState(false)
   /** Last answer of the writing session, shown in place (a review changes no file). */
   const [receipt, setReceipt] = React.useState<{ text: string; truncated: boolean } | null>(null)
   /** The passage a `rewrite` request was made for; the review puts the result back here. */
@@ -528,6 +548,9 @@ export function Project({
   etagRef.current = etag
   const chapterRef = React.useRef(chapterId)
   chapterRef.current = chapterId
+  /** The tree as of this render, so a poll can compare before/after a refresh. */
+  const treeRef = React.useRef(tree)
+  treeRef.current = tree
   const saveStateRef = React.useRef(saveState)
   saveStateRef.current = saveState
   /** Offsets of the current selection, for putting an accepted rewrite back. */
@@ -634,6 +657,14 @@ export function Project({
         dirty.current = false
         setEtag(result.etag)
         etagRef.current = result.etag
+        // The write itself may have reopened a settled chapter; the badge and the
+        // rail dot read this tree, so take the Host's answer instead of keeping
+        // the stale 'done' until some later refresh.
+        if (result.status === 'draft' || result.status === 'done') {
+          setTree((prev) => (prev === null || findChapter(prev, id)?.status === result.status
+            ? prev
+            : withChapterStatus(prev, id, result.status)))
+        }
         setSaveState('saved')
       } catch (cause) {
         if (cause instanceof ApiError && cause.isConflict) {
@@ -674,6 +705,7 @@ export function Project({
       if (!target) return
       setAiBusy(mode)
       setSynced(false)
+      setSyncedReopen(false)
       setNotice(null)
       setReceipt(null)
       setReceiptOpen(true)
@@ -767,6 +799,11 @@ export function Project({
       contentRef.current = next
       setEtag(saved.etag)
       etagRef.current = saved.etag
+      if (saved.status === 'draft' || saved.status === 'done') {
+        setTree((prev) => (prev === null || findChapter(prev, chapter)?.status === saved.status
+          ? prev
+          : withChapterStatus(prev, chapter, saved.status)))
+      }
       setSaveState('saved')
       setReview(null)
       setRewriteAsk(null)
@@ -850,7 +887,15 @@ export function Project({
       try {
         const data = await api.readChapter(bookId, watching)
         if (cancelled || data.etag === etagRef.current) return
-        void refreshTree()
+        const settledBefore = treeRef.current !== null
+          && findChapter(treeRef.current, watching)?.status === 'done'
+        const nextTree = await refreshTree()
+        // An Agent write reopens a settled chapter (the text is no longer the version
+        // the author signed off). Say it in the receipt: a green dot that disappears
+        // with no explanation reads as a lost mark.
+        if (settledBefore && nextTree !== null && findChapter(nextTree, watching)?.status === 'draft') {
+          setSyncedReopen(true)
+        }
         // Adopt the file only when it is the chapter on screen; a chapter the user
         // switched to keeps its own read and simply benefits from the refreshed tree.
         if (chapterRef.current !== watching) return
@@ -1034,12 +1079,13 @@ export function Project({
     if (!tree) return
     const target = findChapter(tree, id)
     if (!target) return
+    const next: ChapterStatus = target.status === 'done' ? 'draft' : 'done'
     try {
-      await api.setChapterStatus({
-        bookId,
-        chapterId: id,
-        status: target.status === 'done' ? 'draft' : 'done',
-      })
+      await api.setChapterStatus({ bookId, chapterId: id, status: next })
+      // 标完成要顺手说清楚它是什么：不是锁定，正文一改就会退回草稿，否则下一次改动
+      // 看起来像是标记自己丢了。
+      if (next === 'done') setNotice(t('chapterSettled'))
+      else setSyncedReopen(false)
       await refreshTree()
     } catch (cause) {
       onError(messageOf(cause))
@@ -1248,9 +1294,6 @@ export function Project({
       <button style={menuItem} onClick={() => void renameChapter(id)}>
         {t('renameChapter')}
       </button>
-      <button style={menuItem} onClick={() => void toggleStatus(id)}>
-        {findChapter(tree as BookTree, id)?.status === 'done' ? t('markDraft') : t('markDone')}
-      </button>
       <button style={menuItem} onClick={() => void reorderChapter(id, -1)}>
         ↑ {t('moveUp')}
       </button>
@@ -1274,18 +1317,87 @@ export function Project({
 
   const treeBody = (
     <>
+      {/* 书头常驻在一个“粘性”区块里：一本书动辄上千章，目录能滚出几万个像素
+          （2663 章实测 scrollHeight ≈ 79000px）。导出只在这里，滚下去就等于消失，
+          所以把书名行连同 ⋯ 钉在栏顶，章节列表从它下面滑过去。 */}
+      <div
+        data-motai-rail-head=""
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 3,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 2,
+          background: 'var(--mt-tree-bg)',
+          // 压在章节列表上时，用一条发丝线把书头和目录分开，不然滚上去的行会
+          // 直接贴着字数那一行被切断。
+          boxShadow: '0 1px 0 var(--mt-line)',
+        }}
+      >
         <button style={linkButton} onClick={onBack}>
           ← {t('backToShelf')}
         </button>
         {tree ? (
-          <>
-            <div style={{ padding: '4px 6px 8px' }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>{tree.book.title}</div>
-              <div style={{ ...hint, marginTop: 2 }}>
+          <div style={{ padding: '2px 0 8px' }}>
+            {/* 书名占左边，导出的 ⋯ 占右边——和卷行、章行同一列，一行里
+                「左边是它是什么、右边是它能做什么」。导出整书 / 本卷 / 本章
+                都收在这一个菜单里，不再单独占一整行按钮。 */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {/* 书名一行就够：书头常驻之后，两行标题会一直占着目录的宽度。 */}
+              <div
+                title={tree.book.title}
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {tree.book.title}
+              </div>
+              <span style={{ position: 'relative', flex: '0 0 auto' }}>
+                <button
+                  className="motai-menu-trigger"
+                  style={{ ...linkButton, padding: '0 5px' }}
+                  aria-label={t('exportBook')}
+                  title={t('exportBook')}
+                  aria-haspopup="menu"
+                  aria-expanded={exportMenu}
+                  onClick={() => setExportMenu((open) => !open)}
+                >
+                  ⋯
+                </button>
+                {exportMenu ? (
+                  <div className="motai-menu" style={{ right: 0, top: 22 }}>
+                    <button style={menuItem} onClick={() => void exportBook('book')}>
+                      {t('exportWhole')}
+                    </button>
+                    <button style={menuItem} onClick={() => void exportBook('volume')}>
+                      {t('exportVolume')}
+                    </button>
+                    <button style={menuItem} onClick={() => void exportBook('chapter')}>
+                      {t('exportChapter')}
+                    </button>
+                    <button style={menuItem} onClick={() => void exportBook('book', 'epub')}>
+                      {t('exportEpub')}
+                    </button>
+                  </div>
+                ) : null}
+              </span>
+            </div>
+            <div style={{ ...hint, marginTop: 2 }}>
                 {tree.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0)}{' '}
                 {t('chaptersUnit')} · {tree.words} {t('wordsUnit')}
               </div>
             </div>
+        ) : null}
+      </div>
+      {tree ? (
+        <>
             {tree.volumes.map((volume) => (
               <section key={volume.id || 'ungrouped'}>
                 <h3
@@ -1516,31 +1628,17 @@ export function Project({
           <button style={button} onClick={() => setPreview((value) => !value)}>
             {preview ? t('editorLabel') : t('previewLabel')}
           </button>
-          <span style={{ position: 'relative' }}>
+          {/* The chapter's own state, marked from the chapter itself. Export used
+              to sit here; it ships the whole manuscript, so it moved to the tree. */}
+          {current ? (
             <button
-              className="motai-menu-trigger"
               style={button}
-              onClick={() => setExportMenu((open) => !open)}
+              title={current.status === 'done' ? undefined : t('settleHint')}
+              onClick={() => void toggleStatus(current.id)}
             >
-              {t('exportBook')} ▾
+              {current.status === 'done' ? t('markDraft') : t('markDone')}
             </button>
-            {exportMenu ? (
-              <div className="motai-menu" style={{ right: 0, top: 32 }}>
-                <button style={menuItem} onClick={() => void exportBook('book')}>
-                  {t('exportWhole')}
-                </button>
-                <button style={menuItem} onClick={() => void exportBook('volume')}>
-                  {t('exportVolume')}
-                </button>
-                <button style={menuItem} onClick={() => void exportBook('chapter')}>
-                  {t('exportChapter')}
-                </button>
-                <button style={menuItem} onClick={() => void exportBook('book', 'epub')}>
-                  {t('exportEpub')}
-                </button>
-              </div>
-            ) : null}
-          </span>
+          ) : null}
           <button
             style={button}
             disabled={sessionBusy}
@@ -1637,11 +1735,13 @@ export function Project({
                 <div style={receiptHead}>
                   <span style={notice === null ? undefined : { color: 'var(--mt-ok)' }}>
                     {notice ??
-                      (handoff !== null
-                        ? `${t('handoffSent')} · ${t(MODE_KEYS[handoff.mode])}`
-                        : receipt !== null
-                          ? t('receiptTitle')
-                          : t('handoffSynced'))}
+                      (syncedReopen
+                        ? t('chapterReopened')
+                        : handoff !== null
+                          ? `${t('handoffSent')} · ${t(MODE_KEYS[handoff.mode])}`
+                          : receipt !== null
+                            ? t('receiptTitle')
+                            : t('handoffSynced'))}
                   </span>
                   {handoff === null ? null : (
                     <button style={linkButton} onClick={openHandoff}>

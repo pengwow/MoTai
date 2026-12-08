@@ -11,6 +11,7 @@ import type {
   BookTree,
   BrokenBook,
   ChapterContent,
+  ChapterStatus,
   CoverDraft,
   LoreContent,
   LoreEntry,
@@ -292,6 +293,13 @@ export const calls: {
 /** Last write mode asked for; the fake session answers accordingly. */
 let lastMode = 'continue'
 
+/**
+ * `sync=1`: the fake Agent leaves a changed chapter behind when it is asked to
+ * continue, so the poll adopts the file and the panel can show what that does to a
+ * settled chapter (`sync` ui-smoke case).
+ */
+const agentWrites = params.get('sync') === '1'
+
 /** Folders the repair strip offers; `adoptBook` takes one off the list. */
 let broken: BrokenBook[] = [
   { dir: '旧稿子', reason: 'missing-meta', chapterCount: 12 },
@@ -411,6 +419,22 @@ const docContent: Record<string, string> = {
 `,
 }
 
+/**
+ * Chapter status is a property of the text, not a permission: the fixture's first
+ * chapter is settled, and any write to it reopens it as a draft — the same rule the
+ * Host applies, so the panel's badge, rail dot and receipts can be driven in a test.
+ */
+const SETTLED_CHAPTER = 'chapters/vol-01/ch-0001-无籍.md'
+let liveStatus: ChapterStatus = 'done'
+const liveTree = (): BookTree => ({
+  ...tree,
+  volumes: tree.volumes.map((volume) => ({
+    ...volume,
+    chapters: volume.chapters.map((chapter) =>
+      chapter.id === SETTLED_CHAPTER ? { ...chapter, status: liveStatus } : chapter),
+  })),
+})
+
 const base = {
   health: async () => ({ version: '0.1.0-rc.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   // `empty=1`: a library nobody has written in yet — the first screen a new user
@@ -431,14 +455,26 @@ const base = {
             broken: [...broken],
           }
         : state,
-  tree: async () => tree,
-  openBook: async () => tree,
+  tree: async () => liveTree(),
+  openBook: async () => liveTree(),
   readChapter: async (): Promise<ChapterContent> => ({ ...content, content: liveText, etag: liveEtag }),
   saveChapter: async (input: { bookId: string; chapterId: string; content: string }) => {
     calls.saveChapter.push(input)
+    const changed = input.content !== liveText
     liveText = input.content
     liveEtag = `e${calls.saveChapter.length + 1}`
-    return { etag: liveEtag, savedAt: new Date().toISOString() }
+    // 正文变了就退回草稿；空存（内容没动）不该把「完成」弄掉。
+    if (changed) liveStatus = 'draft'
+    return {
+      etag: liveEtag,
+      words: content.words,
+      updatedAt: new Date().toISOString(),
+      status: liveStatus,
+    }
+  },
+  setChapterStatus: async (input: { status: ChapterStatus }) => {
+    liveStatus = input.status
+    return { status: liveStatus }
   },
   adoptBook: async (dir: string) => {
     calls.adopt.push(dir)
@@ -463,6 +499,12 @@ const base = {
     lastMode = typeof input.mode === 'string' ? input.mode : 'continue'
     // The cover flow shares this channel; the draft only appears once it is asked for.
     if (lastMode === 'cover') coverAsked = true
+    // The Agent's turn ends by writing the chapter: new text, new etag, draft status.
+    if (agentWrites && lastMode === 'continue') {
+      liveText = `${liveText}\n\n她把灯芯剪短了一寸。`
+      liveEtag = 'e-agent'
+      liveStatus = 'draft'
+    }
     return { sessionId: 's1', requestId: 'req-1', mode: lastMode }
   },
   /**

@@ -6,7 +6,7 @@
  * and safe to delete.
  */
 import { createHash } from 'node:crypto'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import type {
   BeatsContent,
   BeatsOverview,
@@ -748,6 +748,7 @@ export class MotaiService {
     await this.patchStats(bookId, rel, {
       words: countWords(content),
       mtimeMs: stat?.mtimeMs ?? Date.now(),
+      reopenOnMtime: true,
     })
     return {
       id: rel,
@@ -783,12 +784,24 @@ export class MotaiService {
     })
   }
 
-  /** Match a session working directory back to its book (the agent works in the book dir). */
+  /**
+   * Match a session working directory back to its book (the agent works in the
+   * book directory).
+   *
+   * Two spellings reach this: the configured library path, and the canonical path
+   * of the book's DSH workspace — the Host resolves a Session's cwd through
+   * `realpath`, so a symlinked library root (or a symlinked `~/Documents`) makes
+   * the two differ. The book id is the directory name, so a directory that matches
+   * the library's own folder name plus a known id still resolves.
+   */
   async bookFromDir(dir: string): Promise<BookMeta | null> {
     await this.ready()
     const normalized = dir.replace(/[\\/]+$/, '')
+    const leaf = basename(normalized)
+    const parent = basename(normalized.slice(0, Math.max(0, normalized.length - leaf.length - 1)))
     const books = await this.listBooks()
-    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized)
+    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized
+      || (leaf === entry.id && parent === basename(this.libraryRoot)))
     return hit ? this.readBook(hit.id) : null
   }
 
@@ -2047,16 +2060,20 @@ export class MotaiService {
           content: current ?? '',
         })
       }
+      const changed = input.content !== (current ?? '')
       await this.repo.writeText(absolute, input.content)
       const stat = await this.repo.stat(absolute)
       const words = countWords(input.content)
-      await this.patchStats(input.bookId, rel, {
+      // Text that changed reopens the chapter; a ⌘S with nothing to write keeps it
+      // settled (otherwise saving twice would silently undo a 「完成」).
+      const saved = await this.patchStats(input.bookId, rel, {
         words,
         mtimeMs: stat?.mtimeMs ?? Date.now(),
+        ...(changed ? { status: 'draft' as const } : {}),
       })
       const updatedAt = iso()
       await this.writeMeta(input.bookId, { ...meta, updatedAt })
-      return { etag: hash(input.content), words, updatedAt }
+      return { etag: hash(input.content), words, updatedAt, status: saved.status }
     })
   }
 
@@ -2516,10 +2533,12 @@ export class MotaiService {
         continue
       }
       const content = (await this.repo.readText(absolute)) ?? ''
+      // Reached only for a chapter that is new here or whose file moved since the
+      // last index: either way this row describes different text, so it is a draft.
       next[chapter.id] = {
         words: countWords(content),
         mtimeMs: stat.mtimeMs,
-        status: previous?.status ?? 'draft',
+        status: 'draft',
       }
       dirty = true
     }
@@ -2566,18 +2585,30 @@ export class MotaiService {
     )
   }
 
+  /**
+   * Write one chapter's entry, keeping its status unless the patch says otherwise.
+   *
+   * `reopenOnMtime` is for the readers (chapter open, tree scan): a file whose mtime
+   * moved since it was indexed was written by an editor or an Agent turn, and a
+   * settled chapter reopens — 「完成」 describes this version of the text, not a
+   * permission, so it cannot outlive the text it was given for.
+   */
   private async patchStats(
     bookId: string,
     chapterId: string,
-    patch: Partial<StatsEntry> & { words: number; mtimeMs: number },
-  ): Promise<void> {
+    patch: { words: number; mtimeMs: number; status?: ChapterStatus; reopenOnMtime?: boolean },
+  ): Promise<StatsEntry> {
     const stats = await this.readStats(bookId)
-    stats[chapterId] = {
+    const previous = stats[chapterId]
+    const moved = previous !== undefined && previous.mtimeMs !== patch.mtimeMs
+    const next: StatsEntry = {
       words: patch.words,
       mtimeMs: patch.mtimeMs,
-      status: patch.status ?? stats[chapterId]?.status ?? 'draft',
+      status: patch.status ?? (patch.reopenOnMtime === true && moved ? 'draft' : previous?.status ?? 'draft'),
     }
+    stats[chapterId] = next
     await this.writeStats(bookId, stats)
+    return next
   }
 
   /**

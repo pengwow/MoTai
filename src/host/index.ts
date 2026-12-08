@@ -6,7 +6,7 @@
  * writing request to the `motai-writer` agent. Snapshots and exports follow in M3.
  */
 import { Buffer } from 'node:buffer'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type {
   ApiResult,
   ApiVerb,
@@ -73,13 +73,31 @@ interface FetchRoute {
   fetch(request: Request): Promise<Response>
 }
 
+/**
+ * The registry's Workspace as this bundle reads it (structural: the Host types are
+ * not importable from a profile-linked bundle). `attachSession` and `setTitle` are
+ * the two repairs MoTai needs on an existing registration, so both stay optional.
+ */
+interface WorkspaceLike {
+  id: string
+  path?: string
+  title?: string
+  setTitle?(title: string): Promise<void>
+  attachSession?(sessionId: string): Promise<void>
+}
+
 interface WorkspaceRegistryLike {
-  resolveByPath(path: string): Promise<{ id: string } | undefined>
-  create(path: string, title?: string): Promise<{ id: string }>
+  resolveByPath(path: string): Promise<WorkspaceLike | undefined>
+  create(path: string, title?: string): Promise<WorkspaceLike>
 }
 
 interface SessionControllerLike {
-  create(input: { cwd?: string; agentPreset?: string }): Promise<{ sessionId: string }>
+  /**
+   * `workspaceId` and `cwd` are mutually exclusive; a Workspace id makes the Host
+   * attach the new Session to that Workspace, which is what the Client UI reads
+   * to label the conversation.
+   */
+  create(input: { cwd?: string; workspaceId?: string; agentPreset?: string }): Promise<{ sessionId: string }>
   prompt(
     request: {
       requestId: string
@@ -583,45 +601,112 @@ export function apply(ctx: HostContext) {
     })
   }
 
-  const ensureWorkspace = async (bookId: string): Promise<OpenSessionResult> => {
+  /**
+   * The book's DSH workspace: one book directory, one workspace, titled like the
+   * book (v0.3 §4 D1). `registry.create` reuses the registration for the same
+   * canonical path, so this is also the repair path for a workspace that owns the
+   * book directory but still carries an automatic title — the directory itself is
+   * `b_<id>`, a name no reader should ever see in the sidebar.
+   * @returns the workspace, or `undefined` in a profile that mounts no workspace UI.
+   */
+  const bookWorkspace = async (
+    bookId: string,
+  ): Promise<{ workspace: WorkspaceLike; created: boolean } | undefined> => {
     const registry = serviceOf<WorkspaceRegistryLike>('workspaceRegistry')
-    if (!registry) {
-      throw new MotaiError('unavailable', 'workspaceRegistry is unavailable in this profile', 503)
-    }
+    if (!registry) return undefined
     const meta = await service.readBook(bookId)
     const dir = join(library, bookId)
     const existing = await registry.resolveByPath(dir)
-    const workspace = existing ?? (await registry.create(dir, meta.title))
-    const workspaceCreated = !existing
-    const session = await ensureSession(bookId)
-    return { workspaceId: workspace.id, workspaceCreated, ...session }
+    if (!existing) return { workspace: await registry.create(dir, meta.title), created: true }
+    // Only an automatic title is replaced (absent, or the directory's own name): a
+    // workspace the reader renamed in the sidebar keeps the name they gave it.
+    const automatic = !existing.title || existing.title === basename(dir)
+    if (automatic && existing.title !== meta.title && typeof existing.setTitle === 'function') {
+      try {
+        await existing.setTitle(meta.title)
+      } catch (cause) {
+        console.warn(
+          `[motai] workspace title not updated for ${bookId}:`,
+          cause instanceof Error ? cause.message : cause,
+        )
+      }
+    }
+    return { workspace: existing, created: false }
   }
 
   /**
-   * The writing session bound to this book. The mapping is the plugin's own
-   * bookkeeping (§9.3 `bookSessions`) because a linked bundle cannot use the
-   * domain tables; the Session itself stays authoritative.
+   * Make an already bound Session a member of the book's workspace.
+   *
+   * A Session created with only a `cwd` never enters `Workspace.sessionIds`, and
+   * that list is the single source the Client labels a conversation from — which
+   * is why a book opened from its panel showed "选择工作区" instead of its name.
+   * Best-effort: a failed attach costs the chip, never the writing session.
+   */
+  const attachToWorkspace = async (workspace: WorkspaceLike, sessionId: string): Promise<void> => {
+    if (typeof workspace.attachSession !== 'function') return
+    try {
+      await workspace.attachSession(sessionId)
+    } catch (cause) {
+      console.warn(
+        `[motai] session ${sessionId} not attached to workspace ${workspace.id}:`,
+        cause instanceof Error ? cause.message : cause,
+      )
+    }
+  }
+
+  /**
+   * The writing session bound to this book.
+   *
+   * The mapping is the plugin's own bookkeeping (§9.3 `bookSessions`) because a
+   * linked bundle cannot use the domain tables; the Session itself stays
+   * authoritative. Creation names the *workspace* rather than the directory so the
+   * new Session is born a member of the book's workspace.
+   *
+   * @param bookId - book whose session is wanted.
+   * @param workspace - the book's workspace when the caller already resolved it.
+   * @returns the session and whether this call created it.
    */
   const ensureSession = async (
     bookId: string,
+    workspace?: WorkspaceLike,
   ): Promise<{ sessionId: string; sessionCreated: boolean }> => {
     const controller = serviceOf<SessionControllerLike>('sessionController')
     if (!controller) {
       throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
     }
     await service.readBook(bookId)
+    const target = workspace ?? (await bookWorkspace(bookId))?.workspace
     const stored = await service.sessionFor(bookId)
     if (stored) {
+      if (target) await attachToWorkspace(target, stored)
       await seedBookModel(bookId)
       return { sessionId: stored, sessionCreated: false }
     }
     const created = await controller.create({
-      cwd: join(library, bookId),
+      ...(target ? { workspaceId: target.id } : { cwd: join(library, bookId) }),
       agentPreset: WRITER_PRESET,
     })
+    // `create` with a Workspace already attaches, but the plugin states the
+    // membership itself: the Client's workspace chip reads nothing else, and this
+    // bundle must not depend on which Host build it lands in.
+    if (target) await attachToWorkspace(target, created.sessionId)
     await service.bindSession(bookId, created.sessionId)
     await seedBookModel(bookId)
     return { sessionId: created.sessionId, sessionCreated: true }
+  }
+
+  /** Open (or reuse) the book's writing session; the UI needs both identities. */
+  const openWritingSession = async (bookId: string): Promise<OpenSessionResult> => {
+    const target = await bookWorkspace(bookId)
+    if (!target) {
+      throw new MotaiError('unavailable', 'workspaceRegistry is unavailable in this profile', 503)
+    }
+    const session = await ensureSession(bookId, target.workspace)
+    return {
+      workspaceId: target.workspace.id,
+      workspaceCreated: target.created,
+      ...session,
+    }
   }
 
   /** Stable machine code of a Remote failure, without importing the error class. */
@@ -769,6 +854,12 @@ export function apply(ctx: HostContext) {
       current
         ? `当前章：${current.id}（${current.title}，${current.words} 字，${current.status === 'done' ? '已完成' : '草稿'}）`
         : '当前章：未指定，请先用 motai_structure 的 tree 确认要写哪一章',
+      // 「完成」是作者对这一版正文的判断，不是禁止编辑：正文一改它就会退回草稿，
+      // 所以这里约定的是"什么时候该动它"，不是"能不能动"。
+      current?.status === 'done'
+        ? '这一章已标记完成（定稿）：作者没有明确要求就不要改写它的正文；只改他指出来的地方。'
+          + '改写之后它会自动退回草稿，不需要你另外标记。'
+        : '',
       recent.length > 0 ? `前文章节：\n${recent.join('\n')}` : '',
       input.instruction?.trim() ? `作者要求：${input.instruction.trim()}` : '',
       input.selection?.trim()
@@ -1118,7 +1209,7 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/session/open', async (request) => {
       const body = await readJson(request)
-      return ensureWorkspace(requiredString(body, 'bookId', 80))
+      return openWritingSession(requiredString(body, 'bookId', 80))
     }),
 
     route('GET', '/lore/list', async (_request, url) =>

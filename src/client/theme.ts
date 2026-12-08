@@ -210,6 +210,26 @@ ${DARK}
   outline: none;
 }
 
+/*
+ * The ellipsis cells that open those menus (book title row, volume row, chapter row).
+ *
+ * At rest they are a bare glyph, which is what keeps a 2600-row tree quiet — but a
+ * control that never answers the pointer reads as punctuation, and the export entry
+ * lives in exactly such a cell. !important is load-bearing here: the triggers carry
+ * linkButton, whose inline background: transparent beats any class rule.
+ */
+.motai-menu-trigger {
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.motai-menu-trigger:hover,
+.motai-menu-trigger:focus-visible,
+.motai-menu-trigger[aria-expanded='true'] {
+  background: var(--mt-surface-2) !important;
+  color: var(--mt-text) !important;
+  border-radius: 6px;
+  outline: none;
+}
+
 /* Top bar: same 48px in both modes, padding collapses on a narrow panel. */
 .motai-bar {
   display: flex;

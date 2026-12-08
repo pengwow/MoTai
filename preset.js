@@ -1,6 +1,6 @@
 // src/core/service.ts
 import { createHash } from "node:crypto";
-import { extname, join } from "node:path";
+import { basename, extname, join } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -2101,7 +2101,8 @@ var MotaiService = class {
     const stat2 = await this.repo.stat(absolute);
     await this.patchStats(bookId, rel, {
       words: countWords(content),
-      mtimeMs: stat2?.mtimeMs ?? Date.now()
+      mtimeMs: stat2?.mtimeMs ?? Date.now(),
+      reopenOnMtime: true
     });
     return {
       id: rel,
@@ -2131,12 +2132,23 @@ var MotaiService = class {
       return { ...state, sessions };
     });
   }
-  /** Match a session working directory back to its book (the agent works in the book dir). */
+  /**
+   * Match a session working directory back to its book (the agent works in the
+   * book directory).
+   *
+   * Two spellings reach this: the configured library path, and the canonical path
+   * of the book's DSH workspace — the Host resolves a Session's cwd through
+   * `realpath`, so a symlinked library root (or a symlinked `~/Documents`) makes
+   * the two differ. The book id is the directory name, so a directory that matches
+   * the library's own folder name plus a known id still resolves.
+   */
   async bookFromDir(dir) {
     await this.ready();
     const normalized = dir.replace(/[\\/]+$/, "");
+    const leaf = basename(normalized);
+    const parent = basename(normalized.slice(0, Math.max(0, normalized.length - leaf.length - 1)));
     const books = await this.listBooks();
-    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized);
+    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized || leaf === entry.id && parent === basename(this.libraryRoot));
     return hit ? this.readBook(hit.id) : null;
   }
   /** Read one setting document; `null` when the file is absent (e.g. `style.md`). */
@@ -3247,16 +3259,18 @@ ${content.content.trim()}`);
           content: current ?? ""
         });
       }
+      const changed = input.content !== (current ?? "");
       await this.repo.writeText(absolute, input.content);
       const stat2 = await this.repo.stat(absolute);
       const words = countWords(input.content);
-      await this.patchStats(input.bookId, rel, {
+      const saved = await this.patchStats(input.bookId, rel, {
         words,
-        mtimeMs: stat2?.mtimeMs ?? Date.now()
+        mtimeMs: stat2?.mtimeMs ?? Date.now(),
+        ...changed ? { status: "draft" } : {}
       });
       const updatedAt = iso();
       await this.writeMeta(input.bookId, { ...meta, updatedAt });
-      return { etag: hash(input.content), words, updatedAt };
+      return { etag: hash(input.content), words, updatedAt, status: saved.status };
     });
   }
   async renameChapter(input) {
@@ -3617,7 +3631,7 @@ ${content.content.trim()}`);
       next[chapter.id] = {
         words: countWords(content),
         mtimeMs: stat2.mtimeMs,
-        status: previous?.status ?? "draft"
+        status: "draft"
       };
       dirty = true;
     }
@@ -3657,14 +3671,26 @@ ${content.content.trim()}`);
 `
     );
   }
+  /**
+   * Write one chapter's entry, keeping its status unless the patch says otherwise.
+   *
+   * `reopenOnMtime` is for the readers (chapter open, tree scan): a file whose mtime
+   * moved since it was indexed was written by an editor or an Agent turn, and a
+   * settled chapter reopens — 「完成」 describes this version of the text, not a
+   * permission, so it cannot outlive the text it was given for.
+   */
   async patchStats(bookId, chapterId, patch) {
     const stats = await this.readStats(bookId);
-    stats[chapterId] = {
+    const previous = stats[chapterId];
+    const moved = previous !== void 0 && previous.mtimeMs !== patch.mtimeMs;
+    const next = {
       words: patch.words,
       mtimeMs: patch.mtimeMs,
-      status: patch.status ?? stats[chapterId]?.status ?? "draft"
+      status: patch.status ?? (patch.reopenOnMtime === true && moved ? "draft" : previous?.status ?? "draft")
     };
+    stats[chapterId] = next;
     await this.writeStats(bookId, stats);
+    return next;
   }
   /**
    * Beats follow their chapter. Best-effort: a missing beats file is normal, and a
@@ -4021,7 +4047,7 @@ function registerMotaiTools(register, service) {
         status: {
           type: "string",
           enum: ["draft", "done"],
-          description: "Chapter status (status)."
+          description: 'Chapter status (status). "done" means \u5DF2\u5B9A\u7A3F for the current text, not a lock: any later change to the chapter file reopens it as a draft automatically.'
         }
       },
       required: ["action"]
