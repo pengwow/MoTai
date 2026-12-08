@@ -162,6 +162,11 @@ export const api = {
   }): Promise<ChapterNode> => post('/chapter/move', input),
   renumberChapters: (input: { bookId: string; volume?: string }): Promise<{ renamed: number }> =>
     post('/chapter/renumber', input),
+  reorderChapter: (input: {
+    bookId: string
+    chapterId: string
+    delta: -1 | 1
+  }): Promise<ChapterNode> => post('/chapter/reorder', input),
 
   openSession: (bookId: string): Promise<OpenSessionResult> =>
     post('/session/open', { bookId }),

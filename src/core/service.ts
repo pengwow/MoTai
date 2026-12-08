@@ -855,20 +855,78 @@ export class MotaiService {
     return { renamed }
   }
 
-  /**
-   * Two-phase rename (temp name, then final name) so a number that shifts onto an
-   * occupied file never collides mid-way.
-   */
+  /** Swap a chapter with its neighbour inside the volume (the tree's 上移/下移). */
+  async reorderChapter(input: {
+    bookId: string
+    chapterId: string
+    delta: -1 | 1
+  }): Promise<ChapterNode> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    const rel = assertChapterPath(input.chapterId)
+    const scanned = await this.scanChapters(input.bookId)
+    const mine = scanned.find((chapter) => chapter.id === rel)
+    if (!mine) throw notFound(`chapter not found: ${rel}`)
+    const siblings = scanned
+      .filter((chapter) => chapter.volumeId === mine.volumeId)
+      .sort((a, b) => a.number - b.number)
+    const index = siblings.findIndex((chapter) => chapter.id === rel)
+    const target = index + input.delta
+    if (target < 0 || target >= siblings.length) {
+      const tree = await this.readTree(input.bookId)
+      const node = tree.volumes
+        .flatMap((volume) => volume.chapters)
+        .find((chapter) => chapter.id === rel)
+      if (!node) throw notFound(`chapter not found: ${rel}`)
+      return node
+    }
+    const order = siblings.slice()
+    const swap = order[index] as ScannedChapter
+    order[index] = order[target] as ScannedChapter
+    order[target] = swap
+    await this.renumberVolumeWithOrder(
+      input.bookId,
+      mine.volumeId,
+      order.map((chapter) => chapter.id),
+    )
+    await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+    const tree = await this.readTree(input.bookId)
+    const list = tree.volumes
+      .filter((volume) => volume.id === mine.volumeId)
+      .flatMap((volume) => volume.chapters)
+    const moved = list[target]
+    if (!moved) throw notFound(`chapter not found after reorder: ${rel}`)
+    return moved
+  }
+
   private async renumberVolume(bookId: string, volumeId: string): Promise<number> {
     const scanned = await this.scanChapters(bookId)
-    const chapters = scanned
+    const order = scanned
       .filter((chapter) => chapter.volumeId === volumeId)
       .sort((a, b) => a.number - b.number)
-    const plans = chapters
-      .map((chapter, index) => {
+      .map((chapter) => chapter.id)
+    return this.renumberVolumeWithOrder(bookId, volumeId, order)
+  }
+
+  /**
+   * Two-phase rename (temp name, then final name) so a number that shifts onto an
+   * occupied file never collides mid-way. `order` decides who becomes ch-0001.
+   */
+  private async renumberVolumeWithOrder(
+    bookId: string,
+    volumeId: string,
+    order: string[],
+  ): Promise<number> {
+    const scanned = await this.scanChapters(bookId)
+    const byId = new Map(scanned.map((chapter) => [chapter.id, chapter]))
+    const plans = order
+      .map((id, index) => {
+        const chapter = byId.get(id)
+        if (!chapter) return null
         const target = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(index + 1, chapter.title)}`
         return { from: chapter.id, to: target }
       })
+      .filter((plan): plan is { from: string; to: string } => plan !== null)
       .filter((plan) => plan.from !== plan.to)
     if (plans.length === 0) return 0
     const stamp = Date.now().toString(36)
