@@ -139,21 +139,23 @@ const expectedRoutes = [
     [...expectedRoutes].sort(),
     'host: route set',
   )
-  // Most routes serve exactly one verb. `/models` serves two (list and probe) and
-  // is registered twice, so a path here means "at least this verb".
-  const DUAL_VERB = new Set(['/api/motai/models'])
+  // One registration per path. The Host's fetch registry refuses a second one
+  // (`exact Fetch route … is already registered`) and that refusal fails the whole
+  // plugin activation, so a path needing two verbs carries both in `methods` and
+  // dispatches inside `fetch` — which is what `/models` does.
+  const MULTI_VERB = { '/api/motai/models': ['GET', 'POST'] }
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
     '/lore/search', '/lore/index', '/lore', '/doc', '/beats', '/beats/overview',
     '/book/cover-draft', '/session/receipt']
+  const seenPaths = new Set()
   for (const route of registered) {
     assert.ok(route.path.startsWith('/api/'), `host: ${route.path} below /api`)
-    const verb = GET_PATHS.some((suffix) => route.path.endsWith(suffix)) ? 'GET' : 'POST'
+    assert.ok(!seenPaths.has(route.path), `host: ${route.path} registered once`)
+    seenPaths.add(route.path)
     const methods = [...route.methods]
-    assert.equal(methods.length, 1, `host: ${route.path} one verb per registration`)
-    assert.ok(
-      DUAL_VERB.has(route.path) ? methods[0] === 'GET' || methods[0] === 'POST' : methods[0] === verb,
-      `host: ${route.path} verb (got ${methods[0]}, expected ${verb})`,
-    )
+    const expected = MULTI_VERB[route.path]
+      ?? [GET_PATHS.some((suffix) => route.path.endsWith(suffix)) ? 'GET' : 'POST']
+    assert.deepEqual(methods, expected, `host: ${route.path} verbs`)
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
   }
 

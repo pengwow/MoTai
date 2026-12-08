@@ -401,6 +401,10 @@ const motaiSpec = defineDomain({
 ### 10.1 通道与安全
 
 - 用 `ctx.connection.fetch.register({ path: '/api/motai/…', methods, requestBody, fetch })`：路径必须在 `/api` 下，**只有 owner peer 可达**（其他 peer 403），请求体可 `buffered`/`streaming`。
+- **一个 path 只能注册一次**：内部以 path 为键（`this.fetchRoutes.has(route.path)`），第二次注册直接抛
+  `connection: exact Fetch route "…" is already registered`。而这条抛出发生在 `apply()` 里，会把**整个插件**打成
+  失败态（面板显示「异常」，连健康检查之外的按钮都不响应）。要两个动词，就写**一条**路由：
+  `methods: ['GET','POST']`，在 `fetch` 里按 `request.method` 分派——`methods` 本来就是 `ApiVerb[]`。
 - 只使用 **GET / HEAD / POST**；不用 `PATCH`/`PUT`/`DELETE`（受闸门通道不支持）。操作语义靠路径表达（`/chapter/save`、`/chapter/delete`）。
 - **自限流与自限体**：不依赖宿主默认值 —— 插件自己限：单请求 ≤ 4 MiB、章节正文 ≤ 2 MiB，超出直接 `413`。（`connection.fetch` 路由的 body 上限行为在 S3 里实测确认，结论回填附录 C。）
 - 若 M0 证明需要 SSE，则用 `ctx.webServer.register` 单独挂一个 `/motai/stream`（必须自行 `connection.admit`，并显式 `close()` 配对 `closeAllConnections()`）。
@@ -427,8 +431,7 @@ const motaiSpec = defineDomain({
 | POST | `/api/motai/export` | 导出 Markdown/TXT，支持整书/卷/章区间；返回文件流或 `{ path }` |
 | POST | `/api/motai/import/preview` · `/import/commit` | 导入 |
 | POST | `/api/motai/settings/save` | 保存书库级设置（夹取非法区间，含默认模型） |
-| GET | `/api/motai/models` | 可选模型（按 provider 分组）+ 默认 + 本册的模型（`bookId` 可选，设置页不带） |
-| POST | `/api/motai/models` | 把这本书钉到某个模型（`pin:false` 解除），只写 `book.json` |
+| GET · POST | `/api/motai/models` | **一条路由两个动词**：GET 取可选模型（分组 + 默认 + 本册，`bookId` 可选）；POST 把这本书钉到某个模型（`pin:false` 解除，只写 `book.json`） |
 | POST | `/api/motai/write-request` | 触发写作（§12.5） |
 | POST | `/api/motai/index/rebuild` | 重建 domain 索引 |
 | POST | `/api/motai/session/open` | 确保该书 workspace/session 存在并返回 `workspaceId`/`sessionId` |

@@ -2827,7 +2827,7 @@ function actionCardsOf(get) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.22.0";
+var VERSION = "0.22.1";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -3091,6 +3091,13 @@ function apply(ctx) {
       failures,
       unavailable: !controller
     };
+  };
+  const pinBookModel = async (body) => {
+    const bookId = requiredString(body, "bookId", 80);
+    const pinned = body.pin === false ? null : normalizeModelSelection(body);
+    if (body.pin !== false && !pinned) throw invalid2("model pin needs a provider and a model");
+    await service.setBookModel(bookId, pinned);
+    return catalogFor(bookId);
   };
   const seedBookModel = async (bookId) => {
     const meta = await service.readBook(bookId);
@@ -3720,22 +3727,25 @@ ${lore}` : "",
      *
      * `bookId` is optional so the settings page can read the same shape without
      * pretending to be a book (its `book` is then always null).
-     */
-    route("GET", "/models", async (_request, url) => catalogFor(url.searchParams.get("bookId") ?? null)),
-    /**
-     * Pin this book to a model, or release it back to the default.
      *
-     * Only the book is written; the profile default stays where the settings page
-     * put it. The next writing request applies it (v0.3 §12.7).
+     * One route, two verbs. The Host's fetch registry refuses a second registration
+     * for the same **path** (`exact Fetch route "/api/motai/models" is already
+     * registered`), and the refusal fails the whole plugin activation — so the verb
+     * is dispatched here instead of registering `route('GET')` + `route('POST')`.
      */
-    route("POST", "/models", async (request) => {
-      const body = await readJson(request);
-      const bookId = requiredString(body, "bookId", 80);
-      const pinned = body.pin === false ? null : normalizeModelSelection(body);
-      if (body.pin !== false && !pinned) throw invalid2("model pin needs a provider and a model");
-      await service.setBookModel(bookId, pinned);
-      return catalogFor(bookId);
-    }),
+    {
+      path: `${API_PREFIX}/models`,
+      methods: ["GET", "POST"],
+      requestBody: "buffered",
+      async fetch(request) {
+        try {
+          const data = request.method === "GET" ? await catalogFor(new URL(request.url).searchParams.get("bookId") ?? null) : await pinBookModel(await readJson(request));
+          return json({ ok: true, data });
+        } catch (cause) {
+          return failure(cause);
+        }
+      }
+    },
     /**
      * What the writing session answered last, so the panel can show it in place.
      * Read-only and best-effort: no store, no live session, or no answer yet all
