@@ -1,42 +1,78 @@
-# 墨台 MoTai — DSH bundle 骨架
+# 墨台 MoTai — DSH 小说写作工作台
 
-DeepSeek Harness 里的小说写作工作台。本目录是 **v0.3 设计的可安装骨架**，设计稿见
-[docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
+DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
+Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-## 当前状态
+当前版本 **0.2.0**（v0.3 设计，M0 + M1）。
 
-| M0 spike | 内容 | 状态 |
+## 现在能做什么
+
+- 左侧一级入口「墨台」，中央面板里是**书架**：新建书、打开书、两步确认删除。
+- 打开一本书进入**项目视图**：左侧卷/章树，中间 CodeMirror 6 Markdown 编辑器，右侧实时预览。
+- 写作闭环的最小可用形态：输入停顿 800ms 自动保存（`⌘S` 立即保存），每章字数、`草稿 / 完成` 状态，
+  章的新建 / 改名 / 删除，保存状态可见（已保存 / 保存中 / 未保存 / 冲突）。
+- 保存用 `etag` 做乐观并发：别处改过会出内联提示条，可选「重新加载」或「用我的覆盖」，不会静默丢字。
+- 「打开写作会话」按书目录创建/复用 DSH 工作区，为 M2 的 Agent 写作做准备。
+
+## 状态
+
+| 里程碑 | 内容 | 状态 |
 |---|---|---|
-| S1 | 客户端产物（`__ModuleLoader__` factory、React 来自平台表、slot 注册、主题/locale） | ✅ 已安装验证：bundle 客户端模块加载后 `sidebar.panellist#motai`、`main#motai` 均为 active |
-| S2 | 面板联动（`sidebar.panellist` id ↔ `main` key，点击自动选中） | ✅ 已安装验证：两个 occupant 的 id/key 都是 `motai`，`order: -10` 生效；点击选中为宿主行为（见下方验收） |
-| S3 | 宿主路由（`/api/motai/*`、owner 准入、POST body） | ✅ 宿主行已激活（`include:motai` fiberPhase `active`，`application: applied`，无 warnings）；浏览器侧 200 需点开面板确认 |
-| S4 | 触发写作（`sessionController.prompt`） | ⏳ M2 |
-| S5 | 文件链路（书目录 = workspace/cwd、改动卡片、变更流） | ⏳ M1 |
-| S6 | 上下文注入（`systemPrompt.section` / `agent.inject`） | ⏳ M2 |
+| **M0** | bundle 骨架、客户端产物、`sidebar.panellist` ↔ `main` 联动、`/api/motai/*` 通道 | ✅ 已装到本机并人眼确认渲染 |
+| **M1** | 书库磁盘布局、`MotaiService`、14 个端点、书架 + 卷章树 + 编辑器 + 自动保存/冲突 | ✅ 代码完成，`npm run check` 通过 |
+| **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、逐轮改动卡片 | ⏳ 下一个 |
+| **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ⏳ |
+| **M4** | 导入、设置页、i18n 全量、窄屏、详情页与 UX 评审 | ⏳ |
 
-已在本机安装（`@local/motai` → profile 链接），**无需依赖**；客户端产物随 bundle 客户端模块注入，
-若侧栏没有立刻出现图标，刷新一次页面即可。
-
-已经可用：左侧一级入口「墨台」、中央面板、自检卡片（会显示宿主能看到哪些服务）、
-`GET /api/motai/health`、`GET /api/motai/state`、`POST /api/motai/ping`。
-书架、章节树、编辑器、写作预设与 `motai_*` 工具在 M1–M2 落地。
+M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文件链路前半通过，S4/S6 归入 M2）。
 
 ## 安装
 
-两种方式，效果相同（都是把包目录链接进 profile）：
+两种方式效果相同（都是把包目录链接进 profile）：
 
 1. **界面**：Plugins → Add plugin → 选择本目录。
 2. **`plugin_manager install_bundle`**：`target` 传本目录的绝对路径。
 
-安装后重启 DSH：左侧出现「墨台」，点开即到面板。改造 bundle 后重新安装或重启生效
-（客户端产物不会热替换已加载的旧模块）。
+改造后生效方式不同，注意区分：
 
-## 安装后验收
+- **宿主半**（`index.js`、路由、文件层）改动 → **重启 DSH**。
+- **客户端半**（`client.js`）改动 → 刷新页面即可（客户端产物不支持热替换）。
 
-1. 左侧出现「墨台」图标（排在会话区之前）。
-2. 点开面板：显示 6 个 spike 的自检结果与宿主能力清单；S1/S2/S3 应在「通过」。
-3. 面板底部「回到会话」应回到会话面板。
-4. 若自检失败，面板会显示 `宿主路由自检失败: …`，控制台可见 slot 注册异常。
+安装后：左侧出现「墨台」，点开即书架。
+
+## 数据放哪
+
+- 书库根目录默认 `~/Documents/MoTai`，可用环境变量 `MOTAI_LIBRARY` 覆盖（需重启 DSH）。
+- 一本书的目录结构：
+
+```
+<library>/b_xxxxxxxx/
+├── book.json          # id / title / author / summary / locale
+├── .gitignore         # 预留：快照用（M2+）
+├── setting/           # outline.md、progress.md、character-states.md 等模板
+├── chapters/vol-01/   # ch-0001-第一章.md ……（文件名带序号与标题）
+└── .motai/            # stats.json（字数）、state.json（上次打开的书）
+```
+
+- 正文就是章节 `.md` 文件，可以直接用编辑器/`git` 查看与改动；插件不持有任何隐藏数据库。
+- 上限：单章正文 2 MiB、单请求 4 MiB，超出返回 `413`。
+
+## HTTP 端点
+
+全部挂在 `ctx.connection.fetch.register` 之下（`/api` 之下、仅 owner peer 可达）：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/motai/health` | 版本、能力自检、书库根、spike 状态 |
+| GET | `/api/motai/state` | 书架列表 + 上次打开的书 |
+| GET | `/api/motai/book/tree?bookId=` | 卷/章树（含字数与状态） |
+| GET | `/api/motai/chapter?bookId=&chapterId=` | 章节正文 + `etag` |
+| POST | `/api/motai/book/open` · `/book/create` · `/book/update` · `/book/delete` | 书 |
+| POST | `/api/motai/chapter/create` · `/chapter/save` · `/chapter/rename` · `/chapter/delete` · `/chapter/status` | 章 |
+| POST | `/api/motai/session/open` | 确保该书 workspace 存在 |
+
+统一返回 `{ ok: true, data }` / `{ ok: false, code, message, details? }`，错误码：
+`invalid_argument` / `not_found` / `conflict` / `limit_exceeded` / `unavailable` / `internal`。
 
 ## 结构
 
@@ -45,49 +81,51 @@ package.json           # exports + dsh.bundle.patch + dsh.client + files
 cordis.patch.yml       # insert: motai
 index.js               # 宿主半（构建产物，ESM）
 client.js              # 客户端半（构建产物，经典脚本 + lazy CJS factory）
-src/core/types.ts      # 两端共享的线上类型（业务服务在 M1 迁入）
-src/host/index.ts      # 宿主适配：/api/motai/* 路由与能力自检
+src/core/types.ts      # 两端共享的线上类型
+src/core/words.ts      # 字数（CJK 按字、拉丁按词）
+src/core/errors.ts     # MotaiError + 稳定错误码
+src/core/layout.ts     # 书目录布局、标题清洗、章节文件名解析、路径校验
+src/core/repo.ts       # BookRepo 接口（core 里唯一的 I/O 端口）
+src/core/service.ts    # MotaiService：书 / 结构 / 正文，全部业务规则
+src/host/index.ts      # 宿主适配：/api/motai/* 路由、能力探测、错误映射
+src/host/repo.ts       # BookRepo 的 node:fs 实现
+src/host/state.ts      # StatePort 的 .motai/state.json 实现
+src/client/api.ts      # 端点封装 + 错误对象
+src/client/ctx.ts      # client ctx 的窄接口与 useTranslate
+src/client/editor.tsx  # CodeMirror 6 编辑器（受控、IME 安全）
+src/client/views/shelf.tsx    # 书架
+src/client/views/project.tsx  # 卷章树 + 编辑/预览 + 自动保存
+src/client/panel.tsx   # 面板外壳（顶栏、错误条、两视图切换）
 src/client/index.tsx   # 注册 sidebar.panellist + main
-src/client/panel.tsx   # 中央面板（骨架：自检 + 书架占位）
-src/client/icon.tsx    # 侧栏图标（字形，行样式由宿主负责）
+src/client/icon.tsx    # 侧栏图标（行样式由宿主负责）
 src/client/i18n.ts     # zh/en 词典（locale/*.json 只放 meta）
 locale/{en,zh}.json    # meta.title / meta.description / meta.detail
-docs/DETAIL{,.zh}.md   # 详情页（各一张 640×300 预览图）
+docs/DETAIL{,.zh}.md   # 详情页
 icon.svg               # 36×36 插件图标
 scripts/build.mjs      # esbuild：宿主 ESM + 客户端 ModuleLoader factory
-scripts/smoke.mjs      # 免安装自检：路由、注册项、locale 元数据
+scripts/smoke.mjs      # 免安装自检：路由、服务端到端、客户端注册、i18n、locale
 ```
 
 ## 开发
 
 ```sh
-npm install        # 只装构建期依赖（esbuild / typescript / @types/react）
-npm run check      # typecheck + build + smoke
+npm install        # 构建期依赖（esbuild / typescript / @types/*）+ CodeMirror / markdown-it
+npm run check      # typecheck + build + smoke（推荐提交前跑一遍）
 npm run build      # 只重建 index.js 与 client.js
+npm run smoke      # 只跑自检（会临时用 .tmp/ 与系统临时目录，跑完清理）
 ```
 
-构建约定（v0.3 §11.1）：客户端产物是 `window.__ModuleLoader__.load({ id, factory })`
-的经典脚本，factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 external，
-由页面模块表提供。宿主半打包为无运行时依赖的 ESM。
+构建约定（设计稿 §11.1）：客户端产物是 `window.__ModuleLoader__.load({ id, factory })` 的**经典脚本**，
+factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 external，由页面模块表提供；第三方依赖
+（CodeMirror、markdown-it）内联进产物。宿主半打包为无运行时依赖的 ESM。
 
-## 数据与安全
+`client.js` 目前约 1.2 MB（CodeMirror 6 + markdown-it 内联）。本机加载无感，但如果后续再引入重依赖，应改为
+按需 `require` 或拆第二个客户端入口。
 
-当前版本**不读写任何数据**，也没有配置项；`/api/motai/*` 走
-`ctx.connection.fetch.register`（`/api` 之下，仅 owner peer 可达）。书库目录、快照与
-写入口在 M1–M2 接入，届时正文落在书目录的真实 Markdown 文件里。
+## 已知限制 / 未验证项
 
-## 路线图
-
-- **M1**：书目录 = workspace、domain 索引、书架、卷/章树、CodeMirror + 自动保存（etag）。
-- **M2**：`motai-writer` 预设、5 个 `motai_*` 工具、两个技能、上下文组装、触发链路、
-  逐轮改动卡片 + 按轮版本。
-- **M3**：大纲/细纲/进度/角色状态、重编号、资料索引与注入预算、导出范围。
-- **M4**：导入、设置页、i18n 全量、窄屏、详情页与 UX 评审。
-
-## 未验证项
-
-- 面板的**渲染**（颜色、间距、自检卡片内容）需要人眼确认：Client inspect 只能证明注册项
-  存在且 active，不能证明"看起来对"。打开「墨台」面板看一眼即可；若控制台出现
-  `slot entry crashed in 'main'`，说明组件抛错（当前无此迹象）。
-- `/api/motai/*` 的浏览器侧 200 需要 owner cookie；安装后由面板自检发出，未用脚本绕过鉴权。
-- 品牌名「墨台 / MoTai」的商标与同名产品未做核查，公开分发前需人工确认。
+- **浏览器侧 POST 端点**由面板通过 `fetch` 调用（owner cookie），脚本没有绕过鉴权去验证；书架/保存的最终确认是
+  人眼操作一遍。
+- 变更卡片与按轮版本（S5 后半）依赖 M2 的 Agent 写入，尚未验证。
+- 目录被移动/重命名后，书库里会出现"新书"；重新绑定目录在 M3。
+- 「墨台 / MoTai」的商标与同名产品未做核查，公开分发前需人工确认。

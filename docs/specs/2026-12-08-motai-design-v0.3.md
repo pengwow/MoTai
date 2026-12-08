@@ -265,7 +265,12 @@
 
 ### 8.1 `src/core/` 服务
 
-`MotaiService` 一个类，方法按聚合分组；只依赖 `BookRepo` 与 zod，不认识 DSH。HTTP 层只做校验与错误映射。
+`MotaiService` 一个类，方法按聚合分组；只依赖 `BookRepo` 与 `StatePort`，不认识 DSH。HTTP 层只做校验与错误映射。
+
+> **M1 落地口径**：`zod` 不作为运行时依赖（bundle 内不引入第三方校验器），入参校验写成 `src/host/index.ts` 里的
+> `requiredString/optionalString/query/localeOf/statusOf` 等小函数，体积与可读性都更可控；`MotaiService` 内部只对
+> 破坏性前提（标题非空、路径合法、正文不超限）做断言。下表是设计全集，M1 只实现"书 / 结构 / 正文"三组的核心方法，
+> 资料、上下文、版本、导出在 M2–M3 补齐——未实现的方法不在接口里占位，避免出现"声明了但永远抛 not implemented"。
 
 | 组 | 方法 | 说明 |
 |---|---|---|
@@ -287,15 +292,24 @@
 
 | 文件 | 职责 |
 |---|---|
-| `index.ts` | `export function apply(ctx, config)`；`export const Config`（autosaveMs、contextBudgetBytes、snapshotOnTurn、libraryRoot、defaultExportFormat、bulkRewriteApproval）；`export const inject = ['storageDomain', 'connection', 'tools', 'sessionController', 'workspaceRegistry']`，可选能力（`subprocess`、`actionCards`、`systemPrompt`）用 `ctx.inject([...], …)`，缺失时降级而非抛错 |
+| `index.ts` | `export function apply(ctx, config)`；`export const inject = ['connection']` + `ctx.get()` 探测可选能力（`storageDomain`、`tools`、`sessionController`、`workspaceRegistry`…），缺失时降级而非抛错。M1 的 14 个路由也写在这里，等 M2 端点增多再拆 `routes.ts` |
 | `domain.ts` | `defineDomain` 声明 + 打开 + 索引重建（§9） |
-| `repo.ts` | `BookRepo` 的文件实现（基于宿主 `fs` 能力） |
+| `repo.ts` | `BookRepo` 的文件实现。**偏差**：`ctx.fs` 没有 `mkdir`，所以直接用 `node:fs/promises`；书库根固定在本机磁盘，`ctx.fs` 的沙箱语义对"用户自己的文稿目录"没有增益 |
 | `routes.ts` | `ctx.connection.fetch.register` 的 `/api/motai/*` 路由，把 `Request` 转成服务调用 |
 | `tools.ts` | `defineTool` 注册 `motai_*`，带 `when` 谓词与 `output.render` |
 | `agent.ts` | `AgentBridge`：`sessionController.prompt`、会话解析、`agent/turn-stopping` 上挂钩子做按轮快照 |
 | `snapshot.ts` | git 优先、副本兜底的版本实现 |
 | `context.ts` | `buildWritingContext` 的宿主侧取材（文件读取 + 预算） |
 | `preset.ts` | 预设与技能目录的装配（或直接写进 patch，见 §12.1） |
+
+**M0/M1 实测的两处平台约束（已回写设计）**
+
+1. **`Config` 不能导出**：`export const Config` 需要 `schemastery`，而从 profile 里以链接方式安装的手写 bundle
+   **无法解析** `schemastery` / `@deepseek-ai/dsh-storage-domain`（它们只对 DSH 自身的包可见）。因此 M1 不导出
+   `Config`，配置项改为环境变量（`MOTAI_LIBRARY`）+ `.motai/state.json`；等需要可视化设置页时，再在 `settings.section`
+   里用插件自己的表单读写同一份状态，而不是依赖宿主 Config 面板。
+2. **`domain.ts` 推迟**：同一原因，`defineDomain` 在本形态下不可用（见 §9.1 的偏差说明），索引退化为"扫描书库根"。
+   这是 M1 的临时实现，不是最终设计。
 
 ### 8.3 版本实现
 
@@ -318,6 +332,13 @@ diff = 行比对（章节小，成本可接受）
 ## 9. 持久化与索引（domain 的真实用法）
 
 ### 9.1 声明
+
+> **M1 实测偏差（重要）**：`@deepseek-ai/dsh-storage-domain` 与宿主 `storageDomain` 服务对"以链接方式装进 profile 的
+> 手写 bundle"**不可达**——`require`/`import` 解析不到该包，`ctx.get('storageDomain')` 在只 `inject: ['connection']`
+> 的包里也拿不到可用实例。M1 因此没有 `domain.ts`：`books` 索引改成"扫描书库根目录 + 读 `book.json`"（书量在百级，
+> 扫描成本可忽略），`uiState`/`bookSessions` 退化为 `.motai/state.json` 里的一个薄记录（`lastBookId`）。
+> 下面的声明保留为**目标形态**：一旦确认本形态下能解析该包（例如把 bundle 改成 workspace 依赖 + 声明 `dsh` 版本约束，
+> 或宿主开放 `ctx.get('storageDomain')`），索引与会话映射按本节迁回 domain，正文与快照永远不进 domain 这一点不变。
 
 ```ts
 // src/host/domain.ts —— 单对象参数；表用小记录，快照/正文不进 domain
@@ -350,6 +371,8 @@ const motaiSpec = defineDomain({
 - `books` 记录保存 `dir` 与 `workspaceId`；首开某书时若 `workspaceId` 为空则 `workspaceRegistry.create(dir)` 并回写。
 - `bookSessions` 保存该书最近使用的写作会话；`write-request` 用它解析 `sessionId`（客户端也会显式传）。
 - 孤儿处理：workspace 被用户删除 → `books` 记录标记 `missing`，面板给"重新绑定目录"；目录被移动 → 同名 `book.json` 的 `id` 用于重新发现（扫描根目录）。
+- **M1 实际**：`workspaceId` 不落盘，每次"打开写作会话"都先 `workspaceRegistry.resolveByPath(书目录)`，命中则复用、未命中才
+  `create`——workspace 的权威状态在宿主，插件侧再存一份必然会过期；`state.json` 只记 `lastBookId` 用于下次启动定位。
 
 ---
 
@@ -363,6 +386,12 @@ const motaiSpec = defineDomain({
 - 若 M0 证明需要 SSE，则用 `ctx.webServer.register` 单独挂一个 `/motai/stream`（必须自行 `connection.admit`，并显式 `close()` 配对 `closeAllConnections()`）。
 
 ### 10.2 端点
+
+> **M1 已实现（14 条）**：`GET /health`、`GET /state`、`GET /book/tree`、`GET /chapter`，`POST /book/open`、`/book/create`、
+> `/book/update`、`/book/delete`、`/chapter/create`、`/chapter/save`、`/chapter/rename`、`/chapter/delete`、`/chapter/status`、
+> `/session/open`。其余端点是 M2/M3 的目标，路由表按里程碑增量扩展；`npm run smoke` 会断言注册的路径集合与上表一致，
+> 少一条或多一条都失败（防止文档与实现漂移）。`/health` 额外返回 `capabilities`（逐个 `ctx.get()` 探测）与 `spikes` 状态，
+> 面板自检卡片就是它的可视化。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
@@ -445,6 +474,9 @@ esbuild src/client/index.tsx \
 **首次打开面板**时：`GET /api/motai/state` → 渲染书架；选书 → `POST /session/open` 拿 `workspaceId`/`sessionId` → 读树。
 
 ### 11.4 视图
+
+> **M1 已实现**：书架（列表 / 新建 / 打开 / 两步删除）与项目（卷章树 + 工具栏 + CodeMirror 编辑 / Markdown 预览 + 保存状态）。
+> 资料、版本、设置三个视图在 M2–M4 落地；M1 不预留空壳入口，避免"点进去是空白页"。
 
 | 视图 | 内容 | 关键交互 |
 |---|---|---|
@@ -588,6 +620,17 @@ esbuild src/client/index.tsx \
 
 **从 M1 起生效的约束**：`src/core/` 零 DSH import；宿主 `ctx.*` 只出现在 `src/host/`；`src/client/` 只用 client `ctx` 与 `apiBase`；HTTP 处理器是薄映射（业务在服务里）。不写第二个适配器、不做端口契约测试。
 
+**M1 达成情况（已提交）**
+
+| 验收项 | 结果 |
+|---|---|
+| bundle 可安装、面板出现 | ✅ 装进本机 profile，侧栏「墨台」与中央面板正常 |
+| 建书 → 写章 → 内容在磁盘上可见 | ✅ 目录 + `book.json` + `setting/*` + `chapters/vol-01/ch-0001-*.md`，由 `npm run smoke` 端到端覆盖 |
+| 保存带 `etag`、冲突可发现 | ✅ 陈旧 `etag` 返回 `409 conflict` 并带当前 `etag`；客户端给"重新加载 / 用我的覆盖"内联条 |
+| 重启 DSH 后内容仍在 | ✅ 数据全部在书库目录里，无内存态 |
+| 原计划的 domain 索引 | ✗ → 退化为扫描书库根（§9.1 偏差），不阻塞验收 |
+| 原计划的 move/reorder/renumber | ⏳ 并入 M3（M3 本来就要做重编号，两者一起做更省事） |
+
 ### 14.1 M0 spike 清单
 
 | # | 验证 | 通过标准 | 失败回退 |
@@ -602,6 +645,19 @@ esbuild src/client/index.tsx \
 ---
 
 ## 15. 测试与验证
+
+**M1 实际使用的验证方式**（`npm run check` = typecheck + build + smoke，无需安装）：
+
+- `npm run typecheck`：`tsc --noEmit` 覆盖两端源码（`strict`，无 `any` 逸出）。
+- `npm run build`：esbuild 产出 `index.js`（ESM，宿主）与 `client.js`（经典脚本 + ModuleLoader factory）。
+- `npm run smoke`：断言宿主路由集合/verb/requestBody、`/health` 与 `/state` 的载荷形状、`/session/open` 在无
+  `workspaceRegistry` 时返回 `503 unavailable`；用 esbuild 把 `src/core/service.ts` + `src/host/repo.ts` 打包到 `.tmp/`
+  后对真实临时目录跑一遍建书/建章/保存/冲突/强写/改名/改状态/删章/删书与路径穿越、2 MiB 上限；把 `client.js` 放进
+  `vm` 沙箱（stub `__ModuleLoader__` + React 表 + 最小 DOM）执行，断言两个 slot 注册项、`inject` 列表、i18n 键在
+  `zh`/`en` 中成对存在、`locale/*.json` 的 meta 与 `DETAIL*.md` 真实存在。
+- 安装后的人眼验收：侧栏入口、面板渲染、书架建书、编辑保存、刷新后仍在。
+
+下述为设计目标，逐里程碑补齐：
 
 - **单元**：`core/` 全部分支（建书顺序、移动/重编号回滚、etag 冲突、快照失败阻断、上限、预算降级、导入分章）用内存 `BookRepo`；单用例 < 3s。
 - **文件层集成**：临时目录里跑真实文件操作 + git（有/无 git 两种路径），验证"先快照后改、失败回滚"。
@@ -725,16 +781,24 @@ core   ──▶ 无
 | 内联 AI 改写（流式 diff 采纳）、参考分屏、Lore Lens、项目级替换、多文档 Tab | ✗ | v2；v1 靠"选中 → 续写/审稿 → 卡片"覆盖主干 |
 | 统计、自动化、消息中心、多端/LAN、图像、语音、游戏、市场、外部引擎 | ✗ | 非 v1 |
 
-## 附录 C：M0 结论回填表（待填）
+## 附录 C：M0/M1 结论回填表
 
 | Spike | 结论 | 依据 | 采用的回退 | 影响的章节 |
 |---|---|---|---|---|
-| S1 客户端产物 | | | | §11.1 |
-| S2 面板联动 | | | | §11.2 |
-| S3 `/api/motai/*` | | | | §10 |
-| S4 触发链路 | | | | §12.3 |
-| S5 文件链路 | | | | §4 D1/§11.3 |
-| S6 上下文注入 | | | | §12.1/§12.4 |
+| S1 客户端产物 | ✅ 通过 | `client.js` 以 `window.__ModuleLoader__.load({ id: '@local/motai', factory })` 注册，`react`/`react/jsx-runtime` 由页面模块表提供；安装后 `sidebar.panellist#motai` 与 `main#motai` 均 `active`，面板正常渲染（人眼确认） | 无 | §11.1 |
+| S2 面板联动 | ✅ 通过 | `sidebar.panellist` 的 `id` 与 `main` 的 `key` 同为 `motai`，`order: -10` 生效；点击 → `layout.selectPanel('motai')` 由宿主完成 | 无 | §11.2 |
+| S3 `/api/motai/*` | ✅ 通过 | 宿主行 `include:motai` `fiberPhase: active`、`application: applied`、`warnings: []`；14 条路由全部注册（`npm run smoke` 逐条校验 path/verb/requestBody）；面板自检未报错（失败会显示错误横幅）说明浏览器侧 owner 请求返回 200 | 无 | §10 |
+| S4 触发链路 | ⏳ M2 | — | — | §12.3 |
+| S5 文件链路 | ◐ 前半通过 | 书目录 / 章节文件的真实落盘与读写已由 `npm run smoke` 的端到端用例覆盖（建书 → 建章 → 保存 → 改名 → 改状态 → 删除）；**改动卡片**尚未验证（依赖 M2 的 Agent 写入） | 无 | §4 D1/§11.3 |
+| S6 上下文注入 | ⏳ M2 | — | — | §12.1/§12.4 |
+
+补充结论（直接影响后续里程碑）：
+
+- **`Config` 不可用**：手写链接式 bundle 解析不到 `schemastery`，M1 起改用环境变量 + `.motai/state.json`（§8.2）。
+- **`storageDomain` 不可达**：索引退化为扫描书库根，`.motai/state.json` 承担 `lastBookId`（§9.1）。
+- **`ctx.fs` 无 `mkdir`**：文件层直接用 `node:fs/promises`（§8.2）。
+- **客户端产物体积**：CodeMirror 6 + `markdown-it` 内联后 `client.js` ≈ 1.2 MB。本机加载无感，但这是单文件全量解析；
+  若后续再加图表/虚拟列表类依赖，应改为按需动态 `require`（页面模块表允许）或拆第二个客户端入口。
 
 ## 附录 D：分发形态（只记方向，不排期）
 
