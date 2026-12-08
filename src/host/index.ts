@@ -30,11 +30,12 @@ import { createStatePort } from './state'
 import { libraryRoot } from './paths'
 import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } from './git'
 import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
+import { actionCardsOf, registerWriteProposal } from './proposal'
 
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.17.0'
+const VERSION = '0.18.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -443,6 +444,9 @@ export function apply(ctx: HostContext) {
       progress?.content.trim() ? `最近进度：\n${trimTail(progress.content, 1200)}` : '',
       lore.trim().length > 0 ? `资料索引（按分组，显示级别决定详细度；需要细节请 motai_lore read）：\n${lore}` : '',
       '',
+      input.mode === 'rewrite' || input.mode === 'continue'
+        ? '整章重写或大段改动时：先加载技能 motai-proposal，再调 propose_action（action 为 motai/write-proposal，details.proposed 放整章新正文），然后停手等作者点「应用」；小修小补直接用文件工具改。'
+        : '',
       input.mode === 'beats'
         ? `只做细纲：把 5–8 个 beat 写进 ${beats?.path ?? 'setting/beats/<卷>/<章文件名>.md'}（每行 \`- beat：目标 / 冲突 / 转折 / 结尾钩子\`），不要动正文，写完停手等作者确认。`
         : '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
@@ -905,6 +909,21 @@ export function apply(ctx: HostContext) {
   ]
 
   bindTurnSnapshots()
+
+  // `motai/write-proposal` cards: a big rewrite is shown before it lands on disk. The
+  // action-cards service is optional, so a profile without it keeps working unchanged.
+  const cards = actionCardsOf((name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined))
+  if (cards) {
+    ctx.effect(() => {
+      const dispose = registerWriteProposal({
+        cards,
+        service,
+        bookDir: bookDirOf,
+        snapshot: commitSnapshot,
+      })
+      return () => dispose?.()
+    })
+  }
 
   ctx.effect(() => {
     const dispose = routes.map((entry) => ctx.connection.fetch.register(entry))
