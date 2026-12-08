@@ -16,7 +16,8 @@ version guards all apply.
   "↥ Import" brings in an existing manuscript (`.txt`/`.md`, up to 64 MB) with a chunked upload and a
   split preview before anything is written.
 - **Writing desk**: volume/chapter tree on the left, CodeMirror Markdown editor and live preview in the middle,
-  a composer at the bottom, and a right rail (lore / outline / progress / cast / versions). Autosave is guarded
+  a composer at the bottom, and a right rail (a layered book shows world / cast / plot / beats / state /
+  versions; an older book keeps lore / outline / progress / cast / versions). Autosave is guarded
   by an `etag`, so an external change surfaces an inline conflict bar instead of losing words.
 - **Agent writing**: `continue` / `review` / `plan beats` / `rewrite selection` are delivered to a per-book
   "墨台写作" session (files, search, terminal, skills, subagents) with the current chapter, the previous two,
@@ -26,6 +27,10 @@ version guards all apply.
   the session's answer is shown in place — so a review is readable without changing panels — and a chapter the
   agent actually rewrote is synced into the editor unless there are unsaved edits. Leaving MoTai (conversation,
   reload, app restart) and coming back restores the same book, chapter, preview and rail tab.
+- **One directory per rail tab**: the pane lists that layer's files; a row opens a full-pane editor (`⌘S`
+  saves). "＋ New" creates the next numbered file in the layer (an arc sheet, a cast card, or a note — the
+  title is its first heading), `⋯` deletes one, and a deleted seed document stays visible as "missing" with
+  a "Restore" button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`.
 - **Beats**: each chapter has a beat sheet under `setting/beats/`, mirrored by path so renaming or moving the
   chapter moves it too; continuation prompts read it when present.
 - **Lore**: grouped entries with aliases and a display level (`name` / `brief` / `full`), injected on a byte budget.

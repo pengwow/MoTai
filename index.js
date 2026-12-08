@@ -254,9 +254,18 @@ var ARCS_DIR = `${WORLD_DIR}/arcs`;
 var CAST_DIR = "cast";
 var PLOT_DIR = "plot";
 var PLOT_BEATS_DIR = `${PLOT_DIR}/beats`;
+var STATE_DIR = "state";
+var CRAFT_DIR = "craft";
 var README_FILE = "README.md";
 var CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`;
 var DOC_LAYERS = ["world", "cast", "plot", "state", "craft"];
+var DOC_LAYER_DIR = {
+  world: WORLD_DIR,
+  cast: CAST_DIR,
+  plot: PLOT_DIR,
+  state: STATE_DIR,
+  craft: CRAFT_DIR
+};
 function bookLayout(meta) {
   return meta.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1;
 }
@@ -741,6 +750,22 @@ var SKELETON_DIRS = [
   "state",
   "craft"
 ];
+function tierOfContent(content) {
+  const match = /^tier:\s*([SABC])\s*$/im.exec(content);
+  return match?.[1] === void 0 ? void 0 : match[1].toUpperCase();
+}
+function nextDocPath(layer, taken) {
+  const folder = layer === "world" ? ARCS_DIR : DOC_LAYER_DIR[layer];
+  const prefix = layer === "world" ? "arc" : layer === "cast" ? "char" : "note";
+  const pattern = new RegExp(`^${folder}/${prefix}-(\\d+)\\.md$`, "i");
+  let highest = 0;
+  for (const path of taken) {
+    const match = pattern.exec(path);
+    if (match?.[1] !== void 0) highest = Math.max(highest, Number(match[1]));
+  }
+  const width = layer === "cast" ? 4 : 2;
+  return `${folder}/${prefix}-${String(highest + 1).padStart(width, "0")}.md`;
+}
 
 // src/core/templates.ts
 var TITLE_TOKEN = "{title}";
@@ -1365,6 +1390,133 @@ function bookSkeleton(locale, title) {
     path,
     content: content[locale].replaceAll(TITLE_TOKEN, () => title)
   }));
+}
+var NEW_DOCS = {
+  world: {
+    zh: `# \u65B0\u5355\u5143
+
+> \u4E00\u4E2A\u5355\u5143\uFF08\u526F\u672C / \u95E8\u6D3E / \u6848\u4EF6\uFF09\u4E00\u4EFD\u3002\u5199\u4E4B\u524D\u5148\u60F3\u6E05\u695A\uFF1A\u8BFB\u8005\u770B\u5230\u7684\u662F\u4EC0\u4E48\uFF0C\u771F\u76F8\u662F\u4EC0\u4E48\u3002
+
+## A \u9762 \xB7 \u8BFB\u8005\u89C6\u89D2
+
+- \uFF08\u8BFB\u8005\u6B64\u523B\u80FD\u770B\u5230\u3001\u80FD\u63A8\u65AD\u51FA\u7684\u4E8B\uFF09
+
+## B \u9762 \xB7 \u8BBE\u5B9A\u771F\u76F8
+
+- \uFF08\u8BBE\u8BA1\u8005\u77E5\u9053\u7684\u771F\u76F8\uFF1B\u5199\u5230\u54EA\u4E00\u6B65\u63ED\u793A\u3001\u7531\u8C01\u63ED\u793A\uFF09
+`,
+    en: `# New arc
+
+> One sheet per arc (a dungeon, a sect, a case). Decide two things before writing: what the reader sees, and what is true.
+
+## Side A \xB7 reader view
+
+- (what the reader can see or infer right now)
+
+## Side B \xB7 author truth
+
+- (what the author knows; when and by whom it gets revealed)
+`
+  },
+  cast: {
+    zh: `---
+tier: B
+aliases: []
+---
+
+# \u65B0\u4EBA\u7269
+
+> \u4E00\u4EBA\u4E00\u5361\u3002tier \u5199 S/A/B/C\uFF08\u7F3A\u7701\u7B97\u672A\u5206\u5C42\uFF09\uFF0C\u522B\u540D\u5199\u8FDB aliases\u3002
+
+## \u4E94\u7EF4
+
+- \u6B32\u671B\uFF1A
+- \u6050\u60E7\uFF1A
+- \u80FD\u529B\uFF1A
+- \u5173\u7CFB\uFF1A
+- \u79D8\u5BC6\uFF1A
+
+## \u51FA\u573A\u4E0E\u5F27\u7EBF
+
+- \u9996\u6B21\u51FA\u573A\uFF1A
+- \u8FD9\u4E00\u90E8\u91CC\u8981\u5B8C\u6210\u7684\u8F6C\u53D8\uFF1A
+`,
+    en: `---
+tier: B
+aliases: []
+---
+
+# New character
+
+> One card per character. tier is S/A/B/C (missing means unranked); aliases go in aliases.
+
+## Five axes
+
+- Wants:
+- Fears:
+- Can do:
+- Relations:
+- Secret:
+
+## First appearance and arc
+
+- First appears:
+- Change to complete in this part:
+`
+  },
+  plot: {
+    zh: `# \u65B0\u60C5\u8282\u6587\u6863
+
+> \u60C5\u8282\u5C42\u7684\u9644\u52A0\u6587\u6863\uFF1A\u5206\u5377\u5927\u7EB2\u3001\u67D0\u6761\u7EBF\u7684\u8D70\u5411\u3001\u65F6\u95F4\u8868\u90FD\u653E\u8FD9\u91CC\u3002
+
+## \u7528\u9014
+
+- \uFF08\u8FD9\u4EFD\u6587\u6863\u7BA1\u4EC0\u4E48\uFF09
+`,
+    en: `# New plot document
+
+> Extra plot-layer document: a volume outline, one line's trajectory, a schedule.
+
+## Purpose
+
+- (what this document governs)
+`
+  },
+  state: {
+    zh: `# \u65B0\u72B6\u6001\u6587\u6863
+
+> \u72B6\u6001\u5C42\u662F\u6D3B\u6587\u4EF6\uFF1A\u6BCF\u7AE0\u843D\u5B9A\u540E\u6838\u5BF9\u4E00\u904D\u3002\u4E0D\u786E\u5B9A\u7684\u6807 TODO\uFF0C\u4E0D\u8981\u7F16\u3002
+
+- \uFF08\u5F85\u8865\uFF09
+`,
+    en: `# New state document
+
+> The state layer is live: check it after every chapter. Mark TODO instead of inventing.
+
+- (to fill in)
+`
+  },
+  craft: {
+    zh: `# \u65B0\u89C4\u8303\u6587\u6863
+
+> \u89C4\u8303\u5C42\u653E\u786C\u7EA6\u675F\uFF1A\u7981\u7528\u8BCD\u3001\u89C6\u89D2\u7EAA\u5F8B\u3001\u63CF\u5199\u5C3A\u5EA6\u3001\u6BCF\u7AE0\u5B57\u6570\u3002\u5199\u4E4B\u524D\u5BF9\u4E00\u904D\u3002
+
+- \uFF08\u7EA6\u675F\u4E00\u6761\u4E00\u884C\uFF09
+`,
+    en: `# New discipline document
+
+> The craft layer holds hard rules: banned words, viewpoint discipline, description limits, chapter length.
+
+- (one rule per line)
+`
+  }
+};
+function newDocSkeleton(layer, locale) {
+  return NEW_DOCS[layer][locale];
+}
+function seedDocContent(path, locale, title) {
+  const entry = DOCS[path];
+  return entry === void 0 ? void 0 : entry[locale].replaceAll(TITLE_TOKEN, () => title);
 }
 
 // src/core/lore.ts
@@ -2125,7 +2277,14 @@ var MotaiService = class {
     }
     for (const path of await this.discoverDocs(bookId)) {
       const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
-      push({ layer: layerOfDocPath(path), path, title: titleFromContent(path, content), exists: true });
+      const layer = layerOfDocPath(path);
+      push({
+        layer,
+        path,
+        title: titleFromContent(path, content),
+        ...layer === "cast" && tierOfContent(content) !== void 0 ? { tier: tierOfContent(content) } : {},
+        exists: true
+      });
     }
     return {
       layout,
@@ -2218,6 +2377,79 @@ var MotaiService = class {
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { path, words: countWords(next) };
     });
+  }
+  /**
+   * Create the next blank document in one layer and return it.
+   *
+   * Numbered file name, plain ASCII, skeleton from the same templates the seed
+   * documents come from: the writer edits the heading, never the path.
+   */
+  async createBookDoc(bookId, layer) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    if (!DOC_LAYERS.includes(layer)) {
+      throw invalid(`unknown layer: ${layer}`);
+    }
+    const target = layer;
+    const taken = (await this.listDocs(bookId)).layers.flatMap(
+      (entry) => entry.docs.map((doc) => doc.path)
+    );
+    const path = nextDocPath(target, taken);
+    const content = newDocSkeleton(target, this.localeOf(meta.title));
+    const ref = await this.resolveDocRef(bookId, meta, { path });
+    const absolute = this.absolute(bookId, path);
+    return this.withLock(`${bookId}\0${path}`, async () => {
+      const parent = path.split("/").slice(0, -1).join("/");
+      await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.writeText(absolute, content);
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+      const tier = target === "cast" ? tierOfContent(content) : void 0;
+      return {
+        ref: {
+          ...ref,
+          title: titleFromContent(path, content),
+          ...tier === void 0 ? {} : { tier },
+          exists: true
+        },
+        content,
+        words: countWords(content)
+      };
+    });
+  }
+  /** Delete one document; a seeded slot then shows up as "not created" and can be restored. */
+  async deleteBookDoc(bookId, input) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const ref = await this.resolveDocRef(bookId, meta, input);
+    const absolute = this.absolute(bookId, ref.path);
+    if (await this.repo.stat(absolute) === null) throw notFound(`document not found: ${ref.path}`);
+    await this.repo.remove(absolute);
+    await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+    return ref.path;
+  }
+  /** Put a deleted seed document back, exactly as a new book would have written it. */
+  async restoreBookDoc(bookId, slot) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`);
+    const definition = DOC_SLOTS[slot];
+    const content = seedDocContent(definition.path, this.localeOf(meta.title), meta.title);
+    if (content === void 0) throw notFound(`no seed template for ${slot}`);
+    const ref = docRefForSlot(slot, true);
+    const absolute = this.absolute(bookId, definition.path);
+    return this.withLock(`${bookId}\0${definition.path}`, async () => {
+      const parent = definition.path.split("/").slice(0, -1).join("/");
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.writeText(absolute, content);
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+      return { ref, content, words: countWords(content) };
+    });
+  }
+  /** Seed language of a book, from its title: Chinese titles get the Chinese skeleton. */
+  localeOf(title) {
+    return /[\u4e00-\u9fff]/.test(title) ? "zh" : "en";
   }
   /** Read one v2 document; `null` when the file is not there yet (a normal empty state). */
   async readBookDoc(bookId, input) {
@@ -4751,6 +4983,30 @@ ${lore}` : "",
         chapterId: requiredString(body, "chapterId", 400),
         content: typeof body.content === "string" ? body.content : ""
       });
+    }),
+    route("POST", "/doc/create", async (request) => {
+      const body = await readJson(request);
+      const written = await service.createBookDoc(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "layer", 20)
+      );
+      return { ref: written.ref, content: written.content, words: written.words };
+    }),
+    route("POST", "/doc/delete", async (request) => {
+      const body = await readJson(request);
+      const deleted = await service.deleteBookDoc(requiredString(body, "bookId", 80), {
+        ...typeof body.slot === "string" ? { slot: body.slot } : {},
+        ...typeof body.path === "string" ? { path: body.path } : {}
+      });
+      return { deleted: true, path: deleted };
+    }),
+    route("POST", "/doc/restore", async (request) => {
+      const body = await readJson(request);
+      const written = await service.restoreBookDoc(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "slot", 40)
+      );
+      return { ref: written.ref, content: written.content, words: written.words };
     }),
     route("POST", "/doc/save", async (request) => {
       const body = await readJson(request);

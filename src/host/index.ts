@@ -1215,6 +1215,33 @@ export function apply(ctx: HostContext) {
       })
     }),
 
+    route('POST', '/doc/create', async (request) => {
+      const body = await readJson(request)
+      const written = await service.createBookDoc(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'layer', 20),
+      )
+      return { ref: written.ref, content: written.content, words: written.words }
+    }),
+
+    route('POST', '/doc/delete', async (request) => {
+      const body = await readJson(request)
+      const deleted = await service.deleteBookDoc(requiredString(body, 'bookId', 80), {
+        ...(typeof body.slot === 'string' ? { slot: body.slot } : {}),
+        ...(typeof body.path === 'string' ? { path: body.path } : {}),
+      })
+      return { deleted: true, path: deleted }
+    }),
+
+    route('POST', '/doc/restore', async (request) => {
+      const body = await readJson(request)
+      const written = await service.restoreBookDoc(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'slot', 40),
+      )
+      return { ref: written.ref, content: written.content, words: written.words }
+    }),
+
     route('POST', '/doc/save', async (request) => {
       const body = await readJson(request)
       const content = body.content

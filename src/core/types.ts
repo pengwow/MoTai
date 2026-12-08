@@ -180,6 +180,8 @@ export interface BookDocRef {
   slot?: BookDocSlot
   /** Display title: the slot's name, or the file's first H1 / derived name. */
   title: string
+  /** Cast cards only: the tier declared in the card's frontmatter. */
+  tier?: 'S' | 'A' | 'B' | 'C'
   exists: boolean
 }
 

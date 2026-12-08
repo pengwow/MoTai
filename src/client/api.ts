@@ -201,6 +201,19 @@ export const api = {
     input: { bookId: string; slot?: string; path?: string; content: string },
   ): Promise<{ ref: BookDocContent['ref']; path: string; words: number }> =>
     post('/doc/save', input),
+  /** Next numbered document in a layer, with its blank skeleton. */
+  createBookDoc: (
+    input: { bookId: string; layer: string },
+  ): Promise<{ ref: BookDocContent['ref']; content: string; words: number }> =>
+    post('/doc/create', input),
+  deleteBookDoc: (
+    input: { bookId: string; slot?: string; path?: string },
+  ): Promise<{ deleted: true; path: string }> => post('/doc/delete', input),
+  /** Put a deleted seed document back, exactly as a new book would have written it. */
+  restoreBookDoc: (
+    input: { bookId: string; slot: string },
+  ): Promise<{ ref: BookDocContent['ref']; content: string; words: number }> =>
+    post('/doc/restore', input),
   exportBook: (input: {
     bookId: string
     scope?: ExportScope

@@ -61,6 +61,7 @@ const variants = [
   { id: 'light-layer-world', query: 'view=project&layout=2&rail=world' },
   { id: 'light-layer-cast', query: 'view=project&layout=2&rail=cast' },
   { id: 'light-layer-state', query: 'view=project&layout=2&rail=state' },
+  { id: 'light-layer-doc', query: 'view=project&layout=2&rail=world&doc=1&dark=1' },
   // First run: nothing written yet.
   { id: 'light-shelf-empty', query: 'view=shelf&empty=1', width: 1180, height: 720 },
   { id: 'dark-shelf-empty', query: 'view=shelf&empty=1&dark=1', width: 1180, height: 720 },

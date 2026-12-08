@@ -75,6 +75,15 @@ if (host) {
         (node) => node.textContent?.trim() === label,
       )
       ;(open as HTMLElement | undefined)?.click()
+      // `doc=1`: also open the first document, which is the editor level.
+      if (params.get('doc') === '1') {
+        window.setTimeout(() => {
+          const row = Array.from(document.querySelectorAll('.motai-root button')).find((node) =>
+            /世界观规则|人物索引/.test(node.textContent ?? ''),
+          )
+          ;(row as HTMLElement | undefined)?.click()
+        }, 500)
+      }
     }, 900)
   }
 
