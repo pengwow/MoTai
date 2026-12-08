@@ -201,25 +201,25 @@ var MotaiError = class extends Error {
   code;
   status;
   details;
-  constructor(code, message, status, details) {
+  constructor(code, message, status, details2) {
     super(message);
     this.name = "MotaiError";
     this.code = code;
     this.status = status;
-    this.details = details;
+    this.details = details2;
   }
 };
 function notFound(message) {
   return new MotaiError("not_found", message, 404);
 }
-function invalid(message, details) {
-  return new MotaiError("invalid_argument", message, 400, details);
+function invalid(message, details2) {
+  return new MotaiError("invalid_argument", message, 400, details2);
 }
 function limitExceeded(message) {
   return new MotaiError("limit_exceeded", message, 413);
 }
-function conflict(message, details) {
-  return new MotaiError("conflict", message, 409, details);
+function conflict(message, details2) {
+  return new MotaiError("conflict", message, 409, details2);
 }
 
 // src/core/service.ts
@@ -2487,9 +2487,115 @@ async function sweepStaged(libraryRoot2) {
   return swept;
 }
 
+// src/host/proposal.ts
+var PROPOSAL_ACTION = "motai/write-proposal";
+var PROPOSAL_SKILL = "motai-proposal";
+var MAX_PROPOSED = 2 * 1024 * 1024;
+function parseProposalDetails(value) {
+  const issues = [];
+  const input = value && typeof value === "object" ? value : {};
+  const chapterId = typeof input.chapterId === "string" ? input.chapterId.trim() : "";
+  const proposed = typeof input.proposed === "string" ? input.proposed : "";
+  const summary = typeof input.summary === "string" ? input.summary.trim() : "";
+  const etag = typeof input.etag === "string" ? input.etag.trim() : "";
+  if (chapterId.length === 0) issues.push({ path: ["chapterId"], message: "chapterId is required" });
+  if (proposed.trim().length === 0) {
+    issues.push({ path: ["proposed"], message: "proposed chapter text is required" });
+  } else if (new TextEncoder().encode(proposed).length > MAX_PROPOSED) {
+    issues.push({ path: ["proposed"], message: `proposed text exceeds ${MAX_PROPOSED} bytes` });
+  }
+  if (summary.length > 160) issues.push({ path: ["summary"], message: "summary is too long" });
+  if (issues.length > 0) return { success: false, error: { issues } };
+  return {
+    success: true,
+    data: {
+      chapterId,
+      proposed,
+      ...summary.length > 0 ? { summary } : {},
+      ...etag.length > 0 ? { etag } : {}
+    }
+  };
+}
+var details = { safeParse: parseProposalDetails };
+function registerWriteProposal(deps) {
+  const snapshot = deps.snapshot ?? commitSnapshot;
+  const bookOf = async (agent) => {
+    const cwd = agent?.session?.header?.cwd;
+    if (typeof cwd !== "string" || cwd.length === 0) return null;
+    const book = await deps.service.bookFromDir(cwd);
+    return book?.id ?? null;
+  };
+  const kind = {
+    action: PROPOSAL_ACTION,
+    skill: PROPOSAL_SKILL,
+    invitation: "\u5361\u7247\u91CC\u662F\u6574\u7AE0\u65B0\u6B63\u6587\u7684\u6458\u8981\uFF1B\u7528\u6237\u70B9\u5E94\u7528\u624D\u4F1A\u843D\u76D8\uFF08\u5E76\u6253\u4E00\u4E2A\u5FEB\u7167\uFF09\uFF0C\u70B9\u653E\u5F03\u5219\u4E00\u5B57\u4E0D\u52A8\u3002",
+    details,
+    verbs: { apply: { writes: true } },
+    /**
+     * Runs before the user action is applied: a chapter that changed since the card
+     * was proposed is refused instead of overwritten. Throwing becomes a refusal.
+     */
+    async reconcile(agent, proposal) {
+      const bookId = await bookOf(agent);
+      if (!bookId) throw new Error("this session is not inside a book directory");
+      const content = await deps.service.readChapter(bookId, proposal.details.chapterId);
+      const expected = proposal.details.etag;
+      if (expected && expected !== content.etag) {
+        throw new Error("chapter changed since the card was proposed");
+      }
+    },
+    async act(agent, proposal, verb) {
+      if (verb !== "apply") return { status: "refused", reason: "unknown-verb" };
+      const bookId = await bookOf(agent);
+      if (!bookId) return { status: "refused", reason: "no-book" };
+      const { chapterId, proposed, summary } = proposal.details;
+      try {
+        const saved = await deps.service.saveChapter({
+          bookId,
+          chapterId,
+          content: proposed,
+          force: true
+        });
+        const subject = summary && summary.length > 0 ? `\u63A5\u53D7\u6539\u5199\u5EFA\u8BAE\uFF1A${summary}` : "\u63A5\u53D7\u6539\u5199\u5EFA\u8BAE";
+        try {
+          await snapshot(deps.bookDir(bookId), subject);
+        } catch {
+        }
+        const decision = {
+          callId: proposal.callId,
+          action: PROPOSAL_ACTION,
+          phase: "applied",
+          data: { chapterId, words: saved.words }
+        };
+        deps.cards.record(agent, decision);
+        return { status: "settled", decision };
+      } catch (cause) {
+        return {
+          status: "refused",
+          reason: cause instanceof Error ? cause.message : "write-failed"
+        };
+      }
+    }
+  };
+  try {
+    return deps.cards.register(kind);
+  } catch (cause) {
+    console.warn("[motai] write-proposal card skipped:", cause instanceof Error ? cause.message : cause);
+    return null;
+  }
+}
+function actionCardsOf(get) {
+  try {
+    const cards = get("actionCards");
+    return cards && typeof cards.register === "function" ? cards : null;
+  } catch {
+    return null;
+  }
+}
+
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.17.0";
+var VERSION = "0.18.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -2776,6 +2882,7 @@ ${trimTail(progress.content, 1200)}` : "",
       lore.trim().length > 0 ? `\u8D44\u6599\u7D22\u5F15\uFF08\u6309\u5206\u7EC4\uFF0C\u663E\u793A\u7EA7\u522B\u51B3\u5B9A\u8BE6\u7EC6\u5EA6\uFF1B\u9700\u8981\u7EC6\u8282\u8BF7 motai_lore read\uFF09\uFF1A
 ${lore}` : "",
       "",
+      input.mode === "rewrite" || input.mode === "continue" ? "\u6574\u7AE0\u91CD\u5199\u6216\u5927\u6BB5\u6539\u52A8\u65F6\uFF1A\u5148\u52A0\u8F7D\u6280\u80FD motai-proposal\uFF0C\u518D\u8C03 propose_action\uFF08action \u4E3A motai/write-proposal\uFF0Cdetails.proposed \u653E\u6574\u7AE0\u65B0\u6B63\u6587\uFF09\uFF0C\u7136\u540E\u505C\u624B\u7B49\u4F5C\u8005\u70B9\u300C\u5E94\u7528\u300D\uFF1B\u5C0F\u4FEE\u5C0F\u8865\u76F4\u63A5\u7528\u6587\u4EF6\u5DE5\u5177\u6539\u3002" : "",
       input.mode === "beats" ? `\u53EA\u505A\u7EC6\u7EB2\uFF1A\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${beats?.path ?? "setting/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md"}\uFF08\u6BCF\u884C \`- beat\uFF1A\u76EE\u6807 / \u51B2\u7A81 / \u8F6C\u6298 / \u7ED3\u5C3E\u94A9\u5B50\`\uFF09\uFF0C\u4E0D\u8981\u52A8\u6B63\u6587\uFF0C\u5199\u5B8C\u505C\u624B\u7B49\u4F5C\u8005\u786E\u8BA4\u3002` : "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
       input.mode === "beats" ? "" : "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
     ];
@@ -3172,6 +3279,18 @@ ${lore}` : "",
     })
   ];
   bindTurnSnapshots();
+  const cards = actionCardsOf((name) => typeof ctx.get === "function" ? ctx.get(name) : void 0);
+  if (cards) {
+    ctx.effect(() => {
+      const dispose = registerWriteProposal({
+        cards,
+        service,
+        bookDir: bookDirOf,
+        snapshot: commitSnapshot
+      });
+      return () => dispose?.();
+    });
+  }
   ctx.effect(() => {
     const dispose = routes.map((entry) => ctx.connection.fetch.register(entry));
     return () => {

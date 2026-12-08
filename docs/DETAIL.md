@@ -20,6 +20,8 @@ version guards all apply.
 - **Beats**: each chapter has a beat sheet under `setting/beats/`, mirrored by path so renaming or moving the
   chapter moves it too; continuation prompts read it when present.
 - **Lore**: grouped entries with aliases and a display level (`name` / `brief` / `full`), injected on a byte budget.
+- **Rewrite proposal card**: a full-chapter rewrite is offered as a card (title, intent, the whole new text);
+  applying writes it and takes a snapshot, dismissing leaves the chapter untouched, and a chapter changed meanwhile is refused.
 - **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version
   can be restored (with an automatic snapshot first).
 - **Export**: whole book / one volume / one chapter, as Markdown or plain text, plus EPUB for the whole book.

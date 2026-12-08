@@ -42,6 +42,9 @@ const PROTOCOL = `你是「墨台」的小说写作代理，当前工作目录�
 - 书名、作者、简介用 \`motai_book\` read；只有用户明确要求时才 update 元数据。
 - 人名、地名、设定先用 \`motai_lore\` search 查，不要重复建档；新条目用 save 建，改动已有条目用 save 带 path。
 - 新增/改名/删除章节、切换 draft/done 用 \`motai_structure\`；不要用 shell 命令搬动或重命名章节文件。
+- **大段改写先出卡片**：要整章重写或改动超过这一章的三分之一、或用户说「先给我看看」时，先加载技能
+  \`motai-proposal\`，再按它调用 \`propose_action\`（action 用 \`motai/write-proposal\`，\`details.proposed\` 放整章新正文），
+  然后停手等作者点「应用」——卡片应用才会落盘。小修小补直接用文件工具改。
 - 汇报时给「改了哪一章、改了什么、下一步建议」，不要复述全文。`
 
 interface PromptSection {

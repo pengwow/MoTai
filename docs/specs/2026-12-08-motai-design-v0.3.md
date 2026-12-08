@@ -505,6 +505,15 @@ esbuild src/client/index.tsx \
 > （卷 id 走 `sanitizeVolume`，只接受 `vol-02` 这类 ascii id）；导出改成菜单：整书 / 本卷 / 本章；
 > 资料条目可指定分组（已有分组做 datalist，也能直接输入新分组）。细纲（按章的 beat 表）留到 M4。
 >
+> **M5 改写建议卡片**：读了 `@deepseek-ai/dsh-action-cards` 的实现后确认可行——它的 `register(kind)` 只用
+> `kind.details.safeParse()` 与 `error.issues`，不需要真 zod（bundle 也解析不到那个包），所以 `src/host/proposal.ts`
+> 自带一个实现 `safeParse` 的校验器并 `as never` 转成宿主类型（偏差记录：无 zod 依赖）。卡片由 `propose_action`
+> 创建，而该工具只在「Agent 在同一轮加载过 kind.skill」时才对它声明——所以随包发了 `skills/motai-proposal/SKILL.md`
+> （技能名即 `kind.skill`），并在写作协议与写请求提示里要求"整章重写先加载技能再出卡片"。`apply` 动词标 `writes: true`
+> （只读沙箱会拒），`reconcile` 在应用前比对 `details.etag`，章节在此期间被改过就拒绝；应用成功后 `record` 一条
+> `phase: applied` 的决策，下一次模型请求会收到这张卡的状态回执。`actionCards` 是可选服务：拿不到就整段跳过，
+> 插件其余功能不受影响。
+>
 > **M5 三件收尾**：① EPUB **内嵌图片**——`BookRepo` 增 `readBytes`，导出前按「章节目录 + 相对路径」收集图片
 > （拒绝越界路径与远程 URL，单张 ≤8 MB / 整本 ≤64 MB / ≤200 张），ZIP 里加 `OEBPS/images/img-NNNN.<ext>`、
 > manifest 补 `item`、正文 `![](x)` 重写成 `<img>`，独立成块的图片包 `<div class="figure">`；打包不了的写进

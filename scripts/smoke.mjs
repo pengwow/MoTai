@@ -1318,6 +1318,115 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(afterDelete.entries.length, 0, 'preset: lore list after delete')
 }
 
+/* --------------------------- Write-proposal card -------------------------- */
+
+{
+  const libraryRoot = process.env.MOTAI_LIBRARY
+  const seed = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null, sessions: {} }
+      },
+      async write() {},
+    },
+    libraryRoot,
+  )
+  const created = await seed.createBook({ title: '建议卡片测试', locale: 'zh' })
+  const bookId = created.book.id
+  const chapterId = created.tree.volumes[0].chapters[0].id
+  await seed.saveChapter({ bookId, chapterId, content: '旧正文。', force: true })
+  const before = await seed.readChapter(bookId, chapterId)
+
+  // A host context whose `actionCards` is a fake: we assert the kind we register,
+  // not the DSH implementation (which the smoke check cannot load).
+  const kinds = []
+  const records = []
+  const cards = {
+    register(kind) {
+      kinds.push(kind)
+      return () => {}
+    },
+    record(agent, decision) {
+      records.push({ agent, decision })
+    },
+  }
+  const ctx = {
+    connection: { fetch: { register() { return () => {} } } },
+    effect(run) {
+      return run()
+    },
+    on() {},
+    get(name) {
+      if (name === 'actionCards') return cards
+      return name === 'storageDomain' || name === 'tools'
+    },
+  }
+  host.apply(ctx)
+
+  assert.equal(kinds.length, 1, 'proposal: one kind registered')
+  const kind = kinds[0]
+  assert.equal(kind.action, 'motai/write-proposal', 'proposal: action name')
+  assert.equal(kind.skill, 'motai-proposal', 'proposal: gated on the bundled skill')
+  assert.equal(kind.verbs.apply.writes, true, 'proposal: apply is a write verb')
+  assert.equal(
+    typeof kind.invitation === 'string' && kind.invitation.length > 10,
+    true,
+    'proposal: invitation text',
+  )
+
+  // Details validation is the card service's only contract: `safeParse` + `issues`.
+  assert.equal(kind.details.safeParse({}).success, false, 'proposal: empty details rejected')
+  const missing = kind.details.safeParse({ proposed: 'x' })
+  assert.equal(missing.success, false, 'proposal: chapterId required')
+  assert.equal(missing.error.issues[0].path[0], 'chapterId', 'proposal: issue path')
+  assert.equal(
+    kind.details.safeParse({ chapterId, proposed: 'x'.repeat(2 * 1024 * 1024 + 1) }).success,
+    false,
+    'proposal: oversized body rejected',
+  )
+  assert.equal(
+    kind.details.safeParse({ chapterId, proposed: '新正文。' }).success,
+    true,
+    'proposal: valid details accepted',
+  )
+
+  const agent = { id: 'proposal-session', session: { header: { cwd: join(libraryRoot, bookId) } } }
+  const card = (details) => ({
+    callId: 'call-1',
+    turn: 3,
+    action: kind.action,
+    title: '第 1 章 改写建议',
+    brief: '重写开头。',
+    details,
+  })
+
+  // A chapter edited elsewhere after the card was proposed is refused, not overwritten.
+  const stale = await (async () => {
+    try {
+      await kind.reconcile(agent, card({ chapterId, proposed: '新正文。', etag: 'deadbeefdeadbeef' }))
+      return 'accepted'
+    } catch {
+      return 'refused'
+    }
+  })()
+  assert.equal(stale, 'refused', 'proposal: stale etag refuses the apply')
+
+  const applied = await kind.act(agent, card({ chapterId, proposed: '新正文。\n\n第二段。', summary: '重写开头' }), 'apply')
+  assert.equal(applied.status, 'settled', 'proposal: apply settles')
+  assert.equal(applied.decision.phase, 'applied', 'proposal: decision phase')
+  assert.equal(applied.decision.data.chapterId, chapterId, 'proposal: decision names the chapter')
+  assert.equal(records.length, 1, 'proposal: decision recorded so the next request reports it')
+
+  const after = await seed.readChapter(bookId, chapterId)
+  assert.equal(after.content.trim(), '新正文。\n\n第二段。', 'proposal: apply wrote the chapter')
+  assert.notEqual(after.etag, before.etag, 'proposal: chapter etag moved')
+
+  const refused = await kind.act(agent, card({ chapterId, proposed: '又一段。' }), 'apply-anyway')
+  assert.equal(refused.status, 'refused', 'proposal: unknown verb is refused')
+
+} 
+
 /* --------------------------- Writing session ----------------------------- */
 
 {
