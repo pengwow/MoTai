@@ -1053,10 +1053,11 @@ var MotaiService = class {
   }
   async saveSettings(patch) {
     await this.ready();
-    const state = await this.readState();
-    const next = normalizeSettings({ ...normalizeSettings(state.settings), ...patch });
-    await this.writeState({ ...state, settings: next });
-    return next;
+    const saved = await this.updateState((state) => ({
+      ...state,
+      settings: normalizeSettings({ ...normalizeSettings(state.settings), ...patch })
+    }));
+    return normalizeSettings(saved.settings);
   }
   async listBooks() {
     return (await this.scanShelf()).books;
@@ -1135,7 +1136,7 @@ var MotaiService = class {
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId) {
     await this.requireMeta(bookId);
-    await this.writeState({ ...await this.readState(), lastBookId: bookId });
+    await this.updateState((state) => ({ ...state, lastBookId: bookId }));
   }
   async readBook(bookId) {
     await this.ready();
@@ -1198,20 +1199,18 @@ var MotaiService = class {
   }
   /** Remember which session writes in this book; the mapping is derived state. */
   async bindSession(bookId, sessionId) {
-    const state = await this.readState();
-    if (state.sessions?.[bookId] === sessionId) return;
-    await this.writeState({
-      ...state,
-      sessions: { ...state.sessions ?? {}, [bookId]: sessionId }
-    });
+    await this.updateState(
+      (state) => state.sessions?.[bookId] === sessionId ? state : { ...state, sessions: { ...state.sessions ?? {}, [bookId]: sessionId } }
+    );
   }
   /** Drop a mapping whose Session no longer exists (archived or deleted). */
   async clearSession(bookId) {
-    const state = await this.readState();
-    const sessions = { ...state.sessions ?? {} };
-    if (sessions[bookId] === void 0) return;
-    delete sessions[bookId];
-    await this.writeState({ ...state, sessions });
+    await this.updateState((state) => {
+      if (state.sessions?.[bookId] === void 0) return state;
+      const sessions = { ...state.sessions ?? {} };
+      delete sessions[bookId];
+      return { ...state, sessions };
+    });
   }
   /** Match a session working directory back to its book (the agent works in the book dir). */
   async bookFromDir(dir) {
@@ -1812,7 +1811,7 @@ ${content.content.trim()}`);
       title: template.firstChapter,
       locale
     });
-    await this.writeState({ ...await this.readState(), lastBookId: id });
+    await this.updateState((state) => ({ ...state, lastBookId: id }));
     const tree = await this.readTree(id);
     return { book: meta, tree };
   }
@@ -1904,7 +1903,7 @@ ${content.content.trim()}`);
     }
     await this.writeStats(id, stats);
     await this.writeMeta(id, meta);
-    await this.writeState({ ...await this.readState(), lastBookId: id });
+    await this.updateState((state) => ({ ...state, lastBookId: id }));
     await this.readTree(id);
     return {
       book: meta,
@@ -1954,12 +1953,12 @@ ${content.content.trim()}`);
     await this.ready();
     await this.requireMeta(bookId);
     await this.repo.remove(this.bookDir(bookId));
-    const state = await this.readState();
-    if (state.lastBookId === bookId) {
+    await this.updateState((state) => {
+      if (state.lastBookId !== bookId) return state;
       const sessions = { ...state.sessions ?? {} };
       delete sessions[bookId];
-      await this.writeState({ lastBookId: null, sessions });
-    }
+      return { lastBookId: null, sessions };
+    });
   }
   async createChapter(input) {
     await this.ready();
@@ -2451,6 +2450,23 @@ ${content.content.trim()}`);
   async writeState(state) {
     await this.statePort.write(state);
   }
+  /**
+   * Read-modify-write of the library state, one at a time.
+   *
+   * Every caller below is `{ ...(await readState()), field }`, so two requests that
+   * overlap (open a book while a session gets bound; save settings while a book
+   * opens) would each write a snapshot that predates the other's field and silently
+   * drop it. Serializing on one key keeps the whole file consistent; the writes are
+   * tiny and rare, so the queue costs nothing measurable.
+   */
+  async updateState(mutate) {
+    return this.withLock("state.json", async () => {
+      const current = await this.readState();
+      const next = mutate(current);
+      if (next !== current) await this.writeState(next);
+      return next;
+    });
+  }
   async withLock(key, run2) {
     const previous = this.writeLocks.get(key) ?? Promise.resolve();
     const next = previous.then(run2, run2);
@@ -2479,6 +2495,7 @@ function isMissing(cause) {
   const code = cause?.code;
   return code === "ENOENT" || code === "ENOTDIR";
 }
+var writeSerial = 0;
 var nodeBookRepo = {
   async ensureDir(path) {
     await mkdir(path, { recursive: true });
@@ -2508,7 +2525,8 @@ var nodeBookRepo = {
     }
   },
   async writeText(path, content) {
-    const temporary = `${path}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`;
+    writeSerial = writeSerial + 1 >>> 0;
+    const temporary = `${path}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}-${writeSerial.toString(36)}`;
     await writeFile(temporary, content, "utf8");
     try {
       await rename(temporary, path);
@@ -2827,7 +2845,7 @@ function actionCardsOf(get) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.22.1";
+var VERSION = "0.22.2";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];

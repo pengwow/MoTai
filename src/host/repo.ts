@@ -13,6 +13,9 @@ function isMissing(cause: unknown): boolean {
   return code === 'ENOENT' || code === 'ENOTDIR'
 }
 
+/** Process-wide write counter; see the comment in `writeText`. */
+let writeSerial = 0
+
 export const nodeBookRepo: BookRepo = {
   async ensureDir(path: string): Promise<void> {
     await mkdir(path, { recursive: true })
@@ -50,7 +53,15 @@ export const nodeBookRepo: BookRepo = {
   async writeText(path: string, content: string): Promise<void> {
     // Write next to the target and rename over it: a crash mid-write must never
     // leave a half-written manuscript, and `rename` is atomic within one directory.
-    const temporary = `${path}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`
+    //
+    // The counter is load-bearing, not decoration. `pid + millisecond` is not
+    // unique: two writes to the *same path in the same millisecond* (an autosave
+    // and an agent-side write, or two library-state mutations) produce one temp
+    // name, the first `rename` moves it away, and the second fails with
+    // `ENOENT: rename '…/state.json.tmp-…' -> '…/state.json'` — which is exactly
+    // how book creation broke with a 500.
+    writeSerial = (writeSerial + 1) >>> 0
+    const temporary = `${path}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}-${writeSerial.toString(36)}`
     await writeFile(temporary, content, 'utf8')
     try {
       await rename(temporary, path)

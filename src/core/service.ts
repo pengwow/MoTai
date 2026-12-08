@@ -489,10 +489,11 @@ export class MotaiService {
 
   async saveSettings(patch: Partial<MotaiSettings>): Promise<MotaiSettings> {
     await this.ready()
-    const state = await this.readState()
-    const next = normalizeSettings({ ...normalizeSettings(state.settings), ...patch })
-    await this.writeState({ ...state, settings: next })
-    return next
+    const saved = await this.updateState((state) => ({
+      ...state,
+      settings: normalizeSettings({ ...normalizeSettings(state.settings), ...patch }),
+    }))
+    return normalizeSettings(saved.settings)
   }
 
   async listBooks(): Promise<BookListEntry[]> {
@@ -583,7 +584,7 @@ export class MotaiService {
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId: string): Promise<void> {
     await this.requireMeta(bookId)
-    await this.writeState({ ...(await this.readState()), lastBookId: bookId })
+    await this.updateState((state) => ({ ...state, lastBookId: bookId }))
   }
 
   async readBook(bookId: string): Promise<BookMeta> {
@@ -651,21 +652,21 @@ export class MotaiService {
 
   /** Remember which session writes in this book; the mapping is derived state. */
   async bindSession(bookId: string, sessionId: string): Promise<void> {
-    const state = await this.readState()
-    if (state.sessions?.[bookId] === sessionId) return
-    await this.writeState({
-      ...state,
-      sessions: { ...(state.sessions ?? {}), [bookId]: sessionId },
-    })
+    await this.updateState((state) =>
+      state.sessions?.[bookId] === sessionId
+        ? state
+        : { ...state, sessions: { ...(state.sessions ?? {}), [bookId]: sessionId } },
+    )
   }
 
   /** Drop a mapping whose Session no longer exists (archived or deleted). */
   async clearSession(bookId: string): Promise<void> {
-    const state = await this.readState()
-    const sessions = { ...(state.sessions ?? {}) }
-    if (sessions[bookId] === undefined) return
-    delete sessions[bookId]
-    await this.writeState({ ...state, sessions })
+    await this.updateState((state) => {
+      if (state.sessions?.[bookId] === undefined) return state
+      const sessions = { ...(state.sessions ?? {}) }
+      delete sessions[bookId]
+      return { ...state, sessions }
+    })
   }
 
   /** Match a session working directory back to its book (the agent works in the book dir). */
@@ -1344,7 +1345,7 @@ export class MotaiService {
       title: template.firstChapter,
       locale,
     })
-    await this.writeState({ ...(await this.readState()), lastBookId: id })
+    await this.updateState((state) => ({ ...state, lastBookId: id }))
     const tree = await this.readTree(id)
     return { book: meta, tree }
   }
@@ -1444,7 +1445,7 @@ export class MotaiService {
     await this.writeStats(id, stats)
 
     await this.writeMeta(id, meta)
-    await this.writeState({ ...(await this.readState()), lastBookId: id })
+    await this.updateState((state) => ({ ...state, lastBookId: id }))
     await this.readTree(id)
     return {
       book: meta,
@@ -1500,12 +1501,12 @@ export class MotaiService {
     await this.ready()
     await this.requireMeta(bookId)
     await this.repo.remove(this.bookDir(bookId))
-    const state = await this.readState()
-    if (state.lastBookId === bookId) {
+    await this.updateState((state) => {
+      if (state.lastBookId !== bookId) return state
       const sessions = { ...(state.sessions ?? {}) }
       delete sessions[bookId]
-      await this.writeState({ lastBookId: null, sessions })
-    }
+      return { lastBookId: null, sessions }
+    })
   }
 
   async createChapter(input: CreateChapterInput): Promise<ChapterNode> {
@@ -2107,6 +2108,27 @@ export class MotaiService {
 
   private async writeState(state: PluginState): Promise<void> {
     await this.statePort.write(state)
+  }
+
+  /**
+   * Read-modify-write of the library state, one at a time.
+   *
+   * Every caller below is `{ ...(await readState()), field }`, so two requests that
+   * overlap (open a book while a session gets bound; save settings while a book
+   * opens) would each write a snapshot that predates the other's field and silently
+   * drop it. Serializing on one key keeps the whole file consistent; the writes are
+   * tiny and rare, so the queue costs nothing measurable.
+   */
+  private async updateState(
+    mutate: (current: PluginState) => PluginState,
+  ): Promise<PluginState> {
+    return this.withLock('state.json', async () => {
+      const current = await this.readState()
+      const next = mutate(current)
+      // A no-op mutation (binding a session that is already bound) writes nothing.
+      if (next !== current) await this.writeState(next)
+      return next
+    })
   }
 
   private async withLock<T>(key: string, run: () => Promise<T>): Promise<T> {
