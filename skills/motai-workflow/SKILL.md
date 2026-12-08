@@ -10,12 +10,18 @@ description: 写完/改完一章的固定流水线——读设定、定目标、
 ## 1. 读设定（只读需要的）
 
 1. `motai_structure` → `tree`：看这本书现在有哪些卷、哪些章、每章字数与状态。确认目标章是新建还是已有。
-2. `motai_context` → `read`，`doc: outline`：看主线与本章在结构里的位置。
-3. `motai_context` → `read`，`doc: progress`：看上一章写到哪儿、下一步打算写什么。
-4. `motai_context` → `read`，`doc: characterStates`：看主要人物此刻的处境与认知。
-5. 需要时再读上一章的正文文件（`chapters/...`），只取最后一两屏，用来接语气。
+2. 先读这本书根目录的 `README.md`（分层书都有它）：它写明六层各放什么、先读哪些、每章要更新哪些。
+   老书没有这页，按下面 3–5 的旧名字读即可。
+3. `motai_context` → `read`，`doc: outline`（分层书写 `plot.outline`）：看主线与本章在结构里的位置。
+4. `motai_context` → `read`，`doc: state.facts`（老书写 `progress`）与 `doc: state.cast`（老书写
+   `characterStates`）：看已锁死的事实、人物此刻的处境与认知。
+5. 需要时再读 `world/rules.md`（不能违反的规则）、未结算伏笔与钩子，以及上一章的正文文件
+   （`chapters/...`），只取最后一两屏，用来接语气。
 
-设定与用户要求冲突时，先指出冲突，按用户要求写，并把差异记进进度文档。
+`motai_context` 两种名字都认：分层书用槽位（`plot.outline` / `state.facts` / `state.cast` /
+`world.rules` / `world/arcs/arc-01.md` 这类路径），老书用 `outline` / `progress` / `characterStates`。
+
+设定与用户要求冲突时，先指出冲突，按用户要求写，并把差异记进状态文档。
 
 ## 2. 定目标（一句话）
 
@@ -32,7 +38,8 @@ description: 写完/改完一章的固定流水线——读设定、定目标、
 
 把下面这段作为子代理任务，**只让它挑问题，不让它改文件**：
 
-> 你是严格的文学编辑。读 `<chapterId>`，对照 `setting/outline.md` 与 `setting/character-states.md`，只输出问题清单：
+> 你是严格的文学编辑。读 `<chapterId>`，对照这本书的大纲与人物状态（分层书是 `plot/outline.md` 与
+> `state/cast-state.md`，老书是 `setting/outline.md` 与 `setting/character-states.md`），只输出问题清单：
 > ①连续性错误（人名/时间/地点/已知信息）②逻辑漏洞 ③无功能段落 ④AI 味句子（引用原句）⑤结尾是否成立。
 > 每条给出行号或引用原句，不要给改写稿，不要修改任何文件。
 
@@ -40,7 +47,16 @@ description: 写完/改完一章的固定流水线——读设定、定目标、
 
 ## 5. 回写状态
 
-用 `motai_context` → `append`：
+**分层书**（根目录有 `world/` `state/`）用 `motai_context` → `append` 更新这五份，缺哪份补哪份：
+
+- `state.facts`：这一章新确立、之后不能翻供的事实，一行一条，带章号锚点：`- [ch-0007] ……`；
+  修改已锁的事实不删旧行，在同一行后补 `改于 ch-00xx：……`。
+- `state.cast`：只有真的变了的行才重写（处境 / 认知 / 关系），没变的不动。
+- `state.foreshadowing`：新埋的伏笔写进去；结算了的标 `已结算（ch-00xx）`。
+- `state.hooks`：新钩子写进去；接住了的标 `已接住（ch-00xx）`。
+- `state.tropes`：这一章用了哪条桥段，一行一条，避免后面重复用同一条。
+
+**老书**（只有 `setting/`）仍然：
 
 - `doc: progress`，一行：`- 第 N 章已完稿，约 X 字；下一章：……`
 - `doc: characterStates`，仅当人物处境/认知/关系有变化：`- 角色：变化内容（第 N 章）`
