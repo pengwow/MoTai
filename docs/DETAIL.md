@@ -58,6 +58,32 @@ version guards all apply.
   model list cannot be read leaves a warning row instead of silently losing models.
 - **Settings**: default model, autosave delay, lore budget, default export format, per-turn snapshots.
 
+## Screens
+
+The shelf landing: the "continue reading" card on top (one click back to the chapter you left, with volume /
+chapter / words / when), then the book cards (the whole card opens, and each carries its own "continue" button),
+then "recent changes" — the last-touched chapters across the library — and a seven-day activity strip.
+
+![The MoTai shelf: a "continue reading" card for 长夜将尽 (vol-01, chapter 1, 2633 words), two book cards for 望春台 and 长夜将尽 each with a "continue" button, a dashed "new book" card, a "recent changes" list on the left and a seven-day "5 chapters" bar chart on the right](shot-shelf.png)
+
+The model list on the writing desk: the capsule at the composer's right opens it, grouped by provider, with "follow
+the default" at the top and the current model ticked and expanded into its Off / Low / High / Max reasoning efforts.
+An accent-coloured capsule means this book's model differs from the settings default.
+
+![The MoTai model list: "follow the default DeepSeek-V4.1-Flash" on the first row, then groups for DEEPSEEK and ZXSK, with DeepSeek-V4.1-Flash ticked and its Off / Low / High / Max reasoning efforts expanded, and a "reasoning adjustable" note on each row](shot-model-menu.png)
+
+The book form — one form for creating and editing: cover preview on the left (upload an image or generate an SVG
+from the title), then title / author / tags / blurb, and the AI cover row at the bottom, where one line of
+direction goes to that book's writing agent.
+
+![The MoTai "edit book" form: a dark cover preview for 长夜将尽 on the left; title, optional author, tags added with Enter (up to 8), a 0 / 200 blurb, and the AI cover row ("what should it look like" plus "draw cover with AI"); cancel and save at the bottom](shot-book-form.png)
+
+A selection rewrite: the answer is the comparison bar above the article — the selected text on the left with dropped
+words struck through, the proposal on the right with kept and added words washed in cinnabar, and a count line
+("66 → 55 words · 69% kept"). `⌘↩` or "Accept and save" writes the file; `Esc` or "Reject" touches nothing.
+
+![The MoTai rewrite comparison bar: "before" on the left is the selected sentence with removed words struck through, "after" on the right is the proposal with kept and added characters washed in cinnabar, with "66 → 55 words · 69% kept" and "accept and save" at the top right, over a chapter whose selected paragraph is tinted](shot-rewrite.png)
+
 ## Three steps
 
 1. Sidebar entry "墨台" → create a book (or import one).
