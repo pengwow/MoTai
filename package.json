@@ -1,9 +1,9 @@
 {
   "name": "dsh-motai",
-  "version": "0.23.1",
+  "version": "0.1.0-rc.1",
   "license": "MIT",
   "type": "module",
-  "description": "MoTai — a novel-writing workbench for DeepSeek Harness",
+  "description": "MoTai \u2014 a novel-writing workbench for DeepSeek Harness",
   "exports": {
     ".": "./index.js",
     "./preset": "./preset.js",

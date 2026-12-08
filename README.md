@@ -3,7 +3,9 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.23.1**（M0–M4 完成；M5：卷管理、拖拽排序、EPUB（含图片）、资料批量导入、细纲总览、改写建议卡片、投递回执与面板记忆、选区改写评审、AI 封面、模型选择、目录接回）。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+当前发布 **0.1.0-rc.1**（v1：书架首屏、写作台、AI 写作、导入、细纲、资料库、版本、导出、EPUB、
+选区改写评审、AI 封面、模型选择、目录接回）。下一版暂定 **0.2.0**（分层书目录，见 §数据放哪）。
+发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 现在能做什么
 
@@ -110,6 +112,16 @@ Agent 能用的 `motai_*` 工具：
 
 M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文件链路前半通过，S4/S6 归入 M2）。
 
+## 版本
+
+**版本号由作者决定，代码提交不跟着改版本。** 日常改动只提交代码与文档；作者说「发这一版」时才动
+`package.json` 的 `version` 与本文件、CHANGELOG 的标题。
+
+| 版本 | 状态 | 范围 |
+| --- | --- | --- |
+| `0.1.0-rc.1` | 当前发布 | v1：`setting/` 布局的书（`schemaVersion` 不是 2） |
+| `0.2.0` | 暂定，未发版 | 分层书目录：`world/` `cast/` `plot/` `state/` `craft/` |
+
 ## 安装
 
 包名 **`dsh-motai`**，MIT 许可，`package.json` 里声明了 `engines.dsh: ">=0.2.2-rc.5"`——DSH 版本低于它时
@@ -153,7 +165,7 @@ plugin_manager install_bundle { "target": "dsh-motai" }
 ```
 
 - 新建书按上面这套骨架落盘（`schemaVersion: 2`，14 份模板 + 第一章）；`_` 开头的文件不当章节扫。
-- 老书（0.23.1 之前建的）保留旧布局：`setting/` 下的 outline / progress / character-states / style
+- 老书（v1 布局，即 `schemaVersion` 不是 2 的）保留旧布局：`setting/` 下的 outline / progress / character-states / style
   + `lore/` + `beats/`。插件两套并存，细纲路径跟着书的布局走，不做隐式迁移。
 
 - 正文就是章节 `.md` 文件，可以直接用编辑器/`git` 查看与改动；插件不持有任何隐藏数据库。

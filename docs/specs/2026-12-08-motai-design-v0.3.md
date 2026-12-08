@@ -542,7 +542,7 @@ esbuild src/client/index.tsx \
 > `localStorage`（`motai.memory.v1`），面板挂载时按它选屏——换书才丢章，同一本书重进仍回原章；记忆只是"建议"，
 > Project 仍用真实目录树校正（章没了就退回第一章），不会把面板锁死在一个不存在的章节上。
 >
-> **M5 收尾（0.20.0）：选区改写评审**。原来的「改写选区」让 Agent 直接改文件，改完才知道改了啥——想比较只能看
+> **M5 收尾（v1）：选区改写评审**。原来的「改写选区」让 Agent 直接改文件，改完才知道改了啥——想比较只能看
 > git diff，想反悔只能恢复版本。现在把决策提前：`mode: 'rewrite'` 的提示改成**只要片段、不许动文件**
 > （`<<<改写` / `>>>` 两行标记包住改写后的文字），面板从 `/session/receipt` 读回来解析（`src/core/rewrite.ts`
 > 的 `parseRewriteAnswer`；标记缺失时退化成 fenced block，仍找不到就提示重试而不是猜），在**正文上方**渲染
@@ -554,7 +554,7 @@ esbuild src/client/index.tsx \
 > 两栏变上下排。编辑器回调因此从「只报选中文字」升级为「文字 + from/to」：同一句话在一章里可能出现两次，
 > 只有文字会把改写插到别处。
 >
-> **M5 收尾（0.20.0）：书架首屏 + 书籍封面**。书架不再是「一排同款卡片」：`MotaiService.scanShelf()` 一次扫描
+> **M5 收尾（v1）：书架首屏 + 书籍封面**。书架不再是「一排同款卡片」：`MotaiService.scanShelf()` 一次扫描
 > 就给出 `recent`（按章 mtime 排的全书库最近改动，数据本来就躺在 `stats.json` 里，没有新增记账）与 `activity`
 > （近 7 个自然日的动过的章节数，本地时区而不是 UTC，否则「今天」会对不上钟）；首屏因此能画「继续阅读」卡、
 > 「最近改动」列表和 7 日柱状。封面走 `src/client/cover.ts`：上传时在浏览器里缩到 480×640 JPEG（`book.json`
@@ -564,7 +564,7 @@ esbuild src/client/index.tsx \
 > 能关，误点就卡住）；`styles.ts` 的按钮补 `white-space: nowrap` + `flex: 0 0 auto`，否则窄工具条会把「预览」
 > 挤成两行、溢出色块。
 >
-> **M5 收尾（0.22.0）：模型选择**。原先 AI 调用没有可选项——`agentDefaultModel` 是宿主的全局默认，多本书共用一个值。
+> **M5 收尾（v1）：模型选择**。原先 AI 调用没有可选项——`agentDefaultModel` 是宿主的全局默认，多本书共用一个值。
 > 现在按书存（`book.json.model`），默认只做种子；两条新路由 + 一个客户端胶囊（`src/client/model.tsx`），
 > 菜单用 portal 挂到 `<body>`（composer 有 `overflow:auto`，绝对定位的弹层会被裁掉），并带上 `.motai-root`
 > 才能取到 `--mt-*` token。
@@ -579,7 +579,7 @@ esbuild src/client/index.tsx \
 > `docs/ACCEPTANCE.md`。④ **规模实测**：`scripts/bench-library.mjs`，1000 章冷启动 `state()` 84–94 ms / 热 14–15 ms，
 > 5000 章冷约 360 ms——之前「没测过 1000 章」的风险解除。
 
-> **M5 收尾（0.23.0）：可以给别人装的一版**。三件事：① **`readMeta` 只挑字段，把 `tags`/`cover` 落在外面**——
+> **M5 收尾（v1）：可以给别人装的一版**。三件事：① **`readMeta` 只挑字段，把 `tags`/`cover` 落在外面**——
 > 全服务 18 处 `writeMeta({...meta})` 都用它刷时间戳，于是封面和标签在写好后的第一次保存就被删掉（截图里的假数据
 > 掩盖了这件事，而 443 条断言里没有一条做往返）。现在两个字段都读回，smoke 加「建书 → 改章节 → 改名 → 逐项检查」
 > 的往返用例；`readCoverField` 用不抛的宽松解析，坏字段只当「没有封面」，不会让整本书读不出来。② **读不出来的书目录
@@ -589,7 +589,7 @@ esbuild src/client/index.tsx \
 > 自己的目录，所以「看起来不像书」的目录（没有 book.json、没有章节）不报，免得把随手放的备份也列成坏书。
 > ③ **发布元数据**：包名 `dsh-motai`、MIT、`engines.dsh`、`CHANGELOG.md`，README 补「v1 明确不做」清单。
 >
-> **M5 收尾（0.21.0）：AI 封面**。封面多出第三个来源：写作 Agent。限制很具体——它没法把图片塞回聊天答案，
+> **M5 收尾（v1）：AI 封面**。封面多出第三个来源：写作 Agent。限制很具体——它没法把图片塞回聊天答案，
 > 所以只能**写成文件**：`WriteMode` 增 `'cover'`，提示不注入章节/细纲（`buildWritePrompt` 一开始就分叉到
 > `buildCoverPrompt`），只给它书名、作者、标签、简介和一份硬性契约（480×640 的 viewBox、只许哪些元素、禁
 > `<image>`/外链字体、书名必须是 ≥36px 的真实 `<text>`、底色只能从六组里挑——这六组从 `src/core/palette.ts`
@@ -797,7 +797,7 @@ esbuild src/client/index.tsx \
 
 **禁止静默截断**：任何降级都要在注入文本里写明"已降级/未注入多少"，这也是参考实现的资料索引做法。
 
-**例外：`mode: 'cover'`**（0.21.0）。画封面与正文无关，所以它**不**按上表组装——`buildWritePrompt` 第一句就分叉到
+**例外：`mode: 'cover'`**（v1）。画封面与正文无关，所以它**不**按上表组装——`buildWritePrompt` 第一句就分叉到
 `buildCoverPrompt`，只取 `book.json` 的书名/作者/标签/简介，加上落点路径与一份 SVG 硬性契约；章节树、大纲、
 细纲、资料索引一条都不注入。省下的是预算，更重要的是别让 Agent 因为看见"当前章"而去改正文。
 
@@ -1024,7 +1024,7 @@ core   ──▶ 无
 - **`Config` 不可用**：手写链接式 bundle 解析不到 `schemastery`，M1 起改用环境变量 + `.motai/state.json`（§8.2）。
 - **`storageDomain` 不可达**：索引退化为扫描书库根，`.motai/state.json` 承担 `lastBookId`（§9.1）。
 - **`ctx.fs` 无 `mkdir`**：文件层直接用 `node:fs/promises`（§8.2）。
-- **客户端产物体积**：CodeMirror 6 + `markdown-it` 内联后 `client.js` 未压缩 ≈ 1.4 MB（0.23.1 起构建时 minify，
+- **客户端产物体积**：CodeMirror 6 + `markdown-it` 内联后 `client.js` 未压缩 ≈ 1.4 MB（v1 起构建时 minify，
   766,109 字节 / gzip 257 KB）。本机加载无感，但这是单文件全量解析；客户端模块表只有 react 那几个模块，
   动态 `require` 拉不到第三方包，所以再加图表/虚拟列表类依赖只能拆第二个客户端入口。
 
