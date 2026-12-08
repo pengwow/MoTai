@@ -1,10 +1,11 @@
 // src/host/index.ts
 import { Buffer } from "node:buffer";
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 
 // src/core/types.ts
-var IMPORT_MAX_BYTES = 2 * 1024 * 1024;
-var IMPORT_MAX_CHAPTERS = 500;
+var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
+var IMPORT_CHUNK_BYTES = 2 * 1024 * 1024;
+var IMPORT_MAX_CHAPTERS = 5e3;
 var IMPORT_PREVIEW_CHAPTERS = 12;
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
 var REQUEST_MAX_BYTES = 4 * 1024 * 1024;
@@ -536,10 +537,10 @@ var MotaiService = class {
     const content = await this.repo.readText(absolute);
     if (content === null) throw notFound(`chapter not found: ${rel}`);
     const parsed = parseChapterFileName(rel.split("/").pop() ?? "");
-    const stat3 = await this.repo.stat(absolute);
+    const stat4 = await this.repo.stat(absolute);
     await this.patchStats(bookId, rel, {
       words: countWords(content),
-      mtimeMs: stat3?.mtimeMs ?? Date.now()
+      mtimeMs: stat4?.mtimeMs ?? Date.now()
     });
     return {
       id: rel,
@@ -954,6 +955,7 @@ ${content.content.trim()}`);
     let nextVolume = unfiled ? 2 : 1;
     const volumeIds = /* @__PURE__ */ new Map();
     const counters = /* @__PURE__ */ new Map();
+    const stats = {};
     for (const chapter of split.chapters) {
       let volumeId = DEFAULT_VOLUME;
       if (chapter.volume.length > 0) {
@@ -972,10 +974,12 @@ ${content.content.trim()}`);
       const rel = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(number, chapter.title)}`;
       const body = chapter.body.length > 0 ? `${chapter.body}
 ` : "";
-      await this.repo.writeText(this.absolute(id, rel), body);
-      const stat3 = await this.repo.stat(this.absolute(id, rel));
-      await this.patchStats(id, rel, { words: chapter.words, mtimeMs: stat3?.mtimeMs ?? Date.now() });
+      const absolute = this.absolute(id, rel);
+      await this.repo.writeText(absolute, body);
+      const stat4 = await this.repo.stat(absolute);
+      stats[rel] = { words: chapter.words, mtimeMs: stat4?.mtimeMs ?? Date.now(), status: "draft" };
     }
+    await this.writeStats(id, stats);
     await this.writeMeta(id, meta);
     await this.writeState({ ...await this.readState(), lastBookId: id });
     await this.readTree(id);
@@ -1026,10 +1030,10 @@ ${content.content.trim()}`);
     const absolute = this.absolute(input.bookId, id);
     await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
     await this.repo.writeText(absolute, "");
-    const stat3 = await this.repo.stat(absolute);
+    const stat4 = await this.repo.stat(absolute);
     await this.patchStats(input.bookId, id, {
       words: 0,
-      mtimeMs: stat3?.mtimeMs ?? Date.now()
+      mtimeMs: stat4?.mtimeMs ?? Date.now()
     });
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
     return {
@@ -1059,11 +1063,11 @@ ${content.content.trim()}`);
         });
       }
       await this.repo.writeText(absolute, input.content);
-      const stat3 = await this.repo.stat(absolute);
+      const stat4 = await this.repo.stat(absolute);
       const words = countWords(input.content);
       await this.patchStats(input.bookId, rel, {
         words,
-        mtimeMs: stat3?.mtimeMs ?? Date.now()
+        mtimeMs: stat4?.mtimeMs ?? Date.now()
       });
       const updatedAt = iso();
       await this.writeMeta(input.bookId, { ...meta, updatedAt });
@@ -1323,17 +1327,17 @@ ${content.content.trim()}`);
     const next = {};
     for (const chapter of scanned) {
       const absolute = this.absolute(bookId, chapter.id);
-      const stat3 = await this.repo.stat(absolute);
-      if (!stat3) continue;
+      const stat4 = await this.repo.stat(absolute);
+      if (!stat4) continue;
       const previous = stats[chapter.id];
-      if (previous && previous.mtimeMs === stat3.mtimeMs) {
+      if (previous && previous.mtimeMs === stat4.mtimeMs) {
         next[chapter.id] = previous;
         continue;
       }
       const content = await this.repo.readText(absolute) ?? "";
       next[chapter.id] = {
         words: countWords(content),
-        mtimeMs: stat3.mtimeMs,
+        mtimeMs: stat4.mtimeMs,
         status: previous?.status ?? "draft"
       };
       dirty = true;
@@ -1588,9 +1592,68 @@ async function restoreSnapshot(dir, ref) {
   return commitSnapshot(dir, `restore ${target.short}`);
 }
 
+// src/host/upload.ts
+import { appendFile, mkdir as mkdir2, readFile as readFile2, readdir as readdir2, rm as rm3, stat as stat3 } from "node:fs/promises";
+import { join as join5 } from "node:path";
+var UPLOAD_ID = /^[a-z0-9]{8,40}$/;
+var UPLOAD_TTL_MS = 60 * 60 * 1e3;
+function stagingDir(libraryRoot2) {
+  return join5(libraryRoot2, PRIVATE_DIR, "uploads");
+}
+function stagingPath(libraryRoot2, uploadId) {
+  const id = uploadId.trim().toLowerCase();
+  if (!UPLOAD_ID.test(id)) throw invalid(`invalid uploadId: ${uploadId}`);
+  return join5(stagingDir(libraryRoot2), `${id}.bin`);
+}
+async function sizeOf(path) {
+  const info = await stat3(path).catch(() => null);
+  return info && info.isFile() ? info.size : 0;
+}
+async function appendChunk(libraryRoot2, uploadId, index, bytes) {
+  const path = stagingPath(libraryRoot2, uploadId);
+  await mkdir2(stagingDir(libraryRoot2), { recursive: true });
+  const current = await sizeOf(path);
+  if (current + bytes.length > IMPORT_MAX_BYTES) {
+    throw limitExceeded(`import is larger than ${IMPORT_MAX_BYTES} bytes`);
+  }
+  const expected = Math.floor(current / IMPORT_CHUNK_BYTES);
+  if (index !== expected) {
+    throw invalid(`chunk out of order: expected ${expected}, got ${index}`);
+  }
+  await appendFile(path, bytes);
+  return { uploadId, size: current + bytes.length };
+}
+async function readStaged(libraryRoot2, uploadId) {
+  const path = stagingPath(libraryRoot2, uploadId);
+  const bytes = await readFile2(path).catch(() => null);
+  if (bytes === null) {
+    throw notFound(`upload not found: ${uploadId} (it may have expired)`);
+  }
+  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+async function dropStaged(libraryRoot2, uploadId) {
+  await rm3(stagingPath(libraryRoot2, uploadId), { force: true });
+}
+async function sweepStaged(libraryRoot2) {
+  const dir = stagingDir(libraryRoot2);
+  const names = await readdir2(dir).catch(() => []);
+  const now = Date.now();
+  let swept = 0;
+  for (const name of names) {
+    if (!name.endsWith(".bin")) continue;
+    const path = join5(dir, name);
+    const info = await stat3(path).catch(() => null);
+    if (!info) continue;
+    if (now - info.mtimeMs < UPLOAD_TTL_MS) continue;
+    await rm3(path, { force: true }).catch(() => void 0);
+    swept += 1;
+  }
+  return swept;
+}
+
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.8.0";
+var VERSION = "0.9.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -1725,6 +1788,14 @@ function base64Bytes(body, key, max) {
   }
   return new Uint8Array(decoded);
 }
+async function importBytes(body, library) {
+  const uploadId = optionalString(body, "uploadId", 40);
+  if (uploadId) {
+    void sweepStaged(library).catch(() => void 0);
+    return readStaged(library, uploadId);
+  }
+  return base64Bytes(body, "contentBase64", IMPORT_MAX_BYTES);
+}
 function scopeOf(body) {
   return body.scope === "volume" || body.scope === "chapter" ? body.scope : "book";
 }
@@ -1759,7 +1830,7 @@ function apply(ctx) {
     }
   });
   const serviceOf = (name) => typeof ctx.get === "function" ? ctx.get(name) : void 0;
-  const bookDirOf = (bookId) => join5(library, bookId);
+  const bookDirOf = (bookId) => join6(library, bookId);
   const trySnapshot = async (bookId, subject) => {
     try {
       await commitSnapshot(bookDirOf(bookId), subject);
@@ -1788,7 +1859,7 @@ function apply(ctx) {
       throw new MotaiError("unavailable", "workspaceRegistry is unavailable in this profile", 503);
     }
     const meta = await service.readBook(bookId);
-    const dir = join5(library, bookId);
+    const dir = join6(library, bookId);
     const existing = await registry.resolveByPath(dir);
     const workspace = existing ?? await registry.create(dir, meta.title);
     const workspaceCreated = !existing;
@@ -1804,7 +1875,7 @@ function apply(ctx) {
     const stored = await service.sessionFor(bookId);
     if (stored) return { sessionId: stored, sessionCreated: false };
     const created = await controller.create({
-      cwd: join5(library, bookId),
+      cwd: join6(library, bookId),
       agentPreset: WRITER_PRESET
     });
     await service.bindSession(bookId, created.sessionId);
@@ -1927,11 +1998,31 @@ ${lore}` : "",
       }
       return created;
     }),
+    route("POST", "/import/upload", async (request) => {
+      const body = await readJson(request);
+      const uploadId = requiredString(body, "uploadId", 40).toLowerCase();
+      const index = Number(body.index);
+      if (!Number.isInteger(index) || index < 0 || index > 4096) {
+        throw invalid2("index must be a small non-negative integer");
+      }
+      if (index === 0) void sweepStaged(library).catch(() => void 0);
+      return appendChunk(
+        library,
+        uploadId,
+        index,
+        base64Bytes(body, "contentBase64", IMPORT_CHUNK_BYTES)
+      );
+    }),
+    route("POST", "/import/discard", async (request) => {
+      const body = await readJson(request);
+      await dropStaged(library, requiredString(body, "uploadId", 40));
+      return { discarded: true };
+    }),
     route("POST", "/import/preview", async (request) => {
       const body = await readJson(request);
       return previewManuscript({
         fileName: requiredString(body, "fileName", 300),
-        bytes: base64Bytes(body, "contentBase64", IMPORT_MAX_BYTES),
+        bytes: await importBytes(body, library),
         patternId: optionalString(body, "patternId", 40),
         volumes: booleanOf(body, "volumes", true)
       });
@@ -1943,7 +2034,7 @@ ${lore}` : "",
         author: optionalString(body, "author", 200),
         locale: localeOf(body),
         fileName: requiredString(body, "fileName", 300),
-        bytes: base64Bytes(body, "contentBase64", IMPORT_MAX_BYTES),
+        bytes: await importBytes(body, library),
         patternId: optionalString(body, "patternId", 40),
         volumes: booleanOf(body, "volumes", true)
       });
@@ -1954,6 +2045,8 @@ ${lore}` : "",
       } catch (cause) {
         console.warn("[motai] git init skipped:", cause instanceof Error ? cause.message : cause);
       }
+      const uploadId = optionalString(body, "uploadId", 40);
+      if (uploadId) await dropStaged(library, uploadId).catch(() => void 0);
       return imported;
     }),
     route("POST", "/book/update", async (request) => {

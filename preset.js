@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 // src/core/types.ts
-var IMPORT_MAX_BYTES = 2 * 1024 * 1024;
-var IMPORT_MAX_CHAPTERS = 500;
+var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
+var IMPORT_CHUNK_BYTES = 2 * 1024 * 1024;
+var IMPORT_MAX_CHAPTERS = 5e3;
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
 var REQUEST_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -915,6 +916,7 @@ ${content.content.trim()}`);
     let nextVolume = unfiled ? 2 : 1;
     const volumeIds = /* @__PURE__ */ new Map();
     const counters = /* @__PURE__ */ new Map();
+    const stats = {};
     for (const chapter of split.chapters) {
       let volumeId = DEFAULT_VOLUME;
       if (chapter.volume.length > 0) {
@@ -933,10 +935,12 @@ ${content.content.trim()}`);
       const rel = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(number, chapter.title)}`;
       const body = chapter.body.length > 0 ? `${chapter.body}
 ` : "";
-      await this.repo.writeText(this.absolute(id, rel), body);
-      const stat2 = await this.repo.stat(this.absolute(id, rel));
-      await this.patchStats(id, rel, { words: chapter.words, mtimeMs: stat2?.mtimeMs ?? Date.now() });
+      const absolute = this.absolute(id, rel);
+      await this.repo.writeText(absolute, body);
+      const stat2 = await this.repo.stat(absolute);
+      stats[rel] = { words: chapter.words, mtimeMs: stat2?.mtimeMs ?? Date.now(), status: "draft" };
     }
+    await this.writeStats(id, stats);
     await this.writeMeta(id, meta);
     await this.writeState({ ...await this.readState(), lastBookId: id });
     await this.readTree(id);

@@ -5,7 +5,7 @@
  */
 import * as React from 'react'
 import type { ImportPatternId, ImportPreview } from '../../core/types'
-import { IMPORT_MAX_BYTES } from '../../core/types'
+import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
@@ -43,7 +43,7 @@ const card: React.CSSProperties = {
 const head: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 10 }
 const title: React.CSSProperties = { margin: 0, fontSize: 15.5, fontWeight: 600 }
 const spacer: React.CSSProperties = { flex: '1 1 auto' }
-const close: React.CSSProperties = {
+const closeStyle: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
   color: 'var(--dsw-alias-label-tertiary)',
@@ -145,7 +145,7 @@ function titleFromFileName(name: string): string {
   return stripped.length > 0 ? stripped.slice(0, 60) : '导入书稿'
 }
 
-function readBase64(file: File): Promise<string> {
+function readBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('read failed'))
@@ -154,14 +154,30 @@ function readBase64(file: File): Promise<string> {
       const comma = result.indexOf(',')
       resolve(comma >= 0 ? result.slice(comma + 1) : result)
     }
-    reader.readAsDataURL(file)
+    reader.readAsDataURL(blob)
   })
+}
+
+/** Lower-case alphanumeric, 8–40 chars: the id the Host validates. */
+function newUploadId(): string {
+  const rand = (): string => Math.random().toString(36).slice(2, 10)
+  return `${Date.now().toString(36)}${rand()}${rand()}`.replace(/[^a-z0-9]/g, '').slice(0, 40)
+}
+
+function sizeLabel(bytes: number, locale: 'zh' | 'en'): string {
+  const mb = bytes / (1024 * 1024)
+  if (mb >= 1) return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`
+  const kb = Math.max(1, Math.round(bytes / 1024))
+  return locale === 'en' ? `${kb} KB` : `${kb} KB`
 }
 
 export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
-  const [file, setFile] = React.useState<{ name: string; base64: string } | null>(null)
+  const [file, setFile] = React.useState<{ name: string; size: number } | null>(null)
+  const [uploadId, setUploadId] = React.useState<string | null>(null)
+  const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(null)
+  const committed = React.useRef(false)
   const [preview, setPreview] = React.useState<ImportPreview | null>(null)
   const [patternId, setPatternId] = React.useState<ImportPatternId>('cn')
   const [volumes, setVolumes] = React.useState(true)
@@ -174,14 +190,14 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
   // Re-run the preview whenever the file or the split rule changes: that is the
   // whole point of "导入不猜结构".
   React.useEffect(() => {
-    if (!file) return
+    if (!file || !uploadId) return
     let cancelled = false
     setReading(true)
     setError(null)
     api
       .previewImport({
         fileName: file.name,
-        contentBase64: file.base64,
+        uploadId,
         patternId,
         volumes,
       })
@@ -200,40 +216,72 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
     return () => {
       cancelled = true
     }
-  }, [file, patternId, volumes])
+  }, [file, uploadId, patternId, volumes])
 
+  /**
+   * Stage the file in `IMPORT_CHUNK_BYTES` slices. A 20 MB manuscript becomes ten
+   * requests and the page only ever holds one slice; the Host then hands the whole
+   * thing to the splitter as bytes.
+   */
   const take = async (picked: File | undefined): Promise<void> => {
     if (!picked) return
+    if (picked.size === 0) {
+      setError(t('importNoChapters'))
+      return
+    }
     if (picked.size > IMPORT_MAX_BYTES) {
       setError(t('importTooBig'))
       return
     }
     setError(null)
+    // Re-picking strands the previous staged bytes; drop them rather than wait for the sweep.
+    if (uploadId) void api.discardUpload(uploadId).catch(() => undefined)
+    const id = newUploadId()
+    const total = Math.ceil(picked.size / IMPORT_CHUNK_BYTES)
+    setFile({ name: picked.name, size: picked.size })
+    setUploadId(null)
+    setPreview(null)
+    setBookTitle(titleFromFileName(picked.name))
+    setPatternId('cn')
+    setVolumes(true)
+    setProgress({ done: 0, total })
     try {
-      const base64 = await readBase64(picked)
-      setFile({ name: picked.name, base64 })
-      setPreview(null)
-      setBookTitle(titleFromFileName(picked.name))
-      setPatternId('cn')
-      setVolumes(true)
+      for (let index = 0; index < total; index += 1) {
+        const slice = picked.slice(index * IMPORT_CHUNK_BYTES, (index + 1) * IMPORT_CHUNK_BYTES)
+        const base64 = await readBase64(slice)
+        await api.uploadChunk({ uploadId: id, index, contentBase64: base64 })
+        setProgress({ done: index + 1, total })
+      }
+      setUploadId(id)
     } catch (cause) {
+      setProgress(null)
+      setFile(null)
+      void api.discardUpload(id).catch(() => undefined)
       setError(messageOf(cause))
     }
   }
 
+  const close = (): void => {
+    if (uploadId && !committed.current) {
+      void api.discardUpload(uploadId).catch(() => undefined)
+    }
+    onClose()
+  }
+
   const commit = async (): Promise<void> => {
-    if (!file || !preview || preview.chapterCount === 0) return
+    if (!file || !uploadId || !preview || preview.chapterCount === 0) return
     setBusy(true)
     try {
       const result = await api.importBook({
         title: bookTitle.trim().length > 0 ? bookTitle.trim() : preview.fileName,
         author: author.trim() || undefined,
         fileName: file.name,
-        contentBase64: file.base64,
+        uploadId,
         patternId: preview.patternId,
         volumes,
         locale,
       })
+      committed.current = true
       onDone(result.book.id)
     } catch (cause) {
       setError(messageOf(cause))
@@ -249,14 +297,14 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
     <div
       style={overlay}
       onClick={() => {
-        if (!busy) onClose()
+        if (!busy) close()
       }}
     >
       <div style={card} onClick={(event) => event.stopPropagation()}>
         <div style={head}>
           <h2 style={title}>{t('importTitle')}</h2>
           <span style={spacer} />
-          <button style={close} onClick={onClose} aria-label={t('cancel')} disabled={busy}>
+          <button style={closeStyle} onClick={close} aria-label={t('cancel')} disabled={busy}>
             ×
           </button>
         </div>
@@ -288,6 +336,12 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
         ) : (
           <div style={row}>
             <span style={{ fontSize: 12.5 }}>{file.name}</span>
+            <span style={metaLine}>{sizeLabel(file.size, locale)}</span>
+            {progress ? (
+              <span style={metaLine}>
+                {t('importUploading')} {progress.done}/{progress.total}
+              </span>
+            ) : null}
             <label style={{ ...button, display: 'inline-flex', alignItems: 'center' }}>
               {t('importRepick')}
               <input
@@ -406,12 +460,12 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
 
         <div style={row}>
           <span style={spacer} />
-          <button style={button} onClick={onClose} disabled={busy}>
+          <button style={button} onClick={close} disabled={busy}>
             {t('cancel')}
           </button>
           <button
             style={primary}
-            disabled={busy || !preview || preview.chapterCount === 0}
+            disabled={busy || !uploadId || !preview || preview.chapterCount === 0}
             onClick={() => void commit()}
           >
             {busy ? t('importing') : t('importSubmit')}

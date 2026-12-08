@@ -20,7 +20,7 @@ import type {
   WriteMode,
   WriteRequestResult,
 } from '../core/types'
-import { IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core/types'
+import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core/types'
 import { previewManuscript } from '../core/import'
 import { MotaiError } from '../core/errors'
 import { MotaiService, STATE_DOC_FILES, type StateDocName } from '../core/service'
@@ -28,11 +28,12 @@ import { nodeBookRepo } from './repo'
 import { createStatePort } from './state'
 import { libraryRoot } from './paths'
 import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } from './git'
+import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.8.0'
+const VERSION = '0.9.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -235,6 +236,22 @@ function base64Bytes(body: Record<string, unknown>, key: string, max: number): U
     throw new MotaiError('limit_exceeded', `${key} is larger than ${max} bytes`, 413)
   }
   return new Uint8Array(decoded)
+}
+
+/**
+ * A manuscript arrives either as a staged upload id (the normal path — files are
+ * 10 MB+) or inline base64 (small files and the smoke check).
+ */
+async function importBytes(
+  body: Record<string, unknown>,
+  library: string,
+): Promise<Uint8Array> {
+  const uploadId = optionalString(body, 'uploadId', 40)
+  if (uploadId) {
+    void sweepStaged(library).catch(() => undefined)
+    return readStaged(library, uploadId)
+  }
+  return base64Bytes(body, 'contentBase64', IMPORT_MAX_BYTES)
 }
 
 function scopeOf(body: Record<string, unknown>): ExportScope {
@@ -497,11 +514,34 @@ export function apply(ctx: HostContext) {
       return created
     }),
 
+    route('POST', '/import/upload', async (request) => {
+      const body = await readJson(request)
+      const uploadId = requiredString(body, 'uploadId', 40).toLowerCase()
+      const index = Number(body.index)
+      if (!Number.isInteger(index) || index < 0 || index > 4096) {
+        throw invalid('index must be a small non-negative integer')
+      }
+      // Sweeping on every chunk would stat the whole staging directory per request.
+      if (index === 0) void sweepStaged(library).catch(() => undefined)
+      return appendChunk(
+        library,
+        uploadId,
+        index,
+        base64Bytes(body, 'contentBase64', IMPORT_CHUNK_BYTES),
+      )
+    }),
+
+    route('POST', '/import/discard', async (request) => {
+      const body = await readJson(request)
+      await dropStaged(library, requiredString(body, 'uploadId', 40))
+      return { discarded: true }
+    }),
+
     route('POST', '/import/preview', async (request) => {
       const body = await readJson(request)
       return previewManuscript({
         fileName: requiredString(body, 'fileName', 300),
-        bytes: base64Bytes(body, 'contentBase64', IMPORT_MAX_BYTES),
+        bytes: await importBytes(body, library),
         patternId: optionalString(body, 'patternId', 40),
         volumes: booleanOf(body, 'volumes', true),
       }) satisfies ImportPreview
@@ -514,7 +554,7 @@ export function apply(ctx: HostContext) {
         author: optionalString(body, 'author', 200),
         locale: localeOf(body),
         fileName: requiredString(body, 'fileName', 300),
-        bytes: base64Bytes(body, 'contentBase64', IMPORT_MAX_BYTES),
+        bytes: await importBytes(body, library),
         patternId: optionalString(body, 'patternId', 40),
         volumes: booleanOf(body, 'volumes', true),
       })
@@ -525,6 +565,8 @@ export function apply(ctx: HostContext) {
       } catch (cause) {
         console.warn('[motai] git init skipped:', cause instanceof Error ? cause.message : cause)
       }
+      const uploadId = optionalString(body, 'uploadId', 40)
+      if (uploadId) await dropStaged(library, uploadId).catch(() => undefined)
       return imported
     }),
 

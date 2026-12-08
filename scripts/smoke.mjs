@@ -53,6 +53,8 @@ const expectedRoutes = [
   '/api/motai/doc/append',
   '/api/motai/doc/save',
   '/api/motai/export',
+  '/api/motai/import/upload',
+  '/api/motai/import/discard',
   '/api/motai/import/preview',
   '/api/motai/import/commit',
   '/api/motai/chapter/move',
@@ -157,9 +159,9 @@ const expectedRoutes = [
   assert.equal(emptyRoute.status, 400, 'host: import preview needs base64')
   const bigRoute = await post('/api/motai/import/preview', {
     fileName: 'big.txt',
-    contentBase64: 'A'.repeat(3_000_000),
+    contentBase64: 'A'.repeat(5_000_000),
   })
-  assert.equal(bigRoute.status, 413, 'host: import preview size gate')
+  assert.equal(bigRoute.status, 413, 'host: request body cap')
 
   const commitRoute = await post('/api/motai/import/commit', {
     title: '导入验收',
@@ -180,6 +182,94 @@ const expectedRoutes = [
   // through the same route a user would hit.
   const cleanup = await post('/api/motai/book/delete', { bookId: commitBody.data.book.id })
   assert.equal((await cleanup.json()).ok, true, 'host: imported book removed again')
+
+  // Chunked path: a finished web novel is 10 MB+, so the client stages slices and
+  // only an upload id reaches preview/commit. Exercise two real chunks here.
+  // Six ~390 KB chapters: together they need several chunks, while every single
+  // chapter stays under the 2 MiB per-chapter cap.
+  const bigText = Array.from(
+    { length: 6 },
+    (_, index) => `第${index + 1}章 测试${index + 1}\n\n${'雨。'.repeat(65000)}`,
+  ).join('\n\n')
+  const bigBytes = Buffer.from(bigText, 'utf8')
+  assert.ok(bigBytes.length > 2 * 1024 * 1024, 'host: chunk fixture exceeds one chunk')
+  const uploadId = 'smokeupload1'
+  const chunkCount = Math.ceil(bigBytes.length / (2 * 1024 * 1024))
+  for (let index = 0; index < chunkCount; index += 1) {
+    const slice = bigBytes.subarray(index * 2 * 1024 * 1024, (index + 1) * 2 * 1024 * 1024)
+    const chunkRoute = await post('/api/motai/import/upload', {
+      uploadId,
+      index,
+      contentBase64: slice.toString('base64'),
+    })
+    const chunkBody = await chunkRoute.json()
+    assert.equal(chunkBody.ok, true, `host: chunk ${index} accepted`)
+  }
+  assert.equal(chunkCount >= 2, true, 'host: fixture forced multiple chunks')
+
+  const fatChunk = await post('/api/motai/import/upload', {
+    uploadId: 'smokefatchunk',
+    index: 0,
+    contentBase64: Buffer.alloc(2 * 1024 * 1024 + 1, 65).toString('base64'),
+  })
+  assert.equal(fatChunk.status, 413, 'host: a chunk larger than the chunk size is refused')
+
+  const orderRoute = await post('/api/motai/import/upload', {
+    uploadId,
+    index: 0,
+    contentBase64: Buffer.from('x').toString('base64'),
+  })
+  assert.equal(orderRoute.status, 400, 'host: out-of-order chunk rejected')
+
+  const stagedPreview = await post('/api/motai/import/preview', { fileName: '大长篇.txt', uploadId })
+  const stagedPreviewBody = await stagedPreview.json()
+  assert.equal(stagedPreviewBody.ok, true, 'host: preview from staged upload')
+  assert.equal(stagedPreviewBody.data.chapterCount, 6, 'host: staged preview chapters')
+
+  const stagedCommit = await post('/api/motai/import/commit', {
+    title: '大长篇',
+    fileName: '大长篇.txt',
+    uploadId,
+  })
+  const stagedCommitBody = await stagedCommit.json()
+  assert.equal(stagedCommitBody.ok, true, 'host: commit from staged upload')
+  assert.equal(stagedCommitBody.data.chapterCount, 6, 'host: staged commit chapters')
+  const stagedBook = join(process.env.MOTAI_LIBRARY, stagedCommitBody.data.book.id)
+  const statsFile = JSON.parse(await readFile(join(stagedBook, '.motai/stats.json'), 'utf8'))
+  assert.equal(
+    Object.keys(statsFile.chapters).length,
+    stagedCommitBody.data.chapterCount,
+    'host: import writes stats once for every chapter',
+  )
+  assert.equal(
+    await stat(join(process.env.MOTAI_LIBRARY, '.motai/uploads', `${uploadId}.bin`))
+      .then(() => true)
+      .catch(() => false),
+    false,
+    'host: staged bytes dropped after commit',
+  )
+  await post('/api/motai/book/delete', { bookId: stagedCommitBody.data.book.id })
+
+  const discardId = 'smokediscard1'
+  await post('/api/motai/import/upload', {
+    uploadId: discardId,
+    index: 0,
+    contentBase64: Buffer.from('第一章 x\n\n正文。').toString('base64'),
+  })
+  const discardRoute = await post('/api/motai/import/discard', { uploadId: discardId })
+  assert.equal((await discardRoute.json()).ok, true, 'host: discard accepted')
+  assert.equal(
+    await stat(join(process.env.MOTAI_LIBRARY, '.motai/uploads', `${discardId}.bin`))
+      .then(() => true)
+      .catch(() => false),
+    false,
+    'host: discarded upload removed',
+  )
+  const missingPreview = await post('/api/motai/import/preview', {
+    fileName: 'x.txt',
+    uploadId: discardId,
+  })
+  assert.equal(missingPreview.status, 404, 'host: preview of a missing upload is 404')
 
   assert.equal(disposed.length, 0, 'host: registration held until cleanup')
 }
