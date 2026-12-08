@@ -661,3 +661,149 @@ export function bookSkeleton(locale: SkeletonLocale, title: string): SkeletonFil
     content: content[locale].replaceAll(TITLE_TOKEN, () => title),
   }))
 }
+
+/** v2 layer a document the writer creates belongs to. */
+export type NewDocLayer = 'world' | 'cast' | 'plot' | 'state' | 'craft'
+
+/**
+ * Blank skeleton for a document the writer creates by hand.
+ *
+ * Same principle as the seed documents: headings and one-line hints, no invented
+ * content. `world` gets an arc sheet (the layer's unit), `cast` gets a card with
+ * the frontmatter the cast view sorts by, everything else a plain note.
+ */
+const NEW_DOCS: Record<NewDocLayer, Record<SkeletonLocale, string>> = {
+  world: {
+    zh: `# 新单元
+
+> 一个单元（副本 / 门派 / 案件）一份。写之前先想清楚：读者看到的是什么，真相是什么。
+
+## A 面 · 读者视角
+
+- （读者此刻能看到、能推断出的事）
+
+## B 面 · 设定真相
+
+- （设计者知道的真相；写到哪一步揭示、由谁揭示）
+`,
+    en: `# New arc
+
+> One sheet per arc (a dungeon, a sect, a case). Decide two things before writing: what the reader sees, and what is true.
+
+## Side A · reader view
+
+- (what the reader can see or infer right now)
+
+## Side B · author truth
+
+- (what the author knows; when and by whom it gets revealed)
+`,
+  },
+  cast: {
+    zh: `---
+tier: B
+aliases: []
+---
+
+# 新人物
+
+> 一人一卡。tier 写 S/A/B/C（缺省算未分层），别名写进 aliases。
+
+## 五维
+
+- 欲望：
+- 恐惧：
+- 能力：
+- 关系：
+- 秘密：
+
+## 出场与弧线
+
+- 首次出场：
+- 这一部里要完成的转变：
+`,
+    en: `---
+tier: B
+aliases: []
+---
+
+# New character
+
+> One card per character. tier is S/A/B/C (missing means unranked); aliases go in aliases.
+
+## Five axes
+
+- Wants:
+- Fears:
+- Can do:
+- Relations:
+- Secret:
+
+## First appearance and arc
+
+- First appears:
+- Change to complete in this part:
+`,
+  },
+  plot: {
+    zh: `# 新情节文档
+
+> 情节层的附加文档：分卷大纲、某条线的走向、时间表都放这里。
+
+## 用途
+
+- （这份文档管什么）
+`,
+    en: `# New plot document
+
+> Extra plot-layer document: a volume outline, one line's trajectory, a schedule.
+
+## Purpose
+
+- (what this document governs)
+`,
+  },
+  state: {
+    zh: `# 新状态文档
+
+> 状态层是活文件：每章落定后核对一遍。不确定的标 TODO，不要编。
+
+- （待补）
+`,
+    en: `# New state document
+
+> The state layer is live: check it after every chapter. Mark TODO instead of inventing.
+
+- (to fill in)
+`,
+  },
+  craft: {
+    zh: `# 新规范文档
+
+> 规范层放硬约束：禁用词、视角纪律、描写尺度、每章字数。写之前对一遍。
+
+- （约束一条一行）
+`,
+    en: `# New discipline document
+
+> The craft layer holds hard rules: banned words, viewpoint discipline, description limits, chapter length.
+
+- (one rule per line)
+`,
+  },
+}
+
+/** Blank skeleton for a new document in `layer`. */
+export function newDocSkeleton(layer: NewDocLayer, locale: SkeletonLocale): string {
+  return NEW_DOCS[layer][locale]
+}
+
+/** Content of one seed document, for restoring a slot the writer deleted. */
+export function seedDocContent(
+  path: string,
+  locale: SkeletonLocale,
+  title: string,
+): string | undefined {
+  const entry = DOCS[path]
+  return entry === undefined ? undefined : entry[locale].replaceAll(TITLE_TOKEN, () => title)
+}

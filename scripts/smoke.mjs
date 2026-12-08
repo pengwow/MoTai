@@ -93,6 +93,9 @@ const expectedRoutes = [
   '/api/motai/doc',
   '/api/motai/docs',
   '/api/motai/doc/append',
+  '/api/motai/doc/create',
+  '/api/motai/doc/delete',
+  '/api/motai/doc/restore',
   '/api/motai/doc/save',
   '/api/motai/beats',
   '/api/motai/beats/overview',
@@ -1186,6 +1189,52 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.ok(
     castDocs.some((doc) => doc.path === 'cast/lu-chen.md' && doc.title === '陆沉'),
     'docs: card discovered after creation',
+  )
+
+  // The panel's 「新建」: numbered ASCII path, skeleton from the same templates,
+  // and the tier the cast list groups by.
+  const newArc = await service.createBookDoc(bookId, 'world')
+  // `world/arcs/arc-01.md` was created earlier in this block, so the first
+  // 「新建」 takes the next free number instead of overwriting it.
+  assert.equal(newArc.ref.path, 'world/arcs/arc-02.md', 'docs: a new arc takes the next number')
+  assert.equal(newArc.content.includes('## A 面'), true, 'docs: arc skeleton has side A')
+  const nextArc = await service.createBookDoc(bookId, 'world')
+  assert.equal(nextArc.ref.path, 'world/arcs/arc-03.md', 'docs: the next arc takes the next number')
+
+  const newCard = await service.createBookDoc(bookId, 'cast')
+  assert.equal(newCard.ref.path, 'cast/char-0001.md', 'docs: cast cards are numbered separately')
+  assert.equal(newCard.ref.title, '新人物', 'docs: card title comes from its H1')
+  assert.equal(newCard.ref.tier, 'B', 'docs: card skeleton declares a default tier')
+  const listedCard = (await service.listDocs(bookId))
+    .layers.find((layer) => layer.layer === 'cast')
+    .docs.find((doc) => doc.path === 'cast/char-0001.md')
+  assert.equal(listedCard.tier, 'B', 'docs: the list carries the tier without reading bodies')
+
+  const note = await service.createBookDoc(bookId, 'craft')
+  assert.equal(note.ref.path, 'craft/note-01.md', 'docs: other layers get plain notes')
+  await assert.rejects(
+    () => service.createBookDoc(bookId, 'chapters'),
+    /unknown layer/,
+    'docs: chapters are not a document layer',
+  )
+
+  // Deleting a seeded slot leaves a "not created" row that can be restored.
+  const seedPath = await service.deleteBookDoc(bookId, { slot: 'state.hooks' })
+  assert.equal(seedPath, 'state/hooks.md', 'docs: seed slot deleted')
+  const afterDelete = (await service.listDocs(bookId))
+    .layers.find((layer) => layer.layer === 'state')
+    .docs.find((doc) => doc.slot === 'state.hooks')
+  assert.equal(afterDelete.exists, false, 'docs: deleted slot is listed as missing')
+  const restored = await service.restoreBookDoc(bookId, 'state.hooks')
+  assert.equal(restored.content.includes('钩子清单'), true, 'docs: restore rewrites the seed template')
+  const afterRestore = (await service.listDocs(bookId))
+    .layers.find((layer) => layer.layer === 'state')
+    .docs.find((doc) => doc.slot === 'state.hooks')
+  assert.equal(afterRestore.exists, true, 'docs: restored slot is back')
+  await assert.rejects(
+    () => service.deleteBookDoc(bookId, { path: 'state/nope.md' }),
+    /not found/,
+    'docs: deleting a missing document is refused',
   )
 
   // Anything outside the five layers, a chapter, or a beats file is refused.

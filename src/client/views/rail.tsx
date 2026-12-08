@@ -503,12 +503,17 @@ function LoreTab({
 
 /* ---------------------------------- docs ---------------------------------- */
 
+/** Cast tiers, strongest first; cards without a tier come last. */
+const TIERS = ['S', 'A', 'B', 'C'] as const
+
 /**
- * One v2 layer: its documents on top, an editor for the selected one below.
+ * One v2 layer: a list of its documents, and — once you pick one — an editor that
+ * takes the whole pane.
  *
- * Everything here is ordinary Markdown on disk, so the view stays a list plus a
- * textarea: the value is that the six layers are distinguishable at a glance, not
- * that the panel can do anything clever with them.
+ * Each tab is a directory on disk, so the list is a file browser with one job per
+ * layer: `world` grows arc sheets, `cast` grows cards, the rest grow notes. Titles
+ * come from the first heading, which is why the editor, not a rename dialog, is
+ * where a document gets its name.
  */
 function DocsTab({
   bookId,
@@ -526,24 +531,27 @@ function DocsTab({
   onRefreshState?: () => void
 }) {
   const [docs, setDocs] = React.useState<BookDocRef[] | null>(null)
-  const [selected, setSelected] = React.useState<string | null>(null)
-  const [content, setContent] = React.useState<string | null>(null)
+  const [openDoc, setOpenDoc] = React.useState<BookDocRef | null>(null)
   const [draft, setDraft] = React.useState('')
+  const [saved, setSaved] = React.useState('')
   const [busy, setBusy] = React.useState(false)
+  const [pendingDelete, setPendingDelete] = React.useState<BookDocRef | null>(null)
   const [loadError, setLoadError] = React.useState<string | null>(null)
 
   const keyOf = (doc: BookDocRef): string => doc.slot ?? doc.path
+  const dirty = draft !== saved
 
   const loadList = React.useCallback(async (): Promise<void> => {
     try {
       const view = await api.listDocs(bookId)
       const found = view.layers.find((entry) => entry.layer === layer)?.docs ?? []
       setDocs(found)
-      setSelected((current) => {
-        if (current !== null && found.some((doc) => keyOf(doc) === current)) return current
-        const first = found[0]
-        return first ? keyOf(first) : null
-      })
+      // Keep the open document in sync with the list (its title may have changed).
+      setOpenDoc((current) =>
+        current === null
+          ? null
+          : (found.find((doc) => keyOf(doc) === keyOf(current)) ?? null),
+      )
       setLoadError(null)
     } catch (cause) {
       setLoadError(messageOf(cause))
@@ -555,42 +563,84 @@ function DocsTab({
     void loadList()
   }, [loadList])
 
-  const current = docs?.find((doc) => keyOf(doc) === selected) ?? null
-  const currentKey = current ? keyOf(current) : null
-
-  const loadDoc = React.useCallback(
+  const open = React.useCallback(
     async (doc: BookDocRef): Promise<void> => {
+      setBusy(true)
       try {
         const result = await api.readBookDoc({
           bookId,
           ...(doc.slot !== undefined ? { slot: doc.slot } : { path: doc.path }),
         })
-        setContent(result.content)
+        setOpenDoc(doc)
         setDraft(result.content)
+        setSaved(result.content)
       } catch (cause) {
         onError(messageOf(cause))
+      } finally {
+        setBusy(false)
       }
     },
     [bookId, onError],
   )
 
-  React.useEffect(() => {
-    if (current) void loadDoc(current)
-    else setContent(null)
-    // `currentKey` is the identity; the object itself changes on every list reload.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentKey, loadDoc])
-
-  const save = async (): Promise<void> => {
-    if (!current) return
+  const save = React.useCallback(async (): Promise<void> => {
+    if (openDoc === null) return
     setBusy(true)
     try {
       await api.saveBookDoc({
         bookId,
         content: draft,
-        ...(current.slot !== undefined ? { slot: current.slot } : { path: current.path }),
+        ...(openDoc.slot !== undefined ? { slot: openDoc.slot } : { path: openDoc.path }),
       })
-      await loadDoc(current)
+      setSaved(draft)
+      await loadList()
+      onChanged()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }, [bookId, draft, onChanged, onError, openDoc, loadList])
+
+  const create = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const made = await api.createBookDoc({ bookId, layer })
+      await loadList()
+      setOpenDoc(made.ref)
+      setDraft(made.content)
+      setSaved(made.content)
+      onChanged()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (doc: BookDocRef): Promise<void> => {
+    setBusy(true)
+    try {
+      await api.deleteBookDoc({
+        bookId,
+        ...(doc.slot !== undefined ? { slot: doc.slot } : { path: doc.path }),
+      })
+      if (openDoc !== null && keyOf(openDoc) === keyOf(doc)) setOpenDoc(null)
+      setPendingDelete(null)
+      await loadList()
+      onChanged()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const restore = async (doc: BookDocRef): Promise<void> => {
+    if (doc.slot === undefined) return
+    setBusy(true)
+    try {
+      await api.restoreBookDoc({ bookId, slot: doc.slot })
       await loadList()
       onChanged()
     } catch (cause) {
@@ -603,53 +653,150 @@ function DocsTab({
   if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void loadList()} />
   if (docs === null) return <div style={hint}>{t('loading')}</div>
 
+  /* -------------------------------- editor -------------------------------- */
+  if (openDoc !== null) {
+    return (
+      <>
+        <div style={{ ...row, alignItems: 'center' }}>
+          <button style={linkButton} onClick={() => setOpenDoc(null)}>
+            ‹ {t(`rail_${layer}`)}
+          </button>
+          <span
+            style={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              fontSize: 12,
+              color: 'var(--mt-text-2)',
+            }}
+            title={openDoc.path}
+          >
+            {openDoc.title}
+          </span>
+          {dirty ? <span style={hint}>{t('docUnsaved')}</span> : null}
+          <button style={primary} disabled={busy || !dirty} onClick={() => void save()}>
+            {t('save')}
+          </button>
+        </div>
+        <textarea
+          style={{ ...textarea, flex: '1 1 auto', minHeight: 220 }}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+              event.preventDefault()
+              void save()
+            }
+          }}
+        />
+        <span style={hint}>{t('docLayerEditHint')}</span>
+      </>
+    )
+  }
+
+  /* -------------------------------- list ---------------------------------- */
+  const seedDocs = docs.filter((doc) => doc.slot !== undefined)
+  const userDocs = docs.filter((doc) => doc.slot === undefined)
+  const tierGroups =
+    layer === 'cast'
+      ? [
+          ...TIERS.map((tier) => ({
+            title: t('docTier').replace('{tier}', tier),
+            docs: userDocs.filter((doc) => doc.tier === tier),
+          })),
+          {
+            title: t('docUntiered'),
+            docs: userDocs.filter((doc) => doc.tier === undefined),
+          },
+        ].filter((group) => group.docs.length > 0)
+      : [{ title: '', docs: userDocs }]
+
+  const docRow = (doc: BookDocRef): React.ReactElement => {
+    const missing = !doc.exists
+    return (
+      <div key={keyOf(doc)} style={{ ...entry(false), cursor: missing ? 'default' : 'pointer' }}>
+        <button
+          style={{ ...linkButton, flex: '1 1 auto', minWidth: 0, textAlign: 'left', color: 'inherit' }}
+          title={doc.path}
+          onClick={() => {
+            if (!missing) void open(doc)
+          }}
+        >
+          <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {doc.title}
+          </span>
+        </button>
+        {doc.tier !== undefined ? <span style={badge}>{doc.tier}</span> : null}
+        {doc.slot !== undefined && !missing ? (
+          <span style={{ ...badge, marginLeft: 0 }}>{t('docSeed')}</span>
+        ) : null}
+        {missing ? <span style={{ ...badge, marginLeft: 0 }}>{t('docMissing')}</span> : null}
+        {missing ? (
+          <button style={button} disabled={busy} onClick={() => void restore(doc)}>
+            {t('docRestore')}
+          </button>
+        ) : (
+          <button
+            style={{ ...linkButton, flex: '0 0 auto' }}
+            title={t('docDelete')}
+            onClick={() => setPendingDelete(doc)}
+          >
+            ⋯
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  const nothingYet = docs.length === 0
+
   return (
     <>
-      <div style={{ ...row, justifyContent: 'space-between', alignItems: 'baseline' }}>
+      <div style={{ ...row, alignItems: 'center' }}>
         <span style={hint}>{t('docsCount').replace('{n}', String(docs.length))}</span>
+        <span style={{ flex: '1 1 auto' }} />
         {onRefreshState ? (
           <button style={button} title={t('stateRefreshHint')} onClick={onRefreshState}>
             {t('stateRefresh')}
           </button>
         ) : null}
+        <button style={button} disabled={busy} title={t('docNewHint')} onClick={() => void create()}>
+          ＋ {t('docNew')}
+        </button>
       </div>
-      {docs.length === 0 ? (
-        <div style={hint}>{t('docsEmpty')}</div>
-      ) : (
-        <div style={{ ...column, maxHeight: 140, overflowY: 'auto', flex: '0 0 auto' }}>
-          {docs.map((doc) => {
-            const key = keyOf(doc)
-            return (
-              <button
-                key={key}
-                style={entry(key === selected)}
-                title={doc.path}
-                onClick={() => setSelected(key)}
-              >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {doc.title}
-                </span>
-                {doc.exists ? null : <span style={{ ...hint, flex: '0 0 auto' }}>{t('docMissing')}</span>}
-              </button>
-            )
-          })}
-        </div>
-      )}
-      {content === null ? null : (
-        <>
-          <textarea
-            style={{ ...textarea, minHeight: 210 }}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <div style={row}>
-            <button style={primary} disabled={busy} onClick={() => void save()}>
-              {t('save')}
+
+      {pendingDelete !== null ? (
+        <div style={{ ...entry(true), flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+          <span style={{ fontSize: 12 }}>
+            {t('docDeleteAsk').replace('{title}', pendingDelete.title)}
+          </span>
+          <div style={{ ...row, gap: 6 }}>
+            <button style={primary} disabled={busy} onClick={() => void remove(pendingDelete)}>
+              {t('docDelete')}
             </button>
-            <span style={hint}>{t('docLayerHint')}</span>
+            <button style={button} disabled={busy} onClick={() => setPendingDelete(null)}>
+              {t('cancel')}
+            </button>
           </div>
+        </div>
+      ) : null}
+
+      {nothingYet ? (
+        <div style={{ ...hint, padding: '8px 0' }}>{t('docsEmpty')}</div>
+      ) : (
+        <>
+          {seedDocs.map(docRow)}
+          {tierGroups.map((group) => (
+            <div key={group.title || 'user'} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {group.title.length > 0 ? <div style={groupLabel}>{group.title}</div> : null}
+              {group.docs.map(docRow)}
+            </div>
+          ))}
         </>
       )}
+      <span style={hint}>{t('docLayerEditHint')}</span>
     </>
   )
 }

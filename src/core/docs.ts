@@ -146,3 +146,31 @@ export const SKELETON_DIRS: string[] = [
 ]
 
 export { DOC_LAYER_DIR }
+
+/** Cast tier a card declares in its frontmatter; unranked cards return undefined. */
+export type DocTier = 'S' | 'A' | 'B' | 'C'
+
+export function tierOfContent(content: string): DocTier | undefined {
+  const match = /^tier:\s*([SABC])\s*$/im.exec(content)
+  return match?.[1] === undefined ? undefined : (match[1].toUpperCase() as DocTier)
+}
+
+/**
+ * Path for a document the writer creates by hand.
+ *
+ * Numbered, not named: the label a writer cares about is the first heading, so the
+ * file name stays ASCII and predictable while the title can be any language.
+ * `world` files are arc sheets (the layer's unit); everything else is a plain note.
+ */
+export function nextDocPath(layer: DocLayer, taken: readonly string[]): string {
+  const folder = layer === 'world' ? ARCS_DIR : DOC_LAYER_DIR[layer]
+  const prefix = layer === 'world' ? 'arc' : layer === 'cast' ? 'char' : 'note'
+  const pattern = new RegExp(`^${folder}/${prefix}-(\\d+)\\.md$`, 'i')
+  let highest = 0
+  for (const path of taken) {
+    const match = pattern.exec(path)
+    if (match?.[1] !== undefined) highest = Math.max(highest, Number(match[1]))
+  }
+  const width = layer === 'cast' ? 4 : 2
+  return `${folder}/${prefix}-${String(highest + 1).padStart(width, '0')}.md`
+}

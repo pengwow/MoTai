@@ -276,7 +276,18 @@ export const calls: {
   saveChapter: Array<{ bookId: string; chapterId: string; content: string }>
   adopt: string[]
   saveBookDoc: Array<Record<string, unknown>>
-} = { writeRequest: [], saveChapter: [], adopt: [], saveBookDoc: [] }
+  createBookDoc: Array<Record<string, unknown>>
+  deleteBookDoc: Array<Record<string, unknown>>
+  restoreBookDoc: Array<Record<string, unknown>>
+} = {
+  writeRequest: [],
+  saveChapter: [],
+  adopt: [],
+  saveBookDoc: [],
+  createBookDoc: [],
+  deleteBookDoc: [],
+  restoreBookDoc: [],
+}
 
 /** Last write mode asked for; the fake session answers accordingly. */
 let lastMode = 'continue'
@@ -302,9 +313,52 @@ let coverAsked = false
 const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
 
 /** One document row of the layered view; `slot` is absent for arcs and cards. */
-function doc(slot: string | undefined, path: string, title: string) {
-  return { layer: 'world' as const, path, title, exists: true, ...(slot === undefined ? {} : { slot }) }
+type StubDoc = {
+  layer: 'world' | 'cast' | 'plot' | 'state' | 'craft'
+  path: string
+  title: string
+  slot?: string
+  tier?: 'S' | 'A' | 'B' | 'C'
+  exists: boolean
 }
+
+function doc(
+  layer: StubDoc['layer'],
+  slot: string | undefined,
+  path: string,
+  title: string,
+  tier?: 'S' | 'A' | 'B' | 'C',
+): StubDoc {
+  return {
+    layer,
+    path,
+    title,
+    exists: true,
+    ...(slot === undefined ? {} : { slot }),
+    ...(tier === undefined ? {} : { tier }),
+  }
+}
+
+/** The layered book's files: mutable so 新建 / 删除 / 恢复 round-trip in the harness. */
+const layeredDocs: StubDoc[] = [
+  doc('world', 'world.rules', 'world/rules.md', '世界观规则'),
+  doc('world', 'world.timeline', 'world/timeline.md', '真相时间线'),
+  doc('world', 'world.clues', 'world/clues.md', '线索账本'),
+  doc('world', undefined, 'world/arcs/arc-01.md', '永安公寓'),
+  doc('world', undefined, 'world/arcs/arc-02.md', '第十三中学'),
+  doc('cast', 'cast.index', 'cast/index.md', '人物索引'),
+  doc('cast', undefined, 'cast/lu-chen.md', '陆沉', 'S'),
+  doc('cast', undefined, 'cast/cheng-lin.md', '程凛', 'S'),
+  doc('cast', undefined, 'cast/lin-shuo.md', '林朔', 'A'),
+  doc('plot', 'plot.outline', 'plot/outline.md', '总纲'),
+  doc('plot', 'plot.machine', 'plot/state-machine.md', '情节线状态机'),
+  doc('state', 'state.facts', 'state/facts.md', '已确立事实'),
+  doc('state', 'state.cast', 'state/cast-state.md', '人物状态'),
+  doc('state', 'state.foreshadowing', 'state/foreshadowing.md', '伏笔清单'),
+  doc('state', 'state.hooks', 'state/hooks.md', '钩子清单'),
+  doc('state', 'state.tropes', 'state/tropes.md', '桥段记录'),
+  doc('craft', 'craft.style', 'craft/style.md', '文风纪律'),
+]
 
 const DOC_SLOT_PATHS: Record<string, string> = {
   'world.rules': 'world/rules.md',
@@ -442,49 +496,15 @@ const base = {
   },
   openSession: async () => ({ sessionId: 's1' }),
   models: async () => catalog,
-  // v2 layers: the panel lists these and edits one at a time.
+  // v2 layers: the panel lists these and edits one at a time. The array is mutable
+  // so create / delete / restore round-trip in the UI smoke like they do on disk.
   listDocs: async () => ({
     layout: layered ? 2 : 1,
     layers: layered
-      ? [
-          {
-            layer: 'world',
-            docs: [
-              doc('world.rules', 'world/rules.md', '世界观规则'),
-              doc('world.timeline', 'world/timeline.md', '真相时间线'),
-              doc('world.clues', 'world/clues.md', '线索账本'),
-              doc(undefined, 'world/arcs/arc-01.md', '永安公寓'),
-              doc(undefined, 'world/arcs/arc-02.md', '第十三中学'),
-            ],
-          },
-          {
-            layer: 'cast',
-            docs: [
-              doc('cast.index', 'cast/index.md', '人物索引'),
-              doc(undefined, 'cast/lu-chen.md', '陆沉'),
-              doc(undefined, 'cast/cheng-lin.md', '程凛'),
-              doc(undefined, 'cast/lin-shuo.md', '林朔'),
-            ],
-          },
-          {
-            layer: 'plot',
-            docs: [
-              doc('plot.outline', 'plot/outline.md', '总纲'),
-              doc('plot.machine', 'plot/state-machine.md', '情节线状态机'),
-            ],
-          },
-          {
-            layer: 'state',
-            docs: [
-              doc('state.facts', 'state/facts.md', '已确立事实'),
-              doc('state.cast', 'state/cast-state.md', '人物状态'),
-              doc('state.foreshadowing', 'state/foreshadowing.md', '伏笔清单'),
-              doc('state.hooks', 'state/hooks.md', '钩子清单'),
-              doc('state.tropes', 'state/tropes.md', '桥段记录'),
-            ],
-          },
-          { layer: 'craft', docs: [doc('craft.style', 'craft/style.md', '文风纪律')] },
-        ]
+      ? (['world', 'cast', 'plot', 'state', 'craft'] as const).map((layer) => ({
+          layer,
+          docs: layeredDocs.filter((doc) => doc.layer === layer),
+        }))
       : [],
   }),
   readBookDoc: async (input: { slot?: string; path?: string }) => {
@@ -497,6 +517,43 @@ const base = {
     const path = input.slot === undefined ? (input.path ?? '') : docPathOf(input.slot)
     docContent[path] = input.content
     return { ref: { layer: 'world', path, title: '', exists: true }, path, words: 0 }
+  },
+  createBookDoc: async (input: { layer: string }) => {
+    calls.createBookDoc.push(input)
+    const layer = input.layer as 'world' | 'cast' | 'plot' | 'state' | 'craft'
+    const prefix = layer === 'world' ? 'arc' : layer === 'cast' ? 'char' : 'note'
+    const folder = layer === 'world' ? 'world/arcs' : layer
+    const taken = layeredDocs.filter((doc) => doc.path.startsWith(`${folder}/${prefix}-`)).length
+    const width = layer === 'cast' ? 4 : 2
+    const path = `${folder}/${prefix}-${String(taken + 1).padStart(width, '0')}.md`
+    const created = {
+      layer,
+      path,
+      title: layer === 'cast' ? '新人物' : layer === 'world' ? '新单元' : '新文档',
+      ...(layer === 'cast' ? { tier: 'B' as const } : {}),
+      exists: true,
+    }
+    layeredDocs.push(created)
+    docContent[path] = `# ${created.title}\n\n（空骨架）\n`
+    return { ref: created, content: docContent[path], words: 0 }
+  },
+  deleteBookDoc: async (input: { slot?: string; path?: string }) => {
+    calls.deleteBookDoc.push(input)
+    const path = input.slot === undefined ? (input.path ?? '') : docPathOf(input.slot)
+    const hit = layeredDocs.find((doc) => doc.path === path)
+    if (hit) {
+      hit.exists = false
+      delete docContent[path]
+    }
+    return { deleted: true as const, path }
+  },
+  restoreBookDoc: async (input: { slot: string }) => {
+    calls.restoreBookDoc.push(input)
+    const path = docPathOf(input.slot)
+    const hit = layeredDocs.find((doc) => doc.path === path)
+    if (hit) hit.exists = true
+    const body = docContent[path] ?? `# 已恢复\n`
+    return { ref: hit ?? { layer: 'world' as const, path, title: '', exists: true }, content: body, words: 0 }
   },
   pinModel: async () => catalog,
   createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),

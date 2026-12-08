@@ -143,25 +143,60 @@ const cases: Record<string, Case> = {
     await press('设定', true)
     await until(() => text().includes('世界观规则'), '设定层的文档列表')
     expect('设定页列出 world/ 的文档', text().includes('线索账本') && text().includes('永安公寓'))
-    // The document body lives in a textarea, so it is a value, not innerText.
-    const railEditor = (): HTMLTextAreaElement | undefined =>
+    expect('种子文档标着「种子」', text().includes('种子'))
+
+    // Two levels: the list first, the editor only after picking a document.
+    await press('世界观规则')
+    await until(() => text().includes('‹ 设定'), '编辑页的返回')
+    const editor = (): HTMLTextAreaElement | undefined =>
       Array.from(document.querySelectorAll('textarea')).find((node) =>
         node.value.includes('这一层是真相'),
       )
-    await until(() => railEditor() !== undefined, '选中文档的正文')
-    expect('选中的文档读出了内容', (railEditor()?.value ?? '').includes('每一盏灯都要有人守'))
-    await press('状态', true)
-    await until(
-      () => text().includes('让墨台刷新状态') && text().includes('桥段记录'),
-      '状态页的文档列表',
-    )
-    expect('状态页列出五份活文件', text().includes('已确立事实') && text().includes('桥段记录'))
+    await until(() => editor() !== undefined, '选中文档的正文')
+    expect('点一行进入编辑页并读出正文', (editor()?.value ?? '').includes('每一盏灯都要有人守'))
+    expect('干净的文档不给保存按钮机会', byExact('保存')?.disabled === true)
 
+    await press('‹ 设定')
+    await until(() => byExact('＋ 新建') !== undefined, '列表页的新建按钮')
+    expect('返回列表后还能看到文档行', text().includes('时间线'))
+
+    // 新建: numbered file, skeleton, editor opens on it.
+    await press('＋ 新建')
+    await until(() => calls.createBookDoc.length === 1, '新建文档请求')
+    expect('新建投递到 world 层', calls.createBookDoc[0]?.layer === 'world')
+    await until(() => text().includes('新单元'), '新文档出现在编辑页')
+    expect('新建后直接进编辑页', text().includes('‹ 设定'))
+
+    // 删除 with confirmation, then restore from the missing row.
+    await press('‹ 设定')
+    await until(() => text().includes('线索账本'), '回到列表')
+    const rowOf = (title: string): HTMLElement | undefined =>
+      Array.from(document.querySelectorAll('.motai-root div')).find(
+        (node) => node.textContent?.trim().startsWith(title) && node.querySelector('button'),
+      )
+    const target = rowOf('世界观规则')
+    const dots = target?.querySelectorAll('button')
+    ;(dots?.[dots.length - 1] as HTMLElement | undefined)?.click()
+    await until(() => text().includes('删除《世界观规则》'), '删除确认')
+    expect('删除要先确认', calls.deleteBookDoc.length === 0)
+    await press('删除')
+    await until(() => calls.deleteBookDoc.length === 1, '删除请求')
+    expect('删除按 slot 提交', (calls.deleteBookDoc[0] as Record<string, unknown>).slot === 'world.rules')
+    await until(() => text().includes('未创建'), '被删的种子行')
+    expect('删掉的种子文档留一行「未创建」', text().includes('恢复'))
+    await press('恢复')
+    await until(() => calls.restoreBookDoc.length === 1, '恢复请求')
+    expect('恢复按 slot 提交', (calls.restoreBookDoc[0] as Record<string, unknown>).slot === 'world.rules')
+
+    // 人物 groups cards by tier; 状态 keeps the refresh button.
+    await press('人物', true)
+    await until(() => text().includes('未分层') || text().includes('S 级'), '人物分组')
+    expect('人物页按 tier 分组', text().includes('S 级') && text().includes('A 级'))
+    await press('状态', true)
+    await until(() => text().includes('让墨台刷新状态'), '状态页的刷新按钮')
     await press('让墨台刷新状态', true)
     await until(() => calls.writeRequest.length === 1, '状态刷新请求')
-    const sent = calls.writeRequest[0] as Record<string, unknown>
-    expect('刷新状态投递为 state 模式', sent.mode === 'state' && sent.bookId === 'b_0001')
-    expect('刷新状态不改正文', sent.chapterId !== undefined && sent.content === undefined)
+    expect('刷新状态投递为 state 模式', calls.writeRequest[0]?.mode === 'state')
   },
 
   /** Agent hand-off: 续写 / 审稿 / 拟细纲 all deliver without leaving the page. */

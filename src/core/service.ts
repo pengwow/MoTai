@@ -54,12 +54,21 @@ import {
   docRefForSlot,
   isDocSlot,
   layerOfDocPath,
+  nextDocPath,
   slotOfPath,
+  tierOfContent,
   titleFromContent,
 } from './docs'
-import { bookSkeleton, firstChapterTitle } from './templates'
+import {
+  bookSkeleton,
+  firstChapterTitle,
+  newDocSkeleton,
+  seedDocContent,
+  type NewDocLayer,
+} from './templates'
 import {
   ARCS_DIR,
+  DOC_LAYERS,
   type BookLayout,
   BOOK_META_FILE,
   CAST_DIR,
@@ -866,7 +875,16 @@ export class MotaiService {
     }
     for (const path of await this.discoverDocs(bookId)) {
       const content = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
-      push({ layer: layerOfDocPath(path), path, title: titleFromContent(path, content), exists: true })
+      const layer = layerOfDocPath(path)
+      push({
+        layer,
+        path,
+        title: titleFromContent(path, content),
+        ...(layer === 'cast' && tierOfContent(content) !== undefined
+          ? { tier: tierOfContent(content)! }
+          : {}),
+        exists: true,
+      })
     }
     return {
       layout,
@@ -976,6 +994,83 @@ export class MotaiService {
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
       return { path, words: countWords(next) }
     })
+  }
+
+  /**
+   * Create the next blank document in one layer and return it.
+   *
+   * Numbered file name, plain ASCII, skeleton from the same templates the seed
+   * documents come from: the writer edits the heading, never the path.
+   */
+  async createBookDoc(bookId: string, layer: string): Promise<BookDocContent> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    if (!DOC_LAYERS.includes(layer as (typeof DOC_LAYERS)[number])) {
+      throw invalid(`unknown layer: ${layer}`)
+    }
+    const target = layer as NewDocLayer
+    const taken = (await this.listDocs(bookId)).layers.flatMap((entry) =>
+      entry.docs.map((doc) => doc.path),
+    )
+    const path = nextDocPath(target, taken)
+    const content = newDocSkeleton(target, this.localeOf(meta.title))
+    const ref = await this.resolveDocRef(bookId, meta, { path })
+    const absolute = this.absolute(bookId, path)
+    return this.withLock(`${bookId}\u0000${path}`, async () => {
+      const parent = path.split('/').slice(0, -1).join('/')
+      await this.repo.ensureDir(join(this.bookDir(bookId), parent))
+      await this.repo.writeText(absolute, content)
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+      const tier = target === 'cast' ? tierOfContent(content) : undefined
+      return {
+        ref: {
+          ...ref,
+          title: titleFromContent(path, content),
+          ...(tier === undefined ? {} : { tier }),
+          exists: true,
+        },
+        content,
+        words: countWords(content),
+      }
+    })
+  }
+
+  /** Delete one document; a seeded slot then shows up as "not created" and can be restored. */
+  async deleteBookDoc(bookId: string, input: { slot?: string; path?: string }): Promise<string> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    const ref = await this.resolveDocRef(bookId, meta, input)
+    const absolute = this.absolute(bookId, ref.path)
+    if ((await this.repo.stat(absolute)) === null) throw notFound(`document not found: ${ref.path}`)
+    await this.repo.remove(absolute)
+    await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+    return ref.path
+  }
+
+  /** Put a deleted seed document back, exactly as a new book would have written it. */
+  async restoreBookDoc(bookId: string, slot: string): Promise<BookDocContent> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`)
+    const definition = DOC_SLOTS[slot]
+    const content = seedDocContent(definition.path, this.localeOf(meta.title), meta.title)
+    if (content === undefined) throw notFound(`no seed template for ${slot}`)
+    const ref = docRefForSlot(slot, true)
+    const absolute = this.absolute(bookId, definition.path)
+    return this.withLock(`${bookId}\u0000${definition.path}`, async () => {
+      const parent = definition.path.split('/').slice(0, -1).join('/')
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent))
+      await this.repo.writeText(absolute, content)
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
+      return { ref, content, words: countWords(content) }
+    })
+  }
+
+  /** Seed language of a book, from its title: Chinese titles get the Chinese skeleton. */
+  private localeOf(title: string): 'zh' | 'en' {
+    return /[\u4e00-\u9fff]/.test(title) ? 'zh' : 'en'
   }
 
   /** Read one v2 document; `null` when the file is not there yet (a normal empty state). */
