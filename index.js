@@ -1,5 +1,5 @@
 // src/host/index.ts
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 
 // src/core/types.ts
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
@@ -256,10 +256,10 @@ var MotaiService = class {
     const content = await this.repo.readText(absolute);
     if (content === null) throw notFound(`chapter not found: ${rel}`);
     const parsed = parseChapterFileName(rel.split("/").pop() ?? "");
-    const stat2 = await this.repo.stat(absolute);
+    const stat3 = await this.repo.stat(absolute);
     await this.patchStats(bookId, rel, {
       words: countWords(content),
-      mtimeMs: stat2?.mtimeMs ?? Date.now()
+      mtimeMs: stat3?.mtimeMs ?? Date.now()
     });
     return {
       id: rel,
@@ -417,10 +417,10 @@ var MotaiService = class {
     const absolute = this.absolute(input.bookId, id);
     await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
     await this.repo.writeText(absolute, "");
-    const stat2 = await this.repo.stat(absolute);
+    const stat3 = await this.repo.stat(absolute);
     await this.patchStats(input.bookId, id, {
       words: 0,
-      mtimeMs: stat2?.mtimeMs ?? Date.now()
+      mtimeMs: stat3?.mtimeMs ?? Date.now()
     });
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
     return {
@@ -450,11 +450,11 @@ var MotaiService = class {
         });
       }
       await this.repo.writeText(absolute, input.content);
-      const stat2 = await this.repo.stat(absolute);
+      const stat3 = await this.repo.stat(absolute);
       const words = countWords(input.content);
       await this.patchStats(input.bookId, rel, {
         words,
-        mtimeMs: stat2?.mtimeMs ?? Date.now()
+        mtimeMs: stat3?.mtimeMs ?? Date.now()
       });
       const updatedAt = iso();
       await this.writeMeta(input.bookId, { ...meta, updatedAt });
@@ -604,17 +604,17 @@ var MotaiService = class {
     const next = {};
     for (const chapter of scanned) {
       const absolute = this.absolute(bookId, chapter.id);
-      const stat2 = await this.repo.stat(absolute);
-      if (!stat2) continue;
+      const stat3 = await this.repo.stat(absolute);
+      if (!stat3) continue;
       const previous = stats[chapter.id];
-      if (previous && previous.mtimeMs === stat2.mtimeMs) {
+      if (previous && previous.mtimeMs === stat3.mtimeMs) {
         next[chapter.id] = previous;
         continue;
       }
       const content = await this.repo.readText(absolute) ?? "";
       next[chapter.id] = {
         words: countWords(content),
-        mtimeMs: stat2.mtimeMs,
+        mtimeMs: stat3.mtimeMs,
         status: previous?.status ?? "draft"
       };
       dirty = true;
@@ -678,9 +678,9 @@ var MotaiService = class {
   async writeState(state) {
     await this.statePort.write(state);
   }
-  async withLock(key, run) {
+  async withLock(key, run2) {
     const previous = this.writeLocks.get(key) ?? Promise.resolve();
-    const next = previous.then(run, run);
+    const next = previous.then(run2, run2);
     this.writeLocks.set(
       key,
       next.then(
@@ -801,9 +801,77 @@ function libraryRoot() {
   return process.env.MOTAI_LIBRARY?.trim() || join3(homedir(), "Documents", "MoTai");
 }
 
+// src/host/git.ts
+import { execFile } from "node:child_process";
+import { rm as rm2, stat as stat2 } from "node:fs/promises";
+import { join as join4 } from "node:path";
+import { promisify } from "node:util";
+var run = promisify(execFile);
+var IDENTITY = ["-c", "user.name=MoTai", "-c", "user.email=motai@local"];
+async function git(cwd, args) {
+  try {
+    const { stdout } = await run("git", args, { cwd, maxBuffer: 8 * 1024 * 1024 });
+    return stdout;
+  } catch (cause) {
+    const stderr = cause.stderr;
+    const detail = typeof stderr === "string" && stderr.trim().length > 0 ? stderr.trim() : cause instanceof Error ? cause.message : String(cause);
+    throw new MotaiError("internal", `git ${args[0] ?? ""} failed: ${detail}`, 500);
+  }
+}
+async function isRepo(dir) {
+  try {
+    const info = await stat2(join4(dir, ".git"));
+    return info.isDirectory() || info.isFile();
+  } catch {
+    return false;
+  }
+}
+async function ensureRepo(dir) {
+  if (await isRepo(dir)) return;
+  await git(dir, ["init", "-q"]);
+}
+async function commitSnapshot(dir, subject) {
+  await ensureRepo(dir);
+  await git(dir, ["add", "-A"]);
+  const staged = await git(dir, ["diff", "--cached", "--name-only"]);
+  if (staged.trim().length === 0) return null;
+  await git(dir, [...IDENTITY, "commit", "-q", "-m", subject]);
+  const parsed = await listSnapshots(dir, 1);
+  return parsed[0] ?? null;
+}
+async function listSnapshots(dir, limit = 30) {
+  if (!await isRepo(dir)) return [];
+  const bounded = Math.max(1, Math.min(200, Math.trunc(limit) || 30));
+  const format = "%H%x1f%h%x1f%cI%x1f%s";
+  let stdout;
+  try {
+    stdout = await git(dir, ["log", `--max-count=${bounded}`, `--format=${format}`]);
+  } catch {
+    return [];
+  }
+  return stdout.split("\n").filter((line) => line.trim().length > 0).map((line) => {
+    const [ref = "", short = "", time = "", subject = ""] = line.split("");
+    return { ref, short, time, subject };
+  }).filter((entry) => entry.ref.length > 0);
+}
+async function restoreSnapshot(dir, ref) {
+  const history = await listSnapshots(dir, 200);
+  const target = history.find((entry) => entry.ref === ref || entry.short === ref);
+  if (!target) throw new MotaiError("not_found", `snapshot not found: ${ref}`, 404);
+  const before = await commitSnapshot(dir, `before-restore ${target.short}`);
+  const baseline = before?.ref ?? target.ref;
+  await git(dir, ["checkout", target.ref, "--", "."]);
+  const status = await git(dir, ["diff", "--name-status", target.ref, baseline]);
+  for (const line of status.split("\n")) {
+    const [kind, ...rest] = line.split("	");
+    if (kind === "A" && rest[0]) await rm2(join4(dir, rest[0]), { force: true });
+  }
+  return commitSnapshot(dir, `restore ${target.short}`);
+}
+
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.4.0";
+var VERSION = "0.5.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -841,7 +909,7 @@ function failure(cause) {
   const message = cause instanceof Error ? cause.message : String(cause);
   return json({ ok: false, code: "internal", message }, 500);
 }
-function route(method, suffix, run) {
+function route(method, suffix, run2) {
   return {
     path: `${API_PREFIX}${suffix}`,
     methods: [method],
@@ -849,7 +917,7 @@ function route(method, suffix, run) {
     async fetch(request) {
       try {
         const url = new URL(request.url);
-        return json({ ok: true, data: await run(request, url) });
+        return json({ ok: true, data: await run2(request, url) });
       } catch (cause) {
         return failure(cause);
       }
@@ -937,13 +1005,36 @@ function apply(ctx) {
     }
   });
   const serviceOf = (name) => typeof ctx.get === "function" ? ctx.get(name) : void 0;
+  const bookDirOf = (bookId) => join5(library, bookId);
+  const trySnapshot = async (bookId, subject) => {
+    try {
+      await commitSnapshot(bookDirOf(bookId), subject);
+    } catch (cause) {
+      console.warn(`[motai] snapshot failed for ${bookId}:`, cause instanceof Error ? cause.message : cause);
+    }
+  };
+  const bindTurnSnapshots = () => {
+    if (typeof ctx.on !== "function") return;
+    ctx.on("agent/turn-stopping", async (payload) => {
+      try {
+        const cwd = payload?.agent?.session?.header?.cwd;
+        if (typeof cwd !== "string" || cwd.length === 0) return;
+        const book = await service.bookFromDir(cwd);
+        if (!book) return;
+        const turn = typeof payload.turn === "number" ? payload.turn : 0;
+        await trySnapshot(book.id, `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
+      } catch (cause) {
+        console.warn("[motai] turn snapshot skipped:", cause instanceof Error ? cause.message : cause);
+      }
+    });
+  };
   const ensureWorkspace = async (bookId) => {
     const registry = serviceOf("workspaceRegistry");
     if (!registry) {
       throw new MotaiError("unavailable", "workspaceRegistry is unavailable in this profile", 503);
     }
     const meta = await service.readBook(bookId);
-    const dir = join4(library, bookId);
+    const dir = join5(library, bookId);
     const existing = await registry.resolveByPath(dir);
     const workspace = existing ?? await registry.create(dir, meta.title);
     const workspaceCreated = !existing;
@@ -959,7 +1050,7 @@ function apply(ctx) {
     const stored = await service.sessionFor(bookId);
     if (stored) return { sessionId: stored, sessionCreated: false };
     const created = await controller.create({
-      cwd: join4(library, bookId),
+      cwd: join5(library, bookId),
       agentPreset: WRITER_PRESET
     });
     await service.bindSession(bookId, created.sessionId);
@@ -1053,11 +1144,18 @@ ${input.selection.trim()}
     }),
     route("POST", "/book/create", async (request) => {
       const body = await readJson(request);
-      return service.createBook({
+      const created = await service.createBook({
         title: requiredString(body, "title", 200),
         author: optionalString(body, "author", 200),
         locale: localeOf(body)
       });
+      try {
+        await ensureRepo(bookDirOf(created.book.id));
+        await commitSnapshot(bookDirOf(created.book.id), "\u521B\u5EFA\u4E66\u7A3F");
+      } catch (cause) {
+        console.warn("[motai] git init skipped:", cause instanceof Error ? cause.message : cause);
+      }
+      return created;
     }),
     route("POST", "/book/update", async (request) => {
       const body = await readJson(request);
@@ -1131,6 +1229,34 @@ ${input.selection.trim()}
       const body = await readJson(request);
       return ensureWorkspace(requiredString(body, "bookId", 80));
     }),
+    route("GET", "/version/list", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      await service.readBook(bookId);
+      const dir = bookDirOf(bookId);
+      const repo = await isRepo(dir);
+      const limit = Number(url.searchParams.get("limit") ?? "30");
+      const versions = repo ? await listSnapshots(dir, limit) : [];
+      return { versions, isRepo: repo };
+    }),
+    route("POST", "/version/create", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      await service.readBook(bookId);
+      const reason = optionalString(body, "reason", 200)?.trim();
+      const snapshot = await commitSnapshot(
+        bookDirOf(bookId),
+        reason && reason.length > 0 ? reason : "\u624B\u52A8\u5FEB\u7167"
+      );
+      return { version: snapshot };
+    }),
+    route("POST", "/version/restore", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      const ref = requiredString(body, "ref", 80);
+      await service.readBook(bookId);
+      const snapshot = await restoreSnapshot(bookDirOf(bookId), ref);
+      return { version: snapshot };
+    }),
     route("POST", "/write-request", async (request) => {
       const body = await readJson(request);
       return promptWriter({
@@ -1143,6 +1269,7 @@ ${input.selection.trim()}
       });
     })
   ];
+  bindTurnSnapshots();
   ctx.effect(() => {
     const dispose = routes.map((entry) => ctx.connection.fetch.register(entry));
     return () => {

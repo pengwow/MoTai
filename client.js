@@ -95,6 +95,12 @@ var zh = {
   aiRewrite: "\u6539\u5199\u9009\u533A",
   aiRewriteHint: "\u5148\u5728\u6B63\u6587\u91CC\u9009\u4E2D\u4E00\u6BB5",
   aiSending: "\u6295\u9012\u4E2D\u2026",
+  versions: "\u7248\u672C",
+  snapshotNow: "\u5B58\u5FEB\u7167",
+  restore: "\u6062\u590D",
+  restoring: "\u6062\u590D\u4E2D\u2026",
+  versionEmpty: "\u8FD8\u6CA1\u6709\u7248\u672C\u8BB0\u5F55\uFF1AAgent \u6BCF\u8F6E\u7ED3\u675F\u3001\u6216\u4F60\u81EA\u5DF1\u70B9\u300C\u5B58\u5FEB\u7167\u300D\u65F6\u4F1A\u751F\u6210\u3002",
+  versionHint: "\u6062\u590D\u4F1A\u628A\u4E66\u7A3F\u6587\u4EF6\u9000\u56DE\u8FD9\u4E2A\u7248\u672C\uFF0C\u5E76\u5148\u5B58\u4E00\u4E2A\u5F53\u524D\u72B6\u6001\u7684\u5FEB\u7167\u3002",
   backToConsole: "\u56DE\u5230\u4F1A\u8BDD",
   hostOffline: "\u5BBF\u4E3B\u8DEF\u7531\u4E0D\u53EF\u7528",
   untitledChapter: "\u672A\u547D\u540D\u7AE0\u8282",
@@ -154,6 +160,12 @@ var en = {
   aiRewrite: "Rewrite selection",
   aiRewriteHint: "Select text in the chapter first",
   aiSending: "Sending\u2026",
+  versions: "Versions",
+  snapshotNow: "Snapshot",
+  restore: "Restore",
+  restoring: "Restoring\u2026",
+  versionEmpty: "No versions yet: one is committed at the end of every agent turn or when you snapshot.",
+  versionHint: "Restoring rewinds the manuscript files and snapshots the current state first.",
   backToConsole: "Back to conversation",
   hostOffline: "Host routes unavailable",
   untitledChapter: "Untitled chapter",
@@ -268,7 +280,10 @@ var api = {
   setChapterStatus: (input2) => post("/chapter/status", input2),
   openSession: (bookId) => post("/session/open", { bookId }),
   /** Hand a writing request to the book's `motai-writer` session. */
-  writeRequest: (input2) => post("/write-request", input2)
+  writeRequest: (input2) => post("/write-request", input2),
+  listVersions: (bookId, limit = 30) => call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),
+  createVersion: (input2) => post("/version/create", input2),
+  restoreVersion: (input2) => post("/version/restore", input2)
 };
 function messageOf(cause) {
   if (cause instanceof ApiError) return `[${cause.code}] ${cause.message}`;
@@ -31621,6 +31636,39 @@ var chapterWords = {
   color: "var(--dsw-alias-label-tertiary)",
   flex: "0 0 auto"
 };
+var versionPanel = {
+  borderBottom: "1px solid var(--dsw-alias-border-l1)",
+  background: "var(--dsw-alias-bg-layer-1)",
+  padding: "8px 16px 10px",
+  display: "flex",
+  flexDirection: "column",
+  gap: 6,
+  maxHeight: 220,
+  overflowY: "auto"
+};
+var versionRow = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  fontSize: 12,
+  color: "var(--dsw-alias-label-secondary)"
+};
+var versionTime = {
+  flex: "0 0 auto",
+  color: "var(--dsw-alias-label-tertiary)",
+  fontVariantNumeric: "tabular-nums"
+};
+var versionSubject = {
+  flex: "1 1 auto",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap"
+};
+var versionRef = {
+  flex: "0 0 auto",
+  fontSize: 11,
+  color: "var(--dsw-alias-label-tertiary)"
+};
 var doneDot = {
   width: 6,
   height: 6,
@@ -31683,6 +31731,9 @@ function Project({ ctx, bookId, onBack, onError }) {
   const [sessionBusy, setSessionBusy] = React3.useState(false);
   const [aiBusy, setAiBusy] = React3.useState(null);
   const [selection, setSelection] = React3.useState("");
+  const [versions, setVersions] = React3.useState(null);
+  const [versionBusy, setVersionBusy] = React3.useState(false);
+  const [showVersions, setShowVersions] = React3.useState(false);
   const dirty = React3.useRef(false);
   const composing = React3.useRef(false);
   const contentRef = React3.useRef(content2);
@@ -31904,6 +31955,46 @@ function Project({ ctx, bookId, onBack, onError }) {
       setAiBusy(null);
     }
   };
+  const loadVersions = async () => {
+    try {
+      const result = await api.listVersions(bookId);
+      setVersions(result.versions);
+    } catch (cause) {
+      onError(messageOf(cause));
+    }
+  };
+  const toggleVersions = () => {
+    setShowVersions((current2) => {
+      if (!current2) void loadVersions();
+      return !current2;
+    });
+  };
+  const snapshotNow = async () => {
+    setVersionBusy(true);
+    try {
+      await save(false);
+      await api.createVersion({ bookId, reason: "\u624B\u52A8\u5FEB\u7167" });
+      await loadVersions();
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
+  const restoreVersion = async (ref) => {
+    setVersionBusy(true);
+    try {
+      await save(false);
+      await api.restoreVersion({ bookId, ref });
+      await refreshTree();
+      await reloadChapter();
+      await loadVersions();
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
   const reloadChapter = async () => {
     const id2 = chapterRef.current;
     if (!id2) return;
@@ -32013,6 +32104,7 @@ function Project({ ctx, bookId, onBack, onError }) {
             }
           )
         ] }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: toggleVersions, children: showVersions ? t2("cancel") : t2("versions") }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
           "button",
           {
@@ -32023,6 +32115,26 @@ function Project({ ctx, bookId, onBack, onError }) {
           }
         )
       ] }),
+      showVersions ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: versionPanel, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: versionRow, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: versionSubject, children: t2("versionHint") }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, disabled: versionBusy, onClick: () => void snapshotNow(), children: versionBusy ? t2("restoring") : t2("snapshotNow") })
+        ] }),
+        versions === null ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: versionRow, children: t2("loading") }) : versions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: versionRow, children: t2("versionEmpty") }) : versions.map((version) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: versionRow, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: versionTime, children: new Date(version.time).toLocaleString(locale === "en" ? "en-US" : "zh-CN") }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: versionSubject, title: version.subject, children: version.subject }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("code", { style: versionRef, children: version.short }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "button",
+            {
+              style: button,
+              disabled: versionBusy,
+              onClick: () => void restoreVersion(version.ref),
+              children: t2("restore")
+            }
+          )
+        ] }, version.ref))
+      ] }) : null,
       saveState === "conflict" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: banner("warn"), children: [
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: t2("conflictTitle") }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { style: button, onClick: () => void reloadChapter(), children: t2("conflictReload") }),

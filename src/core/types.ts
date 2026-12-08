@@ -153,6 +153,23 @@ export interface MotaiState {
   settings: MotaiSettings
 }
 
+/** One per-turn version of a book: a git commit inside the book directory. */
+export interface SnapshotEntry {
+  /** Full commit hash; `restore` takes this. */
+  ref: string
+  /** Abbreviated hash for display. */
+  short: string
+  /** Commit time (ISO 8601). */
+  time: string
+  subject: string
+}
+
+export interface SnapshotListResult {
+  versions: SnapshotEntry[]
+  /** Whether this book has a version history at all (needs `git` on the machine). */
+  isRepo: boolean
+}
+
 /** Upper bound for one chapter body (v0.3 §8.1). */
 export const CHAPTER_MAX_BYTES = 2 * 1024 * 1024
 

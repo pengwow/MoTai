@@ -16,6 +16,8 @@ import type {
   MotaiState,
   OpenSessionResult,
   SaveChapterResult,
+  SnapshotEntry,
+  SnapshotListResult,
   WriteRequestInput,
   WriteRequestResult,
 } from '../core/types'
@@ -119,6 +121,13 @@ export const api = {
   /** Hand a writing request to the book's `motai-writer` session. */
   writeRequest: (input: WriteRequestInput): Promise<WriteRequestResult> =>
     post('/write-request', input),
+
+  listVersions: (bookId: string, limit = 30): Promise<SnapshotListResult> =>
+    call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),
+  createVersion: (input: { bookId: string; reason?: string }): Promise<{ version: SnapshotEntry | null }> =>
+    post('/version/create', input),
+  restoreVersion: (input: { bookId: string; ref: string }): Promise<{ version: SnapshotEntry | null }> =>
+    post('/version/restore', input),
 }
 
 /** Human-readable message for an unknown failure. */

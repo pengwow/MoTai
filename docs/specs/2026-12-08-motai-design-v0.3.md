@@ -325,6 +325,16 @@ restore(ts)      → 反向复制（同样先自动快照）
 diff = 行比对（章节小，成本可接受）
 ```
 
+**M2 落地**：`src/host/git.ts` 实现 git 路径（`init` / `add -A` / `commit` / `log` / `checkout -- .`），
+每次提交都用 `-c user.name=MoTai -c user.email=motai@local` 传入身份，不依赖用户的全局 git 配置；
+没有 git 的机器只是没有历史，编辑与写作不受影响。提交时机有两个：
+①createBook 后一次（`创建书稿`）②`agent/turn-stopping` 监听器里，当该会话 cwd 落在书库某本书内时提交
+`第 N 轮（Agent）`——因为 `turn-stopping` 是 serial 事件，监听器失败一律吞掉并只记一行日志，绝不干扰本轮。
+恢复语义：先提交 `before-restore <ref>`，再 `checkout <ref> -- .` 并把快照之后新增的文件删掉，最后提交
+`restore <ref>`，因此恢复本身也是一次可回滚的历史节点。"副本兜底"路径（无 git）没有实现。
+M2 的 `motai/write-proposal` 建议卡片没有做：Agent 每轮直接落盘 + 自动提交，靠"恢复"兜底；
+设计判断是"后悔药"比"事前审批"更能拦住损失，卡片推到 M4 与导出/设置一起做。
+
 **为什么不在 DSH 侧再写一套卡片**：宿主的改动卡片已经覆盖"这一轮改了什么"，插件只需要保证"轮"与"版本引用"能对上（在 `agent/turn-stopping` 时提交，并把 `ref` 记进 domain 的 `bookSessions` 记录）。
 
 ---
@@ -387,9 +397,10 @@ const motaiSpec = defineDomain({
 
 ### 10.2 端点
 
-> **M1 已实现（14 条）**：`GET /health`、`GET /state`、`GET /book/tree`、`GET /chapter`，`POST /book/open`、`/book/create`、
-> `/book/update`、`/book/delete`、`/chapter/create`、`/chapter/save`、`/chapter/rename`、`/chapter/delete`、`/chapter/status`、
-> `/session/open`。其余端点是 M2/M3 的目标，路由表按里程碑增量扩展；`npm run smoke` 会断言注册的路径集合与上表一致，
+> **M2 已实现（18 条）**：M1 的 14 条（`GET /health`、`/state`、`/book/tree`、`/chapter`；`POST /book/open`、
+> `/book/create`、`/book/update`、`/book/delete`、`/chapter/create`、`/chapter/save`、`/chapter/rename`、
+> `/chapter/delete`、`/chapter/status`、`/session/open`）加上 M2 的 `POST /write-request`、
+> `GET /version/list`、`POST /version/create`、`POST /version/restore`。其余端点是 M2/M3 的目标，路由表按里程碑增量扩展；`npm run smoke` 会断言注册的路径集合与上表一致，
 > 少一条或多一条都失败（防止文档与实现漂移）。`/health` 额外返回 `capabilities`（逐个 `ctx.get()` 探测）与 `spikes` 状态，
 > 面板自检卡片就是它的可视化。
 
