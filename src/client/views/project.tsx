@@ -19,6 +19,15 @@ import { countWords } from '../../core/words'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { PromptDialog } from '../dialog'
+import { useFocusTrap } from '../focus'
+import {
+  button,
+  hint,
+  linkButton,
+  metaText,
+  primary,
+  spacer,
+} from '../styles'
 import { MarkdownEditor } from '../editor'
 import { MotaiRail, RAIL_TABS, type RailTab } from './rail'
 
@@ -112,37 +121,7 @@ const bookTitle: React.CSSProperties = {
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 }
-const meta: React.CSSProperties = {
-  fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
-  display: 'flex',
-  gap: 10,
-  alignItems: 'center',
-}
-const spacer: React.CSSProperties = { flex: '1 1 auto' }
 
-const button: React.CSSProperties = {
-  padding: '4px 10px',
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-  fontSize: 12,
-  cursor: 'pointer',
-  font: 'inherit',
-}
-const primary: React.CSSProperties = {
-  ...button,
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-on-color)',
-  borderColor: 'transparent',
-}
-const linkButton: React.CSSProperties = {
-  ...button,
-  border: 'none',
-  padding: '2px 4px',
-  color: 'var(--dsw-alias-label-secondary)',
-}
 const volumeTitle: React.CSSProperties = {
   margin: '8px 0 2px',
   fontSize: 11,
@@ -277,10 +256,6 @@ const pill: React.CSSProperties = {
   cursor: 'pointer',
   font: 'inherit',
 }
-const hint: React.CSSProperties = {
-  fontSize: 11,
-  color: 'var(--dsw-alias-label-tertiary)',
-}
 const banner = (tone: 'warn' | 'error'): React.CSSProperties => ({
   margin: '8px 16px 0',
   padding: '8px 12px',
@@ -360,6 +335,8 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   const narrow = useMedia('(max-width: 900px)')
   const narrowRail = useMedia('(max-width: 1080px)')
   const [treeOpen, setTreeOpen] = React.useState(false)
+  const treeDrawer = useFocusTrap<HTMLElement>(narrow && treeOpen, () => setTreeOpen(false))
+  const railDrawer = useFocusTrap<HTMLElement>(railOpen && narrowRail, () => setRailOpen(false))
   /** The tree route failed: show a retry instead of a permanent "loading" line. */
   const [loadFailed, setLoadFailed] = React.useState(false)
   /** `window.prompt` does not exist in the Electron renderer, so ask in-panel. */
@@ -758,6 +735,8 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
   const openRail = (tab: RailTab): void => {
     setRailTab(tab)
     setRailOpen(true)
+    // Two drawers cannot own the focus trap at once, so opening one closes the other.
+    setTreeOpen(false)
   }
 
   const volumeLabel = (volume: VolumeNode): string => {
@@ -876,13 +855,13 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
           </>
         ) : loadFailed ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={meta}>{t('loadFailed')}</span>
+            <span style={metaText}>{t('loadFailed')}</span>
             <button style={linkButton} onClick={() => void refreshTree()}>
               {t('retry')}
             </button>
           </div>
         ) : (
-          <p style={meta}>{t('loading')}</p>
+          <p style={metaText}>{t('loading')}</p>
         )}
         <span style={spacer} />
         <div style={{ display: 'flex', gap: 4, paddingTop: 8 }}>
@@ -921,7 +900,9 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
       {narrow && treeOpen ? (
         <>
           <div style={backdrop} onClick={() => setTreeOpen(false)} />
-          <aside style={{ ...treePane, ...drawerTree }}>{treeBody}</aside>
+          <aside ref={treeDrawer} style={{ ...treePane, ...drawerTree }}>
+            {treeBody}
+          </aside>
         </>
       ) : null}
 
@@ -931,7 +912,10 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
             <button
               style={linkButton}
               title={t('treeToggle')}
-              onClick={() => setTreeOpen(true)}
+              onClick={() => {
+                setRailOpen(false)
+                setTreeOpen(true)
+              }}
             >
               ☰
             </button>
@@ -939,7 +923,7 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
           <h2 style={bookTitle} title={current?.title}>
             {current ? current.title : t('untitledChapter')}
           </h2>
-          <span style={meta}>
+          <span style={metaText}>
             <span>{statusText[saveState]}</span>
             <span>
               {words} {t('wordsUnit')}
@@ -1134,7 +1118,9 @@ export function Project({ ctx, bookId, settings, onBack, onError }: ProjectProps
       {railOpen && narrowRail ? (
         <>
           <div style={backdrop} onClick={() => setRailOpen(false)} />
-          <aside style={{ ...railPane, ...drawerRail }}>{railBody}</aside>
+          <aside ref={railDrawer} style={{ ...railPane, ...drawerRail }}>
+            {railBody}
+          </aside>
         </>
       ) : null}
 

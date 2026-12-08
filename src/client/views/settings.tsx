@@ -10,6 +10,7 @@ import * as React from 'react'
 import type { HealthReport, MotaiSettings } from '../../core/types'
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
+import { hint, input, label, pageTitle, primary, row, select, spacer } from '../styles'
 
 export interface SettingsViewProps {
   ctx: ClientContext
@@ -26,7 +27,6 @@ const page: React.CSSProperties = {
   padding: '22px 26px 36px',
   maxWidth: 720,
 }
-const h1: React.CSSProperties = { margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: 0.2 }
 const section: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -40,44 +40,7 @@ const SETTINGS_CSS = `
 .motai-set-field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
 @media (max-width: 640px) { .motai-set-field { grid-template-columns: 1fr; gap: 6px; } }
 `
-const label: React.CSSProperties = { fontSize: 12.5, fontWeight: 600, paddingTop: 6 }
-const hint: React.CSSProperties = {
-  fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
-  lineHeight: 1.7,
-}
 const control: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5 }
-const input: React.CSSProperties = {
-  width: 110,
-  height: 30,
-  padding: '0 10px',
-  fontSize: 12.5,
-  borderRadius: 9,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-}
-const select: React.CSSProperties = { ...input, width: 190, paddingRight: 6 }
-const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8 }
-const spacer: React.CSSProperties = { flex: '1 1 auto' }
-const button: React.CSSProperties = {
-  height: 28,
-  padding: '0 11px',
-  fontSize: 12.5,
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  cursor: 'pointer',
-}
-const primary: React.CSSProperties = {
-  ...button,
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-on-color)',
-  borderColor: 'transparent',
-}
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
   fontSize: 12,
@@ -126,7 +89,7 @@ export function SettingsView({ ctx, settings, health, onSaved, onError }: Settin
   return (
     <div style={page}>
       <style>{SETTINGS_CSS}</style>
-      <h1 style={h1}>{t('settingsTitle')}</h1>
+      <h1 style={pageTitle}>{t('settingsTitle')}</h1>
 
       <div style={section}>
         <div className="motai-set-field">

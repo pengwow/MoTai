@@ -11,6 +11,7 @@ import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
 import { PromptDialog } from '../dialog'
+import { button, hint, input, metaText, pageTitle, primary, spacer } from '../styles'
 import { ImportDialog } from './import'
 
 export interface ShelfProps {
@@ -35,24 +36,13 @@ const header: React.CSSProperties = {
   gap: 10,
   flexWrap: 'wrap',
 }
-const h1: React.CSSProperties = { margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: 0.2 }
+
 const chip: React.CSSProperties = {
   fontSize: 11.5,
   color: 'var(--dsw-alias-label-tertiary)',
   border: '1px solid var(--dsw-alias-border-l1)',
   borderRadius: 999,
   padding: '2px 9px',
-}
-const spacer: React.CSSProperties = { flex: '1 1 auto' }
-const input: React.CSSProperties = {
-  height: 30,
-  padding: '0 10px',
-  fontSize: 12.5,
-  borderRadius: 9,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
 }
 const grid: React.CSSProperties = {
   display: 'grid',
@@ -92,30 +82,7 @@ const cardTitle: React.CSSProperties = {
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 }
-const meta: React.CSSProperties = {
-  fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
-  display: 'flex',
-  gap: 10,
-}
 const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }
-const button: React.CSSProperties = {
-  height: 28,
-  padding: '0 11px',
-  fontSize: 12.5,
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  cursor: 'pointer',
-}
-const primary: React.CSSProperties = {
-  ...button,
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-on-color)',
-  borderColor: 'transparent',
-}
 const menu: React.CSSProperties = {
   position: 'absolute',
   top: 10,
@@ -135,11 +102,6 @@ const createCard: React.CSSProperties = {
   cursor: 'default',
   borderStyle: 'dashed',
   gap: 8,
-}
-const hint: React.CSSProperties = {
-  fontSize: 12,
-  color: 'var(--dsw-alias-label-tertiary)',
-  lineHeight: 1.7,
 }
 
 const SHELF_CSS = `
@@ -240,7 +202,7 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
     <div style={page}>
       <style>{SHELF_CSS}</style>
       <div style={header}>
-        <h1 style={h1}>{t('shelfTitle')}</h1>
+        <h1 style={pageTitle}>{t('shelfTitle')}</h1>
         <span style={chip}>
           {books.length} {t('bookCount')} · {formatCount(totalWords)} {t('wordsUnit')}
         </span>
@@ -274,7 +236,7 @@ export function Shelf({ ctx, state, onOpen, onRefresh, onError }: ShelfProps) {
           >
             <div style={cover(book.coverColor)}>{book.title}</div>
             <h3 style={cardTitle}>{book.title}</h3>
-            <div style={meta}>
+            <div style={metaText}>
               {book.author.trim().length > 0 ? <span>{book.author}</span> : null}
               <span>
                 {book.chapterCount} {t('chaptersUnit')}

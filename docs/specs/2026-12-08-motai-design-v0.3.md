@@ -505,6 +505,13 @@ esbuild src/client/index.tsx \
 > （卷 id 走 `sanitizeVolume`，只接受 `vol-02` 这类 ascii id）；导出改成菜单：整书 / 本卷 / 本章；
 > 资料条目可指定分组（已有分组做 datalist，也能直接输入新分组）。细纲（按章的 beat 表）留到 M4。
 >
+> **M4 UX 收尾**：新增 `src/client/focus.ts`（`useFocusTrap`：进入即聚焦、Tab 循环、Esc 关闭、退出还原焦点）
+> 与 `src/client/styles.ts`（`button`/`primary`/`linkButton`/`input`/`select`/`textarea`/`hint`/`metaText`/
+> `dialogOverlay`/`dialogCard` 等 17 个共享 token），六个视图里漂移的样式常量（28 vs 30px 高、12 vs 12.5 字号）
+> 收敛到一处；导入弹窗与 `PromptDialog` 改用同一套陷阱与卡片样式。右栏四个标签（资料 / 大纲·细纲 / 版本 /
+> 进度·角色文档）各自持有 `loadError`，失败时渲染原因 + 重试，不再只靠全局错误条或停在"读取中"。
+> 章节树抽屉与右栏抽屉互斥（同时只能有一个持有焦点陷阱）。
+>
 > **M4 UX 修正（评审清单）**：`window.prompt` 在 Electron 渲染进程不存在，改名章节 / 换卷 / 新建卷 / 改书名
 > 原本会静默失效 —— 换成面板内的 `PromptDialog`（Enter 确认、Esc 取消、自动聚焦、Tab 在弹窗内循环）。
 > 同时修：`⋯` 触发器改成真 `<button>`（可聚焦、带 `aria-expanded`）、切菜单时清掉"删除已武装"状态、

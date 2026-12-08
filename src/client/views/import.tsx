@@ -9,6 +9,22 @@ import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
+import { useFocusTrap } from '../focus'
+import {
+  button,
+  dialogCard,
+  dialogOverlay,
+  dialogTitle,
+  errorText,
+  hint,
+  input,
+  label,
+  metaText,
+  primary,
+  row,
+  select,
+  spacer,
+} from '../styles'
 
 export interface ImportDialogProps {
   ctx: ClientContext
@@ -17,32 +33,8 @@ export interface ImportDialogProps {
   onError: (message: string) => void
 }
 
-const overlay: React.CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  zIndex: 40,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: 24,
-  background: 'rgba(0,0,0,0.32)',
-}
-const card: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 12,
-  width: 'min(760px, 100%)',
-  maxHeight: '86vh',
-  overflow: 'auto',
-  padding: 20,
-  borderRadius: 14,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-  boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
-}
 const head: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 10 }
-const title: React.CSSProperties = { margin: 0, fontSize: 15.5, fontWeight: 600 }
-const spacer: React.CSSProperties = { flex: '1 1 auto' }
+const wrapRow: React.CSSProperties = { ...row, flexWrap: 'wrap' }
 const closeStyle: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
@@ -64,48 +56,6 @@ const drop: React.CSSProperties = {
   background: 'var(--dsw-alias-bg-base)',
   cursor: 'pointer',
   textAlign: 'center',
-}
-const hint: React.CSSProperties = {
-  fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
-  lineHeight: 1.7,
-}
-const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }
-const label: React.CSSProperties = { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }
-const input: React.CSSProperties = {
-  height: 30,
-  padding: '0 10px',
-  fontSize: 12.5,
-  borderRadius: 9,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-base)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-}
-const select: React.CSSProperties = { ...input, height: 30, paddingRight: 6 }
-const button: React.CSSProperties = {
-  height: 28,
-  padding: '0 11px',
-  fontSize: 12.5,
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  cursor: 'pointer',
-}
-const primary: React.CSSProperties = {
-  ...button,
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-on-color)',
-  borderColor: 'transparent',
-}
-const metaLine: React.CSSProperties = {
-  fontSize: 11.5,
-  color: 'var(--dsw-alias-label-tertiary)',
-  display: 'flex',
-  gap: 10,
-  flexWrap: 'wrap',
 }
 const warn: React.CSSProperties = {
   fontSize: 11.5,
@@ -137,7 +87,6 @@ const cellMuted: React.CSSProperties = {
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 }
-const errorLine: React.CSSProperties = { fontSize: 12, color: 'var(--dsw-alias-state-error)' }
 
 function titleFromFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name
@@ -294,39 +243,31 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
     }
   }
 
-  // Escape closes when nothing is in flight; the dialog takes focus on mount so Tab
-  // does not walk into the shelf behind the overlay.
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      if (busy) return
-      event.preventDefault()
-      close()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+  // Initial focus, Tab cycling and Escape all come from one trap; while a commit is
+  // in flight Escape is ignored so the result is not hidden.
+  const trapped = useFocusTrap<HTMLDivElement>(true, () => {
+    if (!busy) close()
   })
 
   const pid = `motai-import-file`
 
   return (
     <div
-      style={overlay}
+      style={dialogOverlay}
       onClick={() => {
         if (!busy) close()
       }}
     >
       <div
-        style={card}
+        style={{ ...dialogCard, width: 'min(760px, 100%)' }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="motai-import-title"
-        tabIndex={-1}
-        ref={(element) => element?.focus()}
+        ref={trapped}
         onClick={(event) => event.stopPropagation()}
       >
         <div style={head}>
-          <h2 id="motai-import-title" style={title}>
+          <h2 id="motai-import-title" style={dialogTitle}>
             {t('importTitle')}
           </h2>
           <span style={spacer} />
@@ -360,11 +301,11 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
             />
           </label>
         ) : (
-          <div style={row}>
+          <div style={wrapRow}>
             <span style={{ fontSize: 12.5 }}>{file.name}</span>
-            <span style={metaLine}>{sizeLabel(file.size, locale)}</span>
+            <span style={metaText}>{sizeLabel(file.size, locale)}</span>
             {progress ? (
-              <span style={metaLine}>
+              <span style={metaText}>
                 {t('importUploading')} {progress.done}/{progress.total}
               </span>
             ) : null}
@@ -382,13 +323,13 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
               />
             </label>
             <span style={spacer} />
-            {reading ? <span style={metaLine}>{t('loading')}</span> : null}
+            {reading ? <span style={metaText}>{t('loading')}</span> : null}
           </div>
         )}
 
         {preview ? (
           <>
-            <div style={metaLine}>
+            <div style={metaText}>
               <span>
                 {t('importEncoding')} {preview.encoding}
               </span>
@@ -406,7 +347,7 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
               {preview.truncated ? <span>{t('importPreviewTruncated')}</span> : null}
             </div>
 
-            <div style={row}>
+            <div style={wrapRow}>
               <span style={label}>{t('importPattern')}</span>
               <select
                 style={select}
@@ -429,7 +370,7 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
               </label>
             </div>
 
-            <div style={row}>
+            <div style={wrapRow}>
               <span style={label}>{t('bookTitleLabel')}</span>
               <input
                 style={{ ...input, width: 220 }}
@@ -482,9 +423,9 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
           <div style={hint}>{t('importEmpty')}</div>
         )}
 
-        {error ? <div style={errorLine}>{error}</div> : null}
+        {error ? <div style={errorText}>{error}</div> : null}
 
-        <div style={row}>
+        <div style={wrapRow}>
           <span style={spacer} />
           <button style={button} onClick={close} disabled={busy}>
             {t('cancel')}
