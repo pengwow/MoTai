@@ -199,6 +199,61 @@ export interface SnapshotListResult {
   isRepo: boolean
 }
 
+/** How an imported manuscript is cut into chapters (v0.3 §7.5). */
+export type ImportPatternId = 'cn' | 'cn-chapter' | 'markdown' | 'chapter-en'
+
+export interface ImportPatternInfo {
+  id: ImportPatternId
+  label: { zh: string; en: string }
+  /** One example heading this rule matches, shown next to the rule in the picker. */
+  sample: string
+}
+
+/** One row of the import preview table. */
+export interface ImportChapterPreview {
+  /** 1-based position in the new book. */
+  index: number
+  title: string
+  /** Volume heading above the chapter; empty when the manuscript has none. */
+  volume: string
+  words: number
+  excerpt: string
+}
+
+export interface ImportPreview {
+  fileName: string
+  encoding: string
+  patternId: ImportPatternId
+  /** Every rule the client may re-run the split with. */
+  patterns: ImportPatternInfo[]
+  /** Whether volume headings were honoured for this split. */
+  volumes: boolean
+  chapterCount: number
+  volumeCount: number
+  words: number
+  /** First `IMPORT_PREVIEW_CHAPTERS` chapters only. */
+  chapters: ImportChapterPreview[]
+  truncated: boolean
+  /** Non-fatal notes: encoding fallback, preamble kept as a chapter, no headings found. */
+  warnings: string[]
+}
+
+export interface ImportResult {
+  book: BookMeta
+  chapterCount: number
+  volumeCount: number
+  words: number
+  encoding: string
+  warnings: string[]
+}
+
+/** Upper bound for one imported manuscript; base64 in the request inflates it 4/3. */
+export const IMPORT_MAX_BYTES = 2 * 1024 * 1024
+/** Upper bound for chapters produced by one import. */
+export const IMPORT_MAX_CHAPTERS = 500
+/** Rows the preview response carries. */
+export const IMPORT_PREVIEW_CHAPTERS = 12
+
 /** Upper bound for one chapter body (v0.3 §8.1). */
 export const CHAPTER_MAX_BYTES = 2 * 1024 * 1024
 

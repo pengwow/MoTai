@@ -112,6 +112,21 @@ export const zh: Dict = {
   untitledChapter: '未命名章节',
   renamePrompt: '新的章节标题',
   bookMissing: '这本书的目录不见了',
+  importBook: '导入书稿',
+  importTitle: '导入既有书稿',
+  importPick: '选择文件',
+  importRepick: '换一个文件',
+  importHint: '拖入或点选 .txt / .md，单个文件不超过 2 MB；先预览怎么分章，确认后再写入。',
+  importEmpty: '还没有选择文件。',
+  importEncoding: '编码',
+  importPattern: '分章规则',
+  importVolumes: '按「第X卷」分卷',
+  importVolumesUnit: '卷',
+  importPreviewTruncated: '预览只显示前 12 章',
+  importSubmit: '导入',
+  importing: '导入中…',
+  importNoChapters: '这个文件里没有文字，换个文件或换一条分章规则。',
+  importTooBig: '文件超过 2 MB：先拆分，或改用更大的分章规则导入。',
 }
 
 export const en: Dict = {
@@ -219,6 +234,21 @@ export const en: Dict = {
   untitledChapter: 'Untitled chapter',
   renamePrompt: 'New chapter title',
   bookMissing: 'This book directory is missing',
+  importBook: 'Import',
+  importTitle: 'Import a manuscript',
+  importPick: 'Choose a file',
+  importRepick: 'Choose another',
+  importHint: 'Drop or pick a .txt / .md up to 2 MB; preview the split before anything is written.',
+  importEmpty: 'No file chosen yet.',
+  importEncoding: 'Encoding',
+  importPattern: 'Split rule',
+  importVolumes: 'Split on 第X卷 headings',
+  importVolumesUnit: 'vol.',
+  importPreviewTruncated: 'Preview shows the first 12 chapters',
+  importSubmit: 'Import',
+  importing: 'Importing…',
+  importNoChapters: 'No text matched; try another file or another split rule.',
+  importTooBig: 'File is larger than 2 MB: split it first, or import a smaller file.',
 }
 
 export const dict: Record<string, Dict> = { zh, en }

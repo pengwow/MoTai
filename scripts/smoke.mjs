@@ -53,6 +53,8 @@ const expectedRoutes = [
   '/api/motai/doc/append',
   '/api/motai/doc/save',
   '/api/motai/export',
+  '/api/motai/import/preview',
+  '/api/motai/import/commit',
   '/api/motai/chapter/move',
   '/api/motai/chapter/renumber',
   '/api/motai/chapter/reorder',
@@ -130,6 +132,55 @@ const expectedRoutes = [
   assert.equal(sessionBody.ok, false, 'host: session/open failure shape')
   assert.equal(sessionBody.code, 'unavailable', 'host: unavailable code')
 
+  // Import routes: base64 in, and the size gate must run before allocation.
+  const post = (path, body) =>
+    byPath.get(path).fetch(
+      new Request(`http://local${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    )
+  const importText = '第1卷 起\n\n第一章 甲\n\n内容一。\n\n第二章 乙\n\n内容二。'
+  const previewRoute = await post('/api/motai/import/preview', {
+    fileName: '样稿.txt',
+    contentBase64: Buffer.from(importText, 'utf8').toString('base64'),
+    patternId: 'cn',
+  })
+  const previewBody = await previewRoute.json()
+  assert.equal(previewBody.ok, true, 'host: import preview ok')
+  assert.equal(previewBody.data.encoding, 'utf-8', 'host: import preview encoding')
+  assert.equal(previewBody.data.chapterCount, 2, 'host: import preview chapters')
+  assert.equal(previewBody.data.volumeCount, 1, 'host: import preview volumes')
+
+  const emptyRoute = await post('/api/motai/import/preview', { fileName: 'x.txt' })
+  assert.equal(emptyRoute.status, 400, 'host: import preview needs base64')
+  const bigRoute = await post('/api/motai/import/preview', {
+    fileName: 'big.txt',
+    contentBase64: 'A'.repeat(3_000_000),
+  })
+  assert.equal(bigRoute.status, 413, 'host: import preview size gate')
+
+  const commitRoute = await post('/api/motai/import/commit', {
+    title: '导入验收',
+    fileName: '样稿.txt',
+    contentBase64: Buffer.from(importText, 'utf8').toString('base64'),
+  })
+  const commitBody = await commitRoute.json()
+  assert.equal(commitBody.ok, true, 'host: import commit ok')
+  assert.equal(commitBody.data.chapterCount, 2, 'host: import commit chapters')
+  const importedDir = join(process.env.MOTAI_LIBRARY, commitBody.data.book.id)
+  assert.ok(await readFile(join(importedDir, 'book.json'), 'utf8'), 'host: import wrote book.json')
+  assert.equal(
+    (await readdir(join(importedDir, 'chapters'))).sort().join(','),
+    'vol-01',
+    'host: import wrote the volume directory',
+  )
+  // Later blocks count books in this library, so the imported one is cleaned up
+  // through the same route a user would hit.
+  const cleanup = await post('/api/motai/book/delete', { bookId: commitBody.data.book.id })
+  assert.equal((await cleanup.json()).ok, true, 'host: imported book removed again')
+
   assert.equal(disposed.length, 0, 'host: registration held until cleanup')
 }
 
@@ -139,6 +190,7 @@ const bundleDir = join(repoRoot, '.tmp', 'smoke')
 await build({
   entryPoints: {
     service: join(repoRoot, 'src/core/service.ts'),
+    import: join(repoRoot, 'src/core/import.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -261,6 +313,149 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(await stat(bookDir).then(() => true).catch(() => false), false, 'service: directory removed')
   assert.equal((await service.listBooks()).length, 0, 'service: list after delete')
   assert.equal(savedState.lastBookId, null, 'service: lastBookId cleared')
+}
+
+/* ---------------------------- Manuscript import --------------------------- */
+
+{
+  const { decodeManuscript, splitManuscript, previewManuscript } = await import(
+    pathToFileURL(join(bundleDir, 'import.js')).href + stamp
+  )
+
+  // Encoding: BOMs win, then strict UTF-8, then GB18030 (the usual legacy zh save).
+  const utf8 = new TextEncoder().encode('第一章 初遇\n\n你好')
+  assert.equal(decodeManuscript(utf8).encoding, 'utf-8', 'import: plain utf-8')
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8])
+  assert.equal(decodeManuscript(bom).text.startsWith('第一章'), true, 'import: utf-8 BOM stripped')
+  const utf16 = new Uint8Array([0xff, 0xfe, 0x2c, 0x7b, 0x20, 0x00])
+  assert.equal(decodeManuscript(utf16).encoding, 'utf-16le', 'import: utf-16le BOM')
+  const gb = new Uint8Array([0xb5, 0xda, 0xd2, 0xbb, 0xd5, 0xc2]) // 第一章 in GB18030
+  const decodedGb = decodeManuscript(gb)
+  assert.equal(decodedGb.encoding, 'gb18030', 'import: gb18030 fallback')
+  assert.equal(decodedGb.text, '第一章', 'import: gb18030 round trip')
+
+  const manuscript = [
+    '第1卷 风起',
+    '',
+    '第一章 初遇',
+    '',
+    '夜里下雨 hello world。',
+    '',
+    '第二章 断桥',
+    '',
+    '桥塌了。',
+    '',
+    '第2卷 长夜',
+    '',
+    '第三章 远行',
+    '',
+    '他走了。',
+  ].join('\n')
+  const split = splitManuscript(manuscript, 'cn', true, 'imported')
+  assert.equal(split.chapters.length, 3, 'import: three chapters')
+  assert.deepEqual(split.volumes, ['第1卷 风起', '第2卷 长夜'], 'import: volumes found')
+  assert.equal(split.chapters[0].title, '第一章 初遇', 'import: chapter title')
+  assert.equal(split.chapters[0].words, 6, 'import: chapter words (4 CJK + 2 latin)')
+  assert.equal(split.chapters[2].volume, '第2卷 长夜', 'import: volume attached')
+  assert.equal(split.chapters[2].body, '他走了。', 'import: heading line is not body')
+
+  // Without volume rules the volume heading above chapter 1 becomes preface text,
+  // which is exactly what "don't split here" has to mean for the writer.
+  const noVolumes = splitManuscript(manuscript, 'cn', false, 'imported')
+  assert.equal(noVolumes.chapters.length, 4, 'import: volume heading becomes preface text')
+  assert.equal(noVolumes.chapters[0].title, '前言', 'import: leading volume heading is not lost')
+  assert.equal(noVolumes.chapters.every((chapter) => chapter.volume === ''), true, 'import: volumes off')
+
+  // A preface before the first heading must survive as its own chapter.
+  const withPreface = splitManuscript('序言：这本书写给自己。\n\n第一章 起\n\n正文。', 'cn', true, 'x')
+  assert.equal(withPreface.chapters.length, 2, 'import: preface kept')
+  assert.equal(withPreface.chapters[0].title, '前言', 'import: preface title')
+  assert.equal(withPreface.warnings.length, 1, 'import: preface warning')
+
+  const markdown = splitManuscript('# 甲\n\n内容一\n\n## 乙\n\n内容二', 'markdown', true, 'x')
+  assert.deepEqual(
+    markdown.chapters.map((chapter) => chapter.title),
+    ['甲', '乙'],
+    'import: markdown headings',
+  )
+
+  // Nothing matched: the whole file becomes one chapter with a warning, never nothing.
+  const unmatched = splitManuscript('只有一段没有标题的文字。', 'cn', true, 'fallback-name')
+  assert.equal(unmatched.chapters.length, 1, 'import: unmatched falls back to one chapter')
+  assert.equal(unmatched.chapters[0].title, 'fallback-name', 'import: fallback title')
+  assert.equal(unmatched.warnings.length, 1, 'import: fallback warning')
+
+  const preview = previewManuscript({
+    fileName: '长夜.txt',
+    bytes: new TextEncoder().encode(manuscript),
+    patternId: 'cn',
+    volumes: true,
+  })
+  assert.equal(preview.chapterCount, 3, 'import: preview chapter count')
+  assert.equal(preview.volumeCount, 2, 'import: preview volume count')
+  assert.equal(preview.encoding, 'utf-8', 'import: preview encoding')
+  assert.equal(preview.patterns.length, 4, 'import: every rule offered')
+  assert.equal(preview.chapters[0].excerpt.length > 0, true, 'import: preview excerpt')
+  assert.equal(preview.chapters[0].volume, '第1卷 风起', 'import: preview volume column')
+
+  // End to end: the imported book is a normal book on the shelf.
+  const importRoot = join(library, 'import-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    importRoot,
+  )
+  const imported = await service.importBook({
+    title: '长夜将尽',
+    author: '墨客',
+    locale: 'zh',
+    fileName: '长夜.txt',
+    bytes: new TextEncoder().encode(manuscript),
+    patternId: 'cn',
+    volumes: true,
+  })
+  assert.equal(imported.chapterCount, 3, 'import: commit chapter count')
+  assert.equal(imported.volumeCount, 2, 'import: commit volume count')
+  assert.equal(imported.words, 12, 'import: commit words')
+  const tree = await service.readTree(imported.book.id)
+  assert.equal(tree.volumes.length, 2, 'import: two volume directories')
+  assert.deepEqual(
+    tree.volumes.map((volume) => volume.chapters.length),
+    [2, 1],
+    'import: chapters per volume, numbered inside the volume',
+  )
+  assert.equal(tree.volumes[0].chapters[1].title, '第二章 断桥', 'import: second chapter title')
+  const firstWritten = await service.readChapter(imported.book.id, tree.volumes[0].chapters[0].id)
+  assert.equal(firstWritten.content.trim(), '夜里下雨 hello world。', 'import: body written')
+  assert.equal(firstWritten.words, 6, 'import: saved words match')
+  const outline = await service.readDoc(imported.book.id, 'outline')
+  assert.equal(outline.content.includes('第二章 断桥'), true, 'import: outline mirrors structure')
+  assert.equal(
+    (await service.listBooks()).some((entry) => entry.id === imported.book.id),
+    true,
+    'import: book appears on the shelf',
+  )
+
+  await assert.rejects(
+    () =>
+      service.importBook({
+        title: '空文件',
+        fileName: 'empty.txt',
+        bytes: new TextEncoder().encode('   \n\n  '),
+      }),
+    /empty/,
+    'import: empty manuscript rejected',
+  )
+  await assert.rejects(
+    () => service.importBook({ title: '', fileName: 'x.txt', bytes: utf8 }),
+    /title/,
+    'import: title required',
+  )
 }
 
 /* ------------------------------ Writer preset ----------------------------- */

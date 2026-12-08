@@ -21,6 +21,9 @@ import type {
   LoreEntry,
   LoreLevel,
   SaveChapterResult,
+  ImportPatternId,
+  ImportPreview,
+  ImportResult,
   SnapshotEntry,
   SnapshotListResult,
   WriteRequestInput,
@@ -167,6 +170,24 @@ export const api = {
     chapterId: string
     delta: -1 | 1
   }): Promise<ChapterNode> => post('/chapter/reorder', input),
+
+  /** Split a manuscript with a named rule, without writing anything. */
+  previewImport: (input: {
+    fileName: string
+    contentBase64: string
+    patternId?: ImportPatternId
+    volumes?: boolean
+  }): Promise<ImportPreview> => post('/import/preview', input),
+  /** Create a book from the previewed manuscript; the server re-splits with the same rule. */
+  importBook: (input: {
+    title: string
+    author?: string
+    fileName: string
+    contentBase64: string
+    patternId?: ImportPatternId
+    volumes?: boolean
+    locale?: 'zh' | 'en'
+  }): Promise<ImportResult> => post('/import/commit', input),
 
   openSession: (bookId: string): Promise<OpenSessionResult> =>
     post('/session/open', { bookId }),

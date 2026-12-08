@@ -1,9 +1,199 @@
 // src/host/index.ts
+import { Buffer } from "node:buffer";
 import { join as join5 } from "node:path";
 
 // src/core/types.ts
+var IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+var IMPORT_MAX_CHAPTERS = 500;
+var IMPORT_PREVIEW_CHAPTERS = 12;
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
 var REQUEST_MAX_BYTES = 4 * 1024 * 1024;
+
+// src/core/words.ts
+var CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
+var CJK_GLOBAL = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
+var LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
+function countWords(text) {
+  if (!text) return 0;
+  const cjk = text.match(CJK)?.length ?? 0;
+  const latin = text.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
+  return cjk + latin;
+}
+
+// src/core/import.ts
+var PREAMBLE_TITLE = "\u524D\u8A00";
+var PREAMBLE_TITLE_EN = "Preface";
+var CN_NUM = "0-9\uFF10-\uFF19\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u5341\u767E\u5343\u96F6\u4E24\u3007";
+var SEP = "\\s\u3000:\uFF1A.\u3001\xB7\u2014\\-";
+var IMPORT_PATTERNS = [
+  {
+    id: "cn",
+    label: { zh: "\u4E2D\u6587\u7AE0\u8282\uFF08\u7B2CX\u7AE0 / \u7B2CX\u8282 + \u7B2CX\u5377\uFF09", en: "Chinese headings (\u7B2CX\u7AE0, with \u7B2CX\u5377)" },
+    sample: "\u7B2C\u4E00\u7AE0 \u521D\u9047",
+    heading: new RegExp(`^\u7B2C\\s*[${CN_NUM}]+\\s*[\u7AE0\u56DE\u8282\u7BC7](?:[${SEP}]+.*)?$`),
+    volume: new RegExp(`^\u7B2C\\s*[${CN_NUM}]+\\s*\u5377(?:[${SEP}]+.*)?$`)
+  },
+  {
+    id: "cn-chapter",
+    label: { zh: "\u4E2D\u6587\u7AE0\u8282\uFF08\u53EA\u8BA4\u300C\u7B2CX\u7AE0 / \u7B2CX\u56DE\u300D\uFF09", en: "Chinese headings (\u7B2CX\u7AE0 / \u7B2CX\u56DE only)" },
+    sample: "\u7B2C\u5341\u4E8C\u56DE \u591C\u884C",
+    heading: new RegExp(`^\u7B2C\\s*[${CN_NUM}]+\\s*[\u7AE0\u56DE](?:[${SEP}]+.*)?$`)
+  },
+  {
+    id: "markdown",
+    label: { zh: "Markdown \u6807\u9898\uFF08# / ## / ###\uFF09", en: "Markdown headings (# / ## / ###)" },
+    sample: "## \u7B2C\u4E00\u7AE0",
+    heading: /^#{1,3}[ \t]+\S/,
+    clean: (line) => line.replace(/^#{1,3}[ \t]+/, "").trim()
+  },
+  {
+    id: "chapter-en",
+    label: { zh: "\u82F1\u6587\u7AE0\u8282\uFF08Chapter N\uFF09", en: "English headings (Chapter N)" },
+    sample: "Chapter 7 The Gate",
+    heading: /^chapter\s+([0-9]+|[ivxlcdm]+)\b/i,
+    volume: /^(?:part|book|volume)\s+([0-9]+|[ivxlcdm]+)\b/i
+  }
+];
+var DEFAULT_IMPORT_PATTERN = "cn";
+function importPattern(id) {
+  const found = IMPORT_PATTERNS.find((pattern) => pattern.id === id);
+  return found ? found.id : DEFAULT_IMPORT_PATTERN;
+}
+function importPatternList() {
+  return IMPORT_PATTERNS.map(({ id, label, sample }) => ({ id, label, sample }));
+}
+function tryDecode(bytes, encoding) {
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+function decodeManuscript(bytes) {
+  const warnings = [];
+  const at = (index) => bytes[index] ?? 0;
+  if (at(0) === 239 && at(1) === 187 && at(2) === 191) {
+    return { text: new TextDecoder("utf-8").decode(bytes.subarray(3)), encoding: "utf-8", warnings };
+  }
+  if (at(0) === 255 && at(1) === 254) {
+    const text = tryDecode(bytes.subarray(2), "utf-16le");
+    if (text != null) return { text, encoding: "utf-16le", warnings };
+    warnings.push("utf-16le BOM could not be decoded; fell back to utf-8");
+  }
+  if (at(0) === 254 && at(1) === 255) {
+    const text = tryDecode(bytes.subarray(2), "utf-16be");
+    if (text != null) return { text, encoding: "utf-16be", warnings };
+    warnings.push("utf-16be BOM could not be decoded; fell back to utf-8");
+  }
+  if (bytes.length >= 4 && at(1) === 0 && at(3) === 0) {
+    const text = tryDecode(bytes, "utf-16le");
+    if (text != null) return { text, encoding: "utf-16le", warnings };
+  }
+  const utf8 = tryDecode(bytes, "utf-8");
+  if (utf8 != null) return { text: utf8, encoding: "utf-8", warnings };
+  const gb = tryDecode(bytes, "gb18030");
+  if (gb != null) return { text: gb, encoding: "gb18030", warnings };
+  warnings.push("no strict decoder matched; some characters may be wrong");
+  return { text: new TextDecoder("utf-8").decode(bytes), encoding: "utf-8", warnings };
+}
+function bodyOf(lines) {
+  return lines.join("\n").replace(/^\n+/, "").replace(/\s+$/, "");
+}
+function excerptOf(body) {
+  const flat = body.replace(/\s+/g, " ").trim();
+  return flat.length > 80 ? `${flat.slice(0, 80)}\u2026` : flat;
+}
+function splitManuscript(text, patternId, volumes, fallbackTitle) {
+  const spec = IMPORT_PATTERNS.find((pattern) => pattern.id === patternId) ?? IMPORT_PATTERNS[0];
+  const warnings = [];
+  const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const chapters = [];
+  const volumesSeen = [];
+  let currentVolume = "";
+  let current = null;
+  const preamble = [];
+  const flush = () => {
+    if (!current) return;
+    const body = bodyOf(current.body);
+    chapters.push({ title: current.title, volume: currentVolume, body, words: countWords(body) });
+    current = null;
+  };
+  for (const line of normalized.split("\n")) {
+    const trimmed = line.trim();
+    if (volumes && spec.volume && spec.volume.test(trimmed)) {
+      flush();
+      currentVolume = trimmed.slice(0, 80);
+      if (!volumesSeen.includes(currentVolume)) volumesSeen.push(currentVolume);
+      continue;
+    }
+    if (trimmed.length > 0 && spec.heading.test(trimmed)) {
+      flush();
+      const title = (spec.clean ? spec.clean(trimmed) : trimmed).slice(0, 80);
+      current = { title: title.length > 0 ? title : fallbackTitle, body: [] };
+      continue;
+    }
+    if (current) current.body.push(line);
+    else preamble.push(line);
+  }
+  flush();
+  const preambleBody = bodyOf(preamble);
+  const hasPreamble = chapters.length > 0 && countWords(preambleBody) > 0;
+  if (hasPreamble) {
+    const title = /[\u4e00-\u9fff]/.test(normalized) ? PREAMBLE_TITLE : PREAMBLE_TITLE_EN;
+    chapters.unshift({ title, volume: "", body: preambleBody, words: countWords(preambleBody) });
+    warnings.push(`text before the first heading was kept as \u201C${title}\u201D`);
+  }
+  if (chapters.length === 0) {
+    const body = bodyOf(normalized.split("\n"));
+    if (countWords(body) === 0) {
+      warnings.push("the file is empty");
+      return { chapters: [], volumes: [], words: 0, warnings };
+    }
+    chapters.push({ title: fallbackTitle, volume: "", body, words: countWords(body) });
+    warnings.push("no chapter headings matched this rule; the whole file became one chapter");
+  }
+  if (!volumes || !spec.volume) {
+    for (const chapter of chapters) chapter.volume = "";
+  }
+  const words = chapters.reduce((sum, chapter) => sum + chapter.words, 0);
+  const volumeList = chapters.reduce((list, chapter) => {
+    if (chapter.volume.length > 0 && !list.includes(chapter.volume)) list.push(chapter.volume);
+    return list;
+  }, []);
+  return { chapters, volumes: volumeList, words, warnings };
+}
+function titleFromFileName(fileName) {
+  const base = fileName.split(/[\\/]/).pop() ?? fileName;
+  const stripped = base.replace(/\.(txt|md|markdown|text)$/i, "").trim();
+  return stripped.length > 0 ? stripped.slice(0, 60) : "imported";
+}
+function previewManuscript(input) {
+  const patternId = importPattern(input.patternId);
+  const volumes = input.volumes !== false;
+  const decoded = decodeManuscript(input.bytes);
+  const fallback = titleFromFileName(input.fileName);
+  const split = splitManuscript(decoded.text, patternId, volumes, fallback);
+  const rows = split.chapters.slice(0, IMPORT_PREVIEW_CHAPTERS).map((chapter, index) => ({
+    index: index + 1,
+    title: chapter.title,
+    volume: chapter.volume,
+    words: chapter.words,
+    excerpt: excerptOf(chapter.body)
+  }));
+  return {
+    fileName: input.fileName,
+    encoding: decoded.encoding,
+    patternId,
+    patterns: importPatternList(),
+    volumes,
+    chapterCount: split.chapters.length,
+    volumeCount: split.volumes.length,
+    words: split.words,
+    chapters: rows,
+    truncated: split.chapters.length > rows.length,
+    warnings: [...decoded.warnings, ...split.warnings]
+  };
+}
 
 // src/core/errors.ts
 var MotaiError = class extends Error {
@@ -34,17 +224,6 @@ function conflict(message, details) {
 // src/core/service.ts
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-
-// src/core/words.ts
-var CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
-var CJK_GLOBAL = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
-var LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
-function countWords(text) {
-  if (!text) return 0;
-  const cjk = text.match(CJK)?.length ?? 0;
-  const latin = text.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
-  return cjk + latin;
-}
 
 // src/core/layout.ts
 var BOOK_META_FILE = "book.json";
@@ -227,6 +406,28 @@ function byteLength(content) {
 }
 function iso(now = Date.now()) {
   return new Date(now).toISOString();
+}
+function outlineFromImport(title, chapters, locale) {
+  const head = locale === "en" ? "# Outline" : "# \u5927\u7EB2";
+  const note = locale === "en" ? `(imported from \`${title}\`; fill in the main line and subplots)` : `\uFF08\u5BFC\u5165\u81EA\u300A${title}\u300B\uFF0C\u4E3B\u7EBF\u4E0E\u652F\u7EBF\u5F85\u8865\u5199\uFF09`;
+  const structure = locale === "en" ? "## Structure" : "## \u7ED3\u6784";
+  const lines = [head, "", note, "", structure, ""];
+  let volume = "";
+  let shown = 0;
+  for (const chapter of chapters) {
+    if (shown >= 200) {
+      lines.push(locale === "en" ? "- \u2026" : "- \u2026\u2026");
+      break;
+    }
+    if (chapter.volume !== volume) {
+      volume = chapter.volume;
+      lines.push(`- ${volume.length > 0 ? volume : locale === "en" ? "Unfiled" : "\u672A\u5206\u5377"}`);
+    }
+    lines.push(`  - ${chapter.title}`);
+    shown += 1;
+  }
+  return `${lines.join("\n")}
+`;
 }
 var MotaiService = class {
   constructor(repo, statePort, libraryRoot2) {
@@ -691,6 +892,101 @@ ${content.content.trim()}`);
     await this.writeState({ ...await this.readState(), lastBookId: id });
     const tree = await this.readTree(id);
     return { book: meta, tree };
+  }
+  /**
+   * Create a book from an existing manuscript (v0.3 §7.5). The split was previewed
+   * by the client with the same rule; this call is the single write, so a failed
+   * import leaves nothing behind but an incomplete directory the shelf ignores.
+   */
+  async importBook(input) {
+    await this.ready();
+    const title = input.title?.trim();
+    if (!title) throw invalid("title is required");
+    const locale = input.locale === "en" ? "en" : "zh";
+    const decoded = decodeManuscript(input.bytes);
+    const split = splitManuscript(
+      decoded.text,
+      importPattern(input.patternId),
+      input.volumes !== false,
+      titleFromFileName(input.fileName)
+    );
+    if (split.chapters.length === 0) throw invalid("the manuscript is empty");
+    if (split.chapters.length > IMPORT_MAX_CHAPTERS) {
+      throw limitExceeded(`import exceeds ${IMPORT_MAX_CHAPTERS} chapters`);
+    }
+    for (const chapter of split.chapters) {
+      if (byteLength(chapter.body) > CHAPTER_MAX_BYTES) {
+        throw limitExceeded(`chapter is larger than ${CHAPTER_MAX_BYTES} bytes: ${chapter.title}`);
+      }
+    }
+    const id = newBookId();
+    const dir = this.bookDir(id);
+    const now = iso();
+    const order = (await this.allMetas()).reduce((max, meta2) => Math.max(max, meta2.order), 0) + 1;
+    const meta = {
+      schemaVersion: 1,
+      id,
+      title,
+      author: (input.author ?? "").trim(),
+      summary: "",
+      coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0],
+      order,
+      createdAt: now,
+      updatedAt: now
+    };
+    await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
+    await this.repo.ensureDir(join(dir, SETTING_DIR, "lore"));
+    await this.repo.ensureDir(join(dir, PRIVATE_DIR));
+    await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
+`);
+    await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
+    const template = TEMPLATES[locale];
+    await this.repo.writeText(
+      join(dir, SETTING_DIR, "outline.md"),
+      outlineFromImport(title, split.chapters, locale)
+    );
+    await this.repo.writeText(join(dir, SETTING_DIR, "progress.md"), template.progress);
+    await this.repo.writeText(
+      join(dir, SETTING_DIR, "character-states.md"),
+      template.characterStates
+    );
+    const unfiled = split.chapters.some((chapter) => chapter.volume.length === 0);
+    let nextVolume = unfiled ? 2 : 1;
+    const volumeIds = /* @__PURE__ */ new Map();
+    const counters = /* @__PURE__ */ new Map();
+    for (const chapter of split.chapters) {
+      let volumeId = DEFAULT_VOLUME;
+      if (chapter.volume.length > 0) {
+        const known = volumeIds.get(chapter.volume);
+        if (known) {
+          volumeId = known;
+        } else {
+          volumeId = `vol-${String(nextVolume).padStart(2, "0")}`;
+          nextVolume += 1;
+          volumeIds.set(chapter.volume, volumeId);
+          await this.repo.ensureDir(join(dir, CHAPTERS_DIR, volumeId));
+        }
+      }
+      const number = (counters.get(volumeId) ?? 0) + 1;
+      counters.set(volumeId, number);
+      const rel = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(number, chapter.title)}`;
+      const body = chapter.body.length > 0 ? `${chapter.body}
+` : "";
+      await this.repo.writeText(this.absolute(id, rel), body);
+      const stat3 = await this.repo.stat(this.absolute(id, rel));
+      await this.patchStats(id, rel, { words: chapter.words, mtimeMs: stat3?.mtimeMs ?? Date.now() });
+    }
+    await this.writeMeta(id, meta);
+    await this.writeState({ ...await this.readState(), lastBookId: id });
+    await this.readTree(id);
+    return {
+      book: meta,
+      chapterCount: split.chapters.length,
+      volumeCount: volumeIds.size,
+      words: split.words,
+      encoding: decoded.encoding,
+      warnings: [...decoded.warnings, ...split.warnings]
+    };
   }
   async updateBook(input) {
     await this.ready();
@@ -1294,7 +1590,7 @@ async function restoreSnapshot(dir, ref) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.7.0";
+var VERSION = "0.8.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -1411,6 +1707,23 @@ function stringList(body, key) {
   if (value === void 0 || value === null) return void 0;
   if (!Array.isArray(value)) throw invalid2(`${key} must be an array of strings`);
   return value.filter((item) => typeof item === "string");
+}
+function booleanOf(body, key, fallback) {
+  const value = body[key];
+  return typeof value === "boolean" ? value : fallback;
+}
+function base64Bytes(body, key, max) {
+  const value = body[key];
+  if (typeof value !== "string" || value.length === 0) throw invalid2(`${key} is required`);
+  if (value.length > Math.ceil(max * 4 / 3) + 16) {
+    throw new MotaiError("limit_exceeded", `${key} is larger than ${max} bytes`, 413);
+  }
+  const decoded = Buffer.from(value, "base64");
+  if (decoded.length === 0) throw invalid2(`${key} is not valid base64`);
+  if (decoded.length > max) {
+    throw new MotaiError("limit_exceeded", `${key} is larger than ${max} bytes`, 413);
+  }
+  return new Uint8Array(decoded);
 }
 function scopeOf(body) {
   return body.scope === "volume" || body.scope === "chapter" ? body.scope : "book";
@@ -1613,6 +1926,35 @@ ${lore}` : "",
         console.warn("[motai] git init skipped:", cause instanceof Error ? cause.message : cause);
       }
       return created;
+    }),
+    route("POST", "/import/preview", async (request) => {
+      const body = await readJson(request);
+      return previewManuscript({
+        fileName: requiredString(body, "fileName", 300),
+        bytes: base64Bytes(body, "contentBase64", IMPORT_MAX_BYTES),
+        patternId: optionalString(body, "patternId", 40),
+        volumes: booleanOf(body, "volumes", true)
+      });
+    }),
+    route("POST", "/import/commit", async (request) => {
+      const body = await readJson(request);
+      const imported = await service.importBook({
+        title: requiredString(body, "title", 200),
+        author: optionalString(body, "author", 200),
+        locale: localeOf(body),
+        fileName: requiredString(body, "fileName", 300),
+        bytes: base64Bytes(body, "contentBase64", IMPORT_MAX_BYTES),
+        patternId: optionalString(body, "patternId", 40),
+        volumes: booleanOf(body, "volumes", true)
+      });
+      try {
+        const dir = bookDirOf(imported.book.id);
+        await ensureRepo(dir);
+        await commitSnapshot(dir, "\u5BFC\u5165\u4E66\u7A3F");
+      } catch (cause) {
+        console.warn("[motai] git init skipped:", cause instanceof Error ? cause.message : cause);
+      }
+      return imported;
     }),
     route("POST", "/book/update", async (request) => {
       const body = await readJson(request);

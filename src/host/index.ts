@@ -5,6 +5,7 @@
  * `etag`, the writing workspace/session binding, and the trigger that hands a
  * writing request to the `motai-writer` agent. Snapshots and exports follow in M3.
  */
+import { Buffer } from 'node:buffer'
 import { join } from 'node:path'
 import type {
   ApiResult,
@@ -12,13 +13,15 @@ import type {
   ChapterStatus,
   ExportScope,
   HealthReport,
+  ImportPreview,
   LoreLevel,
   OpenSessionResult,
   SnapshotListResult,
   WriteMode,
   WriteRequestResult,
 } from '../core/types'
-import { REQUEST_MAX_BYTES } from '../core/types'
+import { IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core/types'
+import { previewManuscript } from '../core/import'
 import { MotaiError } from '../core/errors'
 import { MotaiService, STATE_DOC_FILES, type StateDocName } from '../core/service'
 import { nodeBookRepo } from './repo'
@@ -29,7 +32,7 @@ import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } fr
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.7.0'
+const VERSION = '0.8.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -209,6 +212,29 @@ function stringList(body: Record<string, unknown>, key: string): string[] | unde
   if (value === undefined || value === null) return undefined
   if (!Array.isArray(value)) throw invalid(`${key} must be an array of strings`)
   return value.filter((item): item is string => typeof item === 'string')
+}
+
+function booleanOf(body: Record<string, unknown>, key: string, fallback: boolean): boolean {
+  const value = body[key]
+  return typeof value === 'boolean' ? value : fallback
+}
+
+/**
+ * Base64 is the only way to ship raw file bytes through a JSON route, and it
+ * inflates the payload 4/3 — so the size gate runs before `Buffer` allocates.
+ */
+function base64Bytes(body: Record<string, unknown>, key: string, max: number): Uint8Array {
+  const value = body[key]
+  if (typeof value !== 'string' || value.length === 0) throw invalid(`${key} is required`)
+  if (value.length > Math.ceil((max * 4) / 3) + 16) {
+    throw new MotaiError('limit_exceeded', `${key} is larger than ${max} bytes`, 413)
+  }
+  const decoded = Buffer.from(value, 'base64')
+  if (decoded.length === 0) throw invalid(`${key} is not valid base64`)
+  if (decoded.length > max) {
+    throw new MotaiError('limit_exceeded', `${key} is larger than ${max} bytes`, 413)
+  }
+  return new Uint8Array(decoded)
 }
 
 function scopeOf(body: Record<string, unknown>): ExportScope {
@@ -469,6 +495,37 @@ export function apply(ctx: HostContext) {
         console.warn('[motai] git init skipped:', cause instanceof Error ? cause.message : cause)
       }
       return created
+    }),
+
+    route('POST', '/import/preview', async (request) => {
+      const body = await readJson(request)
+      return previewManuscript({
+        fileName: requiredString(body, 'fileName', 300),
+        bytes: base64Bytes(body, 'contentBase64', IMPORT_MAX_BYTES),
+        patternId: optionalString(body, 'patternId', 40),
+        volumes: booleanOf(body, 'volumes', true),
+      }) satisfies ImportPreview
+    }),
+
+    route('POST', '/import/commit', async (request) => {
+      const body = await readJson(request)
+      const imported = await service.importBook({
+        title: requiredString(body, 'title', 200),
+        author: optionalString(body, 'author', 200),
+        locale: localeOf(body),
+        fileName: requiredString(body, 'fileName', 300),
+        bytes: base64Bytes(body, 'contentBase64', IMPORT_MAX_BYTES),
+        patternId: optionalString(body, 'patternId', 40),
+        volumes: booleanOf(body, 'volumes', true),
+      })
+      try {
+        const dir = bookDirOf(imported.book.id)
+        await ensureRepo(dir)
+        await commitSnapshot(dir, '导入书稿')
+      } catch (cause) {
+        console.warn('[motai] git init skipped:', cause instanceof Error ? cause.message : cause)
+      }
+      return imported
     }),
 
     route('POST', '/book/update', async (request) => {
