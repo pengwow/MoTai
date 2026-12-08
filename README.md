@@ -137,9 +137,16 @@ scripts/smoke.mjs      # 免安装自检：路由、服务端到端、客户端�
 ```sh
 npm install        # 构建期依赖（esbuild / typescript / @types/*）+ CodeMirror / markdown-it
 npm run check      # typecheck + build + smoke（推荐提交前跑一遍）
-npm run build      # 只重建 index.js 与 client.js
+npm run build      # 只重建 index.js / preset.js / client.js
 npm run smoke      # 只跑自检（会临时用 .tmp/ 与系统临时目录，跑完清理）
+
+# 改过工具定义后额外跑一次：用装着的 DSH 自己的 schema 校验器验证 parameters/output
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/schema-check.mjs
 ```
+
+工具定义是**手写的 raw JSON Schema**（因为 bundle 解析不到 `@deepseek-ai/dsh-tools`，用不了 `defineTool` 的编译）。
+写错 schema 的代价是模型侧 400，所以 `scripts/schema-check.mjs` 用宿主的 `assertSupportedJsonSchema`
+与 `validateJsonSchemaValue` 在本地先验一遍——它依赖已安装的 DSH，因此不在 `npm run check` 里。
 
 构建约定（设计稿 §11.1）：客户端产物是 `window.__ModuleLoader__.load({ id, factory })` 的**经典脚本**，
 factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 external，由页面模块表提供；第三方依赖

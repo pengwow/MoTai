@@ -10,6 +10,14 @@
  * The definitions are plain objects rather than `defineTool` output: a bundle
  * linked into the profile cannot resolve `@deepseek-ai/dsh-tools`, and the
  * registry only needs the shape.
+ *
+ * Consequence worth knowing: `defineTool` compiles the author-facing parameter
+ * DSL (a property map with per-property `required: true`) into object-rooted JSON
+ * Schema, and `ToolDefinition.parameters` is the **already compiled** schema the
+ * model receives. Hand-written definitions therefore declare raw JSON Schema
+ * themselves — `{ type: 'object', properties, required: [...] }`. Shipping the
+ * author DSL here once produced a 400 from the model provider: a parameter named
+ * `title` was read as JSON Schema's `title` annotation.
  */
 import type { MotaiService, StateDocName } from '../core/service'
 import { STATE_DOC_FILES } from '../core/service'
@@ -114,26 +122,23 @@ export function registerMotaiTools(
     description:
       'Read or edit book-level metadata (title, author, summary). Use action "list" to see the library, "read" for one book plus its volume/chapter counts, and "update" to change metadata. Chapter bodies are files, not tool input.',
     parameters: {
-      action: {
-        type: 'string',
-        required: true,
-        enum: ['list', 'read', 'update'],
-        description: 'list the library | read one book | update book metadata.',
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'read', 'update'],
+          description: 'list the library | read one book | update book metadata.',
+        },
+        bookId: BOOK_ID_PARAM,
+        title: { type: 'string', description: 'New title (update).' },
+        author: { type: 'string', description: 'New author (update).' },
+        summary: { type: 'string', description: 'New blurb/summary (update).' },
       },
-      bookId: BOOK_ID_PARAM,
-      title: { type: 'string', description: 'New title (update).' },
-      author: { type: 'string', description: 'New author (update).' },
-      summary: { type: 'string', description: 'New blurb/summary (update).' },
+      required: ['action'],
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: true,
-        properties: {
-          bookId: { type: 'string' },
-          books: { type: 'array', items: { type: 'object', additionalProperties: true } },
-        },
-      },
+      schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => json(value),
     },
     async execute(args, exec) {
@@ -189,37 +194,35 @@ export function registerMotaiTools(
     description:
       'Inspect or change the volume/chapter structure: "tree" lists every chapter with the exact `chapterId` used by other calls, "create" adds a chapter, "rename" changes a chapter title, "delete" removes one, "status" marks draft/done. Never write chapter text through this tool — edit the .md file instead.',
     parameters: {
-      action: {
-        type: 'string',
-        required: true,
-        enum: ['tree', 'create', 'rename', 'delete', 'status'],
-        description: 'The structural operation to run.',
-      },
-      bookId: BOOK_ID_PARAM,
-      volume: {
-        type: 'string',
-        description: 'Volume directory id such as `vol-01` (create). Defaults to the current volume.',
-      },
-      chapter: {
-        type: 'string',
-        description: 'Exact chapterId from "tree", e.g. `chapters/vol-01/ch-0001-开端.md`.',
-      },
-      title: { type: 'string', description: 'Chapter title (create, rename).' },
-      status: {
-        type: 'string',
-        enum: ['draft', 'done'],
-        description: 'Chapter status (status).',
-      },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: true,
-        properties: {
-          bookId: { type: 'string' },
-          volumes: { type: 'array', items: { type: 'object', additionalProperties: true } },
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['tree', 'create', 'rename', 'delete', 'status'],
+          description: 'The structural operation to run.',
+        },
+        bookId: BOOK_ID_PARAM,
+        volume: {
+          type: 'string',
+          description:
+            'Volume directory id such as `vol-01` (create). Defaults to the current volume.',
+        },
+        chapter: {
+          type: 'string',
+          description: 'Exact chapterId from "tree", e.g. `chapters/vol-01/ch-0001-开端.md`.',
+        },
+        title: { type: 'string', description: 'Chapter title (create, rename).' },
+        status: {
+          type: 'string',
+          enum: ['draft', 'done'],
+          description: 'Chapter status (status).',
         },
       },
+      required: ['action'],
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => json(value),
     },
     async execute(args, exec) {
@@ -290,31 +293,26 @@ export function registerMotaiTools(
       .map((doc) => `"${doc}" (setting/${STATE_DOC_FILES[doc as StateDocName]})`)
       .join(', ')}. "append" adds text at the end and is the only way to record progress and character changes the next chapter relies on; it never rewrites existing text.`,
     parameters: {
-      action: {
-        type: 'string',
-        required: true,
-        enum: ['read', 'append'],
-        description: 'read one document | append a block to it.',
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['read', 'append'],
+          description: 'read one document | append a block to it.',
+        },
+        doc: {
+          type: 'string',
+          enum: Object.keys(STATE_DOC_FILES),
+          description: 'Which setting document.',
+        },
+        text: { type: 'string', description: 'Markdown to append (append only).' },
+        bookId: BOOK_ID_PARAM,
       },
-      doc: {
-        type: 'string',
-        required: true,
-        enum: Object.keys(STATE_DOC_FILES),
-        description: 'Which setting document.',
-      },
-      text: { type: 'string', description: 'Markdown to append (append only).' },
-      bookId: BOOK_ID_PARAM,
+      required: ['action', 'doc'],
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: true,
-        properties: {
-          path: { type: 'string' },
-          content: { type: 'string' },
-          found: { type: 'boolean' },
-        },
-      },
+      schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => json(value),
     },
     async execute(args, exec) {
