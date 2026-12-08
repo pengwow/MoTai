@@ -6,7 +6,7 @@
  * live behind the card's hover `⋯`, so the grid stays calm.
  */
 import * as React from 'react'
-import type { BookListEntry, MotaiState, RecentChapter } from '../../core/types'
+import type { BookListEntry, BrokenBook, MotaiState, RecentChapter } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
@@ -25,6 +25,36 @@ import {
 } from '../styles'
 import { BookEditor } from './book-editor'
 import { ImportDialog } from './import'
+
+/** First run: one card that says what a book is and offers the two way in. */
+const onboard: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 10,
+  padding: '24px 26px',
+  borderRadius: 12,
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface)',
+  maxWidth: 720,
+}
+
+/** The repair strip: warm warning colours, one row per unreadable directory. */
+const brokenBox: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+  padding: '12px 14px',
+  borderRadius: 10,
+  border: '1px solid var(--mt-warn-line)',
+  background: 'var(--mt-warn-bg)',
+}
+const brokenRow: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  paddingTop: 8,
+  borderTop: '1px solid var(--mt-warn-line)',
+}
 
 export interface ShelfProps {
   ctx: ClientContext
@@ -316,6 +346,8 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
   )
 
   const books: BookListEntry[] = state?.books ?? []
+  const broken: BrokenBook[] = state?.broken ?? []
+  const [repairing, setRepairing] = React.useState<string | null>(null)
   const visible = books.filter((book) => {
     const needle = query.trim().toLowerCase()
     if (needle.length === 0) return true
@@ -331,6 +363,33 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
   const weekday = (day: string): string => {
     const names = locale === 'en' ? ['S', 'M', 'T', 'W', 'T', 'F', 'S'] : ['日', '一', '二', '三', '四', '五', '六']
     return names[new Date(`${day}T00:00:00`).getDay()] ?? ''
+  }
+
+  const reasonLabel = (reason: BrokenBook['reason']): string =>
+    reason === 'missing-meta'
+      ? t('shelfBrokenMissing')
+      : reason === 'invalid-meta'
+        ? t('shelfBrokenInvalid')
+        : reason === 'duplicate-id'
+          ? t('shelfBrokenDuplicate')
+          : t('shelfBrokenMismatch')
+
+  /**
+   * Adopt a directory back onto the shelf.
+   *
+   * The server rewrites `book.json` to match the folder name and keeps every chapter
+   * where it is; the shelf only has to refresh and the row disappears.
+   */
+  const repair = async (item: BrokenBook): Promise<void> => {
+    setRepairing(item.dir)
+    try {
+      await api.adoptBook(item.dir)
+      await onRefresh()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setRepairing(null)
+    }
   }
 
   const remove = async (book: BookListEntry): Promise<void> => {
@@ -358,21 +417,74 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
           {books.length} {t('bookCount')} · {formatCount(totalWords)} {t('wordsUnit')}
         </span>
         <span style={spacer} />
-        <input
-          style={{ ...input, width: 200 }}
-          value={query}
-          placeholder={t('shelfSearch')}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <button style={button} onClick={() => setImportOpen(true)}>
-          ↥ {t('importBook')}
-        </button>
-        <button style={primary} onClick={() => setEditor('new')}>
-          ＋ {t('newBook')}
-        </button>
+        {books.length > 0 ? (
+          <input
+            style={{ ...input, width: 200 }}
+            value={query}
+            placeholder={t('shelfSearch')}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        ) : null}
+        {/* On an empty shelf the first-run card owns these two actions; showing
+            the same pair twice in one screen just invites a double take. */}
+        {books.length > 0 ? (
+          <>
+            <button style={button} onClick={() => setImportOpen(true)}>
+              ↥ {t('importBook')}
+            </button>
+            <button style={primary} onClick={() => setEditor('new')}>
+              ＋ {t('newBook')}
+            </button>
+          </>
+        ) : null}
       </div>
 
-      {latest ? (
+      {broken.length > 0 ? (
+        <section style={brokenBox} aria-label={t('shelfBrokenTitle')}>
+          <div style={{ ...hint, color: 'var(--mt-warn)' }}>
+            {t('shelfBrokenTitle')} · {broken.length}
+          </div>
+          <div style={hint}>{t('shelfBrokenHint')}</div>
+          {broken.map((item) => (
+            <div key={item.dir} style={brokenRow}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: '1 1 auto' }}>
+                <span style={{ color: 'var(--mt-text)', fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {item.title?.trim() || item.dir}
+                </span>
+                <span style={hint}>
+                  {item.dir} · {reasonLabel(item.reason)} · {item.chapterCount} {t('chaptersUnit')}
+                </span>
+              </div>
+              <button
+                style={button}
+                disabled={repairing !== null}
+                onClick={() => void repair(item)}
+              >
+                {repairing === item.dir ? t('shelfBrokenBusy') : t('shelfBrokenRepair')}
+              </button>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {books.length === 0 ? (
+        <div style={onboard}>
+          <span style={{ ...heroTag, padding: 0 }}>{t('shelfEmptyTag')}</span>
+          <div style={{ fontFamily: 'var(--mt-serif)', fontSize: 20, lineHeight: 1.5, color: 'var(--mt-text)' }}>
+            {t('shelfEmptyTitle')}
+          </div>
+          <div style={{ ...hint, fontSize: 13, lineHeight: 1.85 }}>{t('shelfEmptyBody')}</div>
+          <div style={{ ...row, gap: 8, marginTop: 2 }}>
+            <button style={primary} onClick={() => setEditor('new')}>
+              ＋ {t('newBook')}
+            </button>
+            <button style={button} onClick={() => setImportOpen(true)}>
+              ↥ {t('importBook')}
+            </button>
+          </div>
+          <div style={hint}>{t('shelfEmptySteps')}</div>
+        </div>
+      ) : latest ? (
         <div style={hero}>
           <span style={heroSpine(latest.coverColor)} />
           <div style={{ flex: '1 1 auto', minWidth: 0 }}>
@@ -401,7 +513,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
         </div>
       ) : null}
 
-      <div style={grid}>
+      <div style={grid} hidden={books.length === 0}>
         {visible.map((book) => (
           <div
             key={book.id}
@@ -513,14 +625,12 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
           </div>
         ))}
 
-        <button style={newTile} onClick={() => setEditor('new')}>
-          ＋ {t('newBook')}
-        </button>
+        {books.length > 0 ? (
+          <button style={newTile} onClick={() => setEditor('new')}>
+            ＋ {t('newBook')}
+          </button>
+        ) : null}
       </div>
-
-      {books.length === 0 ? (
-        <div style={hint}>{t('emptyShelfHint')}</div>
-      ) : null}
 
       {books.length > 0 ? (
         <div style={lower}>

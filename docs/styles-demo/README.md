@@ -9,6 +9,7 @@
 - 封面与表单：[编辑书籍](./png/light-book.png) · [AI 画封面（等待）](./png/light-book-ai.png)
   · [AI 画封面（已取回）](./png/light-book-ai-done.png)
 - 选中文字：[浅色](./png/light-select.png) · [深色](./png/dark-select.png)
+- 首次打开：[空书架](./png/light-shelf-empty.png) · [深色空书架](./png/dark-shelf-empty.png)
 
 ## 两套色板，同一套排版
 

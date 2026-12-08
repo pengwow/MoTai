@@ -336,6 +336,14 @@ function beatsPath(chapterId) {
   const rel = assertChapterPath(chapterId);
   return `${BEATS_DIR}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
 }
+function bookIdPattern(value) {
+  return /^b_[a-z0-9]{6,}$/.test(value);
+}
+function isBookDirName(value) {
+  if (value.length === 0 || value.length > 120) return false;
+  if (value.startsWith(".")) return false;
+  return !value.includes("/") && !value.includes("\\");
+}
 function newBookId(now = Date.now()) {
   const rand = Math.random().toString(36).slice(2, 8);
   return `b_${now.toString(36)}${rand}`;
@@ -910,6 +918,14 @@ function normalizeTags(input) {
   }
   return tags;
 }
+function readCoverField(input) {
+  if (!input || typeof input !== "object") return void 0;
+  const record = input;
+  const url = typeof record.url === "string" ? record.url.trim() : "";
+  if (url.length === 0 || url.length > COVER_MAX_CHARS) return void 0;
+  if (!COVER_PREFIXES.some((prefix) => url.startsWith(prefix))) return void 0;
+  return { kind: record.kind === "image" ? "image" : "svg", url };
+}
 function normalizeCover(input) {
   if (input === void 0) return void 0;
   if (input === null) return null;
@@ -1044,7 +1060,8 @@ var MotaiService = class {
       lastBookId: pluginState.lastBookId,
       settings: normalizeSettings(pluginState.settings),
       recent: shelf.recent,
-      activity: shelf.activity
+      activity: shelf.activity,
+      broken: shelf.broken
     };
   }
   async readSettings() {
@@ -1077,12 +1094,20 @@ var MotaiService = class {
     const touched = [];
     const days = lastSevenDays();
     const perDay = new Map(days.map((day) => [day, 0]));
-    for (const entry of entries) {
-      if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
-      const meta = await this.readMeta(entry.name);
-      if (!meta) continue;
-      const scanned = await this.scanChapters(entry.name);
-      const stats = await this.ensureStats(entry.name, scanned);
+    const dirs = entries.filter((entry) => entry.type === "directory" && !entry.name.startsWith(".")).map((entry) => entry.name).sort();
+    const brokenBooks = [];
+    const metas = /* @__PURE__ */ new Map();
+    for (const dir of dirs) metas.set(dir, await this.readMeta(dir));
+    const owned = new Set(dirs.filter((dir) => metas.get(dir)?.id === dir));
+    for (const dir of dirs) {
+      const meta = metas.get(dir) ?? null;
+      if (!meta || meta.id !== dir) {
+        const broken = await this.describeBroken(dir, meta, owned);
+        if (broken) brokenBooks.push(broken);
+        continue;
+      }
+      const scanned = await this.scanChapters(dir);
+      const stats = await this.ensureStats(dir, scanned);
       books.push({
         id: meta.id,
         title: meta.title,
@@ -1130,8 +1155,37 @@ var MotaiService = class {
         updatedAt: book.updatedAt
       })),
       recent: touched.slice(0, 12),
-      activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) }
+      activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) },
+      broken: brokenBooks
     };
+  }
+  /**
+   * Decide whether a directory that did not read cleanly is worth reporting.
+   *
+   * The library root is a normal folder the writer can put anything in, so a stray
+   * directory is not a problem to report. A book is only reported when something in
+   * it proves it was one: a parseable `book.json`, a `book.json` that exists but is
+   * broken, or a `chapters/` directory with Markdown in it.
+   */
+  async describeBroken(dir, meta, owned) {
+    const absolute = join(this.libraryRoot, dir);
+    const raw = await this.repo.readText(join(absolute, BOOK_META_FILE));
+    const chapters = (await this.scanChapters(dir)).length;
+    if (meta) {
+      const fallback = meta.id.length > 0 ? meta.id : void 0;
+      return {
+        dir,
+        reason: fallback && owned.has(fallback) ? "duplicate-id" : "id-mismatch",
+        ...fallback ? { id: fallback } : {},
+        title: meta.title,
+        chapterCount: chapters
+      };
+    }
+    if (raw === null) {
+      if (chapters === 0) return null;
+      return { dir, reason: "missing-meta", chapterCount: chapters };
+    }
+    return { dir, reason: "invalid-meta", chapterCount: chapters };
   }
   /** Records the book the panel last opened (a derived pointer, safe to lose). */
   async markOpened(bookId) {
@@ -1949,6 +2003,77 @@ ${content.content.trim()}`);
     await this.writeMeta(bookId, next);
     return next;
   }
+  /**
+   * Take a directory that already holds a manuscript and make it a book again.
+   *
+   * This is the one repair the shelf offers when a directory cannot be listed: the
+   * writer renamed the folder after creating the book, a text editor saved a broken
+   * `book.json`, or a copy of a book was dropped into the library. The directory name
+   * wins — it is where the files actually are — so the metadata is rewritten to match
+   * it, and whatever the old `book.json` said is carried over field by field. The
+   * manuscript is never touched: chapter files, beats, lore and covers stay exactly
+   * where they were.
+   *
+   * The book's writing session is moved to the new id, so adopting a renamed folder
+   * does not silently strand the conversation the writer has been having about it.
+   */
+  async adoptBook(dir) {
+    await this.ready();
+    if (!isBookDirName(dir)) throw invalid("not a book directory name");
+    const absolute = join(this.libraryRoot, dir);
+    const info = await this.repo.stat(absolute);
+    if (!info || info.type !== "directory") throw notFound(`no such directory: ${dir}`);
+    const previous = await this.readMeta(dir);
+    const now = iso();
+    const order = previous?.order ?? (await this.allMetas()).reduce((max, meta2) => Math.max(max, meta2.order), 0) + 1;
+    const title = previous?.title?.trim() || dir;
+    const meta = {
+      schemaVersion: 1,
+      id: dir,
+      title,
+      author: previous?.author ?? "",
+      summary: previous?.summary ?? "",
+      tags: previous?.tags ?? [],
+      ...previous?.cover ? { cover: previous.cover } : {},
+      coverColor: previous?.coverColor ?? COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0],
+      order,
+      createdAt: previous?.createdAt ?? now,
+      updatedAt: now,
+      ...previous?.volumeTitles ? { volumeTitles: previous.volumeTitles } : {},
+      ...previous?.model ? { model: previous.model } : {}
+    };
+    const template = TEMPLATES[/[\u4e00-\u9fff]/.test(title) ? "zh" : "en"];
+    await this.repo.ensureDir(join(absolute, CHAPTERS_DIR, DEFAULT_VOLUME));
+    await this.repo.ensureDir(join(absolute, SETTING_DIR, "lore"));
+    await this.repo.ensureDir(join(absolute, PRIVATE_DIR));
+    await this.repo.ensureDir(join(absolute, COVERS_DIR));
+    await this.writeMeta(dir, meta);
+    for (const [name, content] of [
+      ["outline.md", template.outline],
+      ["progress.md", template.progress],
+      ["character-states.md", template.characterStates]
+    ]) {
+      const path = join(absolute, SETTING_DIR, name);
+      if (await this.repo.stat(path) === null) {
+        await this.repo.writeText(path, content);
+      }
+    }
+    if (previous && previous.id !== dir) {
+      await this.updateState((current) => {
+        const oldId = previous.id;
+        const bound = current.sessions[oldId];
+        if (!bound) return current;
+        const sessions = { ...current.sessions, [dir]: bound };
+        delete sessions[oldId];
+        return {
+          ...current,
+          sessions,
+          lastBookId: current.lastBookId === oldId ? dir : current.lastBookId
+        };
+      });
+    }
+    return { book: meta, tree: await this.readTree(dir) };
+  }
   async deleteBook(bookId) {
     await this.ready();
     await this.requireMeta(bookId);
@@ -2262,7 +2387,9 @@ ${content.content.trim()}`);
   }
   /* -------------------------------- helpers -------------------------------- */
   bookDir(bookId) {
-    if (!/^b_[a-z0-9]{6,}$/.test(bookId)) throw invalid(`invalid book id: ${bookId}`);
+    if (!bookIdPattern(bookId) && !isBookDirName(bookId)) {
+      throw invalid(`invalid book id: ${bookId}`);
+    }
     return join(this.libraryRoot, bookId);
   }
   absolute(bookId, rel) {
@@ -2278,18 +2405,22 @@ ${content.content.trim()}`);
     return meta;
   }
   async readMeta(bookId) {
-    if (!/^b_[a-z0-9]{6,}$/.test(bookId)) return null;
+    if (!isBookDirName(bookId)) return null;
     const raw = await this.repo.readText(join(this.libraryRoot, bookId, BOOK_META_FILE));
     if (raw === null) return null;
     try {
       const parsed = JSON.parse(raw);
       if (typeof parsed.title !== "string" || typeof parsed.id !== "string") return null;
+      const tags = normalizeTags(parsed.tags);
+      const cover = readCoverField(parsed.cover);
       return {
         schemaVersion: 1,
         id: parsed.id,
         title: parsed.title,
         author: typeof parsed.author === "string" ? parsed.author : "",
         summary: typeof parsed.summary === "string" ? parsed.summary : "",
+        tags,
+        ...cover ? { cover } : {},
         coverColor: typeof parsed.coverColor === "string" ? parsed.coverColor : COVER_COLORS[0],
         order: typeof parsed.order === "number" ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : iso(),
@@ -2845,7 +2976,7 @@ function actionCardsOf(get) {
 
 // src/host/index.ts
 var inject = ["connection"];
-var VERSION = "0.22.2";
+var VERSION = "0.23.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -3481,6 +3612,13 @@ ${lore}` : "",
         // Keep the "absent vs null" distinction: absent leaves the cover alone.
         ..."cover" in body ? { cover: body.cover } : {}
       });
+    }),
+    // Repair path for a directory that holds a manuscript but cannot be listed:
+    // the folder was renamed, its book.json was edited into invalid JSON, or it is a
+    // copy of a book. The directory name becomes the id; the manuscript is untouched.
+    route("POST", "/book/adopt", async (request) => {
+      const body = await readJson(request);
+      return service.adoptBook(requiredString(body, "dir", 120));
     }),
     route("POST", "/book/delete", async (request) => {
       const body = await readJson(request);

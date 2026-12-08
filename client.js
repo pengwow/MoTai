@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/motai',
+  id: 'dsh-motai',
   factory(require) {
     var module = { exports: {} };
 "use strict";
@@ -784,6 +784,18 @@ var zh = {
   bookFormSummaryHint: "\u53EF\u7559\u7A7A\u3002\u6B63\u6587\u548C\u8BBE\u5B9A\u624D\u662F Agent \u7684\u4E0A\u4E0B\u6587\uFF0C\u8FD9\u91CC\u662F\u7ED9\u4EBA\u548C\u4E66\u67B6\u770B\u7684\u3002",
   shelfContinueTag: "\u7EE7\u7EED\u5199",
   shelfContinueHint: "\u4E0A\u6B21\u505C\u5728\u8FD9\u91CC",
+  shelfEmptyTag: "\u7B2C\u4E00\u6B65",
+  shelfEmptyTitle: "\u4E00\u672C\u4E66\u5C31\u662F\u4E00\u4E2A\u76EE\u5F55\uFF0C\u6B63\u6587\u662F\u78C1\u76D8\u4E0A\u7684 Markdown \u6587\u4EF6",
+  shelfEmptyBody: "\u76EE\u5F55\u91CC\u653E\u4E66\u540D\u3001\u5377\u7AE0\u3001\u5927\u7EB2\u4E0E\u8D44\u6599\uFF1BAgent \u6539\u7684\u5C31\u662F\u8FD9\u4E9B\u6587\u4EF6\uFF0C\u6240\u4EE5\u4F60\u53EF\u4EE5\u968F\u65F6\u7528\u522B\u7684\u7F16\u8F91\u5668\u6253\u5F00\u3001\u7528 git \u5907\u4EFD\u6216\u540C\u6B65\u3002",
+  shelfEmptySteps: "\u5EFA\u4E66\u4E4B\u540E\uFF1A\u70B9\u300C\u6253\u5F00\u5199\u4F5C\u4F1A\u8BDD\u300D\u2192 \u81EA\u5DF1\u5199\uFF0C\u6216\u8BA9 Agent \u63A5\u7740\u5199\u8FD9\u4E00\u7AE0\u3002",
+  shelfBrokenTitle: "\u6709\u4E66\u76EE\u5F55\u6253\u4E0D\u5F00",
+  shelfBrokenHint: "\u8FD9\u4E9B\u76EE\u5F55\u91CC\u6709\u4E66\u7A3F\uFF0C\u4F46 book.json \u7F3A\u5931\u3001\u635F\u574F\uFF0C\u6216\u4E66\u91CC\u7684 id \u4E0E\u76EE\u5F55\u540D\u5BF9\u4E0D\u4E0A\u3002\u63A5\u56DE\u4E66\u67B6\u53EA\u628A book.json \u8865\u6210\u4E0E\u76EE\u5F55\u4E00\u81F4\uFF0C\u6B63\u6587\u3001\u7EC6\u7EB2\u3001\u8D44\u6599\u90FD\u7559\u5728\u539F\u5904\u3002",
+  shelfBrokenRepair: "\u63A5\u56DE\u4E66\u67B6",
+  shelfBrokenBusy: "\u5904\u7406\u4E2D\u2026",
+  shelfBrokenMissing: "\u6CA1\u6709 book.json",
+  shelfBrokenInvalid: "book.json \u8BFB\u4E0D\u51FA\u6765",
+  shelfBrokenMismatch: "\u76EE\u5F55\u88AB\u6539\u540D\u4E86",
+  shelfBrokenDuplicate: "\u662F\u53E6\u4E00\u672C\u4E66\u7684\u526F\u672C",
   shelfOpenChapter: "\u6253\u5F00\u8FD9\u4E00\u7AE0",
   shelfRecent: "\u6700\u8FD1\u6539\u52A8",
   shelfRecentEmpty: "\u8FD8\u6CA1\u6709\u5199\u8FC7\u4EFB\u4F55\u7AE0\u8282\u3002",
@@ -1055,6 +1067,18 @@ var en = {
   bookFormSummaryHint: "Optional. The manuscript and setting files are the agent\u2019s context \u2014 this is for people and the shelf.",
   shelfContinueTag: "Continue",
   shelfContinueHint: "Where you left off",
+  shelfEmptyTag: "First step",
+  shelfEmptyTitle: "A book is a folder of Markdown files you own",
+  shelfEmptyBody: "The folder holds the title, chapters, outline and lore. The agent edits those same files, so you can open them in any editor, back them up, or keep them in git.",
+  shelfEmptySteps: "After that: open the writing session, then write \u2014 or let the agent continue the chapter.",
+  shelfBrokenTitle: "Some book folders cannot be opened",
+  shelfBrokenHint: "These folders hold a manuscript, but book.json is missing or broken, or its id no longer matches the folder. Adding it back only rewrites book.json to match the folder; chapters, beats and lore stay where they are.",
+  shelfBrokenRepair: "Add to shelf",
+  shelfBrokenBusy: "Working\u2026",
+  shelfBrokenMissing: "no book.json",
+  shelfBrokenInvalid: "book.json unreadable",
+  shelfBrokenMismatch: "folder was renamed",
+  shelfBrokenDuplicate: "a copy of another book",
   shelfOpenChapter: "Open chapter",
   shelfRecent: "Recent",
   shelfRecentEmpty: "Nothing written yet.",
@@ -1314,6 +1338,12 @@ var api = {
   createBook: (input2) => post("/book/create", input2),
   updateBook: (input2) => post("/book/update", input2),
   deleteBook: (bookId) => post("/book/delete", { bookId }),
+  /**
+   * Repair a directory that holds a manuscript but cannot be listed.
+   *
+   * `dir` is the folder name under the library root, which becomes the book id.
+   */
+  adoptBook: (dir) => post("/book/adopt", { dir }),
   readChapter: (bookId, chapterId) => call(
     `/chapter?bookId=${encodeURIComponent(bookId)}&chapterId=${encodeURIComponent(chapterId)}`
   ),
@@ -35778,7 +35808,7 @@ function BookEditor({ ctx, book, onClose, onSaved, onError }) {
     },
     [adoptDraft]
   );
-  const AI_COVER_READY = false;
+  const AI_COVER_READY = true;
   const runAi = async () => {
     if (!book || ai === "waiting") return;
     const since = Date.now();
@@ -36504,6 +36534,32 @@ function ImportDialog({ ctx, onClose, onDone, onError }) {
 
 // src/client/views/shelf.tsx
 var import_jsx_runtime13 = require("react/jsx-runtime");
+var onboard = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+  padding: "24px 26px",
+  borderRadius: 12,
+  border: "1px solid var(--mt-line)",
+  background: "var(--mt-surface)",
+  maxWidth: 720
+};
+var brokenBox = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 8,
+  padding: "12px 14px",
+  borderRadius: 10,
+  border: "1px solid var(--mt-warn-line)",
+  background: "var(--mt-warn-bg)"
+};
+var brokenRow = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  paddingTop: 8,
+  borderTop: "1px solid var(--mt-warn-line)"
+};
 var page3 = {
   display: "flex",
   flexDirection: "column",
@@ -36765,6 +36821,8 @@ function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }) {
     ".motai-menu, .motai-more"
   );
   const books = state?.books ?? [];
+  const broken = state?.broken ?? [];
+  const [repairing, setRepairing] = React15.useState(null);
   const visible = books.filter((book) => {
     const needle = query.trim().toLowerCase();
     if (needle.length === 0) return true;
@@ -36780,6 +36838,18 @@ function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }) {
   const weekday = (day) => {
     const names = locale === "en" ? ["S", "M", "T", "W", "T", "F", "S"] : ["\u65E5", "\u4E00", "\u4E8C", "\u4E09", "\u56DB", "\u4E94", "\u516D"];
     return names[(/* @__PURE__ */ new Date(`${day}T00:00:00`)).getDay()] ?? "";
+  };
+  const reasonLabel = (reason) => reason === "missing-meta" ? t2("shelfBrokenMissing") : reason === "invalid-meta" ? t2("shelfBrokenInvalid") : reason === "duplicate-id" ? t2("shelfBrokenDuplicate") : t2("shelfBrokenMismatch");
+  const repair = async (item) => {
+    setRepairing(item.dir);
+    try {
+      await api.adoptBook(item.dir);
+      await onRefresh();
+    } catch (cause) {
+      onError(messageOf(cause));
+    } finally {
+      setRepairing(null);
+    }
   };
   const remove2 = async (book) => {
     setMenuFor(null);
@@ -36808,7 +36878,7 @@ function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }) {
         t2("wordsUnit")
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { style: spacer }),
-      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+      books.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
         "input",
         {
           style: { ...input, width: 200 },
@@ -36816,17 +36886,65 @@ function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }) {
           placeholder: t2("shelfSearch"),
           onChange: (event) => setQuery(event.target.value)
         }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: button, onClick: () => setImportOpen(true), children: [
-        "\u21A5 ",
-        t2("importBook")
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: primary, onClick: () => setEditor("new"), children: [
-        "\uFF0B ",
-        t2("newBook")
-      ] })
+      ) : null,
+      books.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(import_jsx_runtime13.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: button, onClick: () => setImportOpen(true), children: [
+          "\u21A5 ",
+          t2("importBook")
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: primary, onClick: () => setEditor("new"), children: [
+          "\uFF0B ",
+          t2("newBook")
+        ] })
+      ] }) : null
     ] }),
-    latest ? /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: hero, children: [
+    broken.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("section", { style: brokenBox, "aria-label": t2("shelfBrokenTitle"), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: { ...hint, color: "var(--mt-warn)" }, children: [
+        t2("shelfBrokenTitle"),
+        " \xB7 ",
+        broken.length
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { style: hint, children: t2("shelfBrokenHint") }),
+      broken.map((item) => /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: brokenRow, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: "1 1 auto" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { style: { color: "var(--mt-text)", fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis" }, children: item.title?.trim() || item.dir }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("span", { style: hint, children: [
+            item.dir,
+            " \xB7 ",
+            reasonLabel(item.reason),
+            " \xB7 ",
+            item.chapterCount,
+            " ",
+            t2("chaptersUnit")
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+          "button",
+          {
+            style: button,
+            disabled: repairing !== null,
+            onClick: () => void repair(item),
+            children: repairing === item.dir ? t2("shelfBrokenBusy") : t2("shelfBrokenRepair")
+          }
+        )
+      ] }, item.dir))
+    ] }) : null,
+    books.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: onboard, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { style: { ...heroTag, padding: 0 }, children: t2("shelfEmptyTag") }),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { style: { fontFamily: "var(--mt-serif)", fontSize: 20, lineHeight: 1.5, color: "var(--mt-text)" }, children: t2("shelfEmptyTitle") }),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { style: { ...hint, fontSize: 13, lineHeight: 1.85 }, children: t2("shelfEmptyBody") }),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: { ...row2, gap: 8, marginTop: 2 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: primary, onClick: () => setEditor("new"), children: [
+          "\uFF0B ",
+          t2("newBook")
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: button, onClick: () => setImportOpen(true), children: [
+          "\u21A5 ",
+          t2("importBook")
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { style: hint, children: t2("shelfEmptySteps") })
+    ] }) : latest ? /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: hero, children: [
       /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { style: heroSpine(latest.coverColor) }),
       /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: { flex: "1 1 auto", minWidth: 0 }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { style: heroTag, children: t2("shelfContinueTag") }),
@@ -36859,7 +36977,7 @@ function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }) {
         }
       )
     ] }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: grid, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: grid, hidden: books.length === 0, children: [
       visible.map((book) => /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
         "div",
         {
@@ -36981,12 +37099,11 @@ function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }) {
         },
         book.id
       )),
-      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: newTile, onClick: () => setEditor("new"), children: [
+      books.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { style: newTile, onClick: () => setEditor("new"), children: [
         "\uFF0B ",
         t2("newBook")
-      ] })
+      ] }) : null
     ] }),
-    books.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { style: hint, children: t2("emptyShelfHint") }) : null,
     books.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: lower, children: [
       /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: panel2, children: [
         /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { style: panelHead, children: [

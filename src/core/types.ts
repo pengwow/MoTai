@@ -321,6 +321,36 @@ export interface ShelfActivity {
   counts: number[]
 }
 
+/**
+ * A directory in the library that looks like a book but cannot be opened.
+ *
+ * The book list is a scan of the library root, so a `book.json` that a text editor
+ * broke — or a folder the writer renamed after creating the book — used to make the
+ * whole book vanish from the shelf with no message. These are surfaced instead, and
+ * each one can be adopted back into the shelf without touching the manuscript.
+ */
+export type BrokenBookReason =
+  /** No `book.json` file in a directory that otherwise looks like a book. */
+  | 'missing-meta'
+  /** A `book.json` that is not readable JSON, or lacks a title/id. */
+  | 'invalid-meta'
+  /** `book.json` names a different id than the directory (folder was renamed). */
+  | 'id-mismatch'
+  /** Another directory already owns this book's id (a copy of a book). */
+  | 'duplicate-id'
+
+export interface BrokenBook {
+  /** Directory name under the library root; also the id it will adopt. */
+  dir: string
+  reason: BrokenBookReason
+  /** Title from `book.json` when it parsed, so the row is recognisable. */
+  title?: string
+  /** The id inside `book.json`, when it disagrees with the directory. */
+  id?: string
+  /** Chapters found on disk, to show that a repair keeps them. */
+  chapterCount: number
+}
+
 export interface MotaiState {
   schemaVersion: string
   books: BookListEntry[]
@@ -329,6 +359,8 @@ export interface MotaiState {
   /** Newest first, capped at 12. Empty on a fresh library. */
   recent: RecentChapter[]
   activity: ShelfActivity
+  /** Directories that could not be listed; empty when everything reads cleanly. */
+  broken: BrokenBook[]
 }
 
 /** How much of a lore entry the writing context injects (v0.3 §7.4). */

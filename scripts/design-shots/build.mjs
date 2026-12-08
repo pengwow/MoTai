@@ -56,6 +56,9 @@ await build({
 const variants = [
   // Documented shots (docs/styles-demo).
   { id: 'light-shelf', query: 'view=shelf' },
+  // First run: nothing written yet.
+  { id: 'light-shelf-empty', query: 'view=shelf&empty=1', width: 1180, height: 720 },
+  { id: 'dark-shelf-empty', query: 'view=shelf&empty=1&dark=1', width: 1180, height: 720 },
   { id: 'light-project', query: 'view=project' },
   { id: 'dark-shelf', query: 'view=shelf&dark=1' },
   { id: 'dark-project', query: 'view=project&dark=1' },

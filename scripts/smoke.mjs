@@ -9,7 +9,7 @@
  *    registration options, dictionaries and locale metadata are asserted.
  */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -70,6 +70,7 @@ const expectedRoutes = [
   '/api/motai/book/delete',
   '/api/motai/book/open',
   '/api/motai/book/tree',
+  '/api/motai/book/adopt',
   '/api/motai/book/cover-draft',
   '/api/motai/book/update',
   '/api/motai/chapter',
@@ -578,9 +579,45 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   await utimes(join(coversDir, 'evil.svg'), newestEvil, newestEvil)
   assert.equal((await service.readCoverDraft(bookId)).path, '.motai/covers/new.svg', 'cover: script-bearing svg refused')
 
+  // Tags and cover have to survive every write path.
+  //
+  // The service keeps `updatedAt` fresh by rewriting book.json from the meta it
+  // read, so any field `readMeta` forgets is deleted the next time *anything*
+  // saves — a chapter included. That is exactly how the shelf lost every cover
+  // and tag one save after they were set, with the fake data in the screenshots
+  // hiding it.
+  const coverSvg = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640"></svg>')}`
+  const tagged = await service.updateBook({
+    bookId,
+    tags: ['悬疑', '民国', '长篇', '悬疑'],
+    cover: { kind: 'svg', url: coverSvg },
+  })
+  assert.deepEqual(tagged.tags, ['悬疑', '民国', '长篇'], 'meta: tags deduped and stored')
+  assert.equal(tagged.cover?.url, coverSvg, 'meta: cover stored')
+  assert.deepEqual((await service.listBooks())[0].tags, ['悬疑', '民国', '长篇'], 'meta: shelf lists tags')
+  assert.equal((await service.listBooks())[0].coverUrl, coverSvg, 'meta: shelf lists the cover')
+
+  // A chapter save rewrites book.json; the fields must still be there afterwards.
+  await service.saveChapter({
+    bookId,
+    chapterId: first.id,
+    content: '灰雨下了七天。\n',
+    etag: (await service.readChapter(bookId, first.id)).etag,
+  })
+  const afterSave = JSON.parse(await readFile(join(bookDir, 'book.json'), 'utf8'))
+  assert.deepEqual(afterSave.tags, ['悬疑', '民国', '长篇'], 'meta: chapter save keeps tags')
+  assert.equal(afterSave.cover?.url, coverSvg, 'meta: chapter save keeps the cover')
+
+  // A rename that says nothing about tags or the cover leaves both alone.
   const updated = await service.updateBook({ bookId, title: '改名后的书' })
   assert.equal(updated.title, '改名后的书', 'service: book rename')
+  assert.deepEqual(updated.tags, ['悬疑', '民国', '长篇'], 'meta: rename keeps tags')
+  assert.equal(updated.cover?.url, coverSvg, 'meta: rename keeps the cover')
   assert.equal((await service.listBooks())[0].title, '改名后的书', 'service: list reflects rename')
+
+  // `null` is the one way to clear the artwork; tags can be cleared with [].
+  assert.equal((await service.updateBook({ bookId, cover: null })).cover, undefined, 'meta: cover removable')
+  assert.deepEqual((await service.updateBook({ bookId, tags: [] })).tags, [], 'meta: tags clearable')
 
   // Settings: persisted library-wide, clamped on the way in and on the way out.
   const defaults = await service.readSettings()
@@ -604,6 +641,117 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(await stat(bookDir).then(() => true).catch(() => false), false, 'service: directory removed')
   assert.equal((await service.listBooks()).length, 0, 'service: list after delete')
   assert.equal(savedState.lastBookId, null, 'service: lastBookId cleared')
+}
+
+/* ------------------------- Unreadable book folders ------------------------ */
+
+/*
+ * The shelf is a scan of the library root, so a book used to disappear from it
+ * whenever `book.json` could not be read — a renamed folder, a hand-edited file, a
+ * copy dropped in from a backup. These cases now have to be reported and repairable
+ * without touching a single chapter file.
+ */
+{
+  const root = join(library, 'broken')
+  let brokenState = { lastBookId: null, sessions: {} }
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { ...brokenState, sessions: { ...brokenState.sessions } }
+      },
+      async write(next) {
+        brokenState = { ...next, sessions: { ...next.sessions } }
+      },
+    },
+    root,
+  )
+  await service.state()
+  assert.deepEqual((await service.state()).broken, [], 'broken: clean library reports nothing')
+
+  // 1. A folder holding chapters but no book.json at all.
+  const lostDir = join(root, '旧稿子')
+  await mkdir(join(lostDir, 'chapters', 'vol-01'), { recursive: true })
+  await writeFile(join(lostDir, 'chapters', 'vol-01', 'ch-0001-开端.md'), '# 开端\n\n灰雨下了七天。\n')
+  let state = await service.state()
+  assert.equal(state.broken.length, 1, 'broken: orphan folder reported')
+  assert.equal(state.broken[0].reason, 'missing-meta', 'broken: no book.json')
+  assert.equal(state.broken[0].chapterCount, 1, 'broken: reports the chapters it found')
+  assert.equal(state.books.length, 0, 'broken: not listed as a good book')
+
+  const adopted = await service.adoptBook('旧稿子')
+  assert.equal(adopted.book.id, '旧稿子', 'broken: directory name becomes the id')
+  assert.equal(adopted.tree.volumes[0].chapters.length, 1, 'broken: the chapter survives adoption')
+  assert.equal(
+    (await readFile(join(lostDir, 'chapters', 'vol-01', 'ch-0001-开端.md'), 'utf8')).includes('灰雨'),
+    true,
+    'broken: manuscript untouched',
+  )
+  state = await service.state()
+  assert.equal(state.broken.length, 0, 'broken: repaired folder leaves the warning strip')
+  assert.equal(state.books.length, 1, 'broken: repaired book is on the shelf')
+
+  // 2. A book.json that no longer parses.
+  const brokenJsonDir = join(root, '坏掉的')
+  await mkdir(join(brokenJsonDir, 'chapters', 'vol-01'), { recursive: true })
+  await writeFile(join(brokenJsonDir, 'book.json'), '{ this is not json')
+  state = await service.state()
+  assert.equal(state.broken[0]?.reason, 'invalid-meta', 'broken: invalid json reported')
+  await service.adoptBook('坏掉的')
+  assert.equal(
+    JSON.parse(await readFile(join(brokenJsonDir, 'book.json'), 'utf8')).id,
+    '坏掉的',
+    'broken: adoption rewrites a readable book.json',
+  )
+
+  // 3. A copy of an existing book: the original keeps the id, the copy is flagged
+  // and adopts a fresh identity of its own (the folder name it sits in).
+  const original = await service.createBook({ title: '原件', locale: 'zh' })
+  await nodeBookRepo.ensureDir(join(root, '副本'))
+  for (const relative of ['book.json', 'chapters']) {
+    await cp(join(root, original.book.id, relative), join(root, '副本', relative), {
+      recursive: true,
+    })
+  }
+  state = await service.state()
+  const copy = state.broken.find((item) => item.dir === '副本')
+  assert.equal(copy?.reason, 'duplicate-id', 'broken: copy of a book is flagged')
+  assert.ok(
+    state.books.some((book) => book.id === original.book.id),
+    'broken: the original keeps its place',
+  )
+  await service.adoptBook('副本')
+  assert.ok(
+    (await service.listBooks()).some((book) => book.id === '副本'),
+    'broken: the copy becomes its own book',
+  )
+
+  // 4. A renamed folder: the id inside book.json points at a directory that is
+  // gone, and the writing session bound to that id has to follow the folder.
+  const moved = await service.createBook({ title: '被改名的书', locale: 'zh' })
+  const movedId = moved.book.id
+  await service.bindSession(movedId, 'session-keep')
+  await cp(join(root, movedId), join(root, '改过名的'), { recursive: true })
+  await rm(join(root, movedId), { recursive: true, force: true })
+  state = await service.state()
+  const renamed = state.broken.find((item) => item.dir === '改过名的')
+  assert.equal(renamed?.reason, 'id-mismatch', 'broken: renamed folder is flagged')
+  assert.equal(renamed?.id, movedId, 'broken: reports the id found inside')
+  const readopted = await service.adoptBook('改过名的')
+  assert.equal(readopted.book.id, '改过名的', 'broken: adopted under its folder name')
+  assert.equal(readopted.book.title, '被改名的书', 'broken: keeps its title')
+  assert.equal(brokenState.sessions['改过名的'], 'session-keep', 'broken: session follows the folder')
+  assert.equal(brokenState.sessions[movedId], undefined, 'broken: old session key removed')
+
+  // 5. Not every stray directory is a book: without chapters or metadata it stays
+  // out of the warning strip, so the library root can hold notes and backups.
+  await mkdir(join(root, '随手放的'), { recursive: true })
+  state = await service.state()
+  assert.equal(
+    state.broken.some((item) => item.dir === '随手放的'),
+    false,
+    'broken: an ordinary folder is not reported',
+  )
 }
 
 /* ---------------------------- Manuscript import --------------------------- */
@@ -1979,7 +2127,7 @@ assert.ok(
   clientCode.includes('window.__ModuleLoader__.load('),
   'client: registers through __ModuleLoader__',
 )
-assert.ok(clientCode.includes("id: '@local/motai'"), 'client: factory id matches package')
+assert.ok(clientCode.includes("id: 'dsh-motai'"), 'client: factory id matches package')
 assert.ok(clientCode.includes('/write-request'), 'client: writing requests use the Host route')
 
 function elementStub() {
@@ -2050,7 +2198,7 @@ assert.ok(registration, 'client: factory registered')
 const clientExports = registration.factory((specifier) =>
   specifier === 'react' ? React : { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' },
 )
-assert.equal(registration.id, '@local/motai', 'client: registration id')
+assert.equal(registration.id, 'dsh-motai', 'client: registration id')
 assert.deepEqual(
   [...clientExports.inject],
   ['slots', 'locale', 'layout'],

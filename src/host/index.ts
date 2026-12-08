@@ -48,7 +48,7 @@ import { actionCardsOf, registerWriteProposal } from './proposal'
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.22.2'
+const VERSION = '0.23.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -995,6 +995,14 @@ export function apply(ctx: HostContext) {
         // Keep the "absent vs null" distinction: absent leaves the cover alone.
         ...('cover' in body ? { cover: body.cover } : {}),
       })
+    }),
+
+    // Repair path for a directory that holds a manuscript but cannot be listed:
+    // the folder was renamed, its book.json was edited into invalid JSON, or it is a
+    // copy of a book. The directory name becomes the id; the manuscript is untouched.
+    route('POST', '/book/adopt', async (request) => {
+      const body = await readJson(request)
+      return service.adoptBook(requiredString(body, 'dir', 120))
     }),
 
     route('POST', '/book/delete', async (request) => {

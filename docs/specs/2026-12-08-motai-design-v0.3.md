@@ -453,7 +453,7 @@ const motaiSpec = defineDomain({
 
 ```js
 window.__ModuleLoader__.load({
-  id: '@local/motai',
+  id: 'dsh-motai',
   factory(require) {
     var module = { exports: {} };
     // …打包后的模块体（含 CSS 注入，见下）…
@@ -468,7 +468,7 @@ window.__ModuleLoader__.load({
 esbuild src/client/index.tsx \
   --bundle --format=cjs --platform=browser --target=es2020 \
   --external:react --external:react/jsx-runtime \
-  --banner:js="window.__ModuleLoader__.load({id:'@local/motai',factory:require=>{var module={exports:{}};" \
+  --banner:js="window.__ModuleLoader__.load({id:'dsh-motai',factory:require=>{var module={exports:{}};" \
   --footer:js="return module.exports}});" \
   --outfile=client.js
 ```
@@ -569,6 +569,16 @@ esbuild src/client/index.tsx \
 > 菜单用 portal 挂到 `<body>`（composer 有 `overflow:auto`，绝对定位的弹层会被裁掉），并带上 `.motai-root`
 > 才能取到 `--mt-*` token。
 
+> **M5 收尾（0.23.0）：可以给别人装的一版**。三件事：① **`readMeta` 只挑字段，把 `tags`/`cover` 落在外面**——
+> 全服务 18 处 `writeMeta({...meta})` 都用它刷时间戳，于是封面和标签在写好后的第一次保存就被删掉（截图里的假数据
+> 掩盖了这件事，而 443 条断言里没有一条做往返）。现在两个字段都读回，smoke 加「建书 → 改章节 → 改名 → 逐项检查」
+> 的往返用例；`readCoverField` 用不抛的宽松解析，坏字段只当「没有封面」，不会让整本书读不出来。② **读不出来的书目录
+> 不再静默消失**：`scanShelf` 把「缺 book.json / 坏 book.json / id 与目录不一致 / 是另一本书的副本」四类送进
+> `state.broken`，书架顶部一条警示 + 「接回书架」（`adoptBook`，路由 `/book/adopt`）——只重写 `book.json` 让 id
+> 等于目录名，正文/细纲/资料/封面原样；改名的书把 `.motai/state.json` 里的会话绑定一起搬到新 id。书库根是用户
+> 自己的目录，所以「看起来不像书」的目录（没有 book.json、没有章节）不报，免得把随手放的备份也列成坏书。
+> ③ **发布元数据**：包名 `dsh-motai`、MIT、`engines.dsh`、`CHANGELOG.md`，README 补「v1 明确不做」清单。
+>
 > **M5 收尾（0.21.0）：AI 封面**。封面多出第三个来源：写作 Agent。限制很具体——它没法把图片塞回聊天答案，
 > 所以只能**写成文件**：`WriteMode` 增 `'cover'`，提示不注入章节/细纲（`buildWritePrompt` 一开始就分叉到
 > `buildCoverPrompt`），只给它书名、作者、标签、简介和一份硬性契约（480×640 的 viewBox、只许哪些元素、禁
@@ -679,7 +689,7 @@ esbuild src/client/index.tsx \
 
 > **M2 落地**：预设已写进 `cordis.patch.yml`（`preset-motai-writer`），id 是 `motai-writer`，显示名「墨台写作」，
 > order 20。插件清单在下面的设计稿基础上按本机实际包名补齐了 `tool-todo`/`tool-ask-user`/`subagent`/压缩组，
-> 并把 `@local/motai/preset` 作为最后一个插件行挂进去——预设插件的作用域是"只对这个预设的会话生效"，
+> 并把 `dsh-motai/preset` 作为最后一个插件行挂进去——预设插件的作用域是"只对这个预设的会话生效"，
 > 工具与提示段都注册在那里，Host 半只留 HTTP 路由。技能目录通过 `skill-filesystem` 的 `customSkillDirs`
 > 用 `!!js` 从 `baseUrl` 反解本 bundle 目录（与 `standard.patch.yml` 同一手法）。
 
@@ -903,7 +913,7 @@ esbuild src/client/index.tsx \
 ### 17.1 命名
 
 - 展示名：**墨台（MoTai）**；英文描述 "a novel-writing workbench"（不作名字）。
-- 技术标识：npm 包 `@local/motai`、bundle patch 行 id `motai`、domain 名 `motai`、panel/slot id `motai`、仓库目录 `motai/`。
+- 技术标识：npm 包 `dsh-motai`、bundle patch 行 id `motai`、domain 名 `motai`、panel/slot id `motai`、仓库目录 `motai/`。
 - 业务词汇不跟品牌走：`MotaiService` 之外的领域命名用 `book/chapter/volume/lore/snapshot`；工具前缀用 `motai_`（与 slot/domain 同标识，避免以后改名触发迁移）。
 - 品牌与标识一次性定死；若公开分发前查出「墨台/MoTai」已被占用，只改展示名，标识与数据不动。
 - **名称核查未做**（写本文时无联网检索）：商标/应用商店/同名产品需在公开分发前人工查一次。
