@@ -35,16 +35,33 @@ export interface LayoutService {
   selectPanel(panelId: string | null): void
 }
 
+/**
+ * The Web profile's workspace/session navigation service.
+ *
+ * Reached through `ctx.get('uiWorkspace')` rather than `ctx.uiWorkspace`: Cordis
+ * throws on an uninjected service property, and this bundle must keep working in
+ * a profile that does not mount the workspace UI (the panel then just reports
+ * that opening a writing session is unavailable).
+ */
 export interface UiWorkspaceService {
-  openWorkspace(workspaceId: string): Promise<void>
+  /** Connect a workspace and open its session, creating/reusing it with `options.agentPreset`. */
+  openWorkspace(
+    workspaceId: string,
+    beforeOpen?: (sessionId: string) => void,
+    options?: { agentPreset?: string },
+  ): Promise<void>
+  /** Resolve the session a new conversation in this workspace would use. */
+  connectWorkspace(workspaceId: string, options?: { agentPreset?: string }): Promise<string>
+  /** Select an existing session and show its conversation. */
+  openSession(target: string): void
 }
 
 export interface ClientContext {
   slots: SlotsService
   locale: LocaleService
   layout: LayoutService
-  /** Present in the Web profile; opening a writing session degrades when absent. */
-  uiWorkspace?: UiWorkspaceService
+  /** Look up a service without declaring it as a hard dependency. */
+  get<T>(name: string): T | undefined
   effect(run: () => (() => void) | void): () => void
 }
 

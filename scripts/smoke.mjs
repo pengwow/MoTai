@@ -510,7 +510,10 @@ for (const entry of await readdir(new URL('src/client/', here), { recursive: tru
 const usedKeys = new Set()
 for (const file of clientFiles) {
   const source = await readFile(new URL(`src/client/${file}`, here), 'utf8')
-  for (const match of source.matchAll(/t\('([A-Za-z0-9_]+)'\)/g)) usedKeys.add(match[1])
+  // A bare `t('key')` call, not the tail of `ctx.get('uiWorkspace')` or a longer identifier.
+  for (const match of source.matchAll(/(?<![A-Za-z0-9_$.])t\('([A-Za-z0-9_]+)'\)/g)) {
+    usedKeys.add(match[1])
+  }
 }
 assert.ok(usedKeys.size > 30, 'i18n: panel keys discovered')
 for (const key of usedKeys) {
