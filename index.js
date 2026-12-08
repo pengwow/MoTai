@@ -275,6 +275,15 @@ function beatsDir(layout) {
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var COVERS_DIR = `${PRIVATE_DIR}/covers`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
+var ANALYSIS_DIR = `${PRIVATE_DIR}/analysis`;
+var ANALYSIS_EXTRACT_DIR = `${ANALYSIS_DIR}/extract`;
+var ANALYSIS_RUNS_DIR = `${ANALYSIS_DIR}/runs`;
+var ANALYSIS_MANIFEST_FILE = `${ANALYSIS_DIR}/manifest.json`;
+var ANALYSIS_RUN_META = "run.json";
+var ANALYSIS_PENDING = "pending.txt";
+var ANALYSIS_REPORT = "report.md";
+var ANALYSIS_STAGED_DIR = "files";
+var ANALYSIS_SNAPSHOT_DIR = "chapters";
 var DEFAULT_VOLUME = "vol-01";
 var CHAPTER_EXT = ".md";
 var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
@@ -392,6 +401,176 @@ function newBookId(now = Date.now()) {
 function volumeDisplayNumber(volumeId) {
   const match = /^vol-(\S+)$/.exec(volumeId);
   return match ? match[1] : volumeId;
+}
+
+// src/core/analysis.ts
+var AUTO_BEGIN = "<!-- motai:auto:begin -->";
+var AUTO_END = "<!-- motai:auto:end -->";
+var AUTO_HEADING = "## \u8BC6\u522B\u8865\u5145";
+var ANALYSIS_BATCH = 20;
+var MAX_DIFF_CELLS = 4e5;
+var RUN_ID_PATTERN = /^[0-9a-z][0-9a-z-]{5,39}$/;
+var ANALYSIS_LAYERS = [
+  "world",
+  "cast",
+  "plot",
+  "beats",
+  "state"
+];
+function isAnalysisLayer(value) {
+  return typeof value === "string" && ANALYSIS_LAYERS.includes(value);
+}
+function underChapters(chapterId) {
+  const prefix = "chapters/";
+  return chapterId.startsWith(prefix) ? chapterId.slice(prefix.length) : chapterId;
+}
+function analysisExtractRelPath(chapterId) {
+  return `${ANALYSIS_DIR}/extract/${underChapters(chapterId)}`;
+}
+function analysisRunRelPath(runId) {
+  if (!RUN_ID_PATTERN.test(runId)) throw new Error(`invalid run id: ${runId}`);
+  return `${ANALYSIS_DIR}/runs/${runId}`;
+}
+function analysisSnapshotRelPath(runId, chapterId) {
+  return `${analysisRunRelPath(runId)}/chapters/${underChapters(chapterId)}`;
+}
+function analysisStagedRelPath(runId, docPath) {
+  return `${analysisRunRelPath(runId)}/files/${docPath}`;
+}
+function scanAutoRegion(content) {
+  const begins = [];
+  let index = 0;
+  for (; ; ) {
+    const found = content.indexOf(AUTO_BEGIN, index);
+    if (found === -1) break;
+    begins.push(found);
+    index = found + AUTO_BEGIN.length;
+  }
+  if (begins.length === 0) {
+    return content.includes(AUTO_END) ? { kind: "broken", reason: "unterminated" } : { kind: "none" };
+  }
+  if (begins.length > 1) return { kind: "broken", reason: "multiple" };
+  const begin = begins[0];
+  const end = content.indexOf(AUTO_END, begin + AUTO_BEGIN.length);
+  if (end === -1) return { kind: "broken", reason: "unterminated" };
+  const innerStart = begin + AUTO_BEGIN.length;
+  return {
+    kind: "one",
+    region: {
+      begin,
+      end: end + AUTO_END.length,
+      inner: content.slice(innerStart, end)
+    }
+  };
+}
+function normalizeInner(inner) {
+  return inner.replace(/^[ \t]*\r?\n/, "").replace(/\r?\n[ \t]*$/, "");
+}
+function block(inner) {
+  const body = normalizeInner(inner);
+  return body.length === 0 ? `${AUTO_BEGIN}
+${AUTO_END}` : `${AUTO_BEGIN}
+${body}
+${AUTO_END}`;
+}
+function spliceAutoRegion(target, staged) {
+  const scanned = scanAutoRegion(staged);
+  if (scanned.kind !== "one") {
+    return { content: target, kind: "invalid", added: 0, removed: 0 };
+  }
+  const stagedInner = normalizeInner(scanned.region.inner);
+  if (target.trim().length === 0) {
+    return {
+      content: staged,
+      kind: "create",
+      ...lineChanges("", staged)
+    };
+  }
+  const current = scanAutoRegion(target);
+  if (current.kind === "broken") {
+    return { content: target, kind: "invalid", added: 0, removed: 0 };
+  }
+  if (current.kind === "one") {
+    const next2 = target.slice(0, current.region.begin + AUTO_BEGIN.length) + `
+${stagedInner}
+` + target.slice(current.region.end - AUTO_END.length);
+    if (next2 === target) return { content: target, kind: "noop", added: 0, removed: 0 };
+    return {
+      content: next2,
+      kind: "update",
+      ...lineChanges(current.region.inner, stagedInner)
+    };
+  }
+  const tail = target.endsWith("\n") ? "" : "\n";
+  const next = `${target}${tail}
+${AUTO_HEADING}
+
+${block(stagedInner)}
+`;
+  return { content: next, kind: "update", ...lineChanges("", stagedInner) };
+}
+function lineChanges(before, after) {
+  if (before === after) return { added: 0, removed: 0 };
+  const left = before.length === 0 ? [] : before.split("\n");
+  const right = after.length === 0 ? [] : after.split("\n");
+  if (left.length === 0) return { added: right.length, removed: 0 };
+  if (right.length === 0) return { added: 0, removed: left.length };
+  if (left.length * right.length > MAX_DIFF_CELLS) {
+    return { added: right.length, removed: left.length };
+  }
+  let previous = new Int32Array(right.length + 1);
+  let current = new Int32Array(right.length + 1);
+  for (let row = 1; row <= left.length; row += 1) {
+    for (let column = 1; column <= right.length; column += 1) {
+      current[column] = left[row - 1] === right[column - 1] ? previous[column - 1] + 1 : Math.max(previous[column], current[column - 1]);
+    }
+    const swap = previous;
+    previous = current;
+    current = swap;
+    current.fill(0);
+  }
+  const kept = previous[right.length];
+  return { added: right.length - kept, removed: left.length - kept };
+}
+function cardIsUsable(card, hash2, depth) {
+  if (!card || card.hash !== hash2) return false;
+  return depth === "standard" || card.depth === "deep";
+}
+function scopeBatch(input) {
+  const limit = Math.max(1, Math.trunc(input.limit ?? ANALYSIS_BATCH));
+  const batch = [];
+  const extract = [];
+  const reuse = [];
+  for (const chapter of input.chapters) {
+    if (batch.length >= limit) break;
+    if (input.volume && chapter.volume !== input.volume) continue;
+    const coveredHash = input.coverage[chapter.id];
+    const covered = coveredHash !== void 0 && coveredHash === chapter.hash;
+    const beatsMissing = input.beats[chapter.id] === void 0;
+    const pending = input.layer === "beats" ? beatsMissing || input.overwriteBeats === true : !covered;
+    if (!pending) continue;
+    batch.push({ id: chapter.id, words: chapter.words, hash: chapter.hash });
+    if (input.layer === "beats") continue;
+    if (cardIsUsable(input.extracts[chapter.id], chapter.hash, input.depth)) {
+      reuse.push(chapter.id);
+    } else {
+      extract.push(chapter.id);
+    }
+  }
+  return { batch, extract, reuse };
+}
+function coverageOf(chapters, manifest, layer, beats = {}, overwriteBeats = false) {
+  const coverage = manifest.coverage[layer]?.chapters ?? {};
+  let covered = 0;
+  for (const chapter of chapters) {
+    if (layer === "beats") {
+      if (beats[chapter.id] !== void 0) covered += 1;
+    } else if (coverage[chapter.id] === chapter.hash) {
+      covered += 1;
+    }
+  }
+  const pending = layer === "beats" && overwriteBeats ? chapters.length : chapters.length - covered;
+  return { covered, pending, total: chapters.length };
 }
 
 // src/core/service.ts
@@ -515,24 +694,24 @@ function inline(text, resolveImage) {
 function markdownToXhtml(markdown, resolveImage) {
   const blocks = [];
   for (const raw of markdown.replace(/\r\n?/g, "\n").split(/\n{2,}/)) {
-    const block = raw.trim();
-    if (block.length === 0) continue;
-    const heading = /^(#{1,4})\s+(.*)$/.exec(block);
+    const block2 = raw.trim();
+    if (block2.length === 0) continue;
+    const heading = /^(#{1,4})\s+(.*)$/.exec(block2);
     if (heading) {
       const level = heading[1].length + 1;
       blocks.push(`<h${level}>${inline(heading[2].trim(), resolveImage)}</h${level}>`);
       continue;
     }
     IMAGE.lastIndex = 0;
-    const alone = IMAGE.exec(block);
-    if (alone && alone[0] === block) {
+    const alone = IMAGE.exec(block2);
+    if (alone && alone[0] === block2) {
       const name = resolveImage?.(alone[2] ?? "");
       if (name) {
         blocks.push(`<div class="figure">${imgTag(alone[1] ?? "", name)}</div>`);
         continue;
       }
     }
-    const lines = block.split("\n");
+    const lines = block2.split("\n");
     if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
       const items = lines.map(
         (line) => `<li>${inline(line.replace(/^\s*[-*]\s+/, "").trim(), resolveImage)}</li>`
@@ -1902,6 +2081,12 @@ function toPlainText(markdown) {
 function iso(now = Date.now()) {
   return new Date(now).toISOString();
 }
+var ANALYSIS_REPORT_MAX = 8 * 1024;
+function nextAnalysisRunId(now = /* @__PURE__ */ new Date()) {
+  const month = `${now.getMonth() + 1}`.padStart(2, "0");
+  const day = `${now.getDate()}`.padStart(2, "0");
+  return `${now.getFullYear()}${month}${day}-${Math.random().toString(36).slice(2, 8)}`;
+}
 function normalizeRelative(chapterDir, src) {
   const cleaned = src.split("#")[0].split("?")[0].trim();
   if (cleaned.length === 0) return null;
@@ -2170,24 +2355,29 @@ var MotaiService = class {
       words: countWords(content)
     };
   }
-  /** The writing session already bound to this book, if any. */
-  async sessionFor(bookId) {
+  /** The Session already bound to this book, for one of its two roles. */
+  async sessionFor(bookId, slot = "write") {
     const state = await this.readState();
-    return state.sessions?.[bookId] ?? null;
+    return slot === "write" ? state.sessions?.[bookId] ?? null : state.analysisSessions?.[bookId] ?? null;
   }
-  /** Remember which session writes in this book; the mapping is derived state. */
-  async bindSession(bookId, sessionId) {
-    await this.updateState(
-      (state) => state.sessions?.[bookId] === sessionId ? state : { ...state, sessions: { ...state.sessions ?? {}, [bookId]: sessionId } }
-    );
+  /** Remember which session works in this book; the mapping is derived state. */
+  async bindSession(bookId, sessionId, slot = "write") {
+    await this.updateState((state) => {
+      const field = slot === "write" ? "sessions" : "analysisSessions";
+      const current = state[field] ?? {};
+      if (current[bookId] === sessionId) return state;
+      return { ...state, [field]: { ...current, [bookId]: sessionId } };
+    });
   }
   /** Drop a mapping whose Session no longer exists (archived or deleted). */
-  async clearSession(bookId) {
+  async clearSession(bookId, slot = "write") {
     await this.updateState((state) => {
-      if (state.sessions?.[bookId] === void 0) return state;
-      const sessions = { ...state.sessions ?? {} };
-      delete sessions[bookId];
-      return { ...state, sessions };
+      const field = slot === "write" ? "sessions" : "analysisSessions";
+      const current = state[field];
+      if (!current || current[bookId] === void 0) return state;
+      const next = { ...current };
+      delete next[bookId];
+      return { ...state, [field]: next };
     });
   }
   /**
@@ -3574,6 +3764,504 @@ ${content.content.trim()}`);
     await this.writeStats(input.bookId, stats);
     return next;
   }
+  /* ------------------------------- analysis -------------------------------- */
+  /** Narrow an untrusted layer name from a request body. */
+  analysisLayerOf(layer) {
+    if (!isAnalysisLayer(layer)) throw invalid(`unknown analysis layer: ${String(layer)}`);
+    return layer;
+  }
+  /**
+   * Read `manifest.json` and drop entries for chapters that no longer exist.
+   *
+   * A renamed chapter gets a new id, so its old card can never be matched again;
+   * pruning on read keeps the file from growing without bound. A corrupt file is
+   * treated as "never analyzed": the cost is re-reading, never a wrong merge.
+   */
+  async readAnalysisManifest(bookId, chapters) {
+    const raw = await this.repo.readText(this.absolute(bookId, ANALYSIS_MANIFEST_FILE));
+    let manifest = { version: 1, chapters: {}, coverage: {} };
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const extracts = {};
+          for (const [id, card] of Object.entries(parsed.chapters ?? {})) {
+            if (!card || typeof card !== "object") continue;
+            if (typeof card.hash !== "string") continue;
+            if (card.depth !== "standard" && card.depth !== "deep") continue;
+            extracts[id] = {
+              hash: card.hash,
+              depth: card.depth,
+              runId: typeof card.runId === "string" ? card.runId : "",
+              at: typeof card.at === "string" ? card.at : ""
+            };
+          }
+          const coverage = {};
+          for (const layer of ANALYSIS_LAYERS) {
+            const entry = parsed.coverage?.[layer];
+            if (!entry || typeof entry !== "object") continue;
+            const applied = {};
+            for (const [id, hash2] of Object.entries(entry.chapters ?? {})) {
+              if (typeof hash2 === "string") applied[id] = hash2;
+            }
+            coverage[layer] = {
+              chapters: applied,
+              updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : ""
+            };
+          }
+          manifest = { version: 1, chapters: extracts, coverage };
+        }
+      } catch {
+      }
+    }
+    const known = new Set(chapters.map((chapter) => chapter.id));
+    for (const id of Object.keys(manifest.chapters)) {
+      if (!known.has(id)) delete manifest.chapters[id];
+    }
+    for (const layer of ANALYSIS_LAYERS) {
+      const entry = manifest.coverage[layer];
+      if (!entry) continue;
+      for (const id of Object.keys(entry.chapters)) {
+        if (!known.has(id)) delete entry.chapters[id];
+      }
+    }
+    return manifest;
+  }
+  async writeAnalysisManifest(bookId, manifest) {
+    await this.repo.ensureDir(this.absolute(bookId, ANALYSIS_DIR));
+    await this.repo.writeText(
+      this.absolute(bookId, ANALYSIS_MANIFEST_FILE),
+      `${JSON.stringify(manifest, null, 2)}
+`
+    );
+  }
+  /** Every chapter with its content hash, in reading order. */
+  async analysisChapters(bookId) {
+    const meta = await this.requireMeta(bookId);
+    const tree = await this.readTree(bookId);
+    const chapters = [];
+    for (const volume of tree.volumes) {
+      for (const chapter of volume.chapters) {
+        const content = await this.repo.readText(this.absolute(bookId, chapter.id)) ?? "";
+        chapters.push({
+          id: chapter.id,
+          hash: createHash("sha256").update(content).digest("hex"),
+          words: chapter.words,
+          volume: volume.id,
+          title: chapter.title,
+          content
+        });
+      }
+    }
+    return { chapters, layout: bookLayout(meta) };
+  }
+  /** Chapter id → its beats path, only for the chapters whose beats file exists. */
+  async beatsIndex(bookId, layout, chapters) {
+    const found = {};
+    for (const chapter of chapters) {
+      const path = beatsPath(chapter.id, layout);
+      const stat4 = await this.repo.stat(this.absolute(bookId, path));
+      if (stat4?.type === "file") found[chapter.id] = path;
+    }
+    return found;
+  }
+  /** Runs on disk, newest first. */
+  async listAnalysisRuns(bookId) {
+    const root = this.absolute(bookId, ANALYSIS_RUNS_DIR);
+    const entries = await this.repo.listDir(root).catch(() => []);
+    const runs = [];
+    for (const entry of entries) {
+      if (entry.type !== "directory") continue;
+      const raw = await this.repo.readText(join(root, entry.name, ANALYSIS_RUN_META));
+      if (raw === null) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.runId !== "string" || parsed.runId !== entry.name) continue;
+        if (!isAnalysisLayer(parsed.layer)) continue;
+        if (!Array.isArray(parsed.chapters)) continue;
+        runs.push({
+          runId: parsed.runId,
+          sessionId: typeof parsed.sessionId === "string" ? parsed.sessionId : "",
+          layer: parsed.layer,
+          volume: typeof parsed.volume === "string" ? parsed.volume : null,
+          depth: parsed.depth === "deep" ? "deep" : "standard",
+          overwriteBeats: parsed.overwriteBeats === true,
+          chapters: parsed.chapters.filter(
+            (chapter) => Boolean(chapter) && typeof chapter.id === "string" && typeof chapter.hash === "string"
+          ),
+          createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : "",
+          turnEndedAt: typeof parsed.turnEndedAt === "string" ? parsed.turnEndedAt : null,
+          cancelledAt: typeof parsed.cancelledAt === "string" ? parsed.cancelledAt : null
+        });
+      } catch {
+      }
+    }
+    return runs.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  }
+  async writeAnalysisRun(bookId, run2) {
+    const path = `${analysisRunRelPath(run2.runId)}/${ANALYSIS_RUN_META}`;
+    await this.repo.writeText(this.absolute(bookId, path), `${JSON.stringify(run2, null, 2)}
+`);
+  }
+  /** Derived from the files on disk, never stored (design §4.3). */
+  async runState(bookId, run2) {
+    if (run2.cancelledAt !== null) return "cancelled";
+    const report = await this.repo.stat(
+      this.absolute(bookId, `${analysisRunRelPath(run2.runId)}/${ANALYSIS_REPORT}`)
+    );
+    if (report?.type === "file") return "ready";
+    return run2.turnEndedAt !== null ? "interrupted" : "running";
+  }
+  async readAnalysisReport(bookId, runId) {
+    return this.repo.readText(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_REPORT}`)
+    );
+  }
+  /** Staged documents of one run, relative to the layer root (`cast/char-0001.md`). */
+  async walkStaged(bookId, runId) {
+    const root = this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_STAGED_DIR}`);
+    const found = [];
+    const walk = async (relative) => {
+      const entries = await this.repo.listDir(
+        relative.length === 0 ? root : join(root, ...relative.split("/"))
+      ).catch(() => []);
+      for (const entry of entries) {
+        const next = relative.length === 0 ? entry.name : `${relative}/${entry.name}`;
+        if (entry.type === "directory") await walk(next);
+        else if (next.toLowerCase().endsWith(".md")) found.push(next);
+      }
+    };
+    await walk("");
+    return found.sort();
+  }
+  /** Where a staged document may land: a v2 layer document, or a beats file. */
+  targetPathIsValid(path, layer) {
+    if (path.length === 0 || path.includes("\\") || path.includes("..")) return false;
+    if (path.startsWith("/")) return false;
+    if (!path.toLowerCase().endsWith(".md")) return false;
+    if (layer === "beats") return path.startsWith(`${beatsDir(LAYOUT_V2)}/`);
+    try {
+      assertDocPath(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** What applying this run would do, one row per staged document. */
+  async stagedFiles(bookId, run2) {
+    const rows = [];
+    for (const path of await this.walkStaged(bookId, run2.runId)) {
+      const staged = await this.repo.readText(
+        this.absolute(bookId, analysisStagedRelPath(run2.runId, path))
+      ) ?? "";
+      if (staged.trim().length === 0) {
+        rows.push({ path, kind: "skip", added: 0, removed: 0 });
+        continue;
+      }
+      if (!this.targetPathIsValid(path, run2.layer)) {
+        rows.push({ path, kind: "invalid", added: 0, removed: 0 });
+        continue;
+      }
+      const target = await this.repo.readText(this.absolute(bookId, path)) ?? "";
+      const merged = spliceAutoRegion(target, staged);
+      rows.push({
+        path,
+        kind: merged.kind === "create" ? "create" : merged.kind,
+        added: merged.added,
+        removed: merged.removed
+      });
+    }
+    return rows;
+  }
+  /**
+   * Record the cards this run has produced so far.
+   *
+   * The Agent writes cards; the Host only checks that the file exists and that the
+   * frozen hash still matches. Without this the next run would re-read chapters it
+   * already read — and a cancelled run's cards would be wasted.
+   */
+  async reconcileCards(bookId, run2, manifest) {
+    let dirty = false;
+    for (const chapter of run2.chapters) {
+      const stat4 = await this.repo.stat(this.absolute(bookId, analysisExtractRelPath(chapter.id)));
+      if (stat4?.type !== "file") continue;
+      const card = manifest.chapters[chapter.id];
+      const usable = card !== void 0 && card.hash === chapter.hash && (run2.depth === "standard" || card.depth === "deep");
+      if (usable) continue;
+      manifest.chapters[chapter.id] = {
+        hash: chapter.hash,
+        depth: run2.depth,
+        runId: run2.runId,
+        at: iso()
+      };
+      dirty = true;
+    }
+    if (dirty) await this.writeAnalysisManifest(bookId, manifest);
+    return manifest;
+  }
+  /** Per-layer progress for the tab header and the disabled state of 「识别」. */
+  async analysisCoverage(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) return { layers: [] };
+    const { chapters, layout } = await this.analysisChapters(bookId);
+    const manifest = await this.readAnalysisManifest(bookId, chapters);
+    const beats = await this.beatsIndex(bookId, layout, chapters);
+    return {
+      layers: ANALYSIS_LAYERS.map((layer) => ({
+        layer,
+        ...coverageOf(chapters, manifest, layer, beats),
+        updatedAt: manifest.coverage[layer]?.updatedAt ?? null
+      }))
+    };
+  }
+  /**
+   * Freeze one batch and prepare the run directory.
+   *
+   * The chapters are copied into the run so that editing the manuscript while the
+   * pass runs cannot mix two versions into one batch; the hashes recorded here are
+   * what the next run compares against.
+   */
+  async startAnalysis(bookId, input) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const layer = this.analysisLayerOf(input.layer);
+    const depth = input.depth === "deep" ? "deep" : "standard";
+    const volume = input.volume?.trim() ? input.volume.trim() : null;
+    for (const existing of await this.listAnalysisRuns(bookId)) {
+      const state = await this.runState(bookId, existing);
+      if (state === "running" || state === "interrupted") {
+        throw conflict("another analysis run is still open");
+      }
+    }
+    const { chapters, layout } = await this.analysisChapters(bookId);
+    const manifest = await this.readAnalysisManifest(bookId, chapters);
+    const beats = await this.beatsIndex(bookId, layout, chapters);
+    const scope = scopeBatch({
+      chapters,
+      extracts: manifest.chapters,
+      coverage: manifest.coverage[layer]?.chapters ?? {},
+      beats,
+      layer,
+      volume,
+      depth,
+      overwriteBeats: input.overwriteBeats === true
+    });
+    if (scope.batch.length === 0) throw invalid("nothing to analyze");
+    const byId = new Map(chapters.map((chapter) => [chapter.id, chapter]));
+    const picked = scope.batch.map((entry) => byId.get(entry.id)).filter(Boolean);
+    const runId = nextAnalysisRunId();
+    const run2 = {
+      runId,
+      sessionId: input.sessionId,
+      layer,
+      volume,
+      depth,
+      overwriteBeats: input.overwriteBeats === true,
+      chapters: picked.map((chapter) => ({
+        id: chapter.id,
+        hash: chapter.hash,
+        words: chapter.words
+      })),
+      createdAt: iso(),
+      turnEndedAt: null,
+      cancelledAt: null
+    };
+    await this.repo.ensureDir(this.absolute(bookId, analysisRunRelPath(runId)));
+    await this.repo.ensureDir(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_SNAPSHOT_DIR}`)
+    );
+    await this.repo.ensureDir(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_STAGED_DIR}`)
+    );
+    await this.writeAnalysisRun(bookId, run2);
+    const pending = [];
+    for (const chapter of picked) {
+      const snapshot = analysisSnapshotRelPath(runId, chapter.id);
+      const snapshotDir = snapshot.split("/").slice(0, -1).join("/");
+      await this.repo.ensureDir(join(this.bookDir(bookId), snapshotDir));
+      await this.repo.writeText(this.absolute(bookId, snapshot), chapter.content);
+      if (!scope.extract.includes(chapter.id)) continue;
+      pending.push(
+        [chapter.id, chapter.title, String(chapter.words), snapshot].join("	")
+      );
+    }
+    await this.repo.writeText(
+      this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_PENDING}`),
+      `${pending.join("\n")}${pending.length > 0 ? "\n" : ""}`
+    );
+    return { run: run2, extract: scope.extract, reuse: scope.reuse };
+  }
+  /** Everything the panel needs to draw the run: state, progress, staged rows, report. */
+  async analysisStatus(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    const empty = {
+      runId: null,
+      layer: null,
+      phase: "done",
+      state: "idle",
+      scope: { chapters: 0, words: 0 },
+      done: 0,
+      current: null,
+      staged: [],
+      report: null,
+      reportTruncated: false,
+      createdAt: null
+    };
+    if (bookLayout(meta) !== LAYOUT_V2) return empty;
+    const runs = await this.listAnalysisRuns(bookId);
+    const run2 = runs[0];
+    if (!run2) return empty;
+    const tree = await this.readTree(bookId);
+    const all = tree.volumes.flatMap((volume) => volume.chapters);
+    const manifest = await this.reconcileCards(
+      bookId,
+      run2,
+      await this.readAnalysisManifest(bookId, all)
+    );
+    const state = await this.runState(bookId, run2);
+    let done = 0;
+    let current = null;
+    for (const chapter of run2.chapters) {
+      const card = manifest.chapters[chapter.id];
+      const valid = card !== void 0 && card.hash === chapter.hash;
+      if (valid) {
+        done += 1;
+      } else if (current === null) {
+        current = parseChapterFileName(basename(chapter.id))?.title ?? chapter.id;
+      }
+    }
+    const report = await this.readAnalysisReport(bookId, run2.runId);
+    const state_phase = done < run2.chapters.length ? "extract" : report === null ? "assemble" : "done";
+    return {
+      runId: run2.runId,
+      layer: run2.layer,
+      phase: state_phase,
+      state,
+      scope: {
+        chapters: run2.chapters.length,
+        words: run2.chapters.reduce((sum, chapter) => sum + chapter.words, 0)
+      },
+      done,
+      current,
+      staged: await this.stagedFiles(bookId, run2),
+      report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
+      reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,
+      createdAt: run2.createdAt
+    };
+  }
+  async requireRun(bookId, runId) {
+    const found = (await this.listAnalysisRuns(bookId)).find((run2) => run2.runId === runId);
+    if (!found) throw notFound(`analysis run not found: ${runId}`);
+    return found;
+  }
+  /** One staged document next to the file it would replace (for the side-by-side view). */
+  async readAnalysisStaged(bookId, runId, path) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const run2 = await this.requireRun(bookId, runId);
+    if (!this.targetPathIsValid(path, run2.layer)) throw invalid(`invalid staged path: ${path}`);
+    const staged = await this.repo.readText(
+      this.absolute(bookId, analysisStagedRelPath(run2.runId, path))
+    ) ?? null;
+    if (staged === null) throw notFound(`staged document not found: ${path}`);
+    const target = await this.repo.readText(this.absolute(bookId, path)) ?? "";
+    return { path, staged, target, exists: target.length > 0 };
+  }
+  /**
+   * Write the selected documents back, then drop the run.
+   *
+   * Only the AI block is replaced; everything the author wrote outside it is kept
+   * byte for byte. The snapshot commit belongs to the Host (`core/` must not import
+   * `host/git.ts`), so the returned result carries no commit.
+   */
+  async applyAnalysis(bookId, runId, paths) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const run2 = await this.requireRun(bookId, runId);
+    if (await this.runState(bookId, run2) !== "ready") {
+      throw conflict("this run has no report yet");
+    }
+    let applied = 0;
+    let skipped = 0;
+    for (const path of paths) {
+      if (!this.targetPathIsValid(path, run2.layer)) {
+        skipped += 1;
+        continue;
+      }
+      const staged = await this.repo.readText(
+        this.absolute(bookId, analysisStagedRelPath(run2.runId, path))
+      );
+      if (staged === null) {
+        skipped += 1;
+        continue;
+      }
+      const target = await this.repo.readText(this.absolute(bookId, path)) ?? "";
+      const merged = spliceAutoRegion(target, staged);
+      if (merged.kind === "invalid" || merged.kind === "noop") {
+        skipped += 1;
+        continue;
+      }
+      const absolute = this.absolute(bookId, path);
+      const parent = path.split("/").slice(0, -1).join("/");
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.writeText(absolute, merged.content);
+      applied += 1;
+    }
+    if (applied > 0) {
+      const tree = await this.readTree(bookId);
+      const all = tree.volumes.flatMap((volume) => volume.chapters);
+      const manifest = await this.readAnalysisManifest(bookId, all);
+      const coverage = manifest.coverage[run2.layer] ?? { chapters: {}, updatedAt: iso() };
+      const chapters = { ...coverage.chapters };
+      for (const chapter of run2.chapters) chapters[chapter.id] = chapter.hash;
+      manifest.coverage[run2.layer] = { chapters, updatedAt: iso() };
+      await this.writeAnalysisManifest(bookId, manifest);
+      await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
+    }
+    await this.repo.remove(this.absolute(bookId, analysisRunRelPath(run2.runId)));
+    return { applied, skipped, commit: null };
+  }
+  /** Drop a run without touching the book; the extract cards stay for the next batch. */
+  async discardAnalysis(bookId, runId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    await this.requireRun(bookId, runId);
+    await this.repo.remove(this.absolute(bookId, analysisRunRelPath(runId)));
+  }
+  /** Soft cancel: the Agent may still finish the card it is writing (design §4.3). */
+  async cancelAnalysis(bookId, runId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const run2 = await this.requireRun(bookId, runId);
+    if (run2.cancelledAt !== null) return run2;
+    const next = { ...run2, cancelledAt: iso() };
+    await this.writeAnalysisRun(bookId, next);
+    return next;
+  }
+  /**
+   * The analysis Session stopped its turn: remember it so the panel can offer
+   * 「继续」 instead of a progress bar that will never move again.
+   */
+  async markAnalysisTurnEnded(bookId, sessionId) {
+    const runs = await this.listAnalysisRuns(bookId);
+    let marked = false;
+    for (const run2 of runs) {
+      if (run2.sessionId !== sessionId) continue;
+      if (run2.turnEndedAt !== null) continue;
+      await this.writeAnalysisRun(bookId, { ...run2, turnEndedAt: iso() });
+      marked = true;
+    }
+    return marked;
+  }
+  /** One run, for the Host's prompt builder. */
+  async analysisRun(bookId, runId) {
+    return (await this.listAnalysisRuns(bookId)).find((run2) => run2.runId === runId) ?? null;
+  }
   /* -------------------------------- helpers -------------------------------- */
   bookDir(bookId) {
     if (!bookIdPattern(bookId) && !isBookDirName(bookId)) {
@@ -4496,6 +5184,11 @@ function apply(ctx) {
         if (typeof cwd !== "string" || cwd.length === 0) return;
         const book = await service.bookFromDir(cwd);
         if (!book) return;
+        const session = payload?.agent?.session;
+        const sessionId = typeof session?.id === "string" ? session.id : payload?.agent?.id ?? "";
+        if (sessionId.length > 0 && await service.markAnalysisTurnEnded(book.id, sessionId)) {
+          return;
+        }
         if (!(await service.readSettings()).snapshotPerTurn) return;
         const turn = typeof payload.turn === "number" ? payload.turn : 0;
         await trySnapshot(book.id, `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
@@ -4535,14 +5228,14 @@ function apply(ctx) {
       );
     }
   };
-  const ensureSession = async (bookId, workspace) => {
+  const ensureSession = async (bookId, workspace, slot = "write") => {
     const controller = serviceOf("sessionController");
     if (!controller) {
       throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
     }
     await service.readBook(bookId);
     const target = workspace ?? (await bookWorkspace(bookId))?.workspace;
-    const stored = await service.sessionFor(bookId);
+    const stored = await service.sessionFor(bookId, slot);
     if (stored) {
       if (target) await attachToWorkspace(target, stored);
       await seedBookModel(bookId);
@@ -4553,9 +5246,17 @@ function apply(ctx) {
       agentPreset: WRITER_PRESET
     });
     if (target) await attachToWorkspace(target, created.sessionId);
-    await service.bindSession(bookId, created.sessionId);
+    await service.bindSession(bookId, created.sessionId, slot);
     await seedBookModel(bookId);
     return { sessionId: created.sessionId, sessionCreated: true };
+  };
+  const ensureAnalysisSession = async (bookId) => {
+    const target = await bookWorkspace(bookId);
+    if (!target) {
+      throw new MotaiError("unavailable", "workspaceRegistry is unavailable in this profile", 503);
+    }
+    const session = await ensureSession(bookId, target.workspace, "analysis");
+    return { sessionId: session.sessionId };
   };
   const openWritingSession = async (bookId) => {
     const target = await bookWorkspace(bookId);
@@ -4750,6 +5451,83 @@ ${lore}` : "",
     }
     return { sessionId, requestId, mode: input.mode };
   };
+  const ANALYSIS_LAYER_LABEL = {
+    world: "\u8BBE\u5B9A",
+    cast: "\u4EBA\u7269",
+    plot: "\u60C5\u8282",
+    beats: "\u7EC6\u7EB2",
+    state: "\u72B6\u6001"
+  };
+  const chapterRangeLabel = (run2) => {
+    const number = (id) => /ch-(\d{3,})/i.exec(id)?.[1] ?? "";
+    const from = number(run2.chapters[0]?.id ?? "");
+    const to = number(run2.chapters.at(-1)?.id ?? "");
+    if (from.length === 0 || to.length === 0) return `${run2.chapters.length} \u7AE0`;
+    return `ch-${from}\u2013ch-${to}`;
+  };
+  const buildAnalysisPrompt = async (bookId, runId, extract, reuse) => {
+    const run2 = await service.analysisRun(bookId, runId);
+    if (!run2) throw new MotaiError("not_found", `analysis run not found: ${runId}`, 404);
+    const base = `${ANALYSIS_DIR}/runs/${run2.runId}`;
+    const label = ANALYSIS_LAYER_LABEL[run2.layer];
+    const lines = [
+      `\u3010\u8BC6\u522B\u4EFB\u52A1\u3011\u5C42=${label}\uFF08${run2.layer}\uFF09\xB7 ${run2.chapters.length} \u7AE0\uFF08${chapterRangeLabel(run2)}\uFF09\xB7 \u6DF1\u5EA6=${run2.depth === "deep" ? "\u7CBE\u8BFB" : "\u6807\u51C6"}`,
+      `\u7AE0\u8282\u5FEB\u7167\uFF08\u53EA\u8BFB\uFF09\uFF1A${base}/chapters/\uFF1B\u9010\u7AE0\u6E05\u5355\u4E0E\u5B57\u6570\uFF1A${base}/pending.txt`,
+      extract.length > 0 ? `\u9700\u8981\u65B0\u62BD\u5E95\u7A3F\u7684 ${extract.length} \u7AE0\uFF1A${extract.map((id) => basename2(id)).join("\u3001")}` : "\u8FD9\u4E00\u6279\u7684\u5E95\u7A3F\u90FD\u5DF2\u5728\u5E93\u91CC\uFF1A\u76F4\u63A5\u88C5\u914D\uFF0C\u4E0D\u8981\u91CD\u8BFB\u6B63\u6587\u3002",
+      reuse.length > 0 ? `\u76F4\u63A5\u590D\u7528\u5DF2\u6709\u5E95\u7A3F\u7684 ${reuse.length} \u7AE0\uFF1A${reuse.map((id) => basename2(id)).join("\u3001")}\uFF08\u5728 ${ANALYSIS_DIR}/extract/ \u4E0B\uFF09` : "",
+      `\u6B65\u9AA4\uFF1A\u2460 \u52A0\u8F7D\u6280\u80FD motai-analyze\uFF1B\u2461 \u9010\u7AE0\u8BFB\u5FEB\u7167\uFF0C\u5E95\u7A3F\u5199\u5230 ${ANALYSIS_DIR}/extract/<\u7AE0>.md\uFF1B\u2462 \u628A${label}\u5C42\u6682\u5B58\u6587\u6863\u5199\u5230 ${base}/files/<\u4E66\u5185\u8DEF\u5F84>\uFF08\u53EA\u5199\u81EA\u52A8\u533A\uFF0C\u533A\u5916\u4E00\u5B57\u4E0D\u52A8\uFF09\uFF1B\u2463 \u6700\u540E\u5199 ${base}/report.md\u3002`,
+      run2.layer === "beats" ? `\u8FD9\u4E00\u5C42\u662F\u7EC6\u7EB2\uFF1A\u4E0D\u7528\u5E95\u7A3F\uFF0C\u8BFB\u6BCF\u4E00\u7AE0\u5FEB\u7167\uFF0C\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${base}/files/plot/beats/<\u5377>/<\u7AE0>.md\u3002` : "",
+      run2.depth === "deep" ? "\u7CBE\u8BFB\u6863\uFF1A\u6BCF 4 \u7AE0\u6D3E\u4E00\u4E2A\u5B50\u4EE3\u7406\u62BD\u5E95\u7A3F\uFF08\u56DE\u4F20\u540C\u4E00\u683C\u5F0F\uFF09\uFF0C\u4F60\u53EA\u8D1F\u8D23\u5408\u5E76\u4E0E\u88C5\u914D\u3002" : "",
+      "\u4E0D\u8981\u6539 chapters/ \u4E0B\u7684\u4E66\u7A3F\uFF0C\u4E0D\u8981\u6539\u4EFB\u4F55\u5C42\u6587\u6863\u672C\u4F53\uFF0C\u4E0D\u8981\u5EFA world/arcs\uFF0C\u4E0D\u8981 git \u63D0\u4EA4\uFF1B\u53EA\u6709\u4F5C\u8005\u70B9\u300C\u5E94\u7528\u300D\u624D\u4F1A\u843D\u76D8\u3002"
+    ];
+    return lines.filter((line) => line.length > 0).join("\n");
+  };
+  const startAnalysisRun = async (body) => {
+    const bookId = requiredString(body, "bookId", 80);
+    const layer = requiredString(body, "layer", 20);
+    if (!isAnalysisLayer(layer)) throw invalid2(`unknown analysis layer: ${layer}`);
+    const volume = optionalString(body, "volume", 40) ?? null;
+    const depth = body.depth === "deep" ? "deep" : "standard";
+    const overwriteBeats = body.overwriteBeats === true;
+    const controller = sessionControllerOf();
+    if (!controller) {
+      throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
+    }
+    const session = await ensureAnalysisSession(bookId);
+    const { run: run2, extract, reuse } = await service.startAnalysis(bookId, {
+      bookId,
+      layer,
+      volume,
+      depth,
+      overwriteBeats,
+      sessionId: session.sessionId
+    });
+    const content = await buildAnalysisPrompt(bookId, run2.runId, extract, reuse);
+    try {
+      await assertSessionModel(bookId, session.sessionId);
+    } catch (cause) {
+      console.warn(
+        "[motai] model not applied to the analysis session:",
+        cause instanceof Error ? cause.message : cause
+      );
+    }
+    try {
+      await controller.prompt(
+        {
+          requestId: `motai-analysis-${run2.runId}`,
+          sessionId: session.sessionId,
+          mode: "queue",
+          content: [{ type: "text", text: content }]
+        },
+        AbortSignal.timeout(15e3)
+      );
+    } catch (cause) {
+      await service.discardAnalysis(bookId, run2.runId).catch(() => void 0);
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new MotaiError("unavailable", `analysis session refused the request: ${reason}`, 503);
+    }
+    return { runId: run2.runId, sessionId: session.sessionId };
+  };
   const textOfMessage = (message) => {
     const content = message.content;
     if (typeof content === "string") return content;
@@ -4757,8 +5535,8 @@ ${lore}` : "",
     let text = "";
     for (const part of content) {
       if (part === null || typeof part !== "object") continue;
-      const block = part;
-      if (block.type === "text" && typeof block.text === "string") text += block.text;
+      const block2 = part;
+      if (block2.type === "text" && typeof block2.text === "string") text += block2.text;
     }
     return text;
   };
@@ -5231,6 +6009,77 @@ ${lore}` : "",
       const sessionId = await service.sessionFor(bookId);
       if (!sessionId) return { sessionId: null, text: "", truncated: false };
       return { sessionId, ...lastAnswer(sessionId) };
+    }),
+    /* ----------------------------- analysis pass ---------------------------- */
+    route(
+      "GET",
+      "/analysis/status",
+      async (_request, url) => service.analysisStatus(query(url, "bookId"))
+    ),
+    route(
+      "GET",
+      "/analysis/coverage",
+      async (_request, url) => service.analysisCoverage(query(url, "bookId"))
+    ),
+    /** Last answer of the analysis Session; the result view shows it beside the report. */
+    route("GET", "/analysis/receipt", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      await service.readBook(bookId);
+      const sessionId = await service.sessionFor(bookId, "analysis");
+      if (!sessionId) return { sessionId: null, text: "", truncated: false };
+      return { sessionId, ...lastAnswer(sessionId) };
+    }),
+    route(
+      "POST",
+      "/analysis/start",
+      async (request) => startAnalysisRun(await readJson(request))
+    ),
+    route("POST", "/analysis/cancel", async (request) => {
+      const body = await readJson(request);
+      return service.cancelAnalysis(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "runId", 60)
+      );
+    }),
+    route(
+      "GET",
+      "/analysis/staged",
+      async (_request, url) => service.readAnalysisStaged(
+        query(url, "bookId"),
+        query(url, "runId"),
+        query(url, "path")
+      )
+    ),
+    /**
+     * Apply the selected staged documents, then snapshot once.
+     *
+     * The commit belongs here rather than in `core/service.ts`: the service must not
+     * import `host/git.ts`. A failed commit never fails the apply — the files are
+     * already written, and the version panel is the only thing that would notice.
+     */
+    route("POST", "/analysis/apply", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      const runId = requiredString(body, "runId", 60);
+      const paths = Array.isArray(body.paths) ? body.paths.filter((path) => typeof path === "string") : [];
+      if (paths.length === 0) throw invalid2("paths is required");
+      if (paths.length > 500) throw invalid2("too many paths");
+      const run2 = await service.analysisRun(bookId, runId);
+      const result = await service.applyAnalysis(bookId, runId, paths);
+      let commit = null;
+      if (result.applied > 0 && run2) {
+        const subject = `\u5206\u6790\uFF1A${ANALYSIS_LAYER_LABEL[run2.layer]} ${chapterRangeLabel(run2)}`;
+        commit = await commitSnapshot(bookDirOf(bookId), subject).then((snapshot) => snapshot?.short ?? null).catch(() => null);
+      }
+      return { ...result, commit };
+    }),
+    route("POST", "/analysis/discard", async (request) => {
+      const body = await readJson(request);
+      await service.discardAnalysis(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "runId", 60)
+      );
+      return { discarded: true };
     })
   ];
   bindTurnSnapshots();

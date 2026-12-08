@@ -117,6 +117,14 @@ const expectedRoutes = [
   '/api/motai/version/restore',
   '/api/motai/write-request',
   '/api/motai/session/receipt',
+  '/api/motai/analysis/status',
+  '/api/motai/analysis/coverage',
+  '/api/motai/analysis/receipt',
+  '/api/motai/analysis/start',
+  '/api/motai/analysis/cancel',
+  '/api/motai/analysis/staged',
+  '/api/motai/analysis/apply',
+  '/api/motai/analysis/discard',
 ]
 
 {
@@ -151,7 +159,8 @@ const expectedRoutes = [
   const MULTI_VERB = { '/api/motai/models': ['GET', 'POST'] }
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
-    '/book/cover-draft', '/session/receipt']
+    '/book/cover-draft', '/session/receipt', '/analysis/status', '/analysis/coverage',
+    '/analysis/receipt', '/analysis/staged']
   const seenPaths = new Set()
   for (const route of registered) {
     assert.ok(route.path.startsWith('/api/'), `host: ${route.path} below /api`)
@@ -3003,6 +3012,124 @@ assert.ok(
   requestBlock.includes('setHandoff'),
   'project: a writing request leaves an in-panel receipt',
 )
+
+/* ---------------------------- Analysis (service) ------------------------- */
+
+{
+  const layout = await import(pathToFileURL(join(bundleDir, 'layout.js')).href + stamp)
+  const analysisCore = await import(pathToFileURL(join(bundleDir, 'analysis.js')).href + stamp)
+  const root = join(library, 'analysis-books')
+  let saved = { lastBookId: null, sessions: {} }
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { ...saved }
+      },
+      async write(next) {
+        saved = { ...next }
+      },
+    },
+    root,
+  )
+  const made = await service.createBook({ title: '识别测试书', locale: 'zh' })
+  const bookId = made.book.id
+  for (let index = 2; index <= 25; index += 1) {
+    await service.createChapter({ bookId, locale: 'zh', title: `第${index}章` })
+  }
+  const tree = await service.readTree(bookId)
+  assert.equal(
+    tree.volumes.flatMap((volume) => volume.chapters).length,
+    25,
+    'analysis: the test book has 25 chapters',
+  )
+
+  const started = await service.startAnalysis(bookId, {
+    bookId,
+    layer: 'cast',
+    depth: 'standard',
+    sessionId: 's_analysis',
+  })
+  assert.equal(started.run.chapters.length, 20, 'analysis: one run freezes 20 chapters')
+  assert.equal(started.extract.length, 20, 'analysis: an empty cache extracts the whole batch')
+  const runDir = join(root, bookId, layout.ANALYSIS_DIR, 'runs', started.run.runId)
+  assert.equal((await stat(join(runDir, 'run.json'))).isFile(), true, 'analysis: run.json written')
+  const pending = await readFile(join(runDir, 'pending.txt'), 'utf8')
+  assert.equal(pending.trim().split('\n').length, 20, 'analysis: pending lists every chapter')
+  assert.equal(
+    (await readdir(join(runDir, 'chapters', 'vol-01'))).length,
+    20,
+    'analysis: snapshots frozen per chapter',
+  )
+
+  const fresh = await service.analysisStatus(bookId)
+  assert.equal(fresh.state, 'running', 'analysis: a fresh run is running')
+  assert.equal(fresh.phase, 'extract', 'analysis: nothing extracted yet')
+  assert.equal(fresh.done, 0, 'analysis: zero cards done')
+
+  for (const chapter of started.run.chapters) {
+    const relative = chapter.id.slice('chapters/'.length)
+    const card = join(root, bookId, layout.ANALYSIS_EXTRACT_DIR, relative)
+    await mkdir(dirname(card), { recursive: true })
+    await writeFile(card, `# ${relative}\n- 出场：甲\n- 事件：乙\n`)
+  }
+  const extracted = await service.analysisStatus(bookId)
+  assert.equal(extracted.done, 20, 'analysis: existing cards count as done')
+  assert.equal(extracted.phase, 'assemble', 'analysis: the batch moves to assembly')
+
+  await service.markAnalysisTurnEnded(bookId, 's_analysis')
+  assert.equal(
+    (await service.analysisStatus(bookId)).state,
+    'interrupted',
+    'analysis: a closed turn without a report is interrupted',
+  )
+  await assert.rejects(
+    service.startAnalysis(bookId, {
+      bookId,
+      layer: 'plot',
+      depth: 'standard',
+      sessionId: 's_other',
+    }),
+    /another analysis run/,
+    'analysis: a second run is refused while one is open',
+  )
+
+  await mkdir(join(runDir, 'files', 'cast'), { recursive: true })
+  await writeFile(
+    join(runDir, 'files', 'cast', 'index.md'),
+    [
+      '# 人物索引',
+      '',
+      analysisCore.AUTO_BEGIN,
+      '| 江烬 | 主角 | A | ch-0001 | ch-0007 | 7 |',
+      analysisCore.AUTO_END,
+      '',
+    ].join('\n'),
+  )
+  await writeFile(join(runDir, 'report.md'), '## 本次结论\n- 20 章\n')
+  const ready = await service.analysisStatus(bookId)
+  assert.equal(ready.state, 'ready', 'analysis: a report makes the run ready')
+  assert.equal(ready.staged.length, 1, 'analysis: one staged document')
+  assert.equal(ready.staged[0].kind, 'update', 'analysis: the staged index updates the template')
+
+  const before = await readFile(join(root, bookId, 'cast', 'index.md'), 'utf8')
+  const applied = await service.applyAnalysis(bookId, started.run.runId, ['cast/index.md'])
+  assert.equal(applied.applied, 1, 'analysis: one document applied')
+  const after = await readFile(join(root, bookId, 'cast', 'index.md'), 'utf8')
+  assert.ok(after.startsWith(before.trimEnd()), 'analysis: text before the block is kept')
+  assert.match(after, /## 识别补充/, 'analysis: apply appends the heading')
+  assert.match(after, /江烬/, 'analysis: the block carries the new row')
+  assert.equal(
+    await stat(runDir).then(() => true, () => false),
+    false,
+    'analysis: the run directory is gone after apply',
+  )
+
+  const coverage = await service.analysisCoverage(bookId)
+  const cast = coverage.layers.find((layer) => layer.layer === 'cast')
+  assert.equal(cast.covered, 20, 'analysis: applied chapters count as covered')
+  assert.equal(cast.pending, 5, 'analysis: the rest of the book is still pending')
+}
 
 /* -------------------------------- Copy keys ------------------------------ */
 

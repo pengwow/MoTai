@@ -8,6 +8,7 @@
 import { Buffer } from 'node:buffer'
 import { basename, join } from 'node:path'
 import type {
+  AnalysisLayer,
   ApiResult,
   ApiVerb,
   BeatsContent,
@@ -29,13 +30,15 @@ import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core
 import { previewManuscript } from '../core/import'
 import { REWRITE_CLOSE, REWRITE_OPEN } from '../core/rewrite'
 import { paletteHints } from '../core/palette'
-import { COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
+import { isAnalysisLayer } from '../core/analysis'
+import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
 import { MotaiError } from '../core/errors'
 import {
   MotaiService,
   STATE_DOC_FILES,
   normalizeModelSelection,
   sameModelSelection,
+  type SessionSlot,
   type StateDocName,
 } from '../core/service'
 import { nodeBookRepo } from './repo'
@@ -177,7 +180,7 @@ interface HostContext {
 
 /** Payload of `agent/turn-stopping` as far as snapshots need it. */
 interface TurnStoppingPayload {
-  agent?: { id: string; session?: { header?: { cwd?: string } } }
+  agent?: { id: string; session?: { id?: string; header?: { cwd?: string } } }
   turn?: number
   signal?: AbortSignal
 }
@@ -590,6 +593,15 @@ export function apply(ctx: HostContext) {
         if (typeof cwd !== 'string' || cwd.length === 0) return
         const book = await service.bookFromDir(cwd)
         if (!book) return
+        // An analysis turn is not a manuscript change: it stages documents under
+        // `.motai/`, so there is nothing to snapshot — but the run needs to know the
+        // turn ended, or the panel would show a progress bar that never moves again.
+        const session = payload?.agent?.session
+        const sessionId =
+          typeof session?.id === 'string' ? session.id : (payload?.agent?.id ?? '')
+        if (sessionId.length > 0 && (await service.markAnalysisTurnEnded(book.id, sessionId))) {
+          return
+        }
         if (!(await service.readSettings()).snapshotPerTurn) return
         // Books created before versioning existed get their repository here, on the
         // first agent turn that changes them; nothing else in the profile is touched.
@@ -669,6 +681,7 @@ export function apply(ctx: HostContext) {
   const ensureSession = async (
     bookId: string,
     workspace?: WorkspaceLike,
+    slot: SessionSlot = 'write',
   ): Promise<{ sessionId: string; sessionCreated: boolean }> => {
     const controller = serviceOf<SessionControllerLike>('sessionController')
     if (!controller) {
@@ -676,7 +689,7 @@ export function apply(ctx: HostContext) {
     }
     await service.readBook(bookId)
     const target = workspace ?? (await bookWorkspace(bookId))?.workspace
-    const stored = await service.sessionFor(bookId)
+    const stored = await service.sessionFor(bookId, slot)
     if (stored) {
       if (target) await attachToWorkspace(target, stored)
       await seedBookModel(bookId)
@@ -690,9 +703,25 @@ export function apply(ctx: HostContext) {
     // membership itself: the Client's workspace chip reads nothing else, and this
     // bundle must not depend on which Host build it lands in.
     if (target) await attachToWorkspace(target, created.sessionId)
-    await service.bindSession(bookId, created.sessionId)
+    await service.bindSession(bookId, created.sessionId, slot)
     await seedBookModel(bookId)
     return { sessionId: created.sessionId, sessionCreated: true }
+  }
+
+  /**
+   * The analysis session: same book, same preset, a separate conversation.
+   *
+   * Separate so a twenty-chapter pass cannot occupy the writing conversation: the
+   * author keeps writing while the book is being read back, and the reading has its
+   * own context to spend.
+   */
+  const ensureAnalysisSession = async (bookId: string): Promise<{ sessionId: string }> => {
+    const target = await bookWorkspace(bookId)
+    if (!target) {
+      throw new MotaiError('unavailable', 'workspaceRegistry is unavailable in this profile', 503)
+    }
+    const session = await ensureSession(bookId, target.workspace, 'analysis')
+    return { sessionId: session.sessionId }
   }
 
   /** Open (or reuse) the book's writing session; the UI needs both identities. */
@@ -956,6 +985,123 @@ export function apply(ctx: HostContext) {
       await send(sessionId)
     }
     return { sessionId, requestId, mode: input.mode }
+  }
+
+  /* ------------------------------ analysis pass ----------------------------- */
+
+  /** Display names for the five layers, used in prompts and commit subjects. */
+  const ANALYSIS_LAYER_LABEL: Record<AnalysisLayer, string> = {
+    world: '设定',
+    cast: '人物',
+    plot: '情节',
+    beats: '细纲',
+    state: '状态',
+  }
+
+  /** `ch-0001–ch-0020`, the shortest honest description of a batch. */
+  const chapterRangeLabel = (run: { chapters: Array<{ id: string }> }): string => {
+    const number = (id: string): string => /ch-(\d{3,})/i.exec(id)?.[1] ?? ''
+    const from = number(run.chapters[0]?.id ?? '')
+    const to = number(run.chapters.at(-1)?.id ?? '')
+    if (from.length === 0 || to.length === 0) return `${run.chapters.length} 章`
+    return `ch-${from}–ch-${to}`
+  }
+
+  /**
+   * The brief for one analysis run.
+   *
+   * Deliberately small: what each layer produces, the extract card format and the
+   * auto-region contract live in the `motai-analyze` skill, so they can be revised
+   * without touching the Host. The prompt only says which layer, which chapters,
+   * where the snapshots and the staging area are, and where to stop.
+   */
+  const buildAnalysisPrompt = async (
+    bookId: string,
+    runId: string,
+    extract: readonly string[],
+    reuse: readonly string[],
+  ): Promise<string> => {
+    const run = await service.analysisRun(bookId, runId)
+    if (!run) throw new MotaiError('not_found', `analysis run not found: ${runId}`, 404)
+    const base = `${ANALYSIS_DIR}/runs/${run.runId}`
+    const label = ANALYSIS_LAYER_LABEL[run.layer]
+    const lines = [
+      `【识别任务】层=${label}（${run.layer}）· ${run.chapters.length} 章（${chapterRangeLabel(run)}）· 深度=${run.depth === 'deep' ? '精读' : '标准'}`,
+      `章节快照（只读）：${base}/chapters/；逐章清单与字数：${base}/pending.txt`,
+      extract.length > 0
+        ? `需要新抽底稿的 ${extract.length} 章：${extract.map((id) => basename(id)).join('、')}`
+        : '这一批的底稿都已在库里：直接装配，不要重读正文。',
+      reuse.length > 0
+        ? `直接复用已有底稿的 ${reuse.length} 章：${reuse.map((id) => basename(id)).join('、')}（在 ${ANALYSIS_DIR}/extract/ 下）`
+        : '',
+      `步骤：① 加载技能 motai-analyze；② 逐章读快照，底稿写到 ${ANALYSIS_DIR}/extract/<章>.md；` +
+        `③ 把${label}层暂存文档写到 ${base}/files/<书内路径>（只写自动区，区外一字不动）；④ 最后写 ${base}/report.md。`,
+      run.layer === 'beats'
+        ? `这一层是细纲：不用底稿，读每一章快照，把 5–8 个 beat 写进 ${base}/files/plot/beats/<卷>/<章>.md。`
+        : '',
+      run.depth === 'deep'
+        ? '精读档：每 4 章派一个子代理抽底稿（回传同一格式），你只负责合并与装配。'
+        : '',
+      '不要改 chapters/ 下的书稿，不要改任何层文档本体，不要建 world/arcs，不要 git 提交；只有作者点「应用」才会落盘。',
+    ]
+    return lines.filter((line) => line.length > 0).join('\n')
+  }
+
+  /**
+   * Start one batch: freeze the chapters, wake the analysis Session, hand it the brief.
+   *
+   * The run directory is written before the prompt goes out, so a refused request
+   * leaves nothing pretending to be running: the run is discarded and the error
+   * surfaces in the dialog.
+   */
+  const startAnalysisRun = async (
+    body: Record<string, unknown>,
+  ): Promise<{ runId: string; sessionId: string }> => {
+    const bookId = requiredString(body, 'bookId', 80)
+    const layer = requiredString(body, 'layer', 20)
+    if (!isAnalysisLayer(layer)) throw invalid(`unknown analysis layer: ${layer}`)
+    const volume = optionalString(body, 'volume', 40) ?? null
+    const depth = body.depth === 'deep' ? 'deep' : 'standard'
+    const overwriteBeats = body.overwriteBeats === true
+
+    const controller = sessionControllerOf()
+    if (!controller) {
+      throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
+    }
+    const session = await ensureAnalysisSession(bookId)
+    const { run, extract, reuse } = await service.startAnalysis(bookId, {
+      bookId,
+      layer,
+      volume,
+      depth,
+      overwriteBeats,
+      sessionId: session.sessionId,
+    })
+    const content = await buildAnalysisPrompt(bookId, run.runId, extract, reuse)
+    try {
+      await assertSessionModel(bookId, session.sessionId)
+    } catch (cause) {
+      console.warn(
+        '[motai] model not applied to the analysis session:',
+        cause instanceof Error ? cause.message : cause,
+      )
+    }
+    try {
+      await controller.prompt(
+        {
+          requestId: `motai-analysis-${run.runId}`,
+          sessionId: session.sessionId,
+          mode: 'queue',
+          content: [{ type: 'text', text: content }],
+        },
+        AbortSignal.timeout(15_000),
+      )
+    } catch (cause) {
+      await service.discardAnalysis(bookId, run.runId).catch(() => undefined)
+      const reason = cause instanceof Error ? cause.message : String(cause)
+      throw new MotaiError('unavailable', `analysis session refused the request: ${reason}`, 503)
+    }
+    return { runId: run.runId, sessionId: session.sessionId }
   }
 
   /** Flatten one message's text blocks (structural: the Host types are not importable here). */
@@ -1514,6 +1660,82 @@ export function apply(ctx: HostContext) {
       const sessionId = await service.sessionFor(bookId)
       if (!sessionId) return { sessionId: null, text: '', truncated: false }
       return { sessionId, ...lastAnswer(sessionId) }
+    }),
+
+    /* ----------------------------- analysis pass ---------------------------- */
+
+    route('GET', '/analysis/status', async (_request, url) =>
+      service.analysisStatus(query(url, 'bookId')),
+    ),
+
+    route('GET', '/analysis/coverage', async (_request, url) =>
+      service.analysisCoverage(query(url, 'bookId')),
+    ),
+
+    /** Last answer of the analysis Session; the result view shows it beside the report. */
+    route('GET', '/analysis/receipt', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      await service.readBook(bookId)
+      const sessionId = await service.sessionFor(bookId, 'analysis')
+      if (!sessionId) return { sessionId: null, text: '', truncated: false }
+      return { sessionId, ...lastAnswer(sessionId) }
+    }),
+
+    route('POST', '/analysis/start', async (request) =>
+      startAnalysisRun(await readJson(request)),
+    ),
+
+    route('POST', '/analysis/cancel', async (request) => {
+      const body = await readJson(request)
+      return service.cancelAnalysis(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'runId', 60),
+      )
+    }),
+
+    route('GET', '/analysis/staged', async (_request, url) =>
+      service.readAnalysisStaged(
+        query(url, 'bookId'),
+        query(url, 'runId'),
+        query(url, 'path'),
+      ),
+    ),
+
+    /**
+     * Apply the selected staged documents, then snapshot once.
+     *
+     * The commit belongs here rather than in `core/service.ts`: the service must not
+     * import `host/git.ts`. A failed commit never fails the apply — the files are
+     * already written, and the version panel is the only thing that would notice.
+     */
+    route('POST', '/analysis/apply', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      const runId = requiredString(body, 'runId', 60)
+      const paths = Array.isArray(body.paths)
+        ? body.paths.filter((path): path is string => typeof path === 'string')
+        : []
+      if (paths.length === 0) throw invalid('paths is required')
+      if (paths.length > 500) throw invalid('too many paths')
+      const run = await service.analysisRun(bookId, runId)
+      const result = await service.applyAnalysis(bookId, runId, paths)
+      let commit: string | null = null
+      if (result.applied > 0 && run) {
+        const subject = `分析：${ANALYSIS_LAYER_LABEL[run.layer]} ${chapterRangeLabel(run)}`
+        commit = await commitSnapshot(bookDirOf(bookId), subject)
+          .then((snapshot) => snapshot?.short ?? null)
+          .catch(() => null)
+      }
+      return { ...result, commit }
+    }),
+
+    route('POST', '/analysis/discard', async (request) => {
+      const body = await readJson(request)
+      await service.discardAnalysis(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'runId', 60),
+      )
+      return { discarded: true }
     }),
   ]
 
