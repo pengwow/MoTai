@@ -43,6 +43,9 @@ const expectedRoutes = [
   '/api/motai/health',
   '/api/motai/session/open',
   '/api/motai/state',
+  '/api/motai/version/create',
+  '/api/motai/version/list',
+  '/api/motai/version/restore',
   '/api/motai/write-request',
 ]
 
@@ -72,7 +75,8 @@ const expectedRoutes = [
     assert.deepEqual([...route.methods], [route.path.endsWith('/tree') ||
       route.path.endsWith('/chapter') ||
       route.path.endsWith('/health') ||
-      route.path.endsWith('/state')
+      route.path.endsWith('/state') ||
+      route.path.endsWith('/version/list')
       ? 'GET'
       : 'POST'], `host: ${route.path} verb`)
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
@@ -119,6 +123,7 @@ await build({
     service: join(repoRoot, 'src/core/service.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
+    git: join(repoRoot, 'src/host/git.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
@@ -490,6 +495,72 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   ).json()
   assert.equal(reviewed.data.mode, 'review', 'write-request: review mode round-trips')
   assert.ok(prompts[1].content[0].text.includes('问题清单'), 'write-request: review wording')
+
+  /* ---- versions: real git commits inside the book directory ---- */
+  const viaRoute = await (
+    await post('/api/motai/book/create', { title: '版本测试书', locale: 'zh' })
+  ).json()
+  const versionBook = viaRoute.data.book.id
+  const versionChapter = viaRoute.data.tree.volumes[0].chapters[0].id
+
+  const initial = await (
+    await byPath.get('/api/motai/version/list').fetch(
+      new Request(`http://local/api/motai/version/list?bookId=${versionBook}`),
+    )
+  ).json()
+  assert.equal(initial.data.isRepo, true, 'version: book directory is a repository')
+  assert.equal(initial.data.versions.length, 1, 'version: creation snapshot exists')
+  assert.ok(initial.data.versions[0].subject.includes('创建'), 'version: creation subject')
+
+  const bookService = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null, sessions: {} }
+      },
+      async write() {},
+    },
+    process.env.MOTAI_LIBRARY,
+  )
+  await bookService.saveChapter({
+    bookId: versionBook,
+    chapterId: versionChapter,
+    content: '第一版正文',
+    force: true,
+  })
+  const snapshotted = await (
+    await post('/api/motai/version/create', { bookId: versionBook, reason: '写完第一版' })
+  ).json()
+  assert.ok(snapshotted.data.version, 'version: manual snapshot created')
+  const keep = snapshotted.data.version.ref
+  assert.equal(snapshotted.data.version.subject, '写完第一版', 'version: reason becomes the subject')
+
+  await bookService.saveChapter({
+    bookId: versionBook,
+    chapterId: versionChapter,
+    content: '第二版正文（要被回滚掉）',
+    force: true,
+  })
+  const restored = await (
+    await post('/api/motai/version/restore', { bookId: versionBook, ref: keep })
+  ).json()
+  assert.equal(restored.ok, true, 'version: restore accepted')
+  const back = await bookService.readChapter(versionBook, versionChapter)
+  assert.equal(back.content, '第一版正文', 'version: restore rewinds the chapter file')
+
+  const afterRestore = await (
+    await byPath.get('/api/motai/version/list').fetch(
+      new Request(`http://local/api/motai/version/list?bookId=${versionBook}`),
+    )
+  ).json()
+  assert.ok(
+    afterRestore.data.versions.length >= 3,
+    'version: history keeps before-restore and restore commits',
+  )
+  assert.ok(
+    afterRestore.data.versions[0].subject.startsWith('restore'),
+    'version: newest commit is the restore itself',
+  )
 
   const missing = await (await post('/api/motai/write-request', { bookId: 'b_missing' })).json()
   assert.equal(missing.ok, false, 'write-request: unknown book fails')

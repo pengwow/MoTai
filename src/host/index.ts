@@ -12,6 +12,7 @@ import type {
   ChapterStatus,
   HealthReport,
   OpenSessionResult,
+  SnapshotListResult,
   WriteMode,
   WriteRequestResult,
 } from '../core/types'
@@ -21,11 +22,12 @@ import { MotaiService } from '../core/service'
 import { nodeBookRepo } from './repo'
 import { createStatePort } from './state'
 import { libraryRoot } from './paths'
+import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } from './git'
 
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.4.0'
+const VERSION = '0.5.0'
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -71,6 +73,14 @@ interface HostContext {
   connection: { fetch: { register(route: FetchRoute): () => void } }
   effect(run: () => (() => void) | void): () => void
   get?(name: string): unknown
+  on?<T>(name: string, listener: (payload: T) => unknown): unknown
+}
+
+/** Payload of `agent/turn-stopping` as far as snapshots need it. */
+interface TurnStoppingPayload {
+  agent?: { id: string; session?: { header?: { cwd?: string } } }
+  turn?: number
+  signal?: AbortSignal
 }
 
 type RouteHandler = (request: Request, url: URL) => Promise<unknown>
@@ -217,6 +227,41 @@ export function apply(ctx: HostContext) {
 
   const serviceOf = <T>(name: string): T | undefined =>
     (typeof ctx.get === 'function' ? ctx.get(name) : undefined) as T | undefined
+
+  const bookDirOf = (bookId: string): string => join(library, bookId)
+
+  /** Snapshot failures must never break editing or an agent turn; the log keeps the reason. */
+  const trySnapshot = async (bookId: string, subject: string): Promise<void> => {
+    try {
+      await commitSnapshot(bookDirOf(bookId), subject)
+    } catch (cause) {
+      console.warn(`[motai] snapshot failed for ${bookId}:`, cause instanceof Error ? cause.message : cause)
+    }
+  }
+
+  /**
+   * Per-turn version (v0.3 §12.5): when a writing session closes a turn, whatever
+   * the agent changed under the book directory becomes one commit. Registered as a
+   * `turn-stopping` listener, which is `serial` — returning is enough, and a throw
+   * would be the only way to disturb the turn, so every failure is swallowed.
+   */
+  const bindTurnSnapshots = (): void => {
+    if (typeof ctx.on !== 'function') return
+    ctx.on<TurnStoppingPayload>('agent/turn-stopping', async (payload) => {
+      try {
+        const cwd = payload?.agent?.session?.header?.cwd
+        if (typeof cwd !== 'string' || cwd.length === 0) return
+        const book = await service.bookFromDir(cwd)
+        if (!book) return
+        // Books created before versioning existed get their repository here, on the
+        // first agent turn that changes them; nothing else in the profile is touched.
+        const turn = typeof payload.turn === 'number' ? payload.turn : 0
+        await trySnapshot(book.id, `第 ${turn} 轮（Agent）`)
+      } catch (cause) {
+        console.warn('[motai] turn snapshot skipped:', cause instanceof Error ? cause.message : cause)
+      }
+    })
+  }
 
   const ensureWorkspace = async (bookId: string): Promise<OpenSessionResult> => {
     const registry = serviceOf<WorkspaceRegistryLike>('workspaceRegistry')
@@ -372,11 +417,20 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/book/create', async (request) => {
       const body = await readJson(request)
-      return service.createBook({
+      const created = await service.createBook({
         title: requiredString(body, 'title', 200),
         author: optionalString(body, 'author', 200),
         locale: localeOf(body),
       })
+      // A book starts its version history immediately (v0.3 D2); a machine without
+      // `git` still gets a usable book, just without per-turn versions.
+      try {
+        await ensureRepo(bookDirOf(created.book.id))
+        await commitSnapshot(bookDirOf(created.book.id), '创建书稿')
+      } catch (cause) {
+        console.warn('[motai] git init skipped:', cause instanceof Error ? cause.message : cause)
+      }
+      return created
     }),
 
     route('POST', '/book/update', async (request) => {
@@ -458,6 +512,37 @@ export function apply(ctx: HostContext) {
       return ensureWorkspace(requiredString(body, 'bookId', 80))
     }),
 
+    route('GET', '/version/list', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      await service.readBook(bookId)
+      const dir = bookDirOf(bookId)
+      const repo = await isRepo(dir)
+      const limit = Number(url.searchParams.get('limit') ?? '30')
+      const versions = repo ? await listSnapshots(dir, limit) : []
+      return { versions, isRepo: repo } satisfies SnapshotListResult
+    }),
+
+    route('POST', '/version/create', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      await service.readBook(bookId)
+      const reason = optionalString(body, 'reason', 200)?.trim()
+      const snapshot = await commitSnapshot(
+        bookDirOf(bookId),
+        reason && reason.length > 0 ? reason : '手动快照',
+      )
+      return { version: snapshot }
+    }),
+
+    route('POST', '/version/restore', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      const ref = requiredString(body, 'ref', 80)
+      await service.readBook(bookId)
+      const snapshot = await restoreSnapshot(bookDirOf(bookId), ref)
+      return { version: snapshot }
+    }),
+
     route('POST', '/write-request', async (request) => {
       const body = await readJson(request)
       return promptWriter({
@@ -470,6 +555,8 @@ export function apply(ctx: HostContext) {
       })
     }),
   ]
+
+  bindTurnSnapshots()
 
   ctx.effect(() => {
     const dispose = routes.map((entry) => ctx.connection.fetch.register(entry))

@@ -3,7 +3,7 @@
 DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录 = 一个 DSH 工作区，正文是磁盘上真实的
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
-当前版本 **0.4.0**（v0.3 设计，M0 + M1 + M2）。
+当前版本 **0.5.0**（v0.3 设计，M0 + M1 + M2）。
 
 ## 现在能做什么
 
@@ -15,7 +15,10 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
 - 「打开写作会话」把书目录注册成 DSH 工作区，并建/复用这本书专属的**写作会话**（绑定关系存在书库的
   `.motai/state.json` 里，会话被删会自动重建）。
 - 编辑器工具栏三个按钮直接给写作 Agent 派活：**续写**（接着往下写）、**审稿**（只出问题清单）、
-  **改写选区**（选中一段才可用）。投递后自动切到那个会话，不用自己复制粘贴。
+  **改写选区**（选中一段才可用）。
+- **按轮版本**：每本书的目录就是一个 git 仓库，Agent 每一轮结束时自动提交一次（`第 N 轮（Agent）`）；
+  「版本」面板可以看历史、手动「存快照」、把书稿**恢复到任意一个版本**（恢复前会自动先存当前状态，
+  所以恢复本身也能再恢复回去）。投递后自动切到那个会话，不用自己复制粘贴。
 - **「墨台写作」预设**：一个专为写小说配好的 Agent（文件/搜索/终端/技能/子代理/待办 + 写作用工具），
   带写作协议提示段和两个技能（`motai-craft` 手艺清单、`motai-workflow` 一章流水线）。
 
@@ -44,7 +47,7 @@ Agent 能用的 `motai_*` 工具：
 |---|---|---|
 | **M0** | bundle 骨架、客户端产物、`sidebar.panellist` ↔ `main` 联动、`/api/motai/*` 通道 | ✅ 已装到本机并人眼确认渲染 |
 | **M1** | 书库磁盘布局、`MotaiService`、14 个端点、书架 + 卷章树 + 编辑器 + 自动保存/冲突 | ✅ 代码完成，`npm run check` 通过 |
-| **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、逐轮改动卡片 | ◐ 预设 + 3 个工具 + 2 个技能 + 触发链路已落地；建议卡片与按轮版本待做 |
+| **M2** | `motai-writer` 预设、`motai_*` 工具、上下文注入、触发链路、按轮版本 | ◐ 预设 + 3 个工具 + 2 个技能 + 触发链路 + 按轮版本已落地；建议卡片留到 M4 |
 | **M3** | 大纲/细纲/进度/角色状态、重编号、资料索引、导出 | ⏳ |
 | **M4** | 导入、设置页、i18n 全量、窄屏、详情页与 UX 评审 | ⏳ |
 
@@ -93,7 +96,10 @@ M0 的六个 spike 结论回填在设计稿附录 C（S1/S2/S3 通过，S5 文�
 | GET | `/api/motai/chapter?bookId=&chapterId=` | 章节正文 + `etag` |
 | POST | `/api/motai/book/open` · `/book/create` · `/book/update` · `/book/delete` | 书 |
 | POST | `/api/motai/chapter/create` · `/chapter/save` · `/chapter/rename` · `/chapter/delete` · `/chapter/status` | 章 |
-| POST | `/api/motai/session/open` | 确保该书 workspace 存在 |
+| POST | `/api/motai/session/open` | 确保该书 workspace 与写作会话存在 |
+| POST | `/api/motai/write-request` | 把续写/审稿/改写派给写作会话 |
+| GET | `/api/motai/version/list?bookId=` | 按轮版本历史 |
+| POST | `/api/motai/version/create` · `/version/restore` | 手动快照 / 恢复到某个版本 |
 
 统一返回 `{ ok: true, data }` / `{ ok: false, code, message, details? }`，错误码：
 `invalid_argument` / `not_found` / `conflict` / `limit_exceeded` / `unavailable` / `internal`。
@@ -115,6 +121,7 @@ src/host/index.ts      # 宿主适配：/api/motai/* 路由、能力探测、错
 src/host/repo.ts       # BookRepo 的 node:fs 实现
 src/host/state.ts      # StatePort 的 .motai/state.json 实现
 src/host/paths.ts      # 书库根解析（MOTAI_LIBRARY 或 ~/Documents/MoTai），两半共用
+src/host/git.ts        # 按轮版本：书目录内 git init / 提交 / 历史 / 恢复
 src/preset/index.ts    # 预设半：写作协议提示段 + 注册 motai_* 工具
 src/preset/tools.ts    # 3 个 motai_* 工具的定义与执行
 skills/motai-craft/    # 技能：写作手艺清单
@@ -166,7 +173,10 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
 - 变更卡片与按轮版本（S5 后半）依赖 M2 的 Agent 写入，尚未验证。
 - 「墨台写作」预设的**作用域**（工具与提示段只出现在该预设的会话）需要在重启后实测：如果预设作用域没生效，
   退化为在 `agent/created` 时把注册挂到 `agent.ctx`（设计稿附录 C 已记回退方案）。
-- 建议卡片（`motai/write-proposal`）与按轮版本（`agent/turn-stopping` 提交、版本视图）还没做，是 M2 的收尾。
+- 建议卡片（`motai/write-proposal`，大段改写的二次确认）还没做：现在 Agent 改完直接落盘、按轮自动提交，
+  不满意在「版本」面板里恢复即可。设计稿把它列在 M2，实施时判断"后悔药"优先于"事前审批"，卡片推到 M4。
+- 版本依赖机器上有 `git`：没有 git 时建书、编辑一切正常，只是没有历史（宿主日志会留一行 warning）。
+- 恢复是"把文件退回该版本再提交一次"，不改写历史；恢复前那一次自动快照名为 `before-restore …`。
 - 「续写/审稿/改写」投递的是固定指令模板 + 当前章与最近章节路径；指令自由编辑、上下文预算配置在 M3。
 - 五个工具只落地三个：`motai_lore`、`motai_snapshot` 等 M3 的资料库与版本子系统就位后再注册（不注册空壳）。
 - 预设半与宿主半各自持有一个 `MotaiService`（同一个书库目录），服务内的写锁是按实例的；两个入口同时写同一文件

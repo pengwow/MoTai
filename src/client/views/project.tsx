@@ -5,7 +5,13 @@
  */
 import * as React from 'react'
 import MarkdownIt from 'markdown-it'
-import type { BookTree, ChapterNode, VolumeNode, WriteMode } from '../../core/types'
+import type {
+  BookTree,
+  ChapterNode,
+  SnapshotEntry,
+  VolumeNode,
+  WriteMode,
+} from '../../core/types'
 import { countWords } from '../../core/words'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
@@ -131,6 +137,39 @@ const chapterWords: React.CSSProperties = {
   color: 'var(--dsw-alias-label-tertiary)',
   flex: '0 0 auto',
 }
+const versionPanel: React.CSSProperties = {
+  borderBottom: '1px solid var(--dsw-alias-border-l1)',
+  background: 'var(--dsw-alias-bg-layer-1)',
+  padding: '8px 16px 10px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+  maxHeight: 220,
+  overflowY: 'auto',
+}
+const versionRow: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  fontSize: 12,
+  color: 'var(--dsw-alias-label-secondary)',
+}
+const versionTime: React.CSSProperties = {
+  flex: '0 0 auto',
+  color: 'var(--dsw-alias-label-tertiary)',
+  fontVariantNumeric: 'tabular-nums',
+}
+const versionSubject: React.CSSProperties = {
+  flex: '1 1 auto',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
+const versionRef: React.CSSProperties = {
+  flex: '0 0 auto',
+  fontSize: 11,
+  color: 'var(--dsw-alias-label-tertiary)',
+}
 const doneDot: React.CSSProperties = {
   width: 6,
   height: 6,
@@ -206,6 +245,9 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
   const [sessionBusy, setSessionBusy] = React.useState(false)
   const [aiBusy, setAiBusy] = React.useState<WriteMode | null>(null)
   const [selection, setSelection] = React.useState('')
+  const [versions, setVersions] = React.useState<SnapshotEntry[] | null>(null)
+  const [versionBusy, setVersionBusy] = React.useState(false)
+  const [showVersions, setShowVersions] = React.useState(false)
 
   const dirty = React.useRef(false)
   const composing = React.useRef(false)
@@ -456,6 +498,51 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
     }
   }
 
+  const loadVersions = async (): Promise<void> => {
+    try {
+      const result = await api.listVersions(bookId)
+      setVersions(result.versions)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const toggleVersions = (): void => {
+    setShowVersions((current) => {
+      if (!current) void loadVersions()
+      return !current
+    })
+  }
+
+  const snapshotNow = async (): Promise<void> => {
+    setVersionBusy(true)
+    try {
+      await save(false)
+      await api.createVersion({ bookId, reason: '手动快照' })
+      await loadVersions()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setVersionBusy(false)
+    }
+  }
+
+  /** Rewind the manuscript to one snapshot; the Host commits the current state first. */
+  const restoreVersion = async (ref: string): Promise<void> => {
+    setVersionBusy(true)
+    try {
+      await save(false)
+      await api.restoreVersion({ bookId, ref })
+      await refreshTree()
+      await reloadChapter()
+      await loadVersions()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setVersionBusy(false)
+    }
+  }
+
   const reloadChapter = async (): Promise<void> => {
     const id = chapterRef.current
     if (!id) return
@@ -593,6 +680,9 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
               </button>
             </>
           ) : null}
+          <button style={button} onClick={toggleVersions}>
+            {showVersions ? t('cancel') : t('versions')}
+          </button>
           <button
             style={sessionBusy ? button : primary}
             disabled={sessionBusy}
@@ -601,6 +691,41 @@ export function Project({ ctx, bookId, onBack, onError }: ProjectProps) {
             {sessionBusy ? t('sessionOpening') : t('openSession')}
           </button>
         </div>
+
+        {showVersions ? (
+          <div style={versionPanel}>
+            <div style={versionRow}>
+              <span style={versionSubject}>{t('versionHint')}</span>
+              <button style={button} disabled={versionBusy} onClick={() => void snapshotNow()}>
+                {versionBusy ? t('restoring') : t('snapshotNow')}
+              </button>
+            </div>
+            {versions === null ? (
+              <div style={versionRow}>{t('loading')}</div>
+            ) : versions.length === 0 ? (
+              <div style={versionRow}>{t('versionEmpty')}</div>
+            ) : (
+              versions.map((version) => (
+                <div key={version.ref} style={versionRow}>
+                  <span style={versionTime}>
+                    {new Date(version.time).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
+                  </span>
+                  <span style={versionSubject} title={version.subject}>
+                    {version.subject}
+                  </span>
+                  <code style={versionRef}>{version.short}</code>
+                  <button
+                    style={button}
+                    disabled={versionBusy}
+                    onClick={() => void restoreVersion(version.ref)}
+                  >
+                    {t('restore')}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        ) : null}
 
         {saveState === 'conflict' ? (
           <div style={banner('warn')}>
