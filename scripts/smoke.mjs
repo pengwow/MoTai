@@ -91,6 +91,7 @@ const expectedRoutes = [
   '/api/motai/models',
   '/api/motai/lore/index',
   '/api/motai/doc',
+  '/api/motai/docs',
   '/api/motai/doc/append',
   '/api/motai/doc/save',
   '/api/motai/beats',
@@ -146,7 +147,7 @@ const expectedRoutes = [
   // dispatches inside `fetch` — which is what `/models` does.
   const MULTI_VERB = { '/api/motai/models': ['GET', 'POST'] }
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
-    '/lore/search', '/lore/index', '/lore', '/doc', '/beats', '/beats/overview',
+    '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/book/cover-draft', '/session/receipt']
   const seenPaths = new Set()
   for (const route of registered) {
@@ -244,9 +245,9 @@ const expectedRoutes = [
   assert.equal(commitBody.data.chapterCount, 2, 'host: import commit chapters')
   const importedDir = join(process.env.MOTAI_LIBRARY, commitBody.data.book.id)
   assert.ok(await readFile(join(importedDir, 'book.json'), 'utf8'), 'host: import wrote book.json')
-  assert.equal(
-    (await readdir(join(importedDir, 'chapters'))).sort().join(','),
-    'vol-01',
+  assert.deepEqual(
+    (await readdir(join(importedDir, 'chapters'))).filter((name) => !name.startsWith('_')).sort(),
+    ['vol-01'],
     'host: import wrote the volume directory',
   )
   // Later blocks count books in this library, so the imported one is cleaned up
@@ -442,8 +443,41 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.match(bookId, /^b_[a-z0-9]{6,}$/, 'service: book id shape')
   const bookDir = join(libraryRoot, bookId)
   assert.equal((await stat(bookDir)).isDirectory(), true, 'service: book directory created')
-  assert.ok(await readFile(join(bookDir, 'book.json'), 'utf8'), 'service: book.json written')
-  assert.ok(await readFile(join(bookDir, 'setting/outline.md'), 'utf8'), 'service: outline template')
+  const bookMeta = JSON.parse(await readFile(join(bookDir, 'book.json'), 'utf8'))
+  assert.equal(bookMeta.schemaVersion, 2, 'service: new books use the v2 layout')
+  // The whole skeleton lands in one call: navigation page, six layers, chapter template.
+  const skeleton = [
+    'README.md',
+    'world/rules.md',
+    'world/timeline.md',
+    'world/clues.md',
+    'cast/index.md',
+    'plot/state-machine.md',
+    'plot/outline.md',
+    'state/facts.md',
+    'state/cast-state.md',
+    'state/foreshadowing.md',
+    'state/hooks.md',
+    'state/tropes.md',
+    'craft/style.md',
+    'chapters/_template.md',
+  ]
+  for (const path of skeleton) {
+    const body = await readFile(join(bookDir, path), 'utf8').catch(() => null)
+    assert.ok(body && body.length > 0, `service: skeleton file ${path}`)
+    assert.equal(/^#[^\n]*[^\n]*$/m.test(body), true, `service: ${path} starts with an H1`)
+  }
+  assert.equal(
+    skeleton.every((path) => /^[\x20-\x7e]+$/.test(path) && !path.includes('..')),
+    true,
+    'service: every skeleton path is ASCII and inside the book',
+  )
+  assert.equal(await stat(join(bookDir, 'world/arcs')).then((s) => s.isDirectory()), true, 'service: arcs directory')
+  assert.equal(
+    await stat(join(bookDir, 'setting')).then(() => true).catch(() => false),
+    false,
+    'service: a v2 book has no v1 setting directory',
+  )
   assert.ok(await readFile(join(bookDir, '.gitignore'), 'utf8'), 'service: gitignore')
   assert.equal(savedState.lastBookId, bookId, 'service: lastBookId recorded')
 
@@ -875,8 +909,10 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const firstWritten = await service.readChapter(imported.book.id, tree.volumes[0].chapters[0].id)
   assert.equal(firstWritten.content.trim(), '夜里下雨 hello world。', 'import: body written')
   assert.equal(firstWritten.words, 6, 'import: saved words match')
-  const outline = await service.readDoc(imported.book.id, 'outline')
+  const outline = await service.readBookDoc(imported.book.id, { slot: 'plot.outline' })
   assert.equal(outline.content.includes('第二章 断桥'), true, 'import: outline mirrors structure')
+  const importedSkeleton = await service.listDocs(imported.book.id)
+  assert.equal(importedSkeleton.layout, 2, 'import: book is created with the v2 layout')
   assert.equal(
     (await service.listBooks()).some((entry) => entry.id === imported.book.id),
     true,
@@ -1019,7 +1055,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(empty.exists, false, 'beats: empty by default')
   assert.match(
     empty.path,
-    /^setting\/beats\/vol-01\/ch-0001-.+\.md$/,
+    /^plot\/beats\/vol-01\/ch-0001-.+\.md$/,
     'beats: path mirrors the chapter',
   )
   assert.deepEqual(await service.listBeats(bookId), [], 'beats: nothing listed yet')
@@ -1086,6 +1122,156 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   await service.saveBeats({ bookId, chapterId: moved.id, content: '- beat 1：再写' })
   await service.deleteChapter({ bookId, chapterId: moved.id })
   assert.deepEqual(await service.listBeats(bookId), [], 'beats: removed with the chapter')
+}
+
+/* ---------------------------- Layered documents -------------------------- */
+
+{
+  const root = join(library, 'docs-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  const created = await service.createBook({ title: '分层文档书', locale: 'zh' })
+  const bookId = created.book.id
+
+  const docs = await service.listDocs(bookId)
+  assert.equal(docs.layout, 2, 'docs: v2 layout reported')
+  assert.deepEqual(
+    docs.layers.map((layer) => layer.layer),
+    ['world', 'cast', 'plot', 'state', 'craft'],
+    'docs: five layers in order',
+  )
+  const bySlot = new Map(
+    docs.layers.flatMap((layer) => layer.docs).filter((doc) => doc.slot).map((doc) => [doc.slot, doc]),
+  )
+  assert.equal(bySlot.size, 12, 'docs: twelve seeded slots')
+  assert.equal(bySlot.get('state.facts').path, 'state/facts.md', 'docs: slot path')
+  assert.equal(bySlot.get('state.facts').exists, true, 'docs: seeded slot exists')
+  assert.equal(bySlot.get('cast.index').title, '人物索引', 'docs: slot title')
+
+  // Slot reads and writes round-trip, and a created document is discovered by path.
+  const facts = await service.readBookDoc(bookId, { slot: 'state.facts' })
+  assert.equal(facts.content.includes('已确立事实'), true, 'docs: slot content read')
+  const written = await service.saveBookDoc(bookId, {
+    slot: 'state.facts',
+    content: '# 已确立事实\n\n- [ch-0001] 主角左手有旧伤\n',
+  })
+  assert.equal(written.ref.slot, 'state.facts', 'docs: slot write keeps the identity')
+  assert.equal(written.words > 0, true, 'docs: slot write counts words')
+
+  const arc = await service.saveBookDoc(bookId, {
+    path: 'world/arcs/arc-01.md',
+    content: '# 永安公寓\n\n## A 面 · 读者视角\n\n## B 面 · 设定真相\n',
+  })
+  assert.equal(arc.ref.title, '永安公寓', 'docs: created arc is titled by its H1')
+  const card = await service.saveBookDoc(bookId, {
+    path: 'cast/lu-chen.md',
+    content: '---\ntier: S\n---\n\n# 陆沉\n\n五维卡。\n',
+  })
+  assert.equal(card.ref.layer, 'cast', 'docs: cast card lands in the cast layer')
+  const discovered = await service.listDocs(bookId)
+  const worldDocs = discovered.layers.find((layer) => layer.layer === 'world').docs
+  const castDocs = discovered.layers.find((layer) => layer.layer === 'cast').docs
+  assert.ok(
+    worldDocs.some((doc) => doc.path === 'world/arcs/arc-01.md' && doc.title === '永安公寓'),
+    'docs: arc discovered after creation',
+  )
+  assert.ok(
+    castDocs.some((doc) => doc.path === 'cast/lu-chen.md' && doc.title === '陆沉'),
+    'docs: card discovered after creation',
+  )
+
+  // Anything outside the five layers, a chapter, or a beats file is refused.
+  for (const bad of [
+    'chapters/vol-01/ch-0001-第一章.md',
+    'plot/beats/vol-01/ch-0001.md',
+    '../outside.md',
+    '/abs/path.md',
+    'setting/outline.md',
+    'world/rules.txt',
+  ]) {
+    await assert.rejects(
+      () => service.readBookDoc(bookId, { path: bad }),
+      /invalid|outside|not found|document|doc path/i,
+      `docs: ${bad} is refused`,
+    )
+  }
+  await assert.rejects(
+    () => service.readBookDoc(bookId, { slot: 'world.nope' }),
+    /unknown doc slot/,
+    'docs: unknown slot is refused',
+  )
+  await assert.rejects(
+    () => service.readBookDoc(bookId, { slot: 'state.facts', path: 'state/facts.md' }),
+    /not both/,
+    'docs: slot and path together are refused',
+  )
+}
+
+/* ------------------------ v1 books keep their layout --------------------- */
+
+{
+  const root = join(library, 'v1-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  // A book written before v2: no schemaVersion 2, documents under setting/.
+  const id = 'b_legacy000001'
+  await mkdir(join(root, id, 'chapters/vol-01'), { recursive: true })
+  await mkdir(join(root, id, 'setting/lore'), { recursive: true })
+  await writeFile(
+    join(root, id, 'book.json'),
+    `${JSON.stringify({
+      schemaVersion: 1,
+      id,
+      title: '老书',
+      author: '',
+      summary: '',
+      coverColor: '#3a4a5a',
+      order: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }, null, 2)}\n`,
+  )
+  await writeFile(join(root, id, 'chapters/vol-01/ch-0001-第一章.md'), '旧的一章\n')
+  await writeFile(join(root, id, 'setting/outline.md'), '# 大纲\n\n## 主线\n')
+  await writeFile(join(root, id, 'setting/progress.md'), '# 进度\n')
+  await writeFile(join(root, id, 'setting/character-states.md'), '# 角色状态\n')
+
+  const tree = await service.readTree(id)
+  const chapterId = tree.volumes[0].chapters[0].id
+  assert.equal(chapterId, 'chapters/vol-01/ch-0001-第一章.md', 'v1: chapter path unchanged')
+
+  const docs = await service.listDocs(id)
+  assert.equal(docs.layout, 1, 'v1: layout reported as 1')
+  assert.deepEqual(docs.layers, [], 'v1: no layered tabs')
+
+  const outline = await service.readDoc(id, 'outline')
+  assert.equal(outline.path, 'setting/outline.md', 'v1: outline still read from setting/')
+  assert.equal(outline.content.includes('主线'), true, 'v1: outline content survives')
+
+  const beats = await service.readBeats(id, chapterId)
+  assert.match(beats.path, /^setting\/beats\//, 'v1: beats stay under setting/')
+
+  await assert.rejects(
+    () => service.readBookDoc(id, { slot: 'state.facts' }),
+    /v1 layout/,
+    'v1: slot reads are refused instead of writing a second tree',
+  )
 }
 
 /* ------------------------------ Lore import ------------------------------- */
@@ -1475,16 +1661,23 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
 
   const outline = await tool('motai_context').execute({ action: 'read', bookId, doc: 'outline' }, owner)
   assert.equal(outline.found, true, 'preset: context read outline')
-  assert.ok(outline.content.includes('# 大纲'), 'preset: context outline template')
+  assert.equal(outline.path, 'plot/outline.md', 'preset: outline maps onto the plot layer')
+  assert.ok(outline.content.includes('# 总纲'), 'preset: context outline template')
 
+  // The pre-v2 name still works on a layered book: it lands on the nearest slot.
   const style = await tool('motai_context').execute({ action: 'read', bookId, doc: 'style' }, owner)
-  assert.equal(style.found, false, 'preset: missing style doc reads as absent')
+  assert.equal(style.found, true, 'preset: style maps onto craft/style.md')
+  assert.ok(style.content.includes('# 文风纪律'), 'preset: style template content')
+
+  const facts = await tool('motai_context').execute({ action: 'read', bookId, doc: 'state.facts' }, owner)
+  assert.equal(facts.found, true, 'preset: a v2 slot is readable by name')
 
   const appended = await tool('motai_context').execute(
     { action: 'append', bookId, doc: 'progress', text: '- 第一章已完稿（800 字）' },
     owner,
   )
   assert.equal(appended.appended, true, 'preset: context append')
+  assert.equal(appended.path, 'state/facts.md', 'preset: progress appends to the facts file')
   const progress = await tool('motai_context').execute({ action: 'read', bookId, doc: 'progress' }, owner)
   assert.ok(progress.content.includes('第一章已完稿'), 'preset: append is visible on disk')
 
@@ -1849,6 +2042,18 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.ok(text.includes('motai-workflow'), 'write-request: prompt points at the workflow skill')
   assert.equal(prompts[0].mode, 'queue', 'write-request: queued delivery')
 
+  // A layered book is navigated: README + live state travel with the prompt, and the
+  // truth layer is left to motai_context instead of being dumped in.
+  assert.ok(text.includes('工程导航'), 'write-request: v2 prompt carries the README map')
+  assert.ok(text.includes('已确立事实'), 'write-request: v2 prompt carries the live facts file')
+  assert.ok(text.includes('人物当前状态'), 'write-request: v2 prompt carries the cast state')
+  assert.ok(text.includes('真相层在 world/'), 'write-request: v2 prompt points at the truth layer')
+  assert.ok(!text.includes('资料索引'), 'write-request: v2 prompt carries no v1 lore index')
+  assert.ok(
+    text.includes('state.facts') && text.includes('state.tropes'),
+    'write-request: v2 prompt names the state files to update',
+  )
+
   const reviewed = await (
     await post('/api/motai/write-request', { bookId, chapterId, mode: 'review' })
   ).json()
@@ -1907,7 +2112,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const beatsBody = await beatsRoute.json()
   assert.equal(beatsBody.data.exists, true, 'beats: route reads what the service wrote')
   assert.equal(
-    beatsBody.data.path === `setting/beats/${chapterId.replace('chapters/', '')}`,
+    beatsBody.data.path === `plot/beats/${chapterId.replace('chapters/', '')}`,
     true,
     'beats: route reports the mirror path',
   )

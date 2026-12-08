@@ -311,6 +311,7 @@ const MODE_KEYS: Readonly<Record<WriteMode, string>> = {
   review: 'aiReview',
   beats: 'aiBeats',
   rewrite: 'aiRewrite',
+  state: 'aiState',
   // Not offered from the composer; the label exists so the map stays exhaustive.
   cover: 'bookFormAi',
 }
