@@ -82,7 +82,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/schema-check.mjs
 factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 external，由页面模块表提供；第三方依赖
 （CodeMirror、markdown-it）内联进产物。宿主半打包为无运行时依赖的 ESM。
 
-`client.js` 打包后约 **858 KB（878,733 字节），gzip 286 KB**——CodeMirror 6 + markdown-it 全量内联，
+`client.js` 打包后约 **918 KB（940,236 字节），gzip 301 KB**——CodeMirror 6 + markdown-it 全量内联，
 构建时已 minify（未 minify 是 1.4 MB）。再往上加重的依赖前先看这个数：如果要拆，做成第二个客户端入口，
 不要按需 `require`（客户端的模块表只有 react 那几个）。
 

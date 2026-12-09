@@ -2,7 +2,7 @@
 
 > 返回 [README](../README.md) · 安装见 [INSTALL.md](INSTALL.md)
 
-- 书库根目录默认 `~/Documents/MoTai`，可用环境变量 `MOTAI_LIBRARY` 覆盖（需重启 DSH）。
+- 书库根目录默认 `~/Documents/MoTai`；优先级是 `MOTAI_LIBRARY` > `~/.motai/config.json`（`MOTAI_CONFIG_FILE` 可改路径）> 默认。设置 →「书库」可直接改，立即生效；`MOTAI_LIBRARY` 存在时锁定。
 - 一本书的目录结构：
 
 ```
