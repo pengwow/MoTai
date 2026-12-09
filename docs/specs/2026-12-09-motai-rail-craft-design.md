@@ -1,7 +1,7 @@
 # 墨台 · 右栏补齐文风层设计
 
 日期：2026-12-09
-状态：已与作者确认，待实现
+状态：已实现后被取代 → 见 `2026-12-09-motai-craft-merge-design.md`（文风并入设定层，取消第 7 格）
 依赖：`2026-12-09-motai-skeleton-design.md`（书骨架把 `craft/` 变成一等公民）
 现状：`src/client/views/rail.tsx` 里 `craft` 被写成"故意没有页签"
 
