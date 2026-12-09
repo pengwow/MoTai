@@ -315,6 +315,11 @@ function localeOf(body: Record<string, unknown>): 'zh' | 'en' {
   return body.locale === 'en' ? 'en' : 'zh'
 }
 
+/** Same choice, read from a query string (the GET routes). */
+function localeParam(url: URL): 'zh' | 'en' {
+  return url.searchParams.get('locale') === 'en' ? 'en' : 'zh'
+}
+
 function statusOf(body: Record<string, unknown>): ChapterStatus {
   return body.status === 'done' ? 'done' : 'draft'
 }
@@ -1639,6 +1644,69 @@ export function apply(ctx: HostContext) {
       }
       const written = await service.writeDoc(bookId, docOf(body, 'doc'), content)
       return { doc: written.doc, path: written.path, words: written.words }
+    }),
+
+    // The library's book skeleton: what a NEW v2 book starts with. Library-level on
+    // purpose — editing it must not touch a book that already exists.
+    route('GET', '/skeleton', async (_request, url) => service.skeletonView(localeParam(url))),
+
+    route('GET', '/skeleton/doc', async (_request, url) =>
+      service.readSkeletonDoc(query(url, 'path'), localeParam(url)),
+    ),
+
+    route('POST', '/skeleton/doc/save', async (request) => {
+      const body = await readJson(request)
+      if (typeof body.content !== 'string') throw invalid('content must be a string')
+      return service.saveSkeletonDoc({
+        path: requiredString(body, 'path', 400),
+        content: body.content,
+        locale: localeOf(body),
+      })
+    }),
+
+    route('POST', '/skeleton/doc/create', async (request) => {
+      const body = await readJson(request)
+      return service.createSkeletonDoc(requiredString(body, 'layer', 20), localeOf(body))
+    }),
+
+    route('POST', '/skeleton/doc/delete', async (request) => {
+      const body = await readJson(request)
+      const removed = await service.deleteSkeletonDoc(requiredString(body, 'path', 400))
+      return { deleted: true, path: removed }
+    }),
+
+    route('POST', '/skeleton/doc/restore', async (request) => {
+      const body = await readJson(request)
+      return service.restoreSkeletonDoc(requiredString(body, 'path', 400), localeOf(body))
+    }),
+
+    route('POST', '/skeleton/reset', async () => {
+      await service.resetSkeleton()
+      return { reset: true }
+    }),
+
+    route('POST', '/skeleton/extract', async (request) => {
+      const body = await readJson(request)
+      return service.extractSkeleton({
+        bookId: requiredString(body, 'bookId', 80),
+        mode: body.mode === 'content' ? 'content' : 'structure',
+        locale: localeOf(body),
+      })
+    }),
+
+    route('POST', '/skeleton/apply', async (request) => {
+      const body = await readJson(request)
+      const entries = Array.isArray(body.docs) ? body.docs : []
+      return service.applySkeleton({
+        docs: entries.map((entry) => {
+          const item = (entry ?? {}) as Record<string, unknown>
+          return {
+            path: requiredString(item, 'path', 400),
+            content: typeof item.content === 'string' ? item.content : '',
+          }
+        }),
+        locale: localeOf(body),
+      })
     }),
 
     route('POST', '/doc/append', async (request) => {

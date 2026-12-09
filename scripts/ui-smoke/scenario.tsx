@@ -714,6 +714,97 @@ const cases: Record<string, Case> = {
     expect('封面说明输入框也停用', note !== null && note.disabled)
   },
 
+  /**
+   * Settings → 书骨架: the library skeleton. Three tiers on one list, one template edited
+   * and saved, a document added, a skeleton extracted from a book, and the built-ins
+   * back at the end — the whole lifecycle the page exists for.
+   */
+  skeleton: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('设置')
+    await until(() => byExact('维护书骨架') !== undefined, '设置里的书骨架入口')
+    await press('维护书骨架')
+    await until(() => document.querySelectorAll('.motai-sk-row').length > 0, '书骨架页')
+
+    const rows = (): number => document.querySelectorAll('.motai-sk-row').length
+    expect('入口在设置里，打开就是骨架列表', text().includes('内置骨架'))
+    expect('列出内置的 14 份文档', rows() === 14, `${rows()} 行`)
+    const contracts = document.querySelectorAll('.motai-sk-tier-contract').length
+    expect('契约文档 10 份', contracts === 10, `${contracts} 份`)
+    expect(
+      '分组按层排',
+      ['导航', '设定', '人物', '情节', '状态', '文风', '章节'].every((group) =>
+        text().includes(group),
+      ),
+    )
+
+    // 打开 README：先读渲染，再切到源码。
+    const readmeRow = Array.from(document.querySelectorAll<HTMLElement>('.motai-sk-row')).find(
+      (node) => (node.textContent ?? '').includes('README.md'),
+    )
+    expect('README 在列表里', readmeRow !== undefined)
+    readmeRow?.querySelector('button')?.click()
+    await until(() => document.querySelector('.motai-doc') !== null, '骨架文档的阅读页')
+    expect(
+      '点一行进阅读页',
+      (document.querySelector('.motai-doc')?.textContent ?? '').includes('工程导航'),
+    )
+    expect('文档页标着这是契约文档', text().includes('契约'))
+
+    // 契约文档只能改正文：停用按钮在，但不可点。
+    const turnOff = byExact('停用')
+    expect('契约文档不给停用', turnOff !== undefined && turnOff.disabled)
+
+    await press('编辑', true)
+    await until(() => document.querySelector('.motai-doc-editor .cm-content') !== null, '编辑态')
+    expect('编辑态给出源码', text().includes('# {title} · 工程导航'))
+    expect('没改动时不给保存', byExact('保存')?.disabled === true)
+
+    // 改一个字就能保存：脏状态才允许写盘，避免空点一次覆盖模板。
+    const editor = document.querySelector('.motai-doc-editor .cm-content') as HTMLElement
+    editor.focus()
+    document.execCommand('insertText', false, '【自定义】')
+    await until(() => byExact('保存')?.disabled === false, '改动后可保存', 5000)
+    await press('保存', true)
+    await until(() => calls.saveSkeletonDoc.length === 1, '保存骨架的请求')
+    expect('保存写的是 README', calls.saveSkeletonDoc[0]?.path === 'README.md')
+    await until(() => text().includes('自定义骨架'), '保存后换成自定义骨架')
+
+    // 新建一份自定义文档：自动编号，直接进编辑页。
+    await press('‹ 书骨架', true)
+    await until(() => rows() === 14, '回到列表')
+    await press('新建', true)
+    await until(() => calls.createSkeletonDoc.length === 1, '新建文档请求')
+    expect('新建落在 world 层', calls.createSkeletonDoc[0]?.layer === 'world')
+    await until(() => text().includes('你自己加的文档'), '新建后进编辑页')
+    await press('‹ 书骨架', true)
+    await until(() => rows() === 15, '自定义文档进列表')
+    expect('新文档标着自定义级别', document.querySelectorAll('.motai-sk-tier-custom').length === 1)
+
+    // 从一本书提取：先看预览，再整份替换。
+    await press('从书提取')
+    await until(() => text().includes('从一本书提取骨架'), '提取对话框')
+    await press('提取', true)
+    await until(() => text().includes('world/note-09.md'), '提取预览')
+    expect('预览标出新增与覆盖', text().includes('新增') && text().includes('覆盖'))
+    await press('用作骨架', true)
+    await until(() => calls.applySkeleton.length === 1, '应用骨架请求')
+    expect('应用写的是三份文档', calls.applySkeleton[0]?.count === 3)
+    await until(() => text().includes('已换成这本书的骨架'), '应用反馈')
+
+    // 恢复内置：文档集一起回到 14 份。
+    await press('恢复内置骨架')
+    await until(() => text().includes('恢复内置骨架？'), '恢复内置的确认')
+    await press('恢复内置', true)
+    await until(() => text().includes('内置骨架'), '回到内置')
+    await until(() => rows() === 14, '文档集回到 14 份')
+    expect('恢复内置把文档集也带回来', rows() === 14)
+
+    await press('‹ 设置', true)
+    await until(() => byExact('保存设置') !== undefined, '回到设置页')
+    expect('从书骨架能回到设置', true)
+  },
+
   /** First run: an empty library explains itself instead of showing an empty grid. */
   empty: async () => {
     await until(() => document.querySelector('.motai-onboard') !== null, '首次上手卡片')

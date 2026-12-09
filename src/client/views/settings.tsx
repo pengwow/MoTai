@@ -11,7 +11,19 @@ import type { HealthReport, ModelCatalogView, MotaiModelSelection, MotaiSettings
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
 import { ModelField } from '../model'
-import { hint, input, label, linkButton, pageTitle, primary, row, select, spacer } from '../styles'
+import {
+  button,
+  hint,
+  input,
+  label,
+  linkButton,
+  pageTitle,
+  primary,
+  row,
+  select,
+  spacer,
+} from '../styles'
+import { SkeletonPage } from './skeleton'
 
 export interface SettingsViewProps {
   ctx: ClientContext
@@ -67,6 +79,8 @@ export function SettingsView({
   const [defaultModel, setDefaultModel] = React.useState<MotaiModelSelection | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [saved, setSaved] = React.useState(false)
+  /** The page swaps to its sub-pages in place; the panel's own view stays `settings`. */
+  const [sub, setSub] = React.useState<'main' | 'skeleton'>('main')
 
   /**
    * The catalog is read once: it describes the profile's providers, and the only
@@ -123,6 +137,10 @@ export function SettingsView({
   }
 
   if (!settings) return <div className="motai-page" style={hint}>{t('loading')}</div>
+
+  if (sub === 'skeleton') {
+    return <SkeletonPage ctx={ctx} onBack={() => setSub('main')} onError={onError} />
+  }
 
   return (
     <div className="motai-page" style={page}>
@@ -229,6 +247,20 @@ export function SettingsView({
           <button style={primary} disabled={busy} onClick={() => void save()}>
             {busy ? t('loading') : t('settingsSave')}
           </button>
+        </div>
+      </div>
+
+      <div style={section}>
+        <div className="motai-set-field">
+          <span style={label}>{t('settingsSkeleton')}</span>
+          <div style={control}>
+            <div style={row}>
+              <button style={button} onClick={() => setSub('skeleton')}>
+                {t('settingsSkeletonOpen')}
+              </button>
+            </div>
+            <span style={hint}>{t('settingsSkeletonHint')}</span>
+          </div>
         </div>
       </div>
 

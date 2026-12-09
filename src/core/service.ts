@@ -61,6 +61,11 @@ import type {
   RecentChapter,
   SaveChapterResult,
   ShelfActivity,
+  SkeletonDocContent,
+  SkeletonDocRef,
+  SkeletonExtractMode,
+  SkeletonExtractView,
+  SkeletonView,
   VolumeNode,
 } from './types'
 import {
@@ -103,16 +108,34 @@ import {
   titleFromContent,
 } from './docs'
 import {
+  BUILTIN_SKELETON_PATHS,
+  SKELETON_TITLE_TOKEN,
   bookSkeleton,
   firstChapterTitle,
   newDocSkeleton,
   seedDocContent,
   type NewDocLayer,
+  type SkeletonFile,
+  type SkeletonLocale,
 } from './templates'
 import {
-  ARCS_DIR,
+  SKELETON_CONTRACT_PATHS,
+  SKELETON_MAX_BYTES,
+  SKELETON_OPTIONAL_PATHS,
+  assertSkeletonPath,
+  extractSkeletonDoc,
+  fillSkeletonTitle,
+  nextSkeletonPath,
+  skeletonLayerOf,
+  skeletonTier,
+  sortSkeletonPaths,
+} from './skeleton'
+import {
   DOC_LAYERS,
+  DOC_LAYER_DIR,
+  CHAPTER_TEMPLATE_FILE,
   type BookLayout,
+  type DocLayer,
   ANALYSIS_DIR,
   ANALYSIS_EXTRACT_DIR,
   ANALYSIS_MANIFEST_FILE,
@@ -123,7 +146,6 @@ import {
   ANALYSIS_SNAPSHOT_DIR,
   ANALYSIS_STAGED_DIR,
   BOOK_META_FILE,
-  CAST_DIR,
   CHAPTERS_DIR,
   LAYOUT_V2,
   LORE_DIR,
@@ -993,11 +1015,20 @@ export class MotaiService {
     }
   }
 
-  /** Arc sheets and cast cards: the documents the author creates, not the seeds. */
+  /**
+   * The documents the author creates, as opposed to the seeded slots.
+   *
+   * Every layer is walked, not just `world/arcs/` and `cast/`: a custom skeleton can
+   * put documents in `plot/`, `state/` or `craft/`, and a 「新建」 note in those layers
+   * used to vanish from the list on the next load. `plot/beats/` is skipped — those are
+   * per-chapter beat sheets, not layer documents.
+   */
   private async discoverDocs(bookId: string): Promise<string[]> {
     const found: string[] = []
-    for (const dir of [ARCS_DIR, CAST_DIR]) {
+    for (const layer of DOC_LAYERS) {
+      const dir = DOC_LAYER_DIR[layer]
       for (const relative of await this.walkLore(this.absolute(bookId, dir), '')) {
+        if (layer === 'plot' && relative.startsWith('beats/')) continue
         const path = assertDocPath(`${dir}/${relative}`)
         if (slotOfPath(path) === undefined) found.push(path)
       }
@@ -1156,7 +1187,15 @@ export class MotaiService {
     if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
     if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`)
     const definition = DOC_SLOTS[slot]
-    const content = seedDocContent(definition.path, this.localeOf(meta.title), meta.title)
+    // One source for template text: whatever the library skeleton holds for that path,
+    // falling back to the built-in seed. So editing `world/rules.md` in the skeleton and
+    // then restoring a deleted copy in an old book gives the edited template back.
+    const custom = await this.readCustomSkeleton()
+    const stored = custom?.files.get(definition.path)
+    const content =
+      stored === undefined
+        ? seedDocContent(definition.path, this.localeOf(meta.title), meta.title)
+        : fillSkeletonTitle(stored, meta.title)
     if (content === undefined) throw notFound(`no seed template for ${slot}`)
     const ref = docRefForSlot(slot, true)
     const absolute = this.absolute(bookId, definition.path)
@@ -1167,6 +1206,356 @@ export class MotaiService {
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
       return { ref, content, words: countWords(content) }
     })
+  }
+
+  /* ----------------------------- book skeleton ----------------------------- */
+
+  /**
+   * Where the library's custom skeleton lives.
+   *
+   * It mirrors a book's directory (`world/rules.md`, …) and has no manifest: the
+   * presence of a document is what a new book gets, so a deleted optional document is
+   * simply "off" and there is no list to fall out of sync. It sits under the library's
+   * private `.motai/`, which the shelf scan skips because it starts with a dot.
+   */
+  private skeletonDir(): string {
+    return join(this.libraryRoot, PRIVATE_DIR, 'skeleton')
+  }
+
+  private skeletonPath(path: string): string {
+    return join(this.skeletonDir(), ...path.split('/'))
+  }
+
+  /**
+   * The custom skeleton on disk.
+   *
+   * `null` means the author never customized one — the built-in templates are in
+   * force. Anything the path validator refuses is ignored rather than repaired: a
+   * stray `notes.txt` is not part of a skeleton.
+   */
+  private async readCustomSkeleton(): Promise<{
+    files: Map<string, string>
+    /** Newest file mtime, so the page can say when it was last touched. */
+    updatedAt: string
+  } | null> {
+    const root = this.skeletonDir()
+    const relatives = await this.walkLore(root, '')
+    if (relatives.length === 0) return null
+    const files = new Map<string, string>()
+    let newest = 0
+    for (const relative of relatives) {
+      let path: string
+      try {
+        path = assertSkeletonPath(relative)
+      } catch {
+        continue
+      }
+      const absolute = this.skeletonPath(path)
+      const content = await this.repo.readText(absolute)
+      if (content === null) continue
+      files.set(path, content)
+      const info = await this.repo.stat(absolute)
+      if (info !== null) newest = Math.max(newest, info.mtimeMs)
+    }
+    if (files.size === 0) return null
+    return { files, updatedAt: new Date(newest).toISOString() }
+  }
+
+  /** One built-in seed, with the title left as a token so a new book can fill it in. */
+  private builtinSkeleton(path: string, locale: SkeletonLocale): string {
+    return seedDocContent(path, locale, SKELETON_TITLE_TOKEN) ?? ''
+  }
+
+  /**
+   * Seed documents for a book about to be created.
+   *
+   * Contract documents are always present: if a contract file is missing from a custom
+   * skeleton (hand-deleted, or an older skeleton), the built-in template fills the gap
+   * rather than giving the book a prompt that points at nothing.
+   */
+  private async skeletonFiles(locale: SkeletonLocale, title: string): Promise<SkeletonFile[]> {
+    const custom = await this.readCustomSkeleton()
+    if (custom === null) return bookSkeleton(locale, title)
+    const files = new Map(custom.files)
+    for (const path of SKELETON_CONTRACT_PATHS) {
+      if (!files.has(path)) files.set(path, this.builtinSkeleton(path, locale))
+    }
+    return sortSkeletonPaths([...files.keys()]).map((path) => ({
+      path,
+      content: fillSkeletonTitle(files.get(path) ?? '', title),
+    }))
+  }
+
+  private async writeSkeletonFile(path: string, content: string): Promise<void> {
+    const parent = path.split('/').slice(0, -1)
+    // `README.md` sits at the skeleton root, so the root has to exist on its own.
+    await this.repo.ensureDir(
+      parent.length > 0 ? join(this.skeletonDir(), ...parent) : this.skeletonDir(),
+    )
+    await this.repo.writeText(this.skeletonPath(path), content)
+  }
+
+  /**
+   * Copy the built-in skeleton into the library before the first edit.
+   *
+   * Editing one document must not silently drop the other thirteen: the promise on the
+   * page is "改任何一份，就会生成你自己的骨架副本", so the copy happens first and the
+   * edit lands on a complete skeleton.
+   */
+  private async ensureCustomSkeleton(locale: SkeletonLocale): Promise<void> {
+    if ((await this.readCustomSkeleton()) !== null) return
+    for (const path of BUILTIN_SKELETON_PATHS) {
+      const seed = seedDocContent(path, locale, SKELETON_TITLE_TOKEN)
+      if (seed !== undefined) await this.writeSkeletonFile(path, seed)
+    }
+  }
+
+  /**
+   * What the settings page lists: every contract and optional path (off ones included,
+   * so they can be restored), plus the author's own documents.
+   */
+  async skeletonView(locale: SkeletonLocale = 'zh'): Promise<SkeletonView> {
+    await this.ready()
+    const custom = await this.readCustomSkeleton()
+    // A custom skeleton already holds the seeds it inherited, so the list is a union.
+    const paths = sortSkeletonPaths([
+      ...new Set([
+        ...SKELETON_CONTRACT_PATHS,
+        ...SKELETON_OPTIONAL_PATHS,
+        ...(custom === null ? [] : [...custom.files.keys()]),
+      ]),
+    ])
+    const docs: SkeletonDocRef[] = paths.map((path) => {
+      const stored = custom === null ? undefined : custom.files.get(path)
+      const tier = skeletonTier(path)
+      const content = stored ?? this.builtinSkeleton(path, locale)
+      return {
+        path,
+        layer: skeletonLayerOf(path),
+        tier,
+        title: titleFromContent(path, content),
+        words: countWords(content),
+        // A contract document is never "off": the writing protocol names its path.
+        enabled: stored !== undefined || tier === 'contract' || custom === null,
+      }
+    })
+    return {
+      source: custom === null ? 'builtin' : 'custom',
+      updatedAt: custom === null ? null : custom.updatedAt,
+      docs,
+    }
+  }
+
+  /** Read one skeleton document; an off optional document reads as its built-in template. */
+  async readSkeletonDoc(path: string, locale: SkeletonLocale = 'zh'): Promise<SkeletonDocContent> {
+    await this.ready()
+    const clean = assertSkeletonPath(path)
+    const tier = skeletonTier(clean)
+    const custom = await this.readCustomSkeleton()
+    const stored = custom === null ? undefined : custom.files.get(clean)
+    if (stored === undefined && tier === 'custom') {
+      throw notFound(`no skeleton document: ${clean}`)
+    }
+    const content = stored ?? this.builtinSkeleton(clean, locale)
+    return {
+      path: clean,
+      tier,
+      title: titleFromContent(clean, content),
+      content,
+      words: countWords(content),
+    }
+  }
+
+  /** Write one skeleton document, creating the skeleton from the built-ins if needed. */
+  async saveSkeletonDoc(input: {
+    path: string
+    content: string
+    locale?: SkeletonLocale
+  }): Promise<SkeletonDocContent> {
+    await this.ready()
+    const clean = assertSkeletonPath(input.path)
+    if (byteLength(input.content) > SKELETON_MAX_BYTES) {
+      throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`)
+    }
+    await this.ensureCustomSkeleton(input.locale ?? 'zh')
+    return this.withLock(`skeleton\u0000${clean}`, async () => {
+      await this.writeSkeletonFile(clean, input.content)
+      return {
+        path: clean,
+        tier: skeletonTier(clean),
+        title: titleFromContent(clean, input.content),
+        content: input.content,
+        words: countWords(input.content),
+      }
+    })
+  }
+
+  /** Add a document type to the skeleton: a numbered note in that layer. */
+  async createSkeletonDoc(layer: string, locale: SkeletonLocale = 'zh'): Promise<SkeletonDocContent> {
+    await this.ready()
+    if (!DOC_LAYERS.includes(layer as (typeof DOC_LAYERS)[number])) {
+      throw invalid(`unknown layer: ${layer}`)
+    }
+    const target = layer as DocLayer
+    const view = await this.skeletonView(locale)
+    const path = nextSkeletonPath(target, view.docs.map((doc) => doc.path))
+    return this.saveSkeletonDoc({
+      path,
+      content: newDocSkeleton(target as NewDocLayer, locale),
+      locale,
+    })
+  }
+
+  /**
+   * Remove a document from the skeleton.
+   *
+   * Contract paths are refused — the prompt, the skills and the analysis pass all name
+   * them, so a book without them is a book whose instructions point at nothing. An
+   * optional path is simply "turned off": the file goes, the row stays as a way back.
+   */
+  async deleteSkeletonDoc(path: string): Promise<string> {
+    await this.ready()
+    const clean = assertSkeletonPath(path)
+    if (skeletonTier(clean) === 'contract') {
+      throw invalid(`contract documents cannot be removed: ${clean}`)
+    }
+    const absolute = this.skeletonPath(clean)
+    if ((await this.repo.stat(absolute)) === null) throw notFound(`no skeleton document: ${clean}`)
+    await this.repo.remove(absolute)
+    return clean
+  }
+
+  /** Put a seeded document back to its built-in template. */
+  async restoreSkeletonDoc(path: string, locale: SkeletonLocale = 'zh'): Promise<SkeletonDocContent> {
+    await this.ready()
+    const clean = assertSkeletonPath(path)
+    const seed = seedDocContent(clean, locale, SKELETON_TITLE_TOKEN)
+    if (seed === undefined) throw notFound(`no built-in template for ${clean}`)
+    return this.saveSkeletonDoc({ path: clean, content: seed, locale })
+  }
+
+  /** Drop the custom skeleton; the next new book gets the built-in one again. */
+  async resetSkeleton(): Promise<void> {
+    await this.ready()
+    await this.repo.remove(this.skeletonDir())
+  }
+
+  /**
+   * Read a book's document set as a proposed skeleton.
+   *
+   * Nothing is written: the page shows this list, then posts back what it wants via
+   * `applySkeleton`. Per-book content (arcs, cast cards, beat sheets) is skipped — see
+   * `extractableFromBook` for why.
+   */
+  async extractSkeleton(input: {
+    bookId: string
+    mode: SkeletonExtractMode
+    locale?: SkeletonLocale
+  }): Promise<SkeletonExtractView> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) {
+      throw invalid('only a layered book has a skeleton to extract')
+    }
+    const current = await this.readCustomSkeleton()
+    const docs: SkeletonExtractView['docs'] = []
+    const paths: string[] = []
+    for (const layer of DOC_LAYERS) {
+      const dir = DOC_LAYER_DIR[layer]
+      for (const relative of await this.walkLore(this.absolute(input.bookId, dir), '')) {
+        paths.push(`${dir}/${relative}`)
+      }
+    }
+    // Two skeleton documents live outside the layers and would otherwise be missed:
+    // the navigation page at the root, and the chapter template.
+    for (const outside of [README_FILE, CHAPTER_TEMPLATE_FILE]) {
+      if ((await this.repo.stat(this.absolute(input.bookId, outside))) !== null) {
+        paths.push(outside)
+      }
+    }
+    for (const path of sortSkeletonPaths(paths)) {
+      let clean: string
+      try {
+        clean = assertSkeletonPath(path)
+      } catch {
+        continue
+      }
+      const content = await this.repo.readText(this.absolute(input.bookId, clean))
+      if (content === null) continue
+      const title = titleFromContent(clean, content)
+      const extracted = extractSkeletonDoc({
+        path: clean,
+        content,
+        mode: input.mode,
+        bookTitle: meta.title,
+        fallbackTitle: title,
+      })
+      if (extracted === null) continue
+      docs.push({
+        path: extracted.path,
+        title,
+        content: extracted.content,
+        words: countWords(extracted.content),
+        action: current !== null && current.files.has(extracted.path) ? 'update' : 'create',
+      })
+    }
+    return { bookId: input.bookId, bookTitle: meta.title, mode: input.mode, docs }
+  }
+
+  /**
+   * Replace the whole skeleton with the given documents.
+   *
+   * Written to a temporary directory and swapped in, so a failure half way leaves the
+   * previous skeleton in place. Missing contract documents are filled from the
+   * built-ins; an empty list is refused.
+   */
+  async applySkeleton(input: {
+    docs: ReadonlyArray<{ path: string; content: string }>
+    locale?: SkeletonLocale
+  }): Promise<SkeletonView> {
+    await this.ready()
+    const locale = input.locale ?? 'zh'
+    const files = new Map<string, string>()
+    for (const doc of input.docs) {
+      const clean = assertSkeletonPath(doc.path)
+      if (files.has(clean)) throw invalid(`duplicate skeleton path: ${clean}`)
+      if (byteLength(doc.content) > SKELETON_MAX_BYTES) {
+        throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`)
+      }
+      files.set(clean, doc.content)
+    }
+    if (files.size === 0) throw invalid('a skeleton needs at least one document')
+    for (const path of SKELETON_CONTRACT_PATHS) {
+      if (!files.has(path)) files.set(path, this.builtinSkeleton(path, locale))
+    }
+
+    const dir = this.skeletonDir()
+    const temp = `${dir}.tmp-${Date.now().toString(36)}`
+    const backup = `${dir}.old-${Date.now().toString(36)}`
+    await this.repo.remove(temp)
+    await this.repo.ensureDir(temp)
+    for (const path of sortSkeletonPaths([...files.keys()])) {
+      const segments = path.split('/')
+      if (segments.length > 1) {
+        await this.repo.ensureDir(join(temp, ...segments.slice(0, -1)))
+      }
+      await this.repo.writeText(join(temp, ...segments), files.get(path) ?? '')
+    }
+
+    const replacing = (await this.repo.stat(dir)) !== null
+    try {
+      if (replacing) await this.repo.rename(dir, backup)
+      await this.repo.rename(temp, dir)
+      if (replacing) await this.repo.remove(backup)
+    } catch (cause) {
+      // Put the old skeleton back rather than leaving the library without one.
+      if (replacing && (await this.repo.stat(dir)) === null) {
+        await this.repo.rename(backup, dir).catch(() => undefined)
+      }
+      await this.repo.remove(temp)
+      throw cause
+    }
+    return this.skeletonView(locale)
   }
 
   /** Seed language of a book, from its title: Chinese titles get the Chinese skeleton. */
@@ -1834,7 +2223,7 @@ export class MotaiService {
    */
   private async writeSkeleton(bookId: string, locale: 'zh' | 'en', title: string): Promise<void> {
     const dir = this.bookDir(bookId)
-    for (const file of bookSkeleton(locale, title)) {
+    for (const file of await this.skeletonFiles(locale, title)) {
       const segments = file.path.split('/')
       const parent = segments.slice(0, -1)
       if (parent.length > 0) await this.repo.ensureDir(join(dir, ...parent))
@@ -2048,8 +2437,12 @@ export class MotaiService {
       for (const relative of SKELETON_DIRS) {
         await this.repo.ensureDir(join(absolute, ...relative.split('/')))
       }
-      for (const file of bookSkeleton(locale, title)) {
-        const path = join(absolute, ...file.path.split('/'))
+      for (const file of await this.skeletonFiles(locale, title)) {
+        const segments = file.path.split('/')
+        const path = join(absolute, ...segments)
+        if (segments.length > 1) {
+          await this.repo.ensureDir(join(absolute, ...segments.slice(0, -1)))
+        }
         if ((await this.repo.stat(path)) === null) await this.repo.writeText(path, file.content)
       }
     } else {

@@ -20,7 +20,8 @@ export interface SkeletonFile {
 }
 
 /** Stands in for the book title; only README carries it. */
-const TITLE_TOKEN = '{title}'
+export const SKELETON_TITLE_TOKEN = '{title}'
+const TITLE_TOKEN = SKELETON_TITLE_TOKEN
 
 /** Chapter one's title in each language. */
 const FIRST_CHAPTER_TITLE: Record<SkeletonLocale, string> = {
@@ -643,6 +644,14 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 `,
   },
 }
+
+/**
+ * Every built-in skeleton path, in write order (README first, chapter template last).
+ *
+ * The settings page lists these when no custom skeleton exists yet, and the optional
+ * ones can be turned off from there.
+ */
+export const BUILTIN_SKELETON_PATHS: readonly string[] = Object.keys(DOCS)
 
 /** Title of the first chapter in that language (zh: `第一章`, en: `Chapter 1`). */
 export function firstChapterTitle(locale: SkeletonLocale): string {

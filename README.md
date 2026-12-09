@@ -88,6 +88,13 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
   没有第二份状态。
   老书的资料仍按人物、地点、设定的分组维护（带别名与显示级别 `name|brief|full`），大纲可整篇编辑，
   进度与角色状态只追加，版本可看每轮提交与恢复。
+- **书骨架能自己定**（设置 →「维护书骨架」）：新建书写进书目录的那批文档——`README.md`、五层的种子文档、
+  `chapters/_template.md`——现在是一份**书库级骨架**，只影响以后新建的书，已建的一动不动。按层列成一张表，
+  每行标着「契约 / 可选 / 自定义」：点开仍是先读后编辑，改正文即可，第一次改动会把内置骨架整份复制到
+  `<书库>/.motai/skeleton/`，之后的书都按它生成。契约文档（写作协议、技能、识别按路径写死的那 10 份）只能改
+  不能删；可选文档能停用，停用后列表里留一行灰的、随时「恢复」；自己加的文档可增可删。另有「从书提取」——
+  选一本书、选「只取结构 / 连正文一起」，看过预览再整份替换（人物卡、卷弧、细纲不进骨架，那是每本书自己的
+  内容），以及「恢复内置骨架」一键回到出厂。
 - **导出**收在书名那一行的 `⋯` 里（和卷行、章行的 `⋯` 同一列，点开是**整书 / 本卷 / 本章** Markdown
   或**整书 EPUB**）；书名行连同「← 书架」钉在左侧栏顶部，目录再长也不会跟着滚走。
   章节行 hover 出 `⋯`：改名、上移/下移、
@@ -262,6 +269,8 @@ plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.1.0-rc
 ```
 
 - 新建书按上面这套骨架落盘（`schemaVersion: 2`，14 份模板 + 第一章）；`_` 开头的文件不当章节扫。
+- 书库的 `<书库>/.motai/skeleton/` 是「书骨架」：目录镜像一本书的六层，**没有清单文件**——文件在就写进新书，
+  删掉某个可选文档就等于停用它。整个目录删掉就等于「从没改过」，新书回到内置的 14 份。
 - 老书（v1 布局，即 `schemaVersion` 不是 2 的）保留旧布局：`setting/` 下的 outline / progress / character-states / style
   + `lore/` + `beats/`。插件两套并存，细纲路径跟着书的布局走，不做隐式迁移。
 
@@ -293,6 +302,7 @@ plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.1.0-rc
 | POST | `/api/motai/lore/save` · `/lore/delete` | 资料增改 / 删除 |
 | POST | `/api/motai/lore/import` | 批量导入资料 / 角色卡（CSV / JSON，逐行校验） |
 | GET | `/api/motai/doc?doc=` · POST `/doc/save` · `/doc/append` | 设定文档读写 / 追加 |
+| GET · POST | `/api/motai/skeleton` · `/skeleton/doc` · `/skeleton/doc/save` · `/create` · `/delete` · `/restore` · `/reset` · `/extract` · `/apply` | 书库级书骨架：列表 / 读 / 写 / 新建 / 删除或停用 / 恢复内置正文 / 恢复出厂 / 从书提取（只返回预览）/ 原子替换整份 |
 | GET | `/api/motai/beats?bookId=&chapterId=` · POST `/beats/save` | 本章细纲读 / 写（空内容等于删掉） |
 | GET | `/api/motai/beats/overview?bookId=` | 全书细纲总览（每章是否有细纲 + 首行摘要） |
 | POST | `/api/motai/chapter/place` | 把一章放到某卷的指定位置（拖拽排序的写入口） |
@@ -328,6 +338,7 @@ src/core/errors.ts     # MotaiError + 稳定错误码
 src/core/layout.ts     # 书目录布局、标题清洗、章节文件名解析、路径校验
 src/core/repo.ts       # BookRepo 接口（core 里唯一的 I/O 端口）
 src/core/service.ts    # MotaiService：书 / 结构 / 正文，全部业务规则
+src/core/skeleton.ts   # 书骨架：契约/可选/自定义三级、路径校验、只取结构、排序（纯函数）
 src/core/publish.ts    # 发布：时区槽位、计划分配、状态机、Markdown→纯文本、内容哈希（纯函数）
 src/host/index.ts      # 宿主适配：/api/motai/* 路由、能力探测、错误映射
 src/host/repo.ts       # BookRepo 的 node:fs 实现
@@ -349,6 +360,7 @@ src/client/views/publish-desk.tsx # 发布台弹层：队列 / 计划 / 台账 /
 src/client/publish-css.ts     # 发布台的 `.pub-*` 样式（走 --mt-* 变量）
 src/client/views/rail.tsx     # 右栏：分层页（设定 / 人物 / 情节 / 状态）与老页（资料 / 大纲 / 进度 / 角色 / 版本）
 src/client/views/doc-view.tsx # 文档页：阅读视图 + 淡化标记的编辑器（样式也在这里）
+src/client/views/skeleton.tsx # 设置 → 书骨架：列表、文档页、从书提取、恢复内置
 src/client/doc-render.ts      # 文档渲染：宽表格压条目、自动区拆块（纯函数，smoke 里有断言）
 src/client/panel.tsx   # 面板外壳（顶栏、错误条、两视图切换）
 src/client/index.tsx   # 注册 sidebar.panellist + main

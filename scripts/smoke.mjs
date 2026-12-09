@@ -93,6 +93,15 @@ const expectedRoutes = [
   '/api/motai/doc',
   '/api/motai/docs',
   '/api/motai/doc/append',
+  '/api/motai/skeleton',
+  '/api/motai/skeleton/doc',
+  '/api/motai/skeleton/doc/save',
+  '/api/motai/skeleton/doc/create',
+  '/api/motai/skeleton/doc/delete',
+  '/api/motai/skeleton/doc/restore',
+  '/api/motai/skeleton/reset',
+  '/api/motai/skeleton/extract',
+  '/api/motai/skeleton/apply',
   '/api/motai/doc/create',
   '/api/motai/doc/delete',
   '/api/motai/doc/restore',
@@ -170,7 +179,7 @@ const expectedRoutes = [
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/book/cover-draft', '/session/receipt', '/analysis/status', '/analysis/coverage',
-    '/analysis/receipt', '/analysis/staged']
+    '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc']
   const seenPaths = new Set()
   for (const route of registered) {
     assert.ok(route.path.startsWith('/api/'), `host: ${route.path} below /api`)
@@ -447,6 +456,7 @@ await build({
     publish: join(repoRoot, 'src/core/publish.ts'),
     docRender: join(repoRoot, 'src/client/doc-render.ts'),
     panes: join(repoRoot, 'src/client/panes.ts'),
+    skeleton: join(repoRoot, 'src/core/skeleton.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     state: join(repoRoot, 'src/host/state.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -1860,6 +1870,210 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.deepEqual(await service.listBeats(bookId), [], 'beats: removed with the chapter')
 }
 
+/* ------------------------------ Book skeleton ---------------------------- */
+
+/**
+ * The library-level skeleton: what a new book starts with, what the author may change,
+ * and what "extract this book" means. Every book here is created after a skeleton edit,
+ * so the assertions are about the *next* book, never about an existing one.
+ */
+{
+  const { skeletonTier, structureOnly, sortSkeletonPaths, extractSkeletonDoc } = await import(
+    pathToFileURL(join(bundleDir, 'skeleton.js')).href + stamp
+  )
+
+  // Pure half first: the tier rules and the structure-only transform.
+  assert.equal(skeletonTier('state/facts.md'), 'contract', 'skeleton: the five state files are contract')
+  assert.equal(skeletonTier('world/timeline.md'), 'optional', 'skeleton: the timeline is optional')
+  assert.equal(skeletonTier('world/power.md'), 'custom', 'skeleton: an added document is the author\'s')
+  assert.equal(
+    structureOnly('# 世界观规则\n\n> 说明\n\n## 一、法则\n\n- 内容\n', '世界观规则'),
+    '# 世界观规则\n\n## 一、法则\n',
+    'skeleton: structure keeps headings and drops prose',
+  )
+  assert.equal(
+    structureOnly('没有标题的正文\n', '笔记'),
+    '# 笔记\n',
+    'skeleton: a document without headings keeps a title',
+  )
+  assert.deepEqual(
+    sortSkeletonPaths(['state/facts.md', 'README.md', 'world/rules.md', 'chapters/_template.md']),
+    ['README.md', 'world/rules.md', 'state/facts.md', 'chapters/_template.md'],
+    'skeleton: README first, layer order, chapter template last',
+  )
+  assert.equal(
+    extractSkeletonDoc({
+      path: 'world/arcs/arc-01.md',
+      content: '# 永安公寓\n',
+      mode: 'content',
+      bookTitle: '书',
+      fallbackTitle: '永安公寓',
+    }),
+    null,
+    'skeleton: an arc sheet is per-book content, not a template',
+  )
+  assert.deepEqual(
+    extractSkeletonDoc({
+      path: 'README.md',
+      content: '# 长夜灯行 · 工程导航\n',
+      mode: 'content',
+      bookTitle: '长夜灯行',
+      fallbackTitle: '工程导航',
+    }),
+    { path: 'README.md', content: '# {title} · 工程导航\n' },
+    'skeleton: extracting keeps the book title as a token',
+  )
+
+  const root = join(library, 'skeleton-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+
+  const builtin = await service.skeletonView()
+  assert.equal(builtin.source, 'builtin', 'skeleton: a fresh library has no custom skeleton')
+  assert.equal(builtin.docs.length, 14, 'skeleton: fourteen built-in documents')
+  assert.equal(builtin.updatedAt, null, 'skeleton: the built-in one has no timestamp')
+  const ruleDoc = builtin.docs.find((doc) => doc.path === 'world/rules.md')
+  assert.equal(ruleDoc.tier, 'contract', 'skeleton: world/rules.md is contract')
+  assert.equal(ruleDoc.enabled, true, 'skeleton: built-in documents are all enabled')
+  assert.ok(ruleDoc.words > 0, 'skeleton: the list carries a word count')
+
+  // Editing one document materializes the whole skeleton first, then applies the edit.
+  const customRules = '# 世界观规则\n\n## 一、只有这一条法则\n\n- 写死：灯不能被自己点着。\n'
+  await service.saveSkeletonDoc({ path: 'world/rules.md', content: customRules })
+  const custom = await service.skeletonView()
+  assert.equal(custom.source, 'custom', 'skeleton: the first edit creates the custom skeleton')
+  assert.equal(custom.docs.length, 14, 'skeleton: editing one document does not drop the rest')
+  assert.ok(custom.updatedAt !== null, 'skeleton: a custom skeleton has a timestamp')
+
+  const first = await service.createBook({ title: '骨架一号', locale: 'zh' })
+  const firstRules = await service.readBookDoc(first.book.id, { slot: 'world.rules' })
+  assert.equal(firstRules.content, customRules, 'skeleton: a new book gets the custom template')
+  const firstTimeline = await service.readBookDoc(first.book.id, { path: 'world/timeline.md' })
+  assert.ok(firstTimeline !== null, 'skeleton: untouched documents still seed the new book')
+
+  // Contract paths cannot be removed; an optional one is "turned off".
+  await assert.rejects(
+    () => service.deleteSkeletonDoc('state/facts.md'),
+    /contract/,
+    'skeleton: a contract document cannot be deleted',
+  )
+  await service.deleteSkeletonDoc('world/timeline.md')
+  const withOff = await service.skeletonView()
+  const offTimeline = withOff.docs.find((doc) => doc.path === 'world/timeline.md')
+  assert.equal(offTimeline.enabled, false, 'skeleton: a turned-off document stays listed')
+  assert.equal(withOff.docs.length, 14, 'skeleton: turning one off keeps the row')
+  const second = await service.createBook({ title: '骨架二号', locale: 'zh' })
+  assert.equal(
+    await service.readBookDoc(second.book.id, { path: 'world/timeline.md' }),
+    null,
+    'skeleton: a turned-off document is not seeded',
+  )
+
+  // Restoring puts the built-in template back.
+  const restored = await service.restoreSkeletonDoc('world/timeline.md')
+  assert.match(restored.content, /真相时间线/, 'skeleton: restore rewrites the built-in template')
+  const third = await service.createBook({ title: '骨架三号', locale: 'zh' })
+  assert.ok(
+    (await service.readBookDoc(third.book.id, { path: 'world/timeline.md' })) !== null,
+    'skeleton: the restored document seeds the next book',
+  )
+
+  // An author-added document type: numbered note in that layer, and it seeds too.
+  const note = await service.createSkeletonDoc('plot')
+  assert.equal(note.path, 'plot/note-01.md', 'skeleton: a new document is a numbered note')
+  await service.saveSkeletonDoc({
+    path: 'world/power.md',
+    content: '# 力量体系\n\n## 境界\n\n- 九境。\n',
+  })
+  const fourth = await service.createBook({ title: '骨架四号', locale: 'zh' })
+  assert.equal(
+    (await service.readBookDoc(fourth.book.id, { path: 'world/power.md' })).content.includes('境界'),
+    true,
+    'skeleton: a custom document type seeds into a new book',
+  )
+
+  // Extraction: per-book content is skipped, headings alone when asked.
+  const bookId = fourth.book.id
+  await service.saveBookDoc(bookId, {
+    path: 'world/arcs/arc-01.md',
+    content: '# 永安公寓\n',
+  })
+  await service.saveBookDoc(bookId, {
+    path: 'cast/lu-chen.md',
+    content: '---\ntier: S\n---\n\n# 陆沉\n',
+  })
+  const structure = await service.extractSkeleton({ bookId, mode: 'structure' })
+  assert.ok(
+    !structure.docs.some((doc) => doc.path.startsWith('world/arcs/')),
+    'skeleton: extraction skips arc sheets',
+  )
+  assert.ok(
+    !structure.docs.some((doc) => doc.path === 'cast/lu-chen.md'),
+    'skeleton: extraction skips cast cards',
+  )
+  const extractedRules = structure.docs.find((doc) => doc.path === 'world/rules.md')
+  assert.equal(
+    extractedRules.content,
+    '# 世界观规则\n\n## 一、只有这一条法则\n',
+    'skeleton: structure mode keeps headings only',
+  )
+  assert.ok(
+    structure.docs.some((doc) => doc.path === 'cast/index.md'),
+    'skeleton: the cast index is a seed, so it is extracted',
+  )
+
+  // Applying an extraction replaces the skeleton, and the next book follows it.
+  await service.applySkeleton({ docs: structure.docs.map((doc) => ({ path: doc.path, content: doc.content })) })
+  const applied = await service.skeletonView()
+  assert.equal(applied.docs.length, structure.docs.length, 'skeleton: apply replaces the whole set')
+  const fifth = await service.createBook({ title: '骨架五号', locale: 'zh' })
+  const fifthRules = await service.readBookDoc(fifth.book.id, { slot: 'world.rules' })
+  assert.equal(
+    fifthRules.content,
+    '# 世界观规则\n\n## 一、只有这一条法则\n',
+    'skeleton: a book created after apply gets the extracted structure',
+  )
+
+  // Extraction that carries the prose keeps the title as a token.
+  const contentMode = await service.extractSkeleton({ bookId, mode: 'content' })
+  const readme = contentMode.docs.find((doc) => doc.path === 'README.md')
+  assert.ok(readme.content.includes('{title}'), 'skeleton: README keeps the title token')
+  assert.ok(!readme.content.includes('骨架四号'), 'skeleton: the old book title is gone')
+
+  // Restore-to-built-in drops the custom skeleton entirely.
+  await service.resetSkeleton()
+  const reset = await service.skeletonView()
+  assert.equal(reset.source, 'builtin', 'skeleton: reset returns to the built-in skeleton')
+  const sixth = await service.createBook({ title: '骨架六号', locale: 'zh' })
+  assert.match(
+    (await service.readBookDoc(sixth.book.id, { slot: 'world.rules' })).content,
+    /世界基本法则/,
+    'skeleton: after reset a book gets the built-in template again',
+  )
+
+  // Path validation: only the five layers plus the chapter template.
+  for (const bad of ['plot/beats/vol-01/ch-0001.md', 'setting/outline.md', 'chapters/ch-0001.md', '../x.md']) {
+    await assert.rejects(
+      () => service.readSkeletonDoc(bad),
+      /invalid|outside|not found|doc path|document/i,
+      `skeleton: ${bad} is refused`,
+    )
+  }
+  assert.match(
+    (await service.readSkeletonDoc('chapters/_template.md')).content,
+    /章节骨架/,
+    'skeleton: the chapter template is a skeleton document',
+  )
+}
+
 /* ---------------------------- Layered documents -------------------------- */
 
 {
@@ -1964,6 +2178,27 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     .layers.find((layer) => layer.layer === 'state')
     .docs.find((doc) => doc.slot === 'state.hooks')
   assert.equal(afterRestore.exists, true, 'docs: restored slot is back')
+
+  // Discovery covers every layer now: a note created in `plot/` or `craft/` used to
+  // vanish from the list on the next load, because only world/arcs and cast/ were walked.
+  const notes = (await service.listDocs(bookId)).layers
+  const craftDocs = notes.find((layer) => layer.layer === 'craft').docs
+  assert.ok(
+    craftDocs.some((doc) => doc.path === 'craft/note-01.md'),
+    'docs: a note created in craft/ is discovered',
+  )
+  const firstChapter = (await service.readTree(bookId)).volumes[0].chapters[0].id
+  await service.saveBeats({ bookId, chapterId: firstChapter, content: '- beat：一个\n' })
+  await service.saveBookDoc(bookId, { path: 'plot/note-09.md', content: '# 笔记\n' })
+  const plotDocs = (await service.listDocs(bookId)).layers.find((layer) => layer.layer === 'plot').docs
+  assert.ok(
+    plotDocs.some((doc) => doc.path === 'plot/note-09.md'),
+    'docs: a note created in plot/ is discovered',
+  )
+  assert.ok(
+    !plotDocs.some((doc) => doc.path.startsWith('plot/beats/')),
+    'docs: per-chapter beat sheets are not layer documents',
+  )
   await assert.rejects(
     () => service.deleteBookDoc(bookId, { path: 'state/nope.md' }),
     /not found/,

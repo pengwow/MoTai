@@ -47,6 +47,18 @@ await build({
           if (args.importer.startsWith(join(root, 'src', 'client'))) return { path: STUB }
           return undefined
         })
+        // `core/layout.ts` builds document paths with `node:path`, which the browser
+        // half never reaches. The skeleton constants the stub reads are plain arrays,
+        // so a `join` that only concatenates is enough here.
+        pluginBuild.onResolve({ filter: /^node:path$/ }, () => ({
+          path: 'node-path',
+          namespace: 'shim',
+        }))
+        pluginBuild.onLoad({ filter: /.*/, namespace: 'shim' }, () => ({
+          contents:
+            "export const join = (...parts) => parts.filter((part) => part.length > 0).join('/');\nexport default { join };\n",
+          loader: 'js',
+        }))
       },
     },
   ],
@@ -62,6 +74,8 @@ const cases = [
   { id: 'quote', query: '' },
   { id: 'publish', query: '' },
   { id: 'settings', query: '' },
+  // Settings → 书骨架: the list, one edited template, and the bulk actions.
+  { id: 'skeleton', query: 'layout=2' },
   { id: 'cover', query: '' },
   { id: 'empty', query: 'empty=1' },
   { id: 'broken', query: 'broken=1' },

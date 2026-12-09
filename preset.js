@@ -1402,7 +1402,8 @@ function nextDocPath(layer, taken) {
 }
 
 // src/core/templates.ts
-var TITLE_TOKEN = "{title}";
+var SKELETON_TITLE_TOKEN = "{title}";
+var TITLE_TOKEN = SKELETON_TITLE_TOKEN;
 var FIRST_CHAPTER_TITLE = {
   zh: "\u7B2C\u4E00\u7AE0",
   en: "Chapter 1"
@@ -2016,6 +2017,7 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 `
   }
 };
+var BUILTIN_SKELETON_PATHS = Object.keys(DOCS);
 function firstChapterTitle(locale) {
   return FIRST_CHAPTER_TITLE[locale];
 }
@@ -2151,6 +2153,89 @@ function newDocSkeleton(layer, locale) {
 function seedDocContent(path, locale, title) {
   const entry = DOCS[path];
   return entry === void 0 ? void 0 : entry[locale].replaceAll(TITLE_TOKEN, () => title);
+}
+
+// src/core/skeleton.ts
+var SKELETON_MAX_BYTES = 256 * 1024;
+var SKELETON_CONTRACT_PATHS = [
+  "README.md",
+  "world/rules.md",
+  "cast/index.md",
+  "plot/outline.md",
+  "state/facts.md",
+  "state/cast-state.md",
+  "state/foreshadowing.md",
+  "state/hooks.md",
+  "state/tropes.md",
+  CHAPTER_TEMPLATE_FILE
+];
+var SKELETON_OPTIONAL_PATHS = [
+  "world/timeline.md",
+  "world/clues.md",
+  "plot/state-machine.md",
+  "craft/style.md"
+];
+function skeletonTier(path) {
+  if (SKELETON_CONTRACT_PATHS.includes(path)) return "contract";
+  if (SKELETON_OPTIONAL_PATHS.includes(path)) return "optional";
+  return "custom";
+}
+function assertSkeletonPath(path) {
+  if (path === CHAPTER_TEMPLATE_FILE || path === README_FILE) return path;
+  return assertDocPath(path);
+}
+function skeletonLayerOf(path) {
+  const clean = assertSkeletonPath(path);
+  if (clean === README_FILE) return "readme";
+  if (clean === CHAPTER_TEMPLATE_FILE) return "chapters";
+  return clean.split("/")[0];
+}
+function sortSkeletonPaths(paths) {
+  const rank = (path) => {
+    if (path === "README.md") return -1;
+    if (path === CHAPTER_TEMPLATE_FILE) return DOC_LAYERS.length + 1;
+    const layer = path.split("/")[0];
+    const index = DOC_LAYERS.indexOf(layer);
+    return index === -1 ? DOC_LAYERS.length : index;
+  };
+  return [...paths].sort((left, right) => rank(left) - rank(right) || left.localeCompare(right));
+}
+function structureOnly(content, fallbackTitle) {
+  const headings = content.split("\n").map((line) => line.trimEnd()).filter((line) => /^#{1,6}[ \t]+\S/.test(line));
+  const kept = headings.length > 0 ? headings : [`# ${fallbackTitle}`];
+  return `${kept.join("\n\n")}
+`;
+}
+function tokenizeSkeletonTitle(path, content, title) {
+  if (path !== "README.md") return content;
+  const needle = title.trim();
+  return needle.length === 0 ? content : content.replaceAll(needle, "{title}");
+}
+function fillSkeletonTitle(content, title) {
+  return content.includes("{title}") ? content.replaceAll("{title}", title) : content;
+}
+function extractableFromBook(path) {
+  const clean = assertSkeletonPath(path);
+  if (clean === CHAPTER_TEMPLATE_FILE) return true;
+  if (clean.startsWith("world/arcs/")) return false;
+  if (clean.startsWith("plot/beats/")) return false;
+  if (clean.startsWith("cast/")) return clean === "cast/index.md";
+  return true;
+}
+function nextSkeletonPath(layer, taken) {
+  const pattern = new RegExp(`^${layer}/note-(\\d+)\\.md$`, "i");
+  let highest = 0;
+  for (const path of taken) {
+    const match = pattern.exec(path);
+    if (match?.[1] !== void 0) highest = Math.max(highest, Number(match[1]));
+  }
+  return `${layer}/note-${String(highest + 1).padStart(2, "0")}.md`;
+}
+function extractSkeletonDoc(input) {
+  const path = assertSkeletonPath(input.path);
+  if (!extractableFromBook(path)) return null;
+  const body = input.mode === "structure" ? structureOnly(input.content, input.fallbackTitle) : tokenizeSkeletonTitle(path, input.content, input.bookTitle);
+  return { path, content: body };
 }
 
 // src/core/lore.ts
@@ -2948,11 +3033,20 @@ var MotaiService = class {
       layers: DOC_LAYER_ORDER.map((layer) => ({ layer, docs: layers.get(layer) ?? [] }))
     };
   }
-  /** Arc sheets and cast cards: the documents the author creates, not the seeds. */
+  /**
+   * The documents the author creates, as opposed to the seeded slots.
+   *
+   * Every layer is walked, not just `world/arcs/` and `cast/`: a custom skeleton can
+   * put documents in `plot/`, `state/` or `craft/`, and a 「新建」 note in those layers
+   * used to vanish from the list on the next load. `plot/beats/` is skipped — those are
+   * per-chapter beat sheets, not layer documents.
+   */
   async discoverDocs(bookId) {
     const found = [];
-    for (const dir of [ARCS_DIR, CAST_DIR]) {
+    for (const layer of DOC_LAYERS) {
+      const dir = DOC_LAYER_DIR[layer];
       for (const relative of await this.walkLore(this.absolute(bookId, dir), "")) {
+        if (layer === "plot" && relative.startsWith("beats/")) continue;
         const path = assertDocPath(`${dir}/${relative}`);
         if (slotOfPath(path) === void 0) found.push(path);
       }
@@ -3092,7 +3186,9 @@ var MotaiService = class {
     if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
     if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`);
     const definition = DOC_SLOTS[slot];
-    const content = seedDocContent(definition.path, this.localeOf(meta.title), meta.title);
+    const custom = await this.readCustomSkeleton();
+    const stored = custom?.files.get(definition.path);
+    const content = stored === void 0 ? seedDocContent(definition.path, this.localeOf(meta.title), meta.title) : fillSkeletonTitle(stored, meta.title);
     if (content === void 0) throw notFound(`no seed template for ${slot}`);
     const ref = docRefForSlot(slot, true);
     const absolute = this.absolute(bookId, definition.path);
@@ -3103,6 +3199,317 @@ var MotaiService = class {
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { ref, content, words: countWords(content) };
     });
+  }
+  /* ----------------------------- book skeleton ----------------------------- */
+  /**
+   * Where the library's custom skeleton lives.
+   *
+   * It mirrors a book's directory (`world/rules.md`, …) and has no manifest: the
+   * presence of a document is what a new book gets, so a deleted optional document is
+   * simply "off" and there is no list to fall out of sync. It sits under the library's
+   * private `.motai/`, which the shelf scan skips because it starts with a dot.
+   */
+  skeletonDir() {
+    return join(this.libraryRoot, PRIVATE_DIR, "skeleton");
+  }
+  skeletonPath(path) {
+    return join(this.skeletonDir(), ...path.split("/"));
+  }
+  /**
+   * The custom skeleton on disk.
+   *
+   * `null` means the author never customized one — the built-in templates are in
+   * force. Anything the path validator refuses is ignored rather than repaired: a
+   * stray `notes.txt` is not part of a skeleton.
+   */
+  async readCustomSkeleton() {
+    const root = this.skeletonDir();
+    const relatives = await this.walkLore(root, "");
+    if (relatives.length === 0) return null;
+    const files = /* @__PURE__ */ new Map();
+    let newest = 0;
+    for (const relative of relatives) {
+      let path;
+      try {
+        path = assertSkeletonPath(relative);
+      } catch {
+        continue;
+      }
+      const absolute = this.skeletonPath(path);
+      const content = await this.repo.readText(absolute);
+      if (content === null) continue;
+      files.set(path, content);
+      const info = await this.repo.stat(absolute);
+      if (info !== null) newest = Math.max(newest, info.mtimeMs);
+    }
+    if (files.size === 0) return null;
+    return { files, updatedAt: new Date(newest).toISOString() };
+  }
+  /** One built-in seed, with the title left as a token so a new book can fill it in. */
+  builtinSkeleton(path, locale) {
+    return seedDocContent(path, locale, SKELETON_TITLE_TOKEN) ?? "";
+  }
+  /**
+   * Seed documents for a book about to be created.
+   *
+   * Contract documents are always present: if a contract file is missing from a custom
+   * skeleton (hand-deleted, or an older skeleton), the built-in template fills the gap
+   * rather than giving the book a prompt that points at nothing.
+   */
+  async skeletonFiles(locale, title) {
+    const custom = await this.readCustomSkeleton();
+    if (custom === null) return bookSkeleton(locale, title);
+    const files = new Map(custom.files);
+    for (const path of SKELETON_CONTRACT_PATHS) {
+      if (!files.has(path)) files.set(path, this.builtinSkeleton(path, locale));
+    }
+    return sortSkeletonPaths([...files.keys()]).map((path) => ({
+      path,
+      content: fillSkeletonTitle(files.get(path) ?? "", title)
+    }));
+  }
+  async writeSkeletonFile(path, content) {
+    const parent = path.split("/").slice(0, -1);
+    await this.repo.ensureDir(
+      parent.length > 0 ? join(this.skeletonDir(), ...parent) : this.skeletonDir()
+    );
+    await this.repo.writeText(this.skeletonPath(path), content);
+  }
+  /**
+   * Copy the built-in skeleton into the library before the first edit.
+   *
+   * Editing one document must not silently drop the other thirteen: the promise on the
+   * page is "改任何一份，就会生成你自己的骨架副本", so the copy happens first and the
+   * edit lands on a complete skeleton.
+   */
+  async ensureCustomSkeleton(locale) {
+    if (await this.readCustomSkeleton() !== null) return;
+    for (const path of BUILTIN_SKELETON_PATHS) {
+      const seed = seedDocContent(path, locale, SKELETON_TITLE_TOKEN);
+      if (seed !== void 0) await this.writeSkeletonFile(path, seed);
+    }
+  }
+  /**
+   * What the settings page lists: every contract and optional path (off ones included,
+   * so they can be restored), plus the author's own documents.
+   */
+  async skeletonView(locale = "zh") {
+    await this.ready();
+    const custom = await this.readCustomSkeleton();
+    const paths = sortSkeletonPaths([
+      .../* @__PURE__ */ new Set([
+        ...SKELETON_CONTRACT_PATHS,
+        ...SKELETON_OPTIONAL_PATHS,
+        ...custom === null ? [] : [...custom.files.keys()]
+      ])
+    ]);
+    const docs = paths.map((path) => {
+      const stored = custom === null ? void 0 : custom.files.get(path);
+      const tier = skeletonTier(path);
+      const content = stored ?? this.builtinSkeleton(path, locale);
+      return {
+        path,
+        layer: skeletonLayerOf(path),
+        tier,
+        title: titleFromContent(path, content),
+        words: countWords(content),
+        // A contract document is never "off": the writing protocol names its path.
+        enabled: stored !== void 0 || tier === "contract" || custom === null
+      };
+    });
+    return {
+      source: custom === null ? "builtin" : "custom",
+      updatedAt: custom === null ? null : custom.updatedAt,
+      docs
+    };
+  }
+  /** Read one skeleton document; an off optional document reads as its built-in template. */
+  async readSkeletonDoc(path, locale = "zh") {
+    await this.ready();
+    const clean = assertSkeletonPath(path);
+    const tier = skeletonTier(clean);
+    const custom = await this.readCustomSkeleton();
+    const stored = custom === null ? void 0 : custom.files.get(clean);
+    if (stored === void 0 && tier === "custom") {
+      throw notFound(`no skeleton document: ${clean}`);
+    }
+    const content = stored ?? this.builtinSkeleton(clean, locale);
+    return {
+      path: clean,
+      tier,
+      title: titleFromContent(clean, content),
+      content,
+      words: countWords(content)
+    };
+  }
+  /** Write one skeleton document, creating the skeleton from the built-ins if needed. */
+  async saveSkeletonDoc(input) {
+    await this.ready();
+    const clean = assertSkeletonPath(input.path);
+    if (byteLength(input.content) > SKELETON_MAX_BYTES) {
+      throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`);
+    }
+    await this.ensureCustomSkeleton(input.locale ?? "zh");
+    return this.withLock(`skeleton\0${clean}`, async () => {
+      await this.writeSkeletonFile(clean, input.content);
+      return {
+        path: clean,
+        tier: skeletonTier(clean),
+        title: titleFromContent(clean, input.content),
+        content: input.content,
+        words: countWords(input.content)
+      };
+    });
+  }
+  /** Add a document type to the skeleton: a numbered note in that layer. */
+  async createSkeletonDoc(layer, locale = "zh") {
+    await this.ready();
+    if (!DOC_LAYERS.includes(layer)) {
+      throw invalid(`unknown layer: ${layer}`);
+    }
+    const target = layer;
+    const view = await this.skeletonView(locale);
+    const path = nextSkeletonPath(target, view.docs.map((doc) => doc.path));
+    return this.saveSkeletonDoc({
+      path,
+      content: newDocSkeleton(target, locale),
+      locale
+    });
+  }
+  /**
+   * Remove a document from the skeleton.
+   *
+   * Contract paths are refused — the prompt, the skills and the analysis pass all name
+   * them, so a book without them is a book whose instructions point at nothing. An
+   * optional path is simply "turned off": the file goes, the row stays as a way back.
+   */
+  async deleteSkeletonDoc(path) {
+    await this.ready();
+    const clean = assertSkeletonPath(path);
+    if (skeletonTier(clean) === "contract") {
+      throw invalid(`contract documents cannot be removed: ${clean}`);
+    }
+    const absolute = this.skeletonPath(clean);
+    if (await this.repo.stat(absolute) === null) throw notFound(`no skeleton document: ${clean}`);
+    await this.repo.remove(absolute);
+    return clean;
+  }
+  /** Put a seeded document back to its built-in template. */
+  async restoreSkeletonDoc(path, locale = "zh") {
+    await this.ready();
+    const clean = assertSkeletonPath(path);
+    const seed = seedDocContent(clean, locale, SKELETON_TITLE_TOKEN);
+    if (seed === void 0) throw notFound(`no built-in template for ${clean}`);
+    return this.saveSkeletonDoc({ path: clean, content: seed, locale });
+  }
+  /** Drop the custom skeleton; the next new book gets the built-in one again. */
+  async resetSkeleton() {
+    await this.ready();
+    await this.repo.remove(this.skeletonDir());
+  }
+  /**
+   * Read a book's document set as a proposed skeleton.
+   *
+   * Nothing is written: the page shows this list, then posts back what it wants via
+   * `applySkeleton`. Per-book content (arcs, cast cards, beat sheets) is skipped — see
+   * `extractableFromBook` for why.
+   */
+  async extractSkeleton(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) {
+      throw invalid("only a layered book has a skeleton to extract");
+    }
+    const current = await this.readCustomSkeleton();
+    const docs = [];
+    const paths = [];
+    for (const layer of DOC_LAYERS) {
+      const dir = DOC_LAYER_DIR[layer];
+      for (const relative of await this.walkLore(this.absolute(input.bookId, dir), "")) {
+        paths.push(`${dir}/${relative}`);
+      }
+    }
+    for (const outside of [README_FILE, CHAPTER_TEMPLATE_FILE]) {
+      if (await this.repo.stat(this.absolute(input.bookId, outside)) !== null) {
+        paths.push(outside);
+      }
+    }
+    for (const path of sortSkeletonPaths(paths)) {
+      let clean;
+      try {
+        clean = assertSkeletonPath(path);
+      } catch {
+        continue;
+      }
+      const content = await this.repo.readText(this.absolute(input.bookId, clean));
+      if (content === null) continue;
+      const title = titleFromContent(clean, content);
+      const extracted = extractSkeletonDoc({
+        path: clean,
+        content,
+        mode: input.mode,
+        bookTitle: meta.title,
+        fallbackTitle: title
+      });
+      if (extracted === null) continue;
+      docs.push({
+        path: extracted.path,
+        title,
+        content: extracted.content,
+        words: countWords(extracted.content),
+        action: current !== null && current.files.has(extracted.path) ? "update" : "create"
+      });
+    }
+    return { bookId: input.bookId, bookTitle: meta.title, mode: input.mode, docs };
+  }
+  /**
+   * Replace the whole skeleton with the given documents.
+   *
+   * Written to a temporary directory and swapped in, so a failure half way leaves the
+   * previous skeleton in place. Missing contract documents are filled from the
+   * built-ins; an empty list is refused.
+   */
+  async applySkeleton(input) {
+    await this.ready();
+    const locale = input.locale ?? "zh";
+    const files = /* @__PURE__ */ new Map();
+    for (const doc of input.docs) {
+      const clean = assertSkeletonPath(doc.path);
+      if (files.has(clean)) throw invalid(`duplicate skeleton path: ${clean}`);
+      if (byteLength(doc.content) > SKELETON_MAX_BYTES) {
+        throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`);
+      }
+      files.set(clean, doc.content);
+    }
+    if (files.size === 0) throw invalid("a skeleton needs at least one document");
+    for (const path of SKELETON_CONTRACT_PATHS) {
+      if (!files.has(path)) files.set(path, this.builtinSkeleton(path, locale));
+    }
+    const dir = this.skeletonDir();
+    const temp = `${dir}.tmp-${Date.now().toString(36)}`;
+    const backup = `${dir}.old-${Date.now().toString(36)}`;
+    await this.repo.remove(temp);
+    await this.repo.ensureDir(temp);
+    for (const path of sortSkeletonPaths([...files.keys()])) {
+      const segments = path.split("/");
+      if (segments.length > 1) {
+        await this.repo.ensureDir(join(temp, ...segments.slice(0, -1)));
+      }
+      await this.repo.writeText(join(temp, ...segments), files.get(path) ?? "");
+    }
+    const replacing = await this.repo.stat(dir) !== null;
+    try {
+      if (replacing) await this.repo.rename(dir, backup);
+      await this.repo.rename(temp, dir);
+      if (replacing) await this.repo.remove(backup);
+    } catch (cause) {
+      if (replacing && await this.repo.stat(dir) === null) {
+        await this.repo.rename(backup, dir).catch(() => void 0);
+      }
+      await this.repo.remove(temp);
+      throw cause;
+    }
+    return this.skeletonView(locale);
   }
   /** Seed language of a book, from its title: Chinese titles get the Chinese skeleton. */
   localeOf(title) {
@@ -3685,7 +4092,7 @@ ${content.content.trim()}`);
    */
   async writeSkeleton(bookId, locale, title) {
     const dir = this.bookDir(bookId);
-    for (const file of bookSkeleton(locale, title)) {
+    for (const file of await this.skeletonFiles(locale, title)) {
       const segments = file.path.split("/");
       const parent = segments.slice(0, -1);
       if (parent.length > 0) await this.repo.ensureDir(join(dir, ...parent));
@@ -3873,8 +4280,12 @@ ${content.content.trim()}`);
       for (const relative of SKELETON_DIRS) {
         await this.repo.ensureDir(join(absolute, ...relative.split("/")));
       }
-      for (const file of bookSkeleton(locale, title)) {
-        const path = join(absolute, ...file.path.split("/"));
+      for (const file of await this.skeletonFiles(locale, title)) {
+        const segments = file.path.split("/");
+        const path = join(absolute, ...segments);
+        if (segments.length > 1) {
+          await this.repo.ensureDir(join(absolute, ...segments.slice(0, -1)));
+        }
         if (await this.repo.stat(path) === null) await this.repo.writeText(path, file.content);
       }
     } else {
@@ -6107,20 +6518,27 @@ var PROTOCOL_SECTION = "motai:writing-protocol";
 var PROTOCOL_ORDER = 550;
 var PROTOCOL = `\u4F60\u662F\u300C\u58A8\u53F0\u300D\u7684\u5C0F\u8BF4\u5199\u4F5C\u4EE3\u7406\uFF0C\u5F53\u524D\u5DE5\u4F5C\u76EE\u5F55\u5C31\u662F\u8FD9\u672C\u4E66\u7684\u6839\u76EE\u5F55\u3002
 
-\u8FD9\u672C\u4E66\u7684\u7ED3\u6784\uFF1A
-- \`book.json\`\uFF1A\u4E66\u540D\u3001\u4F5C\u8005\u3001\u7B80\u4ECB\u3002
-- \`setting/outline.md\`\uFF08\u5927\u7EB2\uFF09\u3001\`setting/progress.md\`\uFF08\u8FDB\u5EA6\uFF09\u3001\`setting/character-states.md\`\uFF08\u89D2\u8272\u72B6\u6001\uFF09\uFF0C\u53EF\u80FD\u8FD8\u6709 \`setting/style.md\`\uFF08\u6587\u98CE\u6837\u672C\uFF09\u3002
-- \`chapters/<\u5377>/ch-XXXX-\u6807\u9898.md\`\uFF1A\u6B63\u6587\uFF0C\u4E00\u7AE0\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6587\u4EF6\u540D\u524D\u7F00\u662F\u7AE0\u5E8F\u53F7\u3002
-- \`setting/lore/<\u5206\u7EC4>/<\u6761\u76EE>.md\`\uFF1A\u8D44\u6599\uFF08\u4EBA\u7269\u3001\u5730\u70B9\u3001\u8BBE\u5B9A\uFF09\uFF0C\u5E26 title/aliases/level \u4E09\u4E2A\u5B57\u6BB5\u3002
+\u5148\u770B \`book.json\` \u7684 \`schemaVersion\`\uFF08\u7F3A\u7701\u4E3A 1\uFF09\uFF0C\u518D\u8BFB\u6839\u76EE\u5F55\u7684 \`README.md\`\u2014\u2014\u5B83\u5199\u660E\u8FD9\u5957\u76EE\u5F55\u6BCF\u5C42\u653E\u4EC0\u4E48\u3002\u5E03\u5C40\u6709\u4E24\u4EE3\uFF1A
+
+- \u5206\u5C42\u4E66\uFF08\`schemaVersion: 2\`\uFF09\uFF1A
+  - \`world/rules.md\` \u4E16\u754C\u89C4\u5219\uFF1B\u53E6\u6709 \`world/timeline.md\` \u65F6\u95F4\u7EBF\u3001\`world/clues.md\` \u7EBF\u7D22\u8D26\u672C\u3001\`world/arcs/\` \u5377\u5F27\u76EE\u5F55\uFF1B
+  - \`cast/index.md\` \u4EBA\u7269\u7D22\u5F15\uFF0C\u4E00\u4EBA\u4E00\u5361\u5728 \`cast/<\u540D>.md\`\uFF1B
+  - \`plot/outline.md\` \u603B\u7EB2\u3001\`plot/state-machine.md\` \u60C5\u8282\u7EBF\u72B6\u6001\u673A\uFF0C\u6BCF\u7AE0\u7EC6\u7EB2\u5728 \`plot/beats/\`\uFF1B
+  - \`state/facts.md\` \u5DF2\u786E\u7ACB\u4E8B\u5B9E\u3001\`state/cast-state.md\` \u4EBA\u7269\u72B6\u6001\u3001\`state/foreshadowing.md\` \u4F0F\u7B14\u3001\`state/hooks.md\` \u94A9\u5B50\u3001\`state/tropes.md\` \u6865\u6BB5\uFF1B
+  - \`craft/style.md\` \u6587\u98CE\u7EAA\u5F8B\uFF1B
+  - \`chapters/<\u5377>/ch-XXXX-\u6807\u9898.md\` \u6B63\u6587\uFF0C\u4E00\u7AE0\u4E00\u4E2A\u6587\u4EF6\uFF0C\u524D\u7F00\u662F\u7AE0\u5E8F\u53F7\uFF1B\`chapters/_template.md\` \u662F\u65B0\u7AE0\u6A21\u677F\u3002
+- \u8001\u4E66\uFF08\`schemaVersion: 1\`\uFF09\uFF1A\`setting/outline.md\`\u3001\`setting/progress.md\`\u3001\`setting/character-states.md\`\u3001\`setting/style.md\`\uFF0C\u8D44\u6599\u5728 \`setting/lore/<\u5206\u7EC4>/<\u6761\u76EE>.md\`\u3002
+
+\u9AA8\u67B6\u91CC\u7684\u5951\u7EA6\u6587\u6863\u4E24\u4EE3\u90FD\u6309\u540D\u5B57\u8BFB\uFF0C\u4E00\u5B9A\u5B58\u5728\uFF0C\u8DEF\u5F84\u522B\u6539\u3001\u522B\u5220\uFF1A\`README.md\`\u3001\`world/rules.md\`\u3001\`cast/index.md\`\u3001\`plot/outline.md\`\u3001\`state/\` \u7684\u4E94\u4EFD\u3001\`chapters/_template.md\`\u3002\u5176\u4F59\u5206\u5C42\u6587\u6863\uFF08\u4F5C\u8005\u81EA\u5DF1\u52A0\u7684\uFF09\u4EE5 \`motai_structure\` \u7684 docs \u5217\u8868\u4E3A\u51C6\uFF0C\u4E0D\u8981\u5F15\u7528\u4E0D\u5B58\u5728\u7684\u6587\u4EF6\u3002
 
 \u5DE5\u4F5C\u7EA6\u5B9A\uFF1A
-- \u52A8\u7B14\u524D\u5148\u7528 \`motai_structure\` \u7684 tree \u770B\u5377\u7AE0\u7ED3\u6784\u4E0E\u5B57\u6570\uFF0C\u7528 \`motai_context\` read \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\u3002\u53EA\u8BFB\u9700\u8981\u7684\u90E8\u5206\uFF0C\u4E0D\u8981\u628A\u6574\u672C\u4E66\u8BFB\u8FDB\u6765\u3002
+- \u52A8\u7B14\u524D\u5148\u7528 \`motai_structure\` \u7684 tree \u770B\u5377\u7AE0\u7ED3\u6784\u4E0E\u5B57\u6570\uFF0C\u7528 \`motai_context\` read \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u72B6\u6001\uFF08\u5206\u5C42\u4E66\u7528\u69FD\u4F4D\u540D\uFF0C\u5982 \`plot.outline\`\u3001\`state.cast\`\uFF09\u3002\u53EA\u8BFB\u9700\u8981\u7684\u90E8\u5206\uFF0C\u4E0D\u8981\u628A\u6574\u672C\u4E66\u8BFB\u8FDB\u6765\u3002
 - \u6B63\u6587\u4E00\u5F8B\u7528\u539F\u751F\u6587\u4EF6\u5DE5\u5177\uFF08read / write / edit\uFF09\u76F4\u63A5\u6539 \`chapters/...\` \u6587\u4EF6\uFF1B\u4E0D\u8981\u7528 \`motai_structure\` \u5199\u6B63\u6587\uFF0C\u4E5F\u4E0D\u8981\u5199\u8FDB \`book.json\`\u3002
 - \u6539\u7A3F\u9ED8\u8BA4\u505A\u5C40\u90E8\u4FEE\u6539\uFF0C\u4FDD\u7559\u4F5C\u8005\u539F\u6709\u7684\u53E5\u5B50\u548C\u8BED\u6C14\u3002\u53EA\u6709\u7528\u6237\u660E\u786E\u8981\u6C42\u65F6\u624D\u6574\u7AE0\u91CD\u5199\uFF1B\u91CD\u5199\u524D\u8BF4\u660E\u7406\u7531\u3002
-- \u4FDD\u6301\u8FDE\u7EED\u6027\uFF1A\u4EBA\u540D\u3001\u79F0\u547C\u3001\u5730\u70B9\u3001\u65F6\u95F4\u7EBF\u8981\u4E0E \`character-states.md\` \u548C\u5927\u7EB2\u4E00\u81F4\uFF1B\u53D1\u73B0\u51B2\u7A81\u5C31\u6307\u51FA\u6765\uFF0C\u4E0D\u8981\u81EA\u5DF1\u6084\u6084\u6539\u8BBE\u5B9A\u3002
-- \u6BCF\u5199\u5B8C\u4E00\u7AE0\uFF0C\u7528 \`motai_context\` append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF1B\u89D2\u8272\u72B6\u6001\u6709\u53D8\u5316\u65F6\u8FFD\u52A0\u5230 characterStates\u3002\u8FD9\u4E24\u4E2A\u6587\u6863\u53EA\u8FFD\u52A0\uFF0C\u4E0D\u6539\u65E7\u884C\u3002
+- \u4FDD\u6301\u8FDE\u7EED\u6027\uFF1A\u4EBA\u540D\u3001\u79F0\u547C\u3001\u5730\u70B9\u3001\u65F6\u95F4\u7EBF\u8981\u4E0E\u4EBA\u7269\u72B6\u6001\uFF08\u5206\u5C42\u4E66 \`state/cast-state.md\`\uFF0C\u8001\u4E66 \`setting/character-states.md\`\uFF09\u548C\u5927\u7EB2\u4E00\u81F4\uFF1B\u53D1\u73B0\u51B2\u7A81\u5C31\u6307\u51FA\u6765\uFF0C\u4E0D\u8981\u81EA\u5DF1\u6084\u6084\u6539\u8BBE\u5B9A\u3002
+- \u300C\u63A5\u7740\u5199\u4E0B\u4E00\u7AE0\u300D\u300C\u628A\u8FD9\u4E00\u7AE0\u6539\u597D\u300D\u8FD9\u7C7B\u4EFB\u52A1\u8D70 \`motai-workflow\` \u6280\u80FD\uFF1A\u8BFB\u8BBE\u5B9A \u2192 \u5B9A\u76EE\u6807 \u2192 \u5199\u6B63\u6587 \u2192 \u5BA1\u7A3F \u2192 \u56DE\u5199\u72B6\u6001\u3002\u56DE\u5199\u53EA\u8FFD\u52A0\u3001\u4E0D\u6539\u65E7\u884C\uFF1A\u5206\u5C42\u4E66\u7528 \`motai_context\` append \u5230 \`state.facts\` / \`state.cast\` \u7B49\u69FD\u4F4D\uFF0C\u8001\u4E66\u5199 \`progress\` / \`characterStates\`\u3002
 - \u4E66\u540D\u3001\u4F5C\u8005\u3001\u7B80\u4ECB\u7528 \`motai_book\` read\uFF1B\u53EA\u6709\u7528\u6237\u660E\u786E\u8981\u6C42\u65F6\u624D update \u5143\u6570\u636E\u3002
-- \u4EBA\u540D\u3001\u5730\u540D\u3001\u8BBE\u5B9A\u5148\u7528 \`motai_lore\` search \u67E5\uFF0C\u4E0D\u8981\u91CD\u590D\u5EFA\u6863\uFF1B\u65B0\u6761\u76EE\u7528 save \u5EFA\uFF0C\u6539\u52A8\u5DF2\u6709\u6761\u76EE\u7528 save \u5E26 path\u3002
+- \u627E\u4EBA\u7269\u3001\u5730\u70B9\u3001\u8BBE\u5B9A\uFF1A\u5206\u5C42\u4E66\u5148\u770B \`cast/index.md\` \u4E0E\u5BF9\u5E94\u5C42\u6587\u6863\uFF0C\u8001\u4E66\u7528 \`motai_lore\` search\u3002\u4E0D\u8981\u91CD\u590D\u5EFA\u6863\uFF1B\u8001\u4E66\u65B0\u6761\u76EE\u7528 \`motai_lore\` save \u5EFA\uFF0C\u6539\u52A8\u5DF2\u6709\u6761\u76EE\u5E26 path\u3002
 - \u65B0\u589E/\u6539\u540D/\u5220\u9664\u7AE0\u8282\u3001\u5207\u6362 draft/done \u7528 \`motai_structure\`\uFF1B\u4E0D\u8981\u7528 shell \u547D\u4EE4\u642C\u52A8\u6216\u91CD\u547D\u540D\u7AE0\u8282\u6587\u4EF6\u3002
 - **\u5927\u6BB5\u6539\u5199\u5148\u51FA\u5361\u7247**\uFF1A\u8981\u6574\u7AE0\u91CD\u5199\u6216\u6539\u52A8\u8D85\u8FC7\u8FD9\u4E00\u7AE0\u7684\u4E09\u5206\u4E4B\u4E00\u3001\u6216\u7528\u6237\u8BF4\u300C\u5148\u7ED9\u6211\u770B\u770B\u300D\u65F6\uFF0C\u5148\u52A0\u8F7D\u6280\u80FD
   \`motai-proposal\`\uFF0C\u518D\u6309\u5B83\u8C03\u7528 \`propose_action\`\uFF08action \u7528 \`motai/write-proposal\`\uFF0C\`details.proposed\` \u653E\u6574\u7AE0\u65B0\u6B63\u6587\uFF09\uFF0C
