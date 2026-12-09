@@ -686,6 +686,9 @@ function DocsTab({
         onExit={() => analysis.clear()}
         onDone={() => {
           analysis.clear()
+          // The run directory is gone now: re-read the Host so the 「识别」 buttons
+          // are usable again without a reload.
+          void analysis.refresh()
           void loadList()
           void loadCoverage()
           onChanged()
@@ -1062,6 +1065,7 @@ function BeatsOverviewTab({
         onExit={() => analysis.clear()}
         onDone={() => {
           analysis.clear()
+          void analysis.refresh()
           void load()
           void loadCoverage()
         }}
