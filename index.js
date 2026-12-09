@@ -542,7 +542,7 @@ function beatsPath(chapterId, layout = 1) {
   const rel = assertChapterPath(chapterId);
   return `${beatsDir(layout)}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
 }
-function assertDocPath(path) {
+function assertDocPathShape(path) {
   if (!path || path.trim() !== path) throw invalid("doc path is empty or padded");
   if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
     throw invalid(`invalid doc path: ${path}`);
@@ -552,12 +552,16 @@ function assertDocPath(path) {
   if (segments.length < 2 || segments.some((part) => part === "." || part === "..")) {
     throw invalid(`invalid doc path: ${path}`);
   }
-  const layer = segments[0];
-  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`);
-  if (layer === "plot" && segments[1] === "beats") {
+  if (segments[0] === "plot" && segments[1] === "beats") {
     throw invalid(`beats are not a document: ${path}`);
   }
   return segments.join("/");
+}
+function assertDocPath(path) {
+  const clean = assertDocPathShape(path);
+  const layer = clean.split("/")[0];
+  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`);
+  return clean;
 }
 function bookIdPattern(value) {
   return /^b_[a-z0-9]{6,}$/.test(value);
@@ -574,6 +578,125 @@ function newBookId(now = Date.now()) {
 function volumeDisplayNumber(volumeId) {
   const match = /^vol-(\S+)$/.exec(volumeId);
   return match ? match[1] : volumeId;
+}
+
+// src/core/layers.ts
+var LAYER_DECLARATION_FILE = "_layer.json";
+var LAYER_ID_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
+var LAYER_TITLE_MAX = 24;
+var LAYER_HINT_MAX = 120;
+var MAX_CUSTOM_LAYERS = 4;
+var RESERVED_LAYER_IDS = [...DOC_LAYERS, CHAPTERS_DIR, SETTING_DIR, PRIVATE_DIR];
+var BUILTIN_LAYER_TITLES = {
+  world: "\u8BBE\u5B9A",
+  cast: "\u4EBA\u7269",
+  plot: "\u60C5\u8282",
+  state: "\u72B6\u6001"
+};
+var BUILTIN_LAYER_HINTS = {
+  world: "\u4E16\u754C\u89C4\u5219\u3001\u6587\u98CE\u7EAA\u5F8B\u3001\u771F\u76F8\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5377\u5F27",
+  cast: "\u4EBA\u7269\u7D22\u5F15\uFF0C\u4E00\u4EBA\u4E00\u5361\u7684\u4EBA\u7269\u5361",
+  plot: "\u5168\u4E66\u603B\u7EB2\u3001\u60C5\u8282\u7EBF\u72B6\u6001\u673A\u3001\u6BCF\u7AE0\u7EC6\u7EB2",
+  state: "\u5DF2\u786E\u7ACB\u4E8B\u5B9E\u3001\u4EBA\u7269\u72B6\u6001\u3001\u4F0F\u7B14\u3001\u94A9\u5B50\u3001\u6865\u6BB5"
+};
+function isReservedLayerId(id) {
+  return RESERVED_LAYER_IDS.includes(id);
+}
+function isLayerId(value) {
+  return LAYER_ID_PATTERN.test(value);
+}
+function assertLayerId(id) {
+  if (!isLayerId(id)) throw invalid(`invalid layer id: ${id}`);
+  if (isReservedLayerId(id)) throw invalid(`layer id is reserved: ${id}`);
+  return id;
+}
+function isLayerDirName(name) {
+  if (name.length === 0 || name.length > 64) return false;
+  if (name.trim() !== name) return false;
+  if (name.startsWith(".") || name.includes("/") || name.includes("\\") || name.includes("\0")) return false;
+  return !isReservedLayerId(name);
+}
+function isLayerDeclarationPath(path) {
+  const segments = path.split("/");
+  return segments.length === 2 && segments[1] === LAYER_DECLARATION_FILE && isLayerDirName(segments[0] ?? "");
+}
+function clip(text2, max) {
+  const clean = text2.trim();
+  const chars = [...clean];
+  return chars.length > max ? chars.slice(0, max).join("") : clean;
+}
+function parseLayerDeclaration(raw, fallbackTitle) {
+  const fallback = clip(fallbackTitle, LAYER_TITLE_MAX);
+  const clean = (raw ?? "").trim();
+  if (clean.length === 0) return { title: fallback, hint: "" };
+  let data;
+  try {
+    data = JSON.parse(clean);
+  } catch {
+    return { title: fallback, hint: "" };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { title: fallback, hint: "" };
+  const record = data;
+  const title = typeof record.title === "string" ? clip(record.title, LAYER_TITLE_MAX) : "";
+  const hint = typeof record.hint === "string" ? clip(record.hint, LAYER_HINT_MAX) : "";
+  return { title: title.length > 0 ? title : fallback, hint };
+}
+function layerDeclarationJson(input) {
+  const title = clip(input.title, LAYER_TITLE_MAX);
+  const hint = clip(input.hint ?? "", LAYER_HINT_MAX);
+  return `${JSON.stringify({ title, hint }, null, 2)}
+`;
+}
+function layerStarterDoc(title, hint, locale) {
+  const cleanTitle = clip(title, LAYER_TITLE_MAX) || "Layer";
+  const cleanHint = clip(hint, LAYER_HINT_MAX);
+  if (locale === "en") {
+    return `# ${cleanTitle}
+
+${cleanHint.length > 0 ? `> ${cleanHint}
+
+` : ""}## Purpose
+
+- (what belongs in this layer, and what does not)
+`;
+  }
+  return `# ${cleanTitle}
+
+${cleanHint.length > 0 ? `> ${cleanHint}
+
+` : ""}## \u7528\u9014
+
+- \uFF08\u8FD9\u4E00\u5C42\u653E\u4EC0\u4E48\u3001\u4E0D\u653E\u4EC0\u4E48\uFF09
+`;
+}
+function sortLayers(layers) {
+  const rank = (layer) => {
+    if (!layer.builtin) return DOC_LAYERS.length;
+    const index = DOC_LAYERS.indexOf(layer.id);
+    return index === -1 ? DOC_LAYERS.length : index;
+  };
+  return [...layers].sort((left, right) => {
+    const delta = rank(left) - rank(right);
+    return delta !== 0 ? delta : left.id.localeCompare(right.id);
+  });
+}
+function describeLayers(layers) {
+  const lines = ["\u672C\u4E66\u6309\u76EE\u5F55\u5206\u5C42\u7EC4\u7EC7\u6587\u6863\uFF08\u6BCF\u5C42\u4E00\u7C7B\uFF0C\u5148\u8BFB README.md \u7684\u5206\u5DE5\uFF0C\u518D\u6309\u9700\u53D6\u7528\uFF09\uFF1A"];
+  for (const layer of sortLayers(layers)) {
+    const title = layer.title ?? BUILTIN_LAYER_TITLES[layer.id] ?? layer.id;
+    const hint = layer.hint || BUILTIN_LAYER_HINTS[layer.id] || "";
+    const tail = hint.length > 0 ? `\uFF1A${hint}` : "";
+    const mark = layer.builtin ? "" : "\uFF08\u81EA\u5B9A\u4E49\u5C42\uFF09";
+    lines.push(`- ${layer.id}/\uFF08${title}\uFF09${tail}${mark}`);
+  }
+  lines.push(`- ${CHAPTERS_DIR}/\uFF1A\u6B63\u6587\uFF0C\u4E00\u7AE0\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6587\u4EF6\u540D\u524D\u7F00\u662F\u7AE0\u5E8F\u53F7`);
+  return lines.join("\n");
+}
+function assertLayerDocPath(path, layerIds) {
+  const clean = assertDocPathShape(path);
+  const id = clean.split("/")[0] ?? "";
+  if (!layerIds.includes(id)) throw invalid(`no such layer in this book: ${id}`);
+  return clean;
 }
 
 // src/core/service.ts
@@ -1410,7 +1533,6 @@ var DOC_SLOT_ORDER = [
   "state.tropes",
   "world.style"
 ];
-var DOC_LAYER_ORDER = ["world", "cast", "plot", "state"];
 function isDocSlot(value) {
   return typeof value === "string" && value in DOC_SLOTS;
 }
@@ -1428,9 +1550,6 @@ function titleFromContent(path, content) {
   const file = path.split("/").pop() ?? path;
   return file.replace(/\.md$/i, "");
 }
-function layerOfDocPath(path) {
-  return assertDocPath(path).split("/")[0];
-}
 var SKELETON_DIRS = [
   "world",
   ARCS_DIR,
@@ -1444,7 +1563,8 @@ function tierOfContent(content) {
   return match?.[1] === void 0 ? void 0 : match[1].toUpperCase();
 }
 function nextDocPath(layer, taken) {
-  const folder = layer === "world" ? ARCS_DIR : DOC_LAYER_DIR[layer];
+  const builtin = layer in DOC_LAYER_DIR ? DOC_LAYER_DIR[layer] : void 0;
+  const folder = layer === "world" ? ARCS_DIR : builtin ?? layer;
   const prefix = layer === "world" ? "arc" : layer === "cast" ? "char" : "note";
   const pattern = new RegExp(`^${folder}/${prefix}-(\\d+)\\.md$`, "i");
   let highest = 0;
@@ -2188,8 +2308,27 @@ aliases: []
 `
   }
 };
+var CUSTOM_DOC = {
+  zh: `# \u65B0\u6587\u6863
+
+> \u8FD9\u4E00\u5C42\u662F\u4F60\u81EA\u5DF1\u7684\u5206\u7C7B\uFF1B\u6587\u4EF6\u540D\u4FDD\u6301 ASCII\uFF0C\u6807\u9898\u5199\u5728\u7B2C\u4E00\u884C\u3002
+
+## \u7528\u9014
+
+- \uFF08\u8FD9\u4EFD\u6587\u6863\u7BA1\u4EC0\u4E48\uFF09
+`,
+  en: `# New document
+
+> This layer is your own category. Keep the file name ASCII and put the title on the first line.
+
+## Purpose
+
+- (what this document governs)
+`
+};
 function newDocSkeleton(layer, locale) {
-  return NEW_DOCS[layer][locale];
+  const docs = NEW_DOCS[layer];
+  return docs ? docs[locale] : CUSTOM_DOC[locale];
 }
 function seedDocContent(path, locale, title) {
   const entry = DOCS[path];
@@ -2221,12 +2360,17 @@ function skeletonTier(path) {
   if (SKELETON_OPTIONAL_PATHS.includes(path)) return "optional";
   return "custom";
 }
-function assertSkeletonPath(path) {
+function assertSkeletonPath(path, layerIds) {
   if (path === CHAPTER_TEMPLATE_FILE || path === README_FILE) return path;
-  return assertDocPath(path);
+  if (isLayerDeclarationPath(path)) {
+    const id = path.split("/")[0] ?? "";
+    if (!layerIds.includes(id)) throw invalid(`no such layer: ${id}`);
+    return path;
+  }
+  return assertLayerDocPath(path, layerIds);
 }
-function skeletonLayerOf(path) {
-  const clean = assertSkeletonPath(path);
+function skeletonLayerOf(path, layerIds) {
+  const clean = assertSkeletonPath(path, layerIds);
   if (clean === README_FILE) return "readme";
   if (clean === CHAPTER_TEMPLATE_FILE) return "chapters";
   return clean.split("/")[0];
@@ -2255,8 +2399,8 @@ function tokenizeSkeletonTitle(path, content, title) {
 function fillSkeletonTitle(content, title) {
   return content.includes("{title}") ? content.replaceAll("{title}", title) : content;
 }
-function extractableFromBook(path) {
-  const clean = assertSkeletonPath(path);
+function extractableFromBook(path, layerIds) {
+  const clean = assertSkeletonPath(path, layerIds);
   if (clean === CHAPTER_TEMPLATE_FILE) return true;
   if (clean.startsWith("world/arcs/")) return false;
   if (clean.startsWith("plot/beats/")) return false;
@@ -2273,8 +2417,8 @@ function nextSkeletonPath(layer, taken) {
   return `${layer}/note-${String(highest + 1).padStart(2, "0")}.md`;
 }
 function extractSkeletonDoc(input) {
-  const path = assertSkeletonPath(input.path);
-  if (!extractableFromBook(path)) return null;
+  const path = assertSkeletonPath(input.path, input.layerIds);
+  if (!extractableFromBook(path, input.layerIds)) return null;
   const body = input.mode === "structure" ? structureOnly(input.content, input.fallbackTitle) : tokenizeSkeletonTitle(path, input.content, input.bookTitle);
   return { path, content: body };
 }
@@ -3037,16 +3181,69 @@ var MotaiService = class {
     });
   }
   /* ------------------------------ layered docs ----------------------------- */
+  /* -------------------------------- layers -------------------------------- */
+  /**
+   * The book's document layers, built-in four first.
+   *
+   * Read from the directory tree on every call instead of a manifest: a directory the
+   * author created by hand is a layer as soon as it holds Markdown, which is what keeps
+   * a written file from being invisible in the panel.
+   */
+  async bookLayers(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) return [];
+    return this.layersAt(this.bookDir(bookId));
+  }
+  async layerIds(bookId) {
+    return (await this.layersAt(this.bookDir(bookId))).map((layer) => layer.id);
+  }
+  /** Layer table of one book (or of the library skeleton): built-ins, then the author's. */
+  async layersAt(root) {
+    const layers = DOC_LAYERS.map((id) => ({
+      id,
+      title: null,
+      hint: "",
+      builtin: true
+    }));
+    for (const id of await this.customLayerDirsAt(root)) {
+      const raw = await this.repo.readText(join(root, id, LAYER_DECLARATION_FILE));
+      const declaration = parseLayerDeclaration(raw, id);
+      layers.push({ id, title: declaration.title, hint: declaration.hint, builtin: false });
+    }
+    return layers;
+  }
+  /**
+   * Top-level directories that are layers.
+   *
+   * Something has to be in there — a document, or at least a declaration (an empty
+   * layer is a legitimate state) — so an unrelated empty directory is not a tab.
+   */
+  async customLayerDirsAt(root) {
+    const entries = await this.repo.listDir(root).catch(() => []);
+    const dirs = [];
+    for (const entry of entries) {
+      if (entry.type !== "directory") continue;
+      if (!isLayerDirName(entry.name)) continue;
+      const absolute = join(root, entry.name);
+      const declared = await this.repo.stat(join(absolute, LAYER_DECLARATION_FILE)) !== null;
+      if (!declared && (await this.walkLore(absolute, "")).length === 0) continue;
+      dirs.push(entry.name);
+    }
+    return dirs.sort();
+  }
   /**
    * Every document a v2 book has: the seeded slots plus whatever the author added
-   * (`world/arcs/*`, cast cards). A v1 book has no layers — the panel keeps its old
-   * tabs there — so it answers `layout: 1` with an empty list.
+   * (arcs, cast cards, notes in their own layers). A v1 book has no layers — the panel
+   * keeps its old tabs there — so it answers `layout: 1` with an empty list.
    */
   async listDocs(bookId) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const layout = bookLayout(meta);
     if (layout !== LAYOUT_V2) return { layout, layers: [] };
+    const entries = await this.layersAt(this.bookDir(bookId));
+    const ids = entries.map((layer) => layer.id);
     const layers = /* @__PURE__ */ new Map();
     const push = (doc) => {
       const bucket = layers.get(doc.layer) ?? [];
@@ -3058,9 +3255,9 @@ var MotaiService = class {
       const exists = await this.repo.stat(this.absolute(bookId, definition.path)) !== null;
       push(docRefForSlot(slot, exists));
     }
-    for (const path of await this.discoverDocs(bookId)) {
+    for (const path of await this.discoverDocs(bookId, ids)) {
       const content = await this.repo.readText(this.absolute(bookId, path)) ?? "";
-      const layer = layerOfDocPath(path);
+      const layer = path.split("/")[0] ?? "";
       push({
         layer,
         path,
@@ -3071,24 +3268,23 @@ var MotaiService = class {
     }
     return {
       layout,
-      layers: DOC_LAYER_ORDER.map((layer) => ({ layer, docs: layers.get(layer) ?? [] }))
+      layers: entries.map((layer) => ({ ...layer, docs: layers.get(layer.id) ?? [] }))
     };
   }
   /**
    * The documents the author creates, as opposed to the seeded slots.
    *
    * Every layer is walked, not just `world/arcs/` and `cast/`: a custom skeleton can
-   * put documents in `plot/` or `state/`, and a 「新建」 note in those layers
-   * used to vanish from the list on the next load. `plot/beats/` is skipped — those are
-   * per-chapter beat sheets, not layer documents.
+   * put documents anywhere, and a 「新建」 note in an unusual layer used to vanish from
+   * the list on the next load. `plot/beats/` is skipped — those are per-chapter beat
+   * sheets, not layer documents.
    */
-  async discoverDocs(bookId) {
+  async discoverDocs(bookId, ids) {
     const found = [];
-    for (const layer of DOC_LAYERS) {
-      const dir = DOC_LAYER_DIR[layer];
-      for (const relative of await this.walkLore(this.absolute(bookId, dir), "")) {
-        if (layer === "plot" && relative.startsWith("beats/")) continue;
-        const path = assertDocPath(`${dir}/${relative}`);
+    for (const id of ids) {
+      for (const relative of await this.walkLore(this.absolute(bookId, id), "")) {
+        if (id === "plot" && relative.startsWith("beats/")) continue;
+        const path = assertLayerDocPath(`${id}/${relative}`, ids);
         if (slotOfPath(path) === void 0) found.push(path);
       }
     }
@@ -3106,14 +3302,19 @@ var MotaiService = class {
       if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`);
       target = DOC_SLOTS[slot].path;
     } else {
-      target = assertDocPath(wanted);
+      target = assertLayerDocPath(wanted, await this.layerIds(bookId));
     }
     const known = slotOfPath(target);
     const absolute = this.absolute(bookId, target);
     const exists = await this.repo.stat(absolute) !== null;
     if (known !== void 0) return docRefForSlot(known, exists);
     const content = exists ? await this.repo.readText(absolute) ?? "" : "";
-    return { layer: layerOfDocPath(target), path: target, title: titleFromContent(target, content), exists };
+    return {
+      layer: target.split("/")[0] ?? "",
+      path: target,
+      title: titleFromContent(target, content),
+      exists
+    };
   }
   /**
    * Resolve the name a caller uses for a context document onto its layer path.
@@ -3123,7 +3324,7 @@ var MotaiService = class {
    * working on a v2 book by mapping onto the nearest slot, so a prompt or tool
    * written before the layout change does not need to know which book it is in.
    */
-  contextDocPath(meta, name) {
+  async contextDocPath(meta, name) {
     const clean = name.trim();
     if (clean.length === 0) throw invalid("doc name is required");
     if (bookLayout(meta) !== LAYOUT_V2) {
@@ -3135,14 +3336,14 @@ var MotaiService = class {
     const aliased = CONTEXT_DOC_ALIASES[clean];
     if (aliased !== void 0) return DOC_SLOTS[aliased].path;
     if (isDocSlot(clean)) return DOC_SLOTS[clean].path;
-    if (clean.includes("/")) return assertDocPath(clean);
+    if (clean.includes("/")) return assertLayerDocPath(clean, await this.layerIds(meta.id));
     throw invalid(`unknown document for this book: ${clean}`);
   }
   /** Read a context document by v1 name, v2 slot, or a path inside the book. */
   async readContextDoc(bookId, name) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
-    const path = this.contextDocPath(meta, name);
+    const path = await this.contextDocPath(meta, name);
     const content = await this.repo.readText(this.absolute(bookId, path));
     if (content === null) return null;
     return { path, content, words: countWords(content) };
@@ -3151,7 +3352,7 @@ var MotaiService = class {
   async appendContextDoc(bookId, name, text2) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
-    const path = this.contextDocPath(meta, name);
+    const path = await this.contextDocPath(meta, name);
     const addition = text2.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const absolute = this.absolute(bookId, path);
@@ -3180,15 +3381,14 @@ var MotaiService = class {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
-    if (!DOC_LAYERS.includes(layer)) {
-      throw invalid(`unknown layer: ${layer}`);
-    }
-    const target = layer;
+    const layers = await this.bookLayers(bookId);
+    const target = layers.find((entry) => entry.id === layer);
+    if (target === void 0) throw invalid(`unknown layer: ${layer}`);
     const taken = (await this.listDocs(bookId)).layers.flatMap(
       (entry) => entry.docs.map((doc) => doc.path)
     );
-    const path = nextDocPath(target, taken);
-    const content = newDocSkeleton(target, this.localeOf(meta.title));
+    const path = nextDocPath(target.id, taken);
+    const content = newDocSkeleton(target.id, this.localeOf(meta.title));
     const ref = await this.resolveDocRef(bookId, meta, { path });
     const absolute = this.absolute(bookId, path);
     return this.withLock(`${bookId}\0${path}`, async () => {
@@ -3196,7 +3396,7 @@ var MotaiService = class {
       await this.repo.ensureDir(join(this.bookDir(bookId), parent));
       await this.repo.writeText(absolute, content);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
-      const tier = target === "cast" ? tierOfContent(content) : void 0;
+      const tier = target.id === "cast" ? tierOfContent(content) : void 0;
       return {
         ref: {
           ...ref,
@@ -3256,6 +3456,38 @@ var MotaiService = class {
   skeletonPath(path) {
     return join(this.skeletonDir(), ...path.split("/"));
   }
+  /** Every file under `root`; `walkLore` only sees Markdown, and a layer declares itself in JSON. */
+  async walkFiles(root, prefix) {
+    const entries = await this.repo.listDir(root).catch(() => []);
+    const found = [];
+    for (const entry of entries) {
+      const relative = prefix.length > 0 ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.type === "directory") {
+        found.push(...await this.walkFiles(join(root, entry.name), relative));
+      } else {
+        found.push(relative);
+      }
+    }
+    return found;
+  }
+  /** Ids of the layers the skeleton currently has (built-ins always included). */
+  async skeletonLayerIds() {
+    return (await this.layersAt(this.skeletonDir())).map((layer) => layer.id);
+  }
+  /**
+   * A layer id from a request.
+   *
+   * Only the rules that would break a path are checked here; whether the id names a
+   * built-in layer, or no layer at all, is answered by the layer table below so the
+   * caller gets the specific reason instead of "invalid id".
+   */
+  layerIdFromInput(id) {
+    const clean = id.trim();
+    if (clean.length === 0 || clean !== id || clean.startsWith(".") || clean.includes("/") || clean.includes("\\")) {
+      throw invalid(`invalid layer id: ${id}`);
+    }
+    return clean;
+  }
   /**
    * The custom skeleton on disk.
    *
@@ -3265,14 +3497,15 @@ var MotaiService = class {
    */
   async readCustomSkeleton() {
     const root = this.skeletonDir();
-    const relatives = await this.walkLore(root, "");
+    const relatives = await this.walkFiles(root, "");
     if (relatives.length === 0) return null;
+    const ids = await this.skeletonLayerIds();
     const files = /* @__PURE__ */ new Map();
     let newest = 0;
     for (const relative of relatives) {
       let path;
       try {
-        path = assertSkeletonPath(relative);
+        path = assertSkeletonPath(relative, ids);
       } catch {
         continue;
       }
@@ -3337,11 +3570,13 @@ var MotaiService = class {
   async skeletonView(locale = "zh") {
     await this.ready();
     const custom = await this.readCustomSkeleton();
+    const layers = await this.layersAt(this.skeletonDir());
+    const ids = layers.map((layer) => layer.id);
     const paths = sortSkeletonPaths([
       .../* @__PURE__ */ new Set([
         ...SKELETON_CONTRACT_PATHS,
         ...SKELETON_OPTIONAL_PATHS,
-        ...custom === null ? [] : [...custom.files.keys()]
+        ...custom === null ? [] : [...custom.files.keys()].filter((path) => !isLayerDeclarationPath(path))
       ])
     ]);
     const docs = paths.map((path) => {
@@ -3350,7 +3585,7 @@ var MotaiService = class {
       const content = stored ?? this.builtinSkeleton(path, locale);
       return {
         path,
-        layer: skeletonLayerOf(path),
+        layer: skeletonLayerOf(path, ids),
         tier,
         title: titleFromContent(path, content),
         words: countWords(content),
@@ -3361,13 +3596,14 @@ var MotaiService = class {
     return {
       source: custom === null ? "builtin" : "custom",
       updatedAt: custom === null ? null : custom.updatedAt,
+      layers,
       docs
     };
   }
   /** Read one skeleton document; an off optional document reads as its built-in template. */
   async readSkeletonDoc(path, locale = "zh") {
     await this.ready();
-    const clean = assertSkeletonPath(path);
+    const clean = assertSkeletonPath(path, await this.skeletonLayerIds());
     const tier = skeletonTier(clean);
     const custom = await this.readCustomSkeleton();
     const stored = custom === null ? void 0 : custom.files.get(clean);
@@ -3386,7 +3622,7 @@ var MotaiService = class {
   /** Write one skeleton document, creating the skeleton from the built-ins if needed. */
   async saveSkeletonDoc(input) {
     await this.ready();
-    const clean = assertSkeletonPath(input.path);
+    const clean = assertSkeletonPath(input.path, await this.skeletonLayerIds());
     if (byteLength(input.content) > SKELETON_MAX_BYTES) {
       throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`);
     }
@@ -3405,15 +3641,14 @@ var MotaiService = class {
   /** Add a document type to the skeleton: a numbered note in that layer. */
   async createSkeletonDoc(layer, locale = "zh") {
     await this.ready();
-    if (!DOC_LAYERS.includes(layer)) {
-      throw invalid(`unknown layer: ${layer}`);
-    }
-    const target = layer;
+    const layers = await this.layersAt(this.skeletonDir());
+    const target = layers.find((entry) => entry.id === layer);
+    if (target === void 0) throw invalid(`unknown layer: ${layer}`);
     const view = await this.skeletonView(locale);
-    const path = nextSkeletonPath(target, view.docs.map((doc) => doc.path));
+    const path = nextSkeletonPath(target.id, view.docs.map((doc) => doc.path));
     return this.saveSkeletonDoc({
       path,
-      content: newDocSkeleton(target, locale),
+      content: newDocSkeleton(target.id, locale),
       locale
     });
   }
@@ -3426,7 +3661,7 @@ var MotaiService = class {
    */
   async deleteSkeletonDoc(path) {
     await this.ready();
-    const clean = assertSkeletonPath(path);
+    const clean = assertSkeletonPath(path, await this.skeletonLayerIds());
     if (skeletonTier(clean) === "contract") {
       throw invalid(`contract documents cannot be removed: ${clean}`);
     }
@@ -3438,7 +3673,7 @@ var MotaiService = class {
   /** Put a seeded document back to its built-in template. */
   async restoreSkeletonDoc(path, locale = "zh") {
     await this.ready();
-    const clean = assertSkeletonPath(path);
+    const clean = assertSkeletonPath(path, await this.skeletonLayerIds());
     const seed = seedDocContent(clean, locale, SKELETON_TITLE_TOKEN);
     if (seed === void 0) throw notFound(`no built-in template for ${clean}`);
     return this.saveSkeletonDoc({ path: clean, content: seed, locale });
@@ -3447,6 +3682,68 @@ var MotaiService = class {
   async resetSkeleton() {
     await this.ready();
     await this.repo.remove(this.skeletonDir());
+  }
+  /**
+   * Add a layer to the skeleton: the directory, its declaration, and one document.
+   *
+   * The starter document is not decoration: a layer with no Markdown would be a
+   * directory nothing lists, so creating a layer always leaves something to open.
+   */
+  async createSkeletonLayer(input) {
+    await this.ready();
+    const locale = input.locale ?? "zh";
+    const id = assertLayerId(input.id.trim());
+    const layers = await this.layersAt(this.skeletonDir());
+    if (layers.some((layer) => layer.id === id)) throw invalid(`layer already exists: ${id}`);
+    const custom = layers.filter((layer) => !layer.builtin).length;
+    if (custom >= MAX_CUSTOM_LAYERS) {
+      throw invalid(`a skeleton can hold at most ${MAX_CUSTOM_LAYERS} custom layers`);
+    }
+    const title = (input.title ?? "").trim() || id;
+    const hint = (input.hint ?? "").trim();
+    await this.ensureCustomSkeleton(locale);
+    await this.writeSkeletonFile(
+      `${id}/${LAYER_DECLARATION_FILE}`,
+      layerDeclarationJson({ title, hint })
+    );
+    await this.writeSkeletonFile(`${id}/index.md`, layerStarterDoc(title, hint, locale));
+    return this.skeletonView(locale);
+  }
+  /**
+   * Rename a layer or rewrite its one-line hint.
+   *
+   * Only the declaration changes: the directory name is the layer id, and moving it
+   * would invalidate every path an editor or the agent already holds.
+   */
+  async updateSkeletonLayer(input) {
+    await this.ready();
+    const locale = input.locale ?? "zh";
+    const id = this.layerIdFromInput(input.id);
+    const layers = await this.layersAt(this.skeletonDir());
+    const layer = layers.find((entry) => entry.id === id);
+    if (layer === void 0) throw notFound(`no such layer: ${id}`);
+    if (layer.builtin) throw invalid(`built-in layers cannot be renamed: ${id}`);
+    const raw = await this.repo.readText(this.skeletonPath(`${id}/${LAYER_DECLARATION_FILE}`));
+    const current = parseLayerDeclaration(raw, id);
+    await this.writeSkeletonFile(
+      `${id}/${LAYER_DECLARATION_FILE}`,
+      layerDeclarationJson({
+        title: input.title === void 0 ? current.title : input.title,
+        hint: input.hint === void 0 ? current.hint : input.hint
+      })
+    );
+    return this.skeletonView(locale);
+  }
+  /** Delete a custom layer from the skeleton, documents included. Built-ins are refused. */
+  async deleteSkeletonLayer(id, locale = "zh") {
+    await this.ready();
+    const clean = this.layerIdFromInput(id);
+    const layers = await this.layersAt(this.skeletonDir());
+    const layer = layers.find((entry) => entry.id === clean);
+    if (layer === void 0) throw notFound(`no such layer: ${clean}`);
+    if (layer.builtin) throw invalid(`built-in layers cannot be deleted: ${clean}`);
+    await this.repo.remove(this.skeletonPath(clean));
+    return this.skeletonView(locale);
   }
   /**
    * Read a book's document set as a proposed skeleton.
@@ -3462,13 +3759,15 @@ var MotaiService = class {
       throw invalid("only a layered book has a skeleton to extract");
     }
     const current = await this.readCustomSkeleton();
+    const layers = await this.bookLayers(input.bookId);
+    const ids = layers.map((layer) => layer.id);
     const docs = [];
     const paths = [];
-    for (const layer of DOC_LAYERS) {
-      const dir = DOC_LAYER_DIR[layer];
-      for (const relative of await this.walkLore(this.absolute(input.bookId, dir), "")) {
-        paths.push(`${dir}/${relative}`);
+    for (const layer of layers) {
+      for (const relative of await this.walkLore(this.absolute(input.bookId, layer.id), "")) {
+        paths.push(`${layer.id}/${relative}`);
       }
+      if (!layer.builtin) paths.push(`${layer.id}/${LAYER_DECLARATION_FILE}`);
     }
     for (const outside of [README_FILE, CHAPTER_TEMPLATE_FILE]) {
       if (await this.repo.stat(this.absolute(input.bookId, outside)) !== null) {
@@ -3478,24 +3777,26 @@ var MotaiService = class {
     for (const path of sortSkeletonPaths(paths)) {
       let clean;
       try {
-        clean = assertSkeletonPath(path);
+        clean = assertSkeletonPath(path, ids);
       } catch {
         continue;
       }
       const content = await this.repo.readText(this.absolute(input.bookId, clean));
       if (content === null) continue;
-      const title = titleFromContent(clean, content);
-      const extracted = extractSkeletonDoc({
+      const declaration = isLayerDeclarationPath(clean);
+      const title = declaration ? parseLayerDeclaration(content, clean.split("/")[0] ?? "").title : titleFromContent(clean, content);
+      const extracted = declaration ? { path: clean, content } : extractSkeletonDoc({
         path: clean,
         content,
         mode: input.mode,
         bookTitle: meta.title,
-        fallbackTitle: title
+        fallbackTitle: title,
+        layerIds: ids
       });
       if (extracted === null) continue;
       docs.push({
         path: extracted.path,
-        title,
+        title: declaration ? `${title} \xB7 ${LAYER_DECLARATION_FILE}` : title,
         content: extracted.content,
         words: countWords(extracted.content),
         action: current !== null && current.files.has(extracted.path) ? "update" : "create"
@@ -3513,9 +3814,19 @@ var MotaiService = class {
   async applySkeleton(input) {
     await this.ready();
     const locale = input.locale ?? "zh";
+    const existing = await this.skeletonLayerIds();
+    const declared = /* @__PURE__ */ new Set();
+    for (const doc of input.docs) {
+      if (isLayerDeclarationPath(doc.path)) declared.add(doc.path.split("/")[0] ?? "");
+    }
+    const ids = [.../* @__PURE__ */ new Set([...existing, ...declared])];
+    const custom = ids.filter((id) => !DOC_LAYERS.includes(id));
+    if (custom.length > MAX_CUSTOM_LAYERS) {
+      throw invalid(`a skeleton can hold at most ${MAX_CUSTOM_LAYERS} custom layers`);
+    }
     const files = /* @__PURE__ */ new Map();
     for (const doc of input.docs) {
-      const clean = assertSkeletonPath(doc.path);
+      const clean = assertSkeletonPath(doc.path, ids);
       if (files.has(clean)) throw invalid(`duplicate skeleton path: ${clean}`);
       if (byteLength(doc.content) > SKELETON_MAX_BYTES) {
         throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`);
@@ -6873,6 +7184,7 @@ function apply(ctx) {
     const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const layeredLines = [];
     if (layered) {
+      const layerTable = describeLayers(await service.bookLayers(input.bookId));
       const [readme, rules, style, castIndex, facts, castState, foreshadow, hooks, tropes] = await Promise.all([
         readContext("README.md"),
         readContext("world.rules"),
@@ -6888,8 +7200,9 @@ function apply(ctx) {
         readContext("state.tropes")
       ]);
       layeredLines.push(
-        readme.length > 0 ? `\u8FD9\u672C\u4E66\u7684\u5DE5\u7A0B\u5BFC\u822A\uFF08\u4E94\u5C42\u600E\u4E48\u5206\u5DE5\u3001\u5148\u8BFB\u54EA\u4E9B\u3001\u6BCF\u7AE0\u8981\u66F4\u65B0\u54EA\u4E9B\uFF09\uFF1A
+        readme.length > 0 ? `\u8FD9\u672C\u4E66\u7684\u5DE5\u7A0B\u5BFC\u822A\uFF08\u5404\u5C42\u600E\u4E48\u5206\u5DE5\u3001\u5148\u8BFB\u54EA\u4E9B\u3001\u6BCF\u7AE0\u8981\u66F4\u65B0\u54EA\u4E9B\uFF09\uFF1A
 ${trimHead(readme, 1600)}` : "",
+        layerTable,
         rules.length > 0 ? `\u4E16\u754C\u89C2\u89C4\u5219\uFF08\u4E0D\u80FD\u8FDD\u53CD\uFF0C\u524D 2000 \u5B57\uFF09\uFF1A
 ${trimHead(rules, 2e3)}` : "",
         style.length > 0 ? `\u6587\u98CE\u7EAA\u5F8B\uFF08\u786C\u7EA6\u675F\uFF0C\u5199\u524D\u5BF9\u4E00\u904D\uFF0C\u524D 1200 \u5B57\uFF09\uFF1A
@@ -6906,7 +7219,8 @@ ${trimTail(foreshadow, 900)}` : "",
 ${trimTail(hooks, 700)}` : "",
         tropes.length > 0 ? `\u6865\u6BB5\u8BB0\u5F55\uFF08\u907F\u514D\u91CD\u590D\u7528\u540C\u4E00\u6761\uFF09\uFF1A
 ${trimTail(tropes, 700)}` : "",
-        "\u771F\u76F8\u5C42\u5728 world/\uFF08\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5355\u5143 A/B \u9762\uFF09\uFF1A\u5199\u5230\u67D0\u4E2A\u5355\u5143\u65F6\u518D\u7528 motai_context read \u90A3\u4E2A arc\uFF0C\u4E0D\u8981\u4E00\u6B21\u5168\u8BFB\u3002"
+        "\u771F\u76F8\u5C42\u5728 world/\uFF08\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5355\u5143 A/B \u9762\uFF09\uFF1A\u5199\u5230\u67D0\u4E2A\u5355\u5143\u65F6\u518D\u7528 motai_context read \u90A3\u4E2A arc\uFF0C\u4E0D\u8981\u4E00\u6B21\u5168\u8BFB\u3002",
+        "\u6807\u4E86\u300C\u81EA\u5B9A\u4E49\u5C42\u300D\u7684\u76EE\u5F55\u662F\u4F5C\u8005\u81EA\u5DF1\u7684\u5206\u7C7B\uFF08\u8003\u636E\u3001\u672F\u8BED\u3001\u573A\u6B21\u8868\u7B49\uFF09\uFF1A\u5B83\u4EEC\u4E0D\u5728\u8BC6\u522B\u8303\u56F4\uFF0C\u4E5F\u4E0D\u8FDB\u6BCF\u7AE0\u4E0A\u4E0B\u6587\uFF1B\u8981\u7528\u91CC\u9762\u7684\u8D44\u6599\u5C31\u7528 motai_context read \u5BF9\u5E94\u6587\u4EF6\uFF0C\u4E0D\u8981\u5F80\u4E0D\u5B58\u5728\u7684\u76EE\u5F55\u91CC\u5199\u3002"
       );
     }
     const lore = layered ? "" : await service.loreIndex(input.bookId, settings.contextBudgetBytes);
@@ -7417,6 +7731,11 @@ ${lore}` : "",
     // v2 layered documents: one route for the slot the panel knows by name and the
     // path of a document the author created (`world/arcs/*`, cast cards).
     route("GET", "/docs", async (_request, url) => service.listDocs(query(url, "bookId"))),
+    // The rail's tabs, without any document bodies: the panel only needs ids, titles
+    // and the hint it shows in the skeleton's layer picker.
+    route("GET", "/book/layers", async (_request, url) => ({
+      layers: await service.bookLayers(query(url, "bookId"))
+    })),
     route("GET", "/doc", async (_request, url) => {
       const bookId = query(url, "bookId");
       const slot = url.searchParams.get("slot")?.trim() ?? "";
@@ -7451,7 +7770,7 @@ ${lore}` : "",
       const body = await readJson(request);
       const written = await service.createBookDoc(
         requiredString(body, "bookId", 80),
-        requiredString(body, "layer", 20)
+        requiredString(body, "layer", 64)
       );
       return { ref: written.ref, content: written.content, words: written.words };
     }),
@@ -7518,6 +7837,33 @@ ${lore}` : "",
     route("POST", "/skeleton/reset", async () => {
       await service.resetSkeleton();
       return { reset: true };
+    }),
+    // Custom layers of the skeleton. The directory name is the layer id and cannot be
+    // renamed (paths in books and prompts point at it); only the declaration changes.
+    route("POST", "/skeleton/layer/create", async (request) => {
+      const body = await readJson(request);
+      return service.createSkeletonLayer({
+        id: requiredString(body, "id", 64),
+        ...typeof body.title === "string" ? { title: body.title } : {},
+        ...typeof body.hint === "string" ? { hint: body.hint } : {},
+        locale: localeOf(body)
+      });
+    }),
+    route("POST", "/skeleton/layer/update", async (request) => {
+      const body = await readJson(request);
+      return service.updateSkeletonLayer({
+        id: requiredString(body, "id", 64),
+        ...typeof body.title === "string" ? { title: body.title } : {},
+        ...typeof body.hint === "string" ? { hint: body.hint } : {},
+        locale: localeOf(body)
+      });
+    }),
+    route("POST", "/skeleton/layer/delete", async (request) => {
+      const body = await readJson(request);
+      return service.deleteSkeletonLayer(
+        requiredString(body, "id", 64),
+        localeOf(body)
+      );
     }),
     route("POST", "/skeleton/extract", async (request) => {
       const body = await readJson(request);

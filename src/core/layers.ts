@@ -82,9 +82,27 @@ export function assertLayerId(id: string): string {
   return id
 }
 
+/**
+ * Whether a top-level directory name can be a layer id.
+ *
+ * Looser than `isLayerId`: a directory the author created by hand is a layer too
+ * (title = its name), so only the rules that would break paths are enforced here.
+ * `isLayerId` is the slug rule the 「新建层」 dialog applies.
+ */
+export function isLayerDirName(name: string): boolean {
+  if (name.length === 0 || name.length > 64) return false
+  if (name.trim() !== name) return false
+  if (name.startsWith('.') || name.includes('/') || name.includes('\\') || name.includes('\0')) return false
+  return !isReservedLayerId(name)
+}
+
 export function isLayerDeclarationPath(path: string): boolean {
   const segments = path.split('/')
-  return segments.length === 2 && segments[1] === LAYER_DECLARATION_FILE && isLayerId(segments[0] ?? '')
+  return (
+    segments.length === 2 &&
+    segments[1] === LAYER_DECLARATION_FILE &&
+    isLayerDirName(segments[0] ?? '')
+  )
 }
 
 function clip(text: string, max: number): string {
@@ -121,6 +139,31 @@ export function layerDeclarationJson(input: { title: string; hint?: string }): s
   const title = clip(input.title, LAYER_TITLE_MAX)
   const hint = clip(input.hint ?? '', LAYER_HINT_MAX)
   return `${JSON.stringify({ title, hint }, null, 2)}\n`
+}
+
+/**
+ * First document of a brand-new layer.
+ *
+ * A layer with a declaration but no document would be invisible in the panel
+ * (the tab lists documents), so creating a layer always seeds one.
+ */
+export function layerStarterDoc(title: string, hint: string, locale: 'zh' | 'en'): string {
+  const cleanTitle = clip(title, LAYER_TITLE_MAX) || 'Layer'
+  const cleanHint = clip(hint, LAYER_HINT_MAX)
+  if (locale === 'en') {
+    return `# ${cleanTitle}
+
+${cleanHint.length > 0 ? `> ${cleanHint}\n\n` : ''}## Purpose
+
+- (what belongs in this layer, and what does not)
+`
+  }
+  return `# ${cleanTitle}
+
+${cleanHint.length > 0 ? `> ${cleanHint}\n\n` : ''}## 用途
+
+- （这一层放什么、不放什么）
+`
 }
 
 /** Built-in layers first, in protocol order; the author's layers after, alphabetically. */

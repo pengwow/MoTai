@@ -95,13 +95,11 @@ import { countWords } from './words'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
 import { buildEpub, type EpubChapter, type EpubImage } from './epub'
 import {
-  DOC_LAYER_ORDER,
   DOC_SLOTS,
   DOC_SLOT_ORDER,
   SKELETON_DIRS,
   docRefForSlot,
   isDocSlot,
-  layerOfDocPath,
   nextDocPath,
   slotOfPath,
   tierOfContent,
@@ -119,6 +117,18 @@ import {
   type SkeletonLocale,
 } from './templates'
 import {
+  LAYER_DECLARATION_FILE,
+  MAX_CUSTOM_LAYERS,
+  assertLayerDocPath,
+  assertLayerId,
+  isLayerDeclarationPath,
+  isLayerDirName,
+  layerDeclarationJson,
+  layerStarterDoc,
+  parseLayerDeclaration,
+  type LayerInfo,
+} from './layers'
+import {
   SKELETON_CONTRACT_PATHS,
   SKELETON_MAX_BYTES,
   SKELETON_OPTIONAL_PATHS,
@@ -132,7 +142,6 @@ import {
 } from './skeleton'
 import {
   DOC_LAYERS,
-  DOC_LAYER_DIR,
   CHAPTER_TEMPLATE_FILE,
   type BookLayout,
   type DocLayer,
@@ -975,17 +984,75 @@ export class MotaiService {
 
   /* ------------------------------ layered docs ----------------------------- */
 
+  /* -------------------------------- layers -------------------------------- */
+
+  /**
+   * The book's document layers, built-in four first.
+   *
+   * Read from the directory tree on every call instead of a manifest: a directory the
+   * author created by hand is a layer as soon as it holds Markdown, which is what keeps
+   * a written file from being invisible in the panel.
+   */
+  async bookLayers(bookId: string): Promise<LayerInfo[]> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) return []
+    return this.layersAt(this.bookDir(bookId))
+  }
+
+  private async layerIds(bookId: string): Promise<string[]> {
+    return (await this.layersAt(this.bookDir(bookId))).map((layer) => layer.id)
+  }
+
+  /** Layer table of one book (or of the library skeleton): built-ins, then the author's. */
+  private async layersAt(root: string): Promise<LayerInfo[]> {
+    const layers: LayerInfo[] = DOC_LAYERS.map((id) => ({
+      id,
+      title: null,
+      hint: '',
+      builtin: true,
+    }))
+    for (const id of await this.customLayerDirsAt(root)) {
+      const raw = await this.repo.readText(join(root, id, LAYER_DECLARATION_FILE))
+      const declaration = parseLayerDeclaration(raw, id)
+      layers.push({ id, title: declaration.title, hint: declaration.hint, builtin: false })
+    }
+    return layers
+  }
+
+  /**
+   * Top-level directories that are layers.
+   *
+   * Something has to be in there — a document, or at least a declaration (an empty
+   * layer is a legitimate state) — so an unrelated empty directory is not a tab.
+   */
+  private async customLayerDirsAt(root: string): Promise<string[]> {
+    const entries = await this.repo.listDir(root).catch(() => [])
+    const dirs: string[] = []
+    for (const entry of entries) {
+      if (entry.type !== 'directory') continue
+      if (!isLayerDirName(entry.name)) continue
+      const absolute = join(root, entry.name)
+      const declared = (await this.repo.stat(join(absolute, LAYER_DECLARATION_FILE))) !== null
+      if (!declared && (await this.walkLore(absolute, '')).length === 0) continue
+      dirs.push(entry.name)
+    }
+    return dirs.sort()
+  }
+
   /**
    * Every document a v2 book has: the seeded slots plus whatever the author added
-   * (`world/arcs/*`, cast cards). A v1 book has no layers — the panel keeps its old
-   * tabs there — so it answers `layout: 1` with an empty list.
+   * (arcs, cast cards, notes in their own layers). A v1 book has no layers — the panel
+   * keeps its old tabs there — so it answers `layout: 1` with an empty list.
    */
   async listDocs(bookId: string): Promise<BookDocsView> {
     await this.ready()
     const meta = await this.requireMeta(bookId)
     const layout = bookLayout(meta)
     if (layout !== LAYOUT_V2) return { layout, layers: [] }
-    const layers = new Map<BookDocRef['layer'], BookDocRef[]>()
+    const entries = await this.layersAt(this.bookDir(bookId))
+    const ids = entries.map((layer) => layer.id)
+    const layers = new Map<string, BookDocRef[]>()
     const push = (doc: BookDocRef): void => {
       const bucket = layers.get(doc.layer) ?? []
       bucket.push(doc)
@@ -996,9 +1063,9 @@ export class MotaiService {
       const exists = (await this.repo.stat(this.absolute(bookId, definition.path))) !== null
       push(docRefForSlot(slot, exists))
     }
-    for (const path of await this.discoverDocs(bookId)) {
+    for (const path of await this.discoverDocs(bookId, ids)) {
       const content = (await this.repo.readText(this.absolute(bookId, path))) ?? ''
-      const layer = layerOfDocPath(path)
+      const layer = path.split('/')[0] ?? ''
       push({
         layer,
         path,
@@ -1011,7 +1078,7 @@ export class MotaiService {
     }
     return {
       layout,
-      layers: DOC_LAYER_ORDER.map((layer) => ({ layer, docs: layers.get(layer) ?? [] })),
+      layers: entries.map((layer) => ({ ...layer, docs: layers.get(layer.id) ?? [] })),
     }
   }
 
@@ -1019,17 +1086,16 @@ export class MotaiService {
    * The documents the author creates, as opposed to the seeded slots.
    *
    * Every layer is walked, not just `world/arcs/` and `cast/`: a custom skeleton can
-   * put documents in `plot/` or `state/`, and a 「新建」 note in those layers
-   * used to vanish from the list on the next load. `plot/beats/` is skipped — those are
-   * per-chapter beat sheets, not layer documents.
+   * put documents anywhere, and a 「新建」 note in an unusual layer used to vanish from
+   * the list on the next load. `plot/beats/` is skipped — those are per-chapter beat
+   * sheets, not layer documents.
    */
-  private async discoverDocs(bookId: string): Promise<string[]> {
+  private async discoverDocs(bookId: string, ids: readonly string[]): Promise<string[]> {
     const found: string[] = []
-    for (const layer of DOC_LAYERS) {
-      const dir = DOC_LAYER_DIR[layer]
-      for (const relative of await this.walkLore(this.absolute(bookId, dir), '')) {
-        if (layer === 'plot' && relative.startsWith('beats/')) continue
-        const path = assertDocPath(`${dir}/${relative}`)
+    for (const id of ids) {
+      for (const relative of await this.walkLore(this.absolute(bookId, id), '')) {
+        if (id === 'plot' && relative.startsWith('beats/')) continue
+        const path = assertLayerDocPath(`${id}/${relative}`, ids)
         if (slotOfPath(path) === undefined) found.push(path)
       }
     }
@@ -1052,14 +1118,19 @@ export class MotaiService {
       if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`)
       target = DOC_SLOTS[slot].path
     } else {
-      target = assertDocPath(wanted)
+      target = assertLayerDocPath(wanted, await this.layerIds(bookId))
     }
     const known = slotOfPath(target)
     const absolute = this.absolute(bookId, target)
     const exists = (await this.repo.stat(absolute)) !== null
     if (known !== undefined) return docRefForSlot(known, exists)
     const content = exists ? ((await this.repo.readText(absolute)) ?? '') : ''
-    return { layer: layerOfDocPath(target), path: target, title: titleFromContent(target, content), exists }
+    return {
+      layer: target.split('/')[0] ?? '',
+      path: target,
+      title: titleFromContent(target, content),
+      exists,
+    }
   }
 
   /**
@@ -1070,7 +1141,7 @@ export class MotaiService {
    * working on a v2 book by mapping onto the nearest slot, so a prompt or tool
    * written before the layout change does not need to know which book it is in.
    */
-  private contextDocPath(meta: BookMeta, name: string): string {
+  private async contextDocPath(meta: BookMeta, name: string): Promise<string> {
     const clean = name.trim()
     if (clean.length === 0) throw invalid('doc name is required')
     if (bookLayout(meta) !== LAYOUT_V2) {
@@ -1084,7 +1155,7 @@ export class MotaiService {
     const aliased = CONTEXT_DOC_ALIASES[clean]
     if (aliased !== undefined) return DOC_SLOTS[aliased].path
     if (isDocSlot(clean)) return DOC_SLOTS[clean].path
-    if (clean.includes('/')) return assertDocPath(clean)
+    if (clean.includes('/')) return assertLayerDocPath(clean, await this.layerIds(meta.id))
     throw invalid(`unknown document for this book: ${clean}`)
   }
 
@@ -1095,7 +1166,7 @@ export class MotaiService {
   ): Promise<{ path: string; content: string; words: number } | null> {
     await this.ready()
     const meta = await this.requireMeta(bookId)
-    const path = this.contextDocPath(meta, name)
+    const path = await this.contextDocPath(meta, name)
     const content = await this.repo.readText(this.absolute(bookId, path))
     if (content === null) return null
     return { path, content, words: countWords(content) }
@@ -1109,7 +1180,7 @@ export class MotaiService {
   ): Promise<{ path: string; words: number }> {
     await this.ready()
     const meta = await this.requireMeta(bookId)
-    const path = this.contextDocPath(meta, name)
+    const path = await this.contextDocPath(meta, name)
     const addition = text.trim()
     if (addition.length === 0) throw invalid('text is required to append')
     const absolute = this.absolute(bookId, path)
@@ -1138,15 +1209,14 @@ export class MotaiService {
     await this.ready()
     const meta = await this.requireMeta(bookId)
     if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
-    if (!DOC_LAYERS.includes(layer as (typeof DOC_LAYERS)[number])) {
-      throw invalid(`unknown layer: ${layer}`)
-    }
-    const target = layer as NewDocLayer
+    const layers = await this.bookLayers(bookId)
+    const target = layers.find((entry) => entry.id === layer)
+    if (target === undefined) throw invalid(`unknown layer: ${layer}`)
     const taken = (await this.listDocs(bookId)).layers.flatMap((entry) =>
       entry.docs.map((doc) => doc.path),
     )
-    const path = nextDocPath(target, taken)
-    const content = newDocSkeleton(target, this.localeOf(meta.title))
+    const path = nextDocPath(target.id, taken)
+    const content = newDocSkeleton(target.id, this.localeOf(meta.title))
     const ref = await this.resolveDocRef(bookId, meta, { path })
     const absolute = this.absolute(bookId, path)
     return this.withLock(`${bookId}\u0000${path}`, async () => {
@@ -1154,7 +1224,7 @@ export class MotaiService {
       await this.repo.ensureDir(join(this.bookDir(bookId), parent))
       await this.repo.writeText(absolute, content)
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() })
-      const tier = target === 'cast' ? tierOfContent(content) : undefined
+      const tier = target.id === 'cast' ? tierOfContent(content) : undefined
       return {
         ref: {
           ...ref,
@@ -1226,6 +1296,47 @@ export class MotaiService {
     return join(this.skeletonDir(), ...path.split('/'))
   }
 
+  /** Every file under `root`; `walkLore` only sees Markdown, and a layer declares itself in JSON. */
+  private async walkFiles(root: string, prefix: string): Promise<string[]> {
+    const entries = await this.repo.listDir(root).catch(() => [])
+    const found: string[] = []
+    for (const entry of entries) {
+      const relative = prefix.length > 0 ? `${prefix}/${entry.name}` : entry.name
+      if (entry.type === 'directory') {
+        found.push(...(await this.walkFiles(join(root, entry.name), relative)))
+      } else {
+        found.push(relative)
+      }
+    }
+    return found
+  }
+
+  /** Ids of the layers the skeleton currently has (built-ins always included). */
+  private async skeletonLayerIds(): Promise<string[]> {
+    return (await this.layersAt(this.skeletonDir())).map((layer) => layer.id)
+  }
+
+  /**
+   * A layer id from a request.
+   *
+   * Only the rules that would break a path are checked here; whether the id names a
+   * built-in layer, or no layer at all, is answered by the layer table below so the
+   * caller gets the specific reason instead of "invalid id".
+   */
+  private layerIdFromInput(id: string): string {
+    const clean = id.trim()
+    if (
+      clean.length === 0 ||
+      clean !== id ||
+      clean.startsWith('.') ||
+      clean.includes('/') ||
+      clean.includes('\\')
+    ) {
+      throw invalid(`invalid layer id: ${id}`)
+    }
+    return clean
+  }
+
   /**
    * The custom skeleton on disk.
    *
@@ -1239,14 +1350,15 @@ export class MotaiService {
     updatedAt: string
   } | null> {
     const root = this.skeletonDir()
-    const relatives = await this.walkLore(root, '')
+    const relatives = await this.walkFiles(root, '')
     if (relatives.length === 0) return null
+    const ids = await this.skeletonLayerIds()
     const files = new Map<string, string>()
     let newest = 0
     for (const relative of relatives) {
       let path: string
       try {
-        path = assertSkeletonPath(relative)
+        path = assertSkeletonPath(relative, ids)
       } catch {
         continue
       }
@@ -1317,12 +1429,18 @@ export class MotaiService {
   async skeletonView(locale: SkeletonLocale = 'zh'): Promise<SkeletonView> {
     await this.ready()
     const custom = await this.readCustomSkeleton()
+    const layers = await this.layersAt(this.skeletonDir())
+    const ids = layers.map((layer) => layer.id)
     // A custom skeleton already holds the seeds it inherited, so the list is a union.
+    // A layer's `_layer.json` is metadata, not a document: it travels in `files` but
+    // never gets a row here.
     const paths = sortSkeletonPaths([
       ...new Set([
         ...SKELETON_CONTRACT_PATHS,
         ...SKELETON_OPTIONAL_PATHS,
-        ...(custom === null ? [] : [...custom.files.keys()]),
+        ...(custom === null
+          ? []
+          : [...custom.files.keys()].filter((path) => !isLayerDeclarationPath(path))),
       ]),
     ])
     const docs: SkeletonDocRef[] = paths.map((path) => {
@@ -1331,7 +1449,7 @@ export class MotaiService {
       const content = stored ?? this.builtinSkeleton(path, locale)
       return {
         path,
-        layer: skeletonLayerOf(path),
+        layer: skeletonLayerOf(path, ids),
         tier,
         title: titleFromContent(path, content),
         words: countWords(content),
@@ -1342,6 +1460,7 @@ export class MotaiService {
     return {
       source: custom === null ? 'builtin' : 'custom',
       updatedAt: custom === null ? null : custom.updatedAt,
+      layers,
       docs,
     }
   }
@@ -1349,7 +1468,7 @@ export class MotaiService {
   /** Read one skeleton document; an off optional document reads as its built-in template. */
   async readSkeletonDoc(path: string, locale: SkeletonLocale = 'zh'): Promise<SkeletonDocContent> {
     await this.ready()
-    const clean = assertSkeletonPath(path)
+    const clean = assertSkeletonPath(path, await this.skeletonLayerIds())
     const tier = skeletonTier(clean)
     const custom = await this.readCustomSkeleton()
     const stored = custom === null ? undefined : custom.files.get(clean)
@@ -1373,7 +1492,7 @@ export class MotaiService {
     locale?: SkeletonLocale
   }): Promise<SkeletonDocContent> {
     await this.ready()
-    const clean = assertSkeletonPath(input.path)
+    const clean = assertSkeletonPath(input.path, await this.skeletonLayerIds())
     if (byteLength(input.content) > SKELETON_MAX_BYTES) {
       throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`)
     }
@@ -1393,15 +1512,14 @@ export class MotaiService {
   /** Add a document type to the skeleton: a numbered note in that layer. */
   async createSkeletonDoc(layer: string, locale: SkeletonLocale = 'zh'): Promise<SkeletonDocContent> {
     await this.ready()
-    if (!DOC_LAYERS.includes(layer as (typeof DOC_LAYERS)[number])) {
-      throw invalid(`unknown layer: ${layer}`)
-    }
-    const target = layer as DocLayer
+    const layers = await this.layersAt(this.skeletonDir())
+    const target = layers.find((entry) => entry.id === layer)
+    if (target === undefined) throw invalid(`unknown layer: ${layer}`)
     const view = await this.skeletonView(locale)
-    const path = nextSkeletonPath(target, view.docs.map((doc) => doc.path))
+    const path = nextSkeletonPath(target.id, view.docs.map((doc) => doc.path))
     return this.saveSkeletonDoc({
       path,
-      content: newDocSkeleton(target as NewDocLayer, locale),
+      content: newDocSkeleton(target.id as NewDocLayer, locale),
       locale,
     })
   }
@@ -1415,7 +1533,7 @@ export class MotaiService {
    */
   async deleteSkeletonDoc(path: string): Promise<string> {
     await this.ready()
-    const clean = assertSkeletonPath(path)
+    const clean = assertSkeletonPath(path, await this.skeletonLayerIds())
     if (skeletonTier(clean) === 'contract') {
       throw invalid(`contract documents cannot be removed: ${clean}`)
     }
@@ -1428,7 +1546,7 @@ export class MotaiService {
   /** Put a seeded document back to its built-in template. */
   async restoreSkeletonDoc(path: string, locale: SkeletonLocale = 'zh'): Promise<SkeletonDocContent> {
     await this.ready()
-    const clean = assertSkeletonPath(path)
+    const clean = assertSkeletonPath(path, await this.skeletonLayerIds())
     const seed = seedDocContent(clean, locale, SKELETON_TITLE_TOKEN)
     if (seed === undefined) throw notFound(`no built-in template for ${clean}`)
     return this.saveSkeletonDoc({ path: clean, content: seed, locale })
@@ -1438,6 +1556,81 @@ export class MotaiService {
   async resetSkeleton(): Promise<void> {
     await this.ready()
     await this.repo.remove(this.skeletonDir())
+  }
+
+  /**
+   * Add a layer to the skeleton: the directory, its declaration, and one document.
+   *
+   * The starter document is not decoration: a layer with no Markdown would be a
+   * directory nothing lists, so creating a layer always leaves something to open.
+   */
+  async createSkeletonLayer(input: {
+    id: string
+    title?: string
+    hint?: string
+    locale?: SkeletonLocale
+  }): Promise<SkeletonView> {
+    await this.ready()
+    const locale = input.locale ?? 'zh'
+    const id = assertLayerId(input.id.trim())
+    const layers = await this.layersAt(this.skeletonDir())
+    if (layers.some((layer) => layer.id === id)) throw invalid(`layer already exists: ${id}`)
+    const custom = layers.filter((layer) => !layer.builtin).length
+    if (custom >= MAX_CUSTOM_LAYERS) {
+      throw invalid(`a skeleton can hold at most ${MAX_CUSTOM_LAYERS} custom layers`)
+    }
+    const title = (input.title ?? '').trim() || id
+    const hint = (input.hint ?? '').trim()
+    await this.ensureCustomSkeleton(locale)
+    await this.writeSkeletonFile(
+      `${id}/${LAYER_DECLARATION_FILE}`,
+      layerDeclarationJson({ title, hint }),
+    )
+    await this.writeSkeletonFile(`${id}/index.md`, layerStarterDoc(title, hint, locale))
+    return this.skeletonView(locale)
+  }
+
+  /**
+   * Rename a layer or rewrite its one-line hint.
+   *
+   * Only the declaration changes: the directory name is the layer id, and moving it
+   * would invalidate every path an editor or the agent already holds.
+   */
+  async updateSkeletonLayer(input: {
+    id: string
+    title?: string
+    hint?: string
+    locale?: SkeletonLocale
+  }): Promise<SkeletonView> {
+    await this.ready()
+    const locale = input.locale ?? 'zh'
+    const id = this.layerIdFromInput(input.id)
+    const layers = await this.layersAt(this.skeletonDir())
+    const layer = layers.find((entry) => entry.id === id)
+    if (layer === undefined) throw notFound(`no such layer: ${id}`)
+    if (layer.builtin) throw invalid(`built-in layers cannot be renamed: ${id}`)
+    const raw = await this.repo.readText(this.skeletonPath(`${id}/${LAYER_DECLARATION_FILE}`))
+    const current = parseLayerDeclaration(raw, id)
+    await this.writeSkeletonFile(
+      `${id}/${LAYER_DECLARATION_FILE}`,
+      layerDeclarationJson({
+        title: input.title === undefined ? current.title : input.title,
+        hint: input.hint === undefined ? current.hint : input.hint,
+      }),
+    )
+    return this.skeletonView(locale)
+  }
+
+  /** Delete a custom layer from the skeleton, documents included. Built-ins are refused. */
+  async deleteSkeletonLayer(id: string, locale: SkeletonLocale = 'zh'): Promise<SkeletonView> {
+    await this.ready()
+    const clean = this.layerIdFromInput(id)
+    const layers = await this.layersAt(this.skeletonDir())
+    const layer = layers.find((entry) => entry.id === clean)
+    if (layer === undefined) throw notFound(`no such layer: ${clean}`)
+    if (layer.builtin) throw invalid(`built-in layers cannot be deleted: ${clean}`)
+    await this.repo.remove(this.skeletonPath(clean))
+    return this.skeletonView(locale)
   }
 
   /**
@@ -1458,13 +1651,17 @@ export class MotaiService {
       throw invalid('only a layered book has a skeleton to extract')
     }
     const current = await this.readCustomSkeleton()
+    const layers = await this.bookLayers(input.bookId)
+    const ids = layers.map((layer) => layer.id)
     const docs: SkeletonExtractView['docs'] = []
     const paths: string[] = []
-    for (const layer of DOC_LAYERS) {
-      const dir = DOC_LAYER_DIR[layer]
-      for (const relative of await this.walkLore(this.absolute(input.bookId, dir), '')) {
-        paths.push(`${dir}/${relative}`)
+    for (const layer of layers) {
+      for (const relative of await this.walkLore(this.absolute(input.bookId, layer.id), '')) {
+        paths.push(`${layer.id}/${relative}`)
       }
+      // A custom layer's declaration is what makes it a named layer in the new books,
+      // so it travels with the documents.
+      if (!layer.builtin) paths.push(`${layer.id}/${LAYER_DECLARATION_FILE}`)
     }
     // Two skeleton documents live outside the layers and would otherwise be missed:
     // the navigation page at the root, and the chapter template.
@@ -1476,24 +1673,32 @@ export class MotaiService {
     for (const path of sortSkeletonPaths(paths)) {
       let clean: string
       try {
-        clean = assertSkeletonPath(path)
+        clean = assertSkeletonPath(path, ids)
       } catch {
         continue
       }
       const content = await this.repo.readText(this.absolute(input.bookId, clean))
       if (content === null) continue
-      const title = titleFromContent(clean, content)
-      const extracted = extractSkeletonDoc({
-        path: clean,
-        content,
-        mode: input.mode,
-        bookTitle: meta.title,
-        fallbackTitle: title,
-      })
+      const declaration = isLayerDeclarationPath(clean)
+      const title = declaration
+        ? parseLayerDeclaration(content, clean.split('/')[0] ?? '').title
+        : titleFromContent(clean, content)
+      // The declaration is JSON metadata: copied verbatim, never run through the
+      // "keep the headings" pass that shapes prose.
+      const extracted = declaration
+        ? { path: clean, content }
+        : extractSkeletonDoc({
+            path: clean,
+            content,
+            mode: input.mode,
+            bookTitle: meta.title,
+            fallbackTitle: title,
+            layerIds: ids,
+          })
       if (extracted === null) continue
       docs.push({
         path: extracted.path,
-        title,
+        title: declaration ? `${title} · ${LAYER_DECLARATION_FILE}` : title,
         content: extracted.content,
         words: countWords(extracted.content),
         action: current !== null && current.files.has(extracted.path) ? 'update' : 'create',
@@ -1515,9 +1720,22 @@ export class MotaiService {
   }): Promise<SkeletonView> {
     await this.ready()
     const locale = input.locale ?? 'zh'
+    // Which layers the result may use: the ones the skeleton already has, plus any
+    // layer that arrives with its own `_layer.json`. A document alone cannot invent a
+    // layer, so `random/x.md` in a partial payload is still refused.
+    const existing = await this.skeletonLayerIds()
+    const declared = new Set<string>()
+    for (const doc of input.docs) {
+      if (isLayerDeclarationPath(doc.path)) declared.add(doc.path.split('/')[0] ?? '')
+    }
+    const ids = [...new Set([...existing, ...declared])]
+    const custom = ids.filter((id) => !DOC_LAYERS.includes(id as DocLayer))
+    if (custom.length > MAX_CUSTOM_LAYERS) {
+      throw invalid(`a skeleton can hold at most ${MAX_CUSTOM_LAYERS} custom layers`)
+    }
     const files = new Map<string, string>()
     for (const doc of input.docs) {
-      const clean = assertSkeletonPath(doc.path)
+      const clean = assertSkeletonPath(doc.path, ids)
       if (files.has(clean)) throw invalid(`duplicate skeleton path: ${clean}`)
       if (byteLength(doc.content) > SKELETON_MAX_BYTES) {
         throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`)

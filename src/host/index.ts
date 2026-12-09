@@ -35,6 +35,7 @@ import { countWords } from '../core/words'
 import { paletteHints } from '../core/palette'
 import { isAnalysisLayer } from '../core/analysis'
 import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
+import { describeLayers } from '../core/layers'
 import { MotaiError } from '../core/errors'
 import {
   MotaiService,
@@ -921,6 +922,7 @@ export function apply(ctx: HostContext) {
     // every chapter, and the truth layer is read on demand through motai_context.
     const layeredLines: string[] = []
     if (layered) {
+      const layerTable = describeLayers(await service.bookLayers(input.bookId))
       const [readme, rules, style, castIndex, facts, castState, foreshadow, hooks, tropes] =
         await Promise.all([
           readContext('README.md'),
@@ -938,8 +940,9 @@ export function apply(ctx: HostContext) {
         ])
       layeredLines.push(
         readme.length > 0
-          ? `这本书的工程导航（五层怎么分工、先读哪些、每章要更新哪些）：\n${trimHead(readme, 1600)}`
+          ? `这本书的工程导航（各层怎么分工、先读哪些、每章要更新哪些）：\n${trimHead(readme, 1600)}`
           : '',
+        layerTable,
         rules.length > 0 ? `世界观规则（不能违反，前 2000 字）：\n${trimHead(rules, 2000)}` : '',
         style.length > 0
           ? `文风纪律（硬约束，写前对一遍，前 1200 字）：\n${trimHead(style, 1200)}`
@@ -951,6 +954,8 @@ export function apply(ctx: HostContext) {
         hooks.length > 0 ? `未接住的钩子：\n${trimTail(hooks, 700)}` : '',
         tropes.length > 0 ? `桥段记录（避免重复用同一条）：\n${trimTail(tropes, 700)}` : '',
         '真相层在 world/（时间线、线索账本、单元 A/B 面）：写到某个单元时再用 motai_context read 那个 arc，不要一次全读。',
+        '标了「自定义层」的目录是作者自己的分类（考据、术语、场次表等）：它们不在识别范围，也不进每章上下文；'
+          + '要用里面的资料就用 motai_context read 对应文件，不要往不存在的目录里写。',
       )
     }
     const lore = layered
@@ -1608,6 +1613,12 @@ export function apply(ctx: HostContext) {
     // path of a document the author created (`world/arcs/*`, cast cards).
     route('GET', '/docs', async (_request, url) => service.listDocs(query(url, 'bookId'))),
 
+    // The rail's tabs, without any document bodies: the panel only needs ids, titles
+    // and the hint it shows in the skeleton's layer picker.
+    route('GET', '/book/layers', async (_request, url) => ({
+      layers: await service.bookLayers(query(url, 'bookId')),
+    })),
+
     route('GET', '/doc', async (_request, url) => {
       const bookId = query(url, 'bookId')
       const slot = url.searchParams.get('slot')?.trim() ?? ''
@@ -1650,7 +1661,7 @@ export function apply(ctx: HostContext) {
       const body = await readJson(request)
       const written = await service.createBookDoc(
         requiredString(body, 'bookId', 80),
-        requiredString(body, 'layer', 20),
+        requiredString(body, 'layer', 64),
       )
       return { ref: written.ref, content: written.content, words: written.words }
     }),
@@ -1725,6 +1736,36 @@ export function apply(ctx: HostContext) {
     route('POST', '/skeleton/reset', async () => {
       await service.resetSkeleton()
       return { reset: true }
+    }),
+
+    // Custom layers of the skeleton. The directory name is the layer id and cannot be
+    // renamed (paths in books and prompts point at it); only the declaration changes.
+    route('POST', '/skeleton/layer/create', async (request) => {
+      const body = await readJson(request)
+      return service.createSkeletonLayer({
+        id: requiredString(body, 'id', 64),
+        ...(typeof body.title === 'string' ? { title: body.title } : {}),
+        ...(typeof body.hint === 'string' ? { hint: body.hint } : {}),
+        locale: localeOf(body),
+      })
+    }),
+
+    route('POST', '/skeleton/layer/update', async (request) => {
+      const body = await readJson(request)
+      return service.updateSkeletonLayer({
+        id: requiredString(body, 'id', 64),
+        ...(typeof body.title === 'string' ? { title: body.title } : {}),
+        ...(typeof body.hint === 'string' ? { hint: body.hint } : {}),
+        locale: localeOf(body),
+      })
+    }),
+
+    route('POST', '/skeleton/layer/delete', async (request) => {
+      const body = await readJson(request)
+      return service.deleteSkeletonLayer(
+        requiredString(body, 'id', 64),
+        localeOf(body),
+      )
     }),
 
     route('POST', '/skeleton/extract', async (request) => {

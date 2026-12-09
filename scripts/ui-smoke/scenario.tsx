@@ -117,6 +117,42 @@ async function press(label: string, exact = false): Promise<void> {
   ;(exact ? byExact(label) : byText(label))?.click()
 }
 
+/** A button inside the topmost `[role="dialog"]`, so a page control with the same label cannot win. */
+const dialogButtons = (): HTMLButtonElement[] =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+
+function dialogExact(label: string): HTMLButtonElement | undefined {
+  return dialogButtons().find((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === label)
+}
+
+async function pressDialog(label: string): Promise<void> {
+  await until(() => {
+    const node = dialogExact(label)
+    return node !== undefined && !node.disabled
+  }, `对话框里的「${label}」`)
+  dialogExact(label)?.click()
+}
+
+/** Set a controlled input/textarea the way a person would: value setter + `input` event. */
+function setInput(selector: string, value: string): void {
+  const node = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)
+  if (node === null) throw new Failure(`找不到输入框 ${selector}`)
+  const proto =
+    node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  setter?.call(node, value)
+  node.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/** Same for a `<select>`: React listens for `change`. */
+function setSelect(selector: string, value: string): void {
+  const node = document.querySelector<HTMLSelectElement>(selector)
+  if (node === null) throw new Failure(`找不到选择框 ${selector}`)
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
+  setter?.call(node, value)
+  node.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
 /** A book card opens the project view, whose editor has to have text in it. */
 async function openFirstBook(): Promise<void> {
   await until(() => document.querySelectorAll('.motai-book').length > 0, '书架卡片')
@@ -202,6 +238,20 @@ const cases: Record<string, Case> = {
       expect(`书是 v2 布局，页签有「${tab}」`, byExact(tab) !== undefined)
     }
     expect('v1 的「资料」页签不出现', byExact('资料') === undefined)
+    expect('自定义层也有页签', byExact('研究') !== undefined)
+
+    // A custom layer is a normal tab: a document list, no 识别 (that pass owns the
+    // built-in five), no 「刷新本章」 (that is state only).
+    await press('研究', true)
+    await until(() => byExact('＋ 新建') !== undefined, '自定义层的文档列表')
+    expect('自定义层页列出它的文档', text().includes('研究'))
+    expect('自定义层没有「识别」', railExact('识别') === undefined)
+    expect('自定义层没有「刷新本章」', railExact('刷新本章') === undefined)
+    await press('＋ 新建', true)
+    await until(() => calls.createBookDoc.length === 1, '自定义层的新建请求')
+    expect('新建投递到自定义层', calls.createBookDoc[0]?.layer === 'research')
+    await until(() => text().includes('‹ 研究'), '自定义层文档页的返回')
+    expect('文档页用层自己的名字', text().includes('‹ 研究'))
 
     await press('设定', true)
     await until(() => text().includes('世界观规则'), '设定层的文档列表')
@@ -232,8 +282,8 @@ const cases: Record<string, Case> = {
 
     // 新建: numbered file, skeleton, editor opens on it.
     await press('＋ 新建')
-    await until(() => calls.createBookDoc.length === 1, '新建文档请求')
-    expect('新建投递到 world 层', calls.createBookDoc[0]?.layer === 'world')
+    await until(() => calls.createBookDoc.length === 2, '新建文档请求')
+    expect('新建投递到 world 层', calls.createBookDoc[1]?.layer === 'world')
     await until(() => text().includes('新单元'), '新文档出现在编辑页')
     expect('新建后直接进编辑页', text().includes('‹ 设定'))
 
@@ -414,14 +464,16 @@ const cases: Record<string, Case> = {
       const node = strip()
       return node !== null && node.scrollWidth <= node.clientWidth + 1
     }
-    expect('右栏列满六格', (strip()?.querySelectorAll('button').length ?? 0) === 6)
-    expect('默认 300px 下六格不溢出', fits(), `${strip()?.scrollWidth}/${strip()?.clientWidth}`)
+    expect('右栏列满七格', (strip()?.querySelectorAll('button').length ?? 0) === 7)
+    expect('默认 300px 下七格不溢出', fits(), `${strip()?.scrollWidth}/${strip()?.clientWidth}`)
 
     await drag(handles()[1]!, 5000)
     await until(() => paneWidth('.motai-pane-rail') === 260, '右栏缩到最小 260')
+    // Seven tabs no longer fit the 260px floor: the strip scrolls, by design, and the
+    // pinning of the collapse button is what this asserts (it used to ride inside).
     expect(
-      '260px 下六格仍不溢出',
-      fits(),
+      '260px 下七格改为横向滚动',
+      !fits(),
       `${strip()?.scrollWidth}/${strip()?.clientWidth}`,
     )
     expect(
@@ -788,12 +840,12 @@ const cases: Record<string, Case> = {
 
     const rows = (): number => document.querySelectorAll('.motai-sk-row').length
     expect('入口在设置里，打开就是骨架列表', text().includes('内置骨架'))
-    expect('列出内置的 14 份文档', rows() === 14, `${rows()} 行`)
+    expect('列出内置的 14 份和自定义层的 1 份', rows() === 15, `${rows()} 行`)
     const contracts = document.querySelectorAll('.motai-sk-tier-contract').length
     expect('契约文档 10 份', contracts === 10, `${contracts} 份`)
     expect(
       '分组按层排',
-      ['导航', '设定', '人物', '情节', '状态', '章节'].every((group) =>
+      ['导航', '设定', '人物', '情节', '状态', '章节', '研究'].every((group) =>
         text().includes(group),
       ),
     )
@@ -832,14 +884,34 @@ const cases: Record<string, Case> = {
 
     // 新建一份自定义文档：自动编号，直接进编辑页。
     await press('‹ 书骨架', true)
-    await until(() => rows() === 14, '回到列表')
+    await until(() => rows() === 15, '回到列表')
     await press('新建', true)
     await until(() => calls.createSkeletonDoc.length === 1, '新建文档请求')
     expect('新建落在 world 层', calls.createSkeletonDoc[0]?.layer === 'world')
     await until(() => text().includes('你自己加的文档'), '新建后进编辑页')
     await press('‹ 书骨架', true)
-    await until(() => rows() === 15, '自定义文档进列表')
-    expect('新文档标着自定义级别', document.querySelectorAll('.motai-sk-tier-custom').length === 1)
+    await until(() => rows() === 16, '自定义文档进列表')
+    // Two custom-tier rows now: the layer's own document and the world note.
+    expect('新文档标着自定义级别', document.querySelectorAll('.motai-sk-tier-custom').length === 2)
+
+    // ＋ 新建层：目录 + 名称 + 用途，落成一个新组（带它的起始文档）。
+    await press('＋ 新建层')
+    await until(() => document.querySelector('.motai-layer-dir') !== null, '新建层对话框')
+    setInput('.motai-layer-dir', 'scenes')
+    setInput('.motai-layer-name', '场次')
+    setInput('.motai-layer-purpose', '分镜与场次表')
+    await pressDialog('新建')
+    await until(() => text().includes('已新建层 scenes'), '新建层的反馈')
+    expect('新组带着用途出现在列表', text().includes('分镜与场次表'))
+    expect('新建层后多一份起始文档', rows() === 17, `${rows()} 行`)
+
+    // 层选择器里出现它，新建的文档也落在这一层。
+    setSelect('.motai-sk-layer-picker', 'scenes')
+    await press('新建', true)
+    await until(() => calls.createSkeletonDoc.length === 2, '自定义层的新建请求')
+    expect('新建文档落在自定义层', calls.createSkeletonDoc[1]?.layer === 'scenes')
+    await press('‹ 书骨架', true)
+    await until(() => rows() === 18, '自定义层的文档进列表')
 
     // 从一本书提取：先看预览，再整份替换。
     await press('从书提取')

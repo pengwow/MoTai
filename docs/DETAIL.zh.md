@@ -109,16 +109,19 @@
 <库根>/b_xxxxxxxx/
 ├── book.json            # 书名 / 作者 / 封面色 / schemaVersion
 ├── publish.json         # 发布计划 / 平台档案 / 每章发布状态 / 日志（发布台，跟着书 git）
-├── README.md            # 工程导航：五层各放什么，Agent 先读这页
+├── README.md            # 工程导航：各层放什么，Agent 先读这页
 ├── world/               # ① 真相层：rules.md、timeline.md、clues.md、arcs/*.md（A 面 / B 面）
 ├── cast/                # ② 人物：index.md 分层索引 + 一人一卡（frontmatter 带 tier）
 ├── plot/                # ③ 骨架：outline.md、state-machine.md、beats/（每章细纲，与章节镜像）
 ├── state/               # ④ 活文件：facts、cast-state、foreshadowing、hooks、tropes
-├── chapters/            # ⑤ 正文：_template.md + vol-01/ch-0001-第一章.md
+├── research/            # ⑤ 作者自建的层（0–N 个）：_layer.json + 文档
+├── chapters/            # ⑥ 正文：_template.md + vol-01/ch-0001-第一章.md
 └── .motai/              # 派生：stats.json、state.json、covers（可删）
 ```
 
-新建书按这套骨架生成（`schemaVersion: 2`）。早先建的书仍是旧布局（`setting/` 下的
+新建书按这套骨架生成（`schemaVersion: 2`）。顶层目录只要含 `.md` 或 `_layer.json` 就是一层；自定义层的
+名字与用途写在 `<层>/_layer.json`（`title` ≤ 24 字、`hint` ≤ 120 字），坏 JSON 退回目录名。它不是文档，
+不进文档列表、不进识别；骨架最多 4 个自定义层。早先建的书仍是旧布局（`setting/` 下的
 outline / progress / character-states / style + `lore/` + `beats/`），插件两套并存，不做隐式迁移。
 
 ## 边界

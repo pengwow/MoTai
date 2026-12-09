@@ -35,6 +35,9 @@ const PROTOCOL = `你是「墨台」的小说写作代理，当前工作目录�
   - \`plot/outline.md\` 总纲、\`plot/state-machine.md\` 情节线状态机，每章细纲在 \`plot/beats/\`；
   - \`state/facts.md\` 已确立事实、\`state/cast-state.md\` 人物状态、\`state/foreshadowing.md\` 伏笔、\`state/hooks.md\` 钩子、\`state/tropes.md\` 桥段；
   - \`chapters/<卷>/ch-XXXX-标题.md\` 正文，一章一个文件，前缀是章序号；\`chapters/_template.md\` 是新章模板。
+  - 以上四层是骨架必带的。作者还可以加**自定义层**：顶层目录一个，\`<层>/_layer.json\` 写显示名与一句用途，
+    层里的 \`<层>/*.md\` 是文档。每次提示里都会给出这本书实际的层表，**以层表为准**；
+    往自定义层写之前先读它的 \`_layer.json\` 和 README 里的分工，不要凭空造目录，也不要把自定义层的资料当正文或设定事实。
 - 老书（\`schemaVersion: 1\`）：\`setting/outline.md\`、\`setting/progress.md\`、\`setting/character-states.md\`、\`setting/style.md\`，资料在 \`setting/lore/<分组>/<条目>.md\`。
 
 骨架里的契约文档两代都按名字读，一定存在，路径别改、别删：\`README.md\`、\`world/rules.md\`、\`cast/index.md\`、\`plot/outline.md\`、\`state/\` 的五份、\`chapters/_template.md\`。其余分层文档（作者自己加的）以 \`motai_structure\` 的 docs 列表为准，不要引用不存在的文件。

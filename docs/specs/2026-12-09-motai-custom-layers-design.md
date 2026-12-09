@@ -55,12 +55,13 @@
 ## 3. 类型与纯函数（新文件 `src/core/layers.ts`）
 
 ```ts
-export interface LayerInfo {
-  id: string                 // 目录名，ASCII，层 id
-  title: string              // 页签与骨架分组上的名字
+export interface LayerView {
+  id: string                 // 目录名，层 id
+  title: string | null       // 自定义层来自 _layer.json；内置层为 null，由面板按语言命名
   hint: string               // 一句用途，进提示词与骨架页
   builtin: boolean
 }
+// 服务层用 `LayerInfo` 这个名字（就是 LayerView 的别名）。
 
 export const LAYER_DECLARATION_FILE = '_layer.json'
 export const MAX_CUSTOM_LAYERS = 4
@@ -72,14 +73,19 @@ export function sortLayers(layers: LayerInfo[]): LayerInfo[]  // 内置在前（
 ```
 
 `DocLayer` 仍表示内置四层（槽位表、内置文档骨架用它）；凡是"可能来自书的层"的地方改成 `string`：
-`BookDocRef.layer`、`BookDocLayer.layer`、`SkeletonDocRef.layer`。
+`BookDocRef.layer`、`BookDocLayer.id`、`SkeletonDocRef.layer`。
+
+`isLayerDirName(name)` 比 `isLayerId` 松：手写的目录名（大小写、中文）也算层，只拒绝会破坏路径的字符与保留字。
+`isLayerId`（`^[a-z][a-z0-9-]{1,23}$`）只用于「新建层」对话框的输入。
 
 ## 4. 校验
 
 - `assertDocPath(path)` **语义不变**：只认内置四层（骨架/槽位的内部使用照旧）。
-- 新增 `assertLayerDocPath(path, layers: readonly string[])`：形状同 `assertDocPath`，层的白名单换成
-  这本书（或这份骨架）的实际层表。服务层凡是"用户传进来一个路径"的地方都用它：
-  `readBookDoc` / `saveBookDoc` / `deleteBookDoc` / `contextDocPath` / `applySkeleton`。
+- 新增 `assertDocPathShape(path)`（只验形状）与 `assertLayerDocPath(path, layers)`（形状 + 层表白名单）。
+  服务层凡是"用户传进来一个路径"的地方都用后者：
+  `readBookDoc` / `saveBookDoc` / `deleteBookDoc` / `contextDocPath` / `discoverDocs`。
+- `applySkeleton` 的层表 = 骨架现有层 + 本次 payload 里带 `_layer.json` 声明的层；一份孤立的
+  `random/x.md` 不能凭空造层。
 - 层 id 校验：`^[a-z][a-z0-9-]{1,23}$`，保留字 `world` `cast` `plot` `state` `chapters` `setting` `.motai`。
 
 ## 5. 服务接口
@@ -87,7 +93,7 @@ export function sortLayers(layers: LayerInfo[]): LayerInfo[]  // 内置在前（
 | 位置 | 变化 |
 |---|---|
 | `MotaiState` / 新路由 | `GET /book/layers?bookId=` → `{ layers: LayerInfo[] }`（面板页签用，不读文档正文） |
-| `listDocs` | 每层返回 `{ layer, title, hint, builtin, docs }`；顺序：内置四层 → 自定义层 |
+| `listDocs` | 每层返回 `{ id, title, hint, builtin, docs }`；顺序：内置四层 → 自定义层 |
 | `discoverDocs` | 遍历这本书的层表，而不是 `DOC_LAYERS`；排除 `plot/beats/` |
 | `createBookDoc(layer)` | 自定义层也接受，`<layer>/note-NN.md`，空骨架用通用 note |
 | `contextDocPath` | 路径形态先按层表校验；`style` 等短名不变 |
@@ -101,7 +107,8 @@ export function sortLayers(layers: LayerInfo[]): LayerInfo[]  // 内置在前（
 
 ## 6. 面板（右栏）
 
-- 页签 = 内置四层（i18n）→ **自定义层**（`_layer.json` 的 title，超 4 字省略号）→ 细纲 → 版本。
+- 页签 = 设定 / 人物 / 情节 / 细纲 / 状态（内置，i18n）→ **自定义层**（`_layer.json` 的 title，
+  超宽省略号）→ 版本。
 - `Project` 进书时取一次 `/book/layers`；`memory.railTab` 的现有回退逻辑负责"层没了就回到设定"。
 - 自定义层页 = 与设定同构的列表 → 文档页，**没有「识别」**（`isAnalysisLayer(layer)` 为假就不渲染
   覆盖率、识别按钮与识别对话框），也没有「刷新本章」（那是 state 专属）。
@@ -117,12 +124,12 @@ agent 现在靠写死的四层目录认识这本书。改法：
 
 ```
 这本书的目录（一层一类文档，先读 README 的分工，再按需取用）：
-- world/（设定）：世界观规则、文风纪律、时间线、线索账本、卷弧
-- cast/（人物）：人物索引 + 一人一卡
-- plot/（情节）：总纲、情节线状态机、每章细纲
-- state/（活文件）：已确立事实、人物状态、伏笔、钩子、桥段
-- research/（研究）：引用、考据、原型；写的时候按需翻，不进每章上下文   ← 自定义层
-- chapters/：正文，一章一个文件
+- world/（设定）：世界规则、文风纪律、真相时间线、线索账本、卷弧
+- cast/（人物）：人物索引，一人一卡的人物卡
+- plot/（情节）：全书总纲、情节线状态机、每章细纲
+- state/（状态）：已确立事实、人物状态、伏笔、钩子、桥段
+- research/（研究）：引用、考据、原型；写的时候按需翻，不进每章上下文（自定义层）
+- chapters/：正文，一章一个文件，文件名前缀是章序号
 ```
 
 内置层的用途来自 `layers.ts` 的常量（与 README 种子保持一致）；自定义层来自 `_layer.json`。
