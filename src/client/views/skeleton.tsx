@@ -15,10 +15,11 @@
 import * as React from 'react'
 import type {
   BookListEntry,
+  LayerView,
   SkeletonDocContent,
+  SkeletonDocRef,
   SkeletonExtractMode,
   SkeletonExtractView,
-  SkeletonLayer,
   SkeletonTier,
   SkeletonView,
 } from '../../core/types'
@@ -31,6 +32,7 @@ import {
   dialogOverlay,
   dialogTitle,
   hint,
+  input,
   label,
   linkButton,
   metaText,
@@ -39,6 +41,7 @@ import {
   row,
   select,
   spacer,
+  textarea,
 } from '../styles'
 import { DocEditor, DocReader, DocStyles } from './doc-view'
 
@@ -49,24 +52,27 @@ export interface SkeletonPageProps {
   onError: (message: string) => void
 }
 
-/** Layer order in the list; the README leads because it is the book's front page. */
-const LAYERS: readonly SkeletonLayer[] = [
-  'readme',
-  'world',
-  'cast',
-  'plot',
-  'state',
-  'chapters',
-]
-
-const GROUP_KEY: Record<SkeletonLayer, string> = {
+/**
+ * Titles of the groups that are not document layers: the front page and the chapter
+ * template. Document layers are named by the Host (`_layer.json` for the author's own),
+ * so there is no fixed layer list here any more.
+ */
+const ROOT_GROUP_KEY: Record<string, string> = {
   readme: 'skeletonGroupReadme',
+  chapters: 'skeletonGroupChapters',
+}
+
+const BUILTIN_GROUP_KEY: Record<string, string> = {
   world: 'skeletonGroupWorld',
   cast: 'skeletonGroupCast',
   plot: 'skeletonGroupPlot',
   state: 'skeletonGroupState',
-  chapters: 'skeletonGroupChapters',
 }
+
+/** The layer slug rule, checked next to the field so the reason is not a 400. */
+const LAYER_SLUG = /^[a-z][a-z0-9-]{1,23}$/
+const LAYER_RESERVED = ['world', 'cast', 'plot', 'state', 'chapters', 'setting']
+const MAX_CUSTOM_LAYERS = 4
 
 const TIER_KEY: Record<SkeletonTier, string> = {
   contract: 'skeletonTierContract',
@@ -156,6 +162,9 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
   const [newLayer, setNewLayer] = React.useState<string>('world')
   const [extracting, setExtracting] = React.useState(false)
   const [confirm, setConfirm] = React.useState<'reset' | 'remove' | null>(null)
+  /** `null` closed, `'create'` the new-layer dialog, an id the layer's settings. */
+  const [layerDialog, setLayerDialog] = React.useState<'create' | string | null>(null)
+  const [layerDelete, setLayerDelete] = React.useState<LayerView | null>(null)
 
   const loadList = React.useCallback(async (): Promise<void> => {
     try {
@@ -169,6 +178,15 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
   React.useEffect(() => {
     void loadList()
   }, [loadList])
+
+  // A deleted layer (or a skeleton that never had it) must not stay selected in the
+  // 「新建文档」 picker: the Host would refuse the layer and the page would look broken.
+  React.useEffect(() => {
+    if (listing === null) return
+    if (!listing.layers.some((layer) => layer.id === newLayer)) {
+      setNewLayer(listing.layers[0]?.id ?? 'world')
+    }
+  }, [listing, newLayer])
 
   const openDoc = async (path: string): Promise<void> => {
     setBusy(true)
@@ -259,6 +277,27 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
     }
   }
 
+  const deleteLayer = async (): Promise<void> => {
+    if (layerDelete === null) return
+    setBusy(true)
+    try {
+      const next = await api.deleteSkeletonLayer({ id: layerDelete.id, locale })
+      setListing(next)
+      if (doc !== null && doc.path.startsWith(`${layerDelete.id}/`)) {
+        setDoc(null)
+        setDraft('')
+        setEditing(false)
+      }
+      setLayerDelete(null)
+      setNotice(t('skeletonLayerDeleted').replace('{id}', layerDelete.id))
+      await loadList()
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const reset = async (): Promise<void> => {
     setBusy(true)
     try {
@@ -282,6 +321,59 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
     setEditing(false)
     setNotice(null)
   }
+
+  /**
+   * Groups in display order: the navigation page, every layer the Host reports (built-in
+   * four, then the author's own), the chapter template last. A custom layer with no
+   * documents keeps its header, so an empty layer is a visible state rather than a layer
+   * that silently vanished.
+   */
+  const groups: Array<{
+    id: string
+    label: string
+    builtin: boolean
+    hint: string
+    docs: SkeletonDocRef[]
+  }> = []
+  if (listing !== null) {
+    const docsOf = (id: string): SkeletonDocRef[] =>
+      listing.docs.filter((entry) => entry.layer === id)
+    if (docsOf('readme').length > 0) {
+      groups.push({
+        id: 'readme',
+        label: t(ROOT_GROUP_KEY['readme'] ?? 'skeletonGroupReadme'),
+        builtin: true,
+        hint: '',
+        docs: docsOf('readme'),
+      })
+    }
+    for (const layer of listing.layers) {
+      groups.push({
+        id: layer.id,
+        label: layer.builtin
+          ? t(BUILTIN_GROUP_KEY[layer.id] ?? layer.id)
+          : (layer.title ?? layer.id),
+        builtin: layer.builtin,
+        hint: layer.hint,
+        docs: docsOf(layer.id),
+      })
+    }
+    if (docsOf('chapters').length > 0) {
+      groups.push({
+        id: 'chapters',
+        label: t(ROOT_GROUP_KEY['chapters'] ?? 'skeletonGroupChapters'),
+        builtin: true,
+        hint: '',
+        docs: docsOf('chapters'),
+      })
+    }
+  }
+  const editingLayer =
+    layerDialog !== null && layerDialog !== 'create'
+      ? (listing?.layers.find((layer) => layer.id === layerDialog) ?? null)
+      : null
+  const layerDialogOpen = layerDialog === 'create' || editingLayer !== null
+  const customCount = listing?.layers.filter((layer) => !layer.builtin).length ?? 0
 
   const source =
     listing === null
@@ -415,20 +507,38 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
           <div style={{ ...row, alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={label}>{t('skeletonNewDoc')}</span>
             <select
-              style={{ ...select, width: 108 }}
+              className="motai-sk-layer-picker"
+              style={{ ...select, width: 128 }}
               value={newLayer}
               onChange={(event) => setNewLayer(event.currentTarget.value)}
             >
-              {LAYERS.filter((layer) => layer !== 'readme' && layer !== 'chapters').map(
-                (layer) => (
-                  <option key={layer} value={layer}>
-                    {t(GROUP_KEY[layer])}
-                  </option>
-                ),
-              )}
+              {(listing?.layers ?? []).map((layer) => (
+                <option key={layer.id} value={layer.id}>
+                  {layer.builtin
+                    ? t(BUILTIN_GROUP_KEY[layer.id] ?? layer.id)
+                    : (layer.title ?? layer.id)}
+                </option>
+              ))}
             </select>
-            <button style={button} disabled={busy} onClick={() => void create()}>
+            <button
+              style={button}
+              disabled={busy || listing === null}
+              onClick={() => void create()}
+            >
               {t('skeletonCreate')}
+            </button>
+            <button
+              className="motai-sk-new-layer"
+              style={button}
+              disabled={busy || listing === null || customCount >= MAX_CUSTOM_LAYERS}
+              title={
+                customCount >= MAX_CUSTOM_LAYERS
+                  ? t('skeletonLayerLimit').replace('{n}', String(MAX_CUSTOM_LAYERS))
+                  : t('skeletonLayerNewHint')
+              }
+              onClick={() => setLayerDialog('create')}
+            >
+              ＋ {t('skeletonLayerNew')}
             </button>
             <span style={{ flex: '0 0 26px' }} />
             <button
@@ -451,23 +561,42 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
             {listing === null ? (
               <span style={{ ...hint, padding: '10px 0' }}>{t('loading')}</span>
             ) : (
-              LAYERS.map((layer) => {
-                const docs = listing.docs.filter((entry) => entry.layer === layer)
-                if (docs.length === 0) return null
-                return (
-                  <React.Fragment key={layer}>
-                    <div className="motai-sk-group" style={groupHead}>
-                      <span>{t(GROUP_KEY[layer])}</span>
-                      <span>{docs.length}</span>
+              groups.map((group) => (
+                <React.Fragment key={group.id}>
+                  <div className="motai-sk-group" style={groupHead}>
+                    <span>{group.label}</span>
+                    <span>{group.docs.length}</span>
+                    {group.builtin ? null : (
+                      <>
+                        <span style={spacer} />
+                        <button
+                          className="motai-sk-layer-actions"
+                          style={linkButton}
+                          disabled={busy}
+                          title={t('skeletonLayerSettings')}
+                          onClick={() => setLayerDialog(group.id)}
+                        >
+                          ⋯
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {group.hint.length > 0 ? (
+                    <div className="motai-sk-layer-hint" style={{ ...hint, padding: '0 0 4px' }}>
+                      {group.hint}
                     </div>
-                    {docs.map((entry) => (
+                  ) : null}
+                  {group.docs.length === 0 ? (
+                    <div className="motai-sk-empty" style={{ ...hint, padding: '2px 0 8px' }}>
+                      {t('skeletonLayerEmpty')}
+                    </div>
+                  ) : (
+                    group.docs.map((entry) => (
                       <div
                         key={entry.path}
                         className="motai-sk-row"
                         data-off={entry.enabled ? undefined : '1'}
-                        style={
-                          entry.enabled ? docRowStyle : { ...docRowStyle, opacity: 0.5 }
-                        }
+                        style={entry.enabled ? docRowStyle : { ...docRowStyle, opacity: 0.5 }}
                       >
                         <button style={docOpen} onClick={() => void openDoc(entry.path)}>
                           <span>{shownTitle(entry.title, t('skeletonTitleToken'))}</span>
@@ -493,10 +622,10 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
                           </button>
                         )}
                       </div>
-                    ))}
-                  </React.Fragment>
-                )
-              })
+                    ))
+                  )}
+                </React.Fragment>
+              ))
             )}
           </div>
         </>
@@ -525,6 +654,52 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
           busy={busy}
           onCancel={() => setConfirm(null)}
           onConfirm={() => void reset()}
+        />
+      ) : null}
+
+      {layerDialogOpen ? (
+        <LayerDialog
+          ctx={ctx}
+          layer={
+            editingLayer === null
+              ? null
+              : { id: editingLayer.id, title: editingLayer.title ?? editingLayer.id, hint: editingLayer.hint }
+          }
+          onClose={() => setLayerDialog(null)}
+          onDone={(view, id, created) => {
+            setLayerDialog(null)
+            // Land on the new layer: its group is where the author adds documents.
+            setNewLayer(id)
+            setListing(view)
+            setNotice(
+              created
+                ? t('skeletonLayerCreated').replace('{id}', id)
+                : t('skeletonLayerUpdated').replace('{id}', id),
+            )
+            void loadList()
+          }}
+          {...(editingLayer === null
+            ? {}
+            : {
+                onDelete: () => {
+                  setLayerDelete(editingLayer)
+                  setLayerDialog(null)
+                },
+              })}
+          onError={onError}
+        />
+      ) : null}
+
+      {layerDelete !== null ? (
+        <ConfirmDialog
+          ctx={ctx}
+          title={t('skeletonLayerDeleteTitle')}
+          body={t('skeletonLayerDeleteHint')}
+          subject={layerDelete.id}
+          confirm={t('skeletonLayerDelete')}
+          busy={busy}
+          onCancel={() => setLayerDelete(null)}
+          onConfirm={() => void deleteLayer()}
         />
       ) : null}
 
@@ -796,6 +971,152 @@ function ExtractDialog({
           </button>
           <button style={primary} disabled={busy || preview === null} onClick={() => void apply()}>
             {busy && preview !== null ? t('loading') : t('skeletonExtractApply')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Create a layer, or rename one and reword its hint.
+ *
+ * Creating writes three things — the directory, its `_layer.json`, and one starter
+ * document — because a layer with no Markdown is a directory nothing lists. Renaming only
+ * touches the declaration: the directory name is the layer id, and every path a book or
+ * the agent holds points at it.
+ */
+function LayerDialog({
+  ctx,
+  layer,
+  onClose,
+  onDone,
+  onDelete,
+  onError,
+}: {
+  ctx: ClientContext
+  /** `null` creates; otherwise this layer's declaration is edited. */
+  layer: { id: string; title: string; hint: string } | null
+  onClose: () => void
+  onDone: (view: SkeletonView, id: string, created: boolean) => void
+  onDelete?: () => void
+  onError: (message: string) => void
+}) {
+  const t = useTranslate(ctx)
+  const locale = useLocaleId(ctx)
+  const creating = layer === null
+  const [id, setId] = React.useState(layer?.id ?? '')
+  const [title, setTitle] = React.useState(layer?.title ?? '')
+  const [purpose, setPurpose] = React.useState(layer?.hint ?? '')
+  const [busy, setBusy] = React.useState(false)
+  const [problem, setProblem] = React.useState<string | null>(null)
+  const trapped = useFocusTrap<HTMLDivElement>(true, onClose)
+
+  const submit = async (): Promise<void> => {
+    const clean = id.trim()
+    if (creating) {
+      if (!LAYER_SLUG.test(clean)) {
+        setProblem(t('skeletonLayerInvalidId'))
+        return
+      }
+      if (LAYER_RESERVED.includes(clean)) {
+        setProblem(t('skeletonLayerReserved'))
+        return
+      }
+    }
+    setBusy(true)
+    setProblem(null)
+    try {
+      const next = creating
+        ? await api.createSkeletonLayer({
+            id: clean,
+            title: title.trim().length > 0 ? title.trim() : clean,
+            hint: purpose,
+            locale,
+          })
+        : await api.updateSkeletonLayer({ id: layer.id, title, hint: purpose, locale })
+      onDone(next, creating ? clean : layer.id, creating)
+    } catch (cause) {
+      setProblem(messageOf(cause))
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const heading = creating ? t('skeletonLayerNewTitle') : t('skeletonLayerEditTitle')
+
+  return (
+    <div
+      style={dialogOverlay}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose()
+      }}
+    >
+      <div
+        ref={trapped}
+        style={{ ...dialogCard, ...dialogBody }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={heading}
+      >
+        <h2 style={dialogTitle}>{heading}</h2>
+        <span style={hint}>
+          {creating ? t('skeletonLayerNewHint') : t('skeletonLayerEditHint')}
+        </span>
+        <label style={label}>{t('skeletonLayerDir')}</label>
+        <input
+          className="motai-layer-dir"
+          style={{ ...input, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
+          value={id}
+          disabled={!creating}
+          placeholder="research"
+          onChange={(event) => {
+            setId(event.currentTarget.value.toLowerCase().trim())
+            setProblem(null)
+          }}
+        />
+        <span style={hint}>
+          {creating ? t('skeletonLayerDirHint') : t('skeletonLayerDirFixed')}
+        </span>
+        <label style={label}>{t('skeletonLayerName')}</label>
+        <input
+          className="motai-layer-name"
+          style={input}
+          value={title}
+          maxLength={24}
+          placeholder={t('skeletonLayerNamePlaceholder')}
+          onChange={(event) => setTitle(event.currentTarget.value)}
+        />
+        <label style={label}>{t('skeletonLayerPurpose')}</label>
+        <textarea
+          className="motai-layer-purpose"
+          style={{ ...textarea, minHeight: 54 }}
+          value={purpose}
+          maxLength={120}
+          placeholder={t('skeletonLayerPurposePlaceholder')}
+          onChange={(event) => setPurpose(event.currentTarget.value)}
+        />
+        {problem !== null ? (
+          <span style={{ ...hint, color: 'var(--mt-error)' }}>{problem}</span>
+        ) : null}
+        <div style={{ ...row, alignItems: 'center' }}>
+          {onDelete !== undefined ? (
+            <button
+              className="motai-layer-delete"
+              style={{ ...linkButton, color: 'var(--mt-error)' }}
+              disabled={busy}
+              onClick={onDelete}
+            >
+              {t('skeletonLayerDelete')}
+            </button>
+          ) : null}
+          <span style={spacer} />
+          <button style={button} disabled={busy} onClick={onClose}>
+            {t('cancel')}
+          </button>
+          <button style={primary} disabled={busy} onClick={() => void submit()}>
+            {busy ? t('loading') : creating ? t('skeletonLayerCreate') : t('save')}
           </button>
         </div>
       </div>

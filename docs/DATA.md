@@ -13,9 +13,20 @@
 ├── cast/              # ② 人物：index.md（S/A/B/C 索引）+ 一人一卡（frontmatter 写 tier）
 ├── plot/              # ③ 骨架：outline.md（总纲）、state-machine.md、beats/（每章细纲）
 ├── state/             # ④ 活文件：facts、cast-state、foreshadowing、hooks、tropes
-├── chapters/          # ⑤ 正文：_template.md + vol-01/ch-0001-第一章.md
+├── research/          # ⑤ 作者自建的层（可有 0–N 个）：_layer.json + index.md + note-01.md …
+├── chapters/          # ⑥ 正文：_template.md + vol-01/ch-0001-第一章.md
 └── .motai/            # 派生数据：stats.json / state.json / covers / analysis（可随时删）
 ```
+
+一个顶层目录就是一层，当且仅当它含 `.md` 或 `_layer.json`。自定义层的元数据只有一个文件：
+
+```json
+{ "title": "研究", "hint": "现实考据与原型，写作时按需查" }
+```
+
+`title` ≤ 24 字、`hint` ≤ 120 字；坏 JSON 或没有这个文件时，层名退回目录名。它不是清单——每个目录自己声明
+自己，删目录层就没了；`_layer.json` 也不是文档，不进文档列表、不参与识别。`chapters/`、`plot/beats/`、
+`setting/`、`.motai/` 与 `.` 开头的目录永远不是层。
 
 `.motai/analysis/` 是分层识别的中间产物，删掉等于「从没识别过」，书稿不受影响：
 
@@ -32,8 +43,9 @@
 ```
 
 - 新建书按上面这套骨架落盘（`schemaVersion: 2`，14 份模板 + 第一章）；`_` 开头的文件不当章节扫。
-- 书库的 `<书库>/.motai/skeleton/` 是「书骨架」：目录镜像一本书的五层，**没有清单文件**——文件在就写进新书，
-  删掉某个可选文档就等于停用它。整个目录删掉就等于「从没改过」，新书回到内置的 14 份。
+- 书库的 `<书库>/.motai/skeleton/` 是「书骨架」：目录镜像一本书的层，**没有清单文件**——文件在就写进新书，
+  删掉某个可选文档就等于停用它。整个目录删掉就等于「从没改过」，新书回到内置的 14 份。自定义层也在这里
+  声明：骨架里 `<层>/_layer.json` + 文档，新书原样带过去；骨架最多 4 个自定义层。
 - 老书（v1 布局，即 `schemaVersion` 不是 2 的）保留旧布局：`setting/` 下的 outline / progress / character-states / style
   + `lore/` + `beats/`。插件两套并存，细纲路径跟着书的布局走，不做隐式迁移。
 

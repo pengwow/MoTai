@@ -100,6 +100,16 @@ if (host) {
     }, 600)
   }
 
+  // The new-layer dialog on the skeleton page.
+  if (params.get('view') === 'skeleton' && params.get('layerDialog') === '1') {
+    window.setTimeout(() => {
+      const open = Array.from(document.querySelectorAll('button')).find((node) =>
+        node.textContent?.includes('新建层'),
+      )
+      ;(open as HTMLElement | undefined)?.click()
+    }, 1400)
+  }
+
   // The book's navigation page: `⋯ →「工程导航…」`, the dialog that holds README.md.
   if (params.get('readme') === '1') {
     window.setTimeout(() => {
@@ -129,7 +139,10 @@ if (host) {
   if (params.get('rail')) {
     const rail = params.get('rail') ?? ''
     window.setTimeout(() => {
-      const label = translate(`rail_${rail}`)
+      const key = `rail_${rail}`
+      const translated = translate(key)
+      // A custom layer has no i18n key: its tab is labelled by its `_layer.json`.
+      const label = translated === key ? (params.get('railLabel') ?? rail) : translated
       const open = Array.from(document.querySelectorAll('button')).find(
         (node) => node.textContent?.trim() === label,
       )

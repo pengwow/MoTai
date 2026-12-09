@@ -28,6 +28,7 @@ import type {
   ExportScope,
   BookCover,
   CoverDraft,
+  LayerView,
   LoreContent,
   LoreEntry,
   LoreImportFormat,
@@ -210,6 +211,9 @@ export const api = {
   /** The layered documents of a v2 book; a v1 book answers with no layers. */
   listDocs: (bookId: string): Promise<BookDocsView> =>
     call(`/docs?bookId=${encodeURIComponent(bookId)}`),
+  /** The book's layer table (built-in four, then the author's): the rail's tabs. */
+  bookLayers: (bookId: string): Promise<{ layers: LayerView[] }> =>
+    call(`/book/layers?bookId=${encodeURIComponent(bookId)}`),
   readBookDoc: (
     input: { bookId: string; slot?: string; path?: string },
   ): Promise<{ ref: BookDocContent['ref'] | null; found: boolean; content: string; words: number }> => {
@@ -262,6 +266,25 @@ export const api = {
     locale?: 'zh' | 'en'
   }): Promise<SkeletonDocContent> => post('/skeleton/doc/restore', input),
   resetSkeleton: (): Promise<{ reset: true }> => post('/skeleton/reset', {}),
+  /** Add a custom layer to the skeleton: directory, `_layer.json`, one starter document. */
+  createSkeletonLayer: (input: {
+    id: string
+    title?: string
+    hint?: string
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonView> => post('/skeleton/layer/create', input),
+  /** Rename a layer / rewrite its hint; the directory name (the id) never changes. */
+  updateSkeletonLayer: (input: {
+    id: string
+    title?: string
+    hint?: string
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonView> => post('/skeleton/layer/update', input),
+  /** Delete a custom layer and its documents from the skeleton. */
+  deleteSkeletonLayer: (input: {
+    id: string
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonView> => post('/skeleton/layer/delete', input),
   /** Preview only: the book's structure as a proposed skeleton, nothing written yet. */
   extractSkeleton: (input: {
     bookId: string

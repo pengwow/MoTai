@@ -20,7 +20,7 @@ Audiobooks and comic adaptations come next.
   split preview before anything is written.
 - **Writing desk**: volume/chapter tree on the left, CodeMirror Markdown editor and live preview in the middle,
   a composer at the bottom, and a right rail (a layered book shows world / cast / plot / beats / state /
-  style / versions; an older book keeps lore / outline / progress / cast / versions). Autosave is guarded
+  versions, plus one tab per custom layer; an older book keeps lore / outline / progress / cast / versions). Autosave is guarded
   by an `etag`, so an external change surfaces an inline conflict bar instead of losing words.
 - **Layer recognition**: every content tab (world / cast / plot / beats / state) has a "Recognize" button that
   reads the manuscript and fills that layer — the path for an imported book, or one whose layers stopped a
@@ -50,6 +50,14 @@ Audiobooks and comic adaptations come next.
   (`world/style.md`) is simply one row in the world tab — there is only ever one, so it does not deserve a tab
   of its own. The navigation page (`README.md`) is not a layer, so it opens from the title row's
   `⋯ → Project map…`.
+- **Custom layers**: any top-level directory that holds Markdown (or an `_layer.json`) is a layer, so a
+  `research/` directory becomes a rail tab named by its declaration — no Client change, and no more "the file
+  exists but the panel cannot show it". The declaration is `{ "title": …, "hint": … }` (title ≤ 24 characters,
+  hint ≤ 120; broken JSON falls back to the directory name), it is metadata rather than a document, and it
+  never enters recognition. A custom layer's tab lists its files like any other, but carries no "Recognize"
+  (that pass owns the five built-in layers) and no "Refresh chapter" (state only); its content is not injected
+  into the per-chapter prompt — the prompt gets one line naming it, and the agent reads a file on demand
+  through `motai_context`.
 - **Book skeleton** (Settings → "Edit skeleton"): the fourteen documents a new layered book is created from are
   one **library-level** skeleton, and only books created from then on are affected. Rows are grouped by layer and
   carry a tier: **contract** documents (`README.md`, `world/rules.md`, `cast/index.md`, `plot/outline.md`, the five
@@ -60,7 +68,11 @@ Audiobooks and comic adaptations come next.
   `<library>/.motai/skeleton/`, which every later book is generated from. "Extract from a book" turns an existing
   book into a template — structure only (headings kept, prose cleared) or with its content — shown as a preview
   (each row says new or overwrite) before it replaces the set; cast cards, volume arcs and per-chapter beat sheets
-  stay out of a skeleton. "Restore built-ins" drops the custom directory. Existing books are never touched.
+  stay out of a skeleton. "Restore built-ins" drops the custom directory. **New layer** in the same toolbar
+  writes the directory, its `_layer.json` and one starter document (a layer with no Markdown would be a
+  directory nothing lists); the group header's `⋯` renames it or rewrites its hint, and deleting it takes its
+  documents with it. A skeleton holds at most four custom layers; a hand-written directory still counts as a
+  layer, so old books are never migrated. Existing books are never touched.
 - **Resizable columns**: the tree keeps 180–420px and the rail 260–640px — wide enough for a reference
   document, which the rail can afford because it collapses to a 48px strip. Drag the hairline between them
   (double-click resets to 234 / 300, `←/→` nudges 16px, `Shift` 64px). The manuscript always keeps 420px, so a

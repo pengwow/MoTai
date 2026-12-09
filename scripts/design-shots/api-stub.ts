@@ -347,12 +347,42 @@ for (const path of BUILTIN_SKELETON_PATHS) {
 }
 let skeletonSource: 'builtin' | 'custom' = 'builtin'
 
+/**
+ * Declarations of the author's own layers (`<id>/_layer.json`), kept beside the files
+ * because the declaration is metadata rather than a document the panel opens.
+ */
+const layerDeclarations = new Map<string, { title: string; hint: string }>()
+const BUILTIN_LAYER_IDS = ['world', 'cast', 'plot', 'state'] as const
+
+function declareLayer(id: string, title: string, hint: string): void {
+  layerDeclarations.set(id, { title, hint })
+  skeletonFiles.set(`${id}/_layer.json`, `${JSON.stringify({ title, hint }, null, 2)}\n`)
+}
+
+/** The layer table the Host reports: built-in four first, then the author's own. */
+function layerListStub() {
+  return [
+    ...BUILTIN_LAYER_IDS.map((id) => ({ id, title: null as string | null, hint: '', builtin: true })),
+    ...[...layerDeclarations.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([id, meta]) => ({ id, title: meta.title, hint: meta.hint, builtin: false })),
+  ]
+}
+
+/**
+ * One author-created layer in the skeleton and in the book, so the rail screenshot and
+ * the ui-smoke case both show what a seventh tab looks like without a real Host.
+ */
+declareLayer('research', '研究', '现实考据与原型，写作时按需查')
+skeletonFiles.set('research/index.md', '# 研究\n\n> 现实考据与原型，写作时按需查\n\n## 用途\n\n- （考据）\n')
+skeletonSource = 'custom'
+
 function skeletonOf(path: string) {
   const content = skeletonFiles.get(path) ?? seedDocContent(path, 'zh', SKELETON_TITLE_TOKEN) ?? ''
   const tier = skeletonTier(path)
   return {
     path,
-    layer: skeletonLayerOf(path),
+    layer: skeletonLayerOf(path, layerListStub().map((layer) => layer.id)),
     tier,
     title: titleFromContent(path, content),
     content,
@@ -365,10 +395,11 @@ function skeletonOf(path: string) {
 function skeletonViewStub() {
   const paths = sortSkeletonPaths([
     ...new Set([...SKELETON_CONTRACT_PATHS, ...SKELETON_OPTIONAL_PATHS, ...skeletonFiles.keys()]),
-  ])
+  ]).filter((path) => !path.endsWith('/_layer.json'))
   return {
     source: skeletonSource,
     updatedAt: skeletonSource === 'custom' ? new Date().toISOString() : null,
+    layers: layerListStub(),
     docs: paths.map((path) => {
       const { content, ...ref } = skeletonOf(path)
       return ref
@@ -391,7 +422,7 @@ const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
 
 /** One document row of the layered view; `slot` is absent for arcs and cards. */
 type StubDoc = {
-  layer: 'world' | 'cast' | 'plot' | 'state'
+  layer: string
   path: string
   title: string
   slot?: string
@@ -435,6 +466,7 @@ const layeredDocs: StubDoc[] = [
   doc('state', 'state.foreshadowing', 'state/foreshadowing.md', '伏笔清单'),
   doc('state', 'state.hooks', 'state/hooks.md', '钩子清单'),
   doc('state', 'state.tropes', 'state/tropes.md', '桥段记录'),
+  doc('research', undefined, 'research/index.md', '研究'),
 ]
 
 const DOC_SLOT_PATHS: Record<string, string> = {
@@ -485,6 +517,15 @@ const docContent: Record<string, string> = {
 ## 二、力量来源与代价
 
 - 借灯的人，先交出自己的一段记忆。
+`,
+  'research/index.md': `# 研究
+
+> 现实考据与原型，写作时按需查；不进每章上下文。
+
+## 用途
+
+- 灯市的原型：旧时夜市与守夜人。
+- 名字与失忆：民间"叫魂"传说的变体。
 `,
   'state/facts.md': `# 已确立事实
 
@@ -877,12 +918,14 @@ const base = {
   listDocs: async () => ({
     layout: layered ? 2 : 1,
     layers: layered
-      ? (['world', 'cast', 'plot', 'state'] as const).map((layer) => ({
-          layer,
-          docs: layeredDocs.filter((doc) => doc.layer === layer),
+      ? layerListStub().map((layer) => ({
+          ...layer,
+          docs: layeredDocs.filter((doc) => doc.layer === layer.id),
         }))
       : [],
   }),
+  /** The rail's tab list: same layer table, no document bodies. */
+  bookLayers: async () => ({ layers: layered ? layerListStub() : [] }),
   readBookDoc: async (input: { slot?: string; path?: string }) => {
     const path = input.slot === undefined ? (input.path ?? '') : docPathOf(input.slot)
     const body = docContent[path] ?? `# ${path}\n\n（空骨架）\n`
@@ -896,7 +939,7 @@ const base = {
   },
   createBookDoc: async (input: { layer: string }) => {
     calls.createBookDoc.push(input)
-    const layer = input.layer as 'world' | 'cast' | 'plot' | 'state'
+    const layer = input.layer
     const prefix = layer === 'world' ? 'arc' : layer === 'cast' ? 'char' : 'note'
     const folder = layer === 'world' ? 'world/arcs' : layer
     const taken = layeredDocs.filter((doc) => doc.path.startsWith(`${folder}/${prefix}-`)).length
@@ -1018,12 +1061,34 @@ const base = {
   },
   resetSkeleton: async () => {
     skeletonFiles.clear()
+    layerDeclarations.clear()
     for (const path of BUILTIN_SKELETON_PATHS) {
       const seed = seedDocContent(path, 'zh', SKELETON_TITLE_TOKEN)
       if (seed !== undefined) skeletonFiles.set(path, seed)
     }
     skeletonSource = 'builtin'
     return { reset: true as const }
+  },
+  createSkeletonLayer: async (input: { id: string; title?: string; hint?: string }) => {
+    declareLayer(input.id, (input.title ?? '').trim() || input.id, input.hint ?? '')
+    skeletonFiles.set(
+      `${input.id}/index.md`,
+      `# ${(input.title ?? '').trim() || input.id}\n\n## 用途\n\n- （这一层放什么）\n`,
+    )
+    skeletonSource = 'custom'
+    return skeletonViewStub()
+  },
+  updateSkeletonLayer: async (input: { id: string; title?: string; hint?: string }) => {
+    const current = layerDeclarations.get(input.id) ?? { title: input.id, hint: '' }
+    declareLayer(input.id, input.title ?? current.title, input.hint ?? current.hint)
+    return skeletonViewStub()
+  },
+  deleteSkeletonLayer: async (input: { id: string }) => {
+    layerDeclarations.delete(input.id)
+    for (const path of [...skeletonFiles.keys()]) {
+      if (path.startsWith(`${input.id}/`)) skeletonFiles.delete(path)
+    }
+    return skeletonViewStub()
   },
   /**
    * Two documents the book already has and one it wrote itself: enough for the
@@ -1051,7 +1116,22 @@ const base = {
   applySkeleton: async (input: { docs: ReadonlyArray<{ path: string; content: string }> }) => {
     calls.applySkeleton.push({ count: input.docs.length })
     skeletonFiles.clear()
-    for (const entry of input.docs) skeletonFiles.set(entry.path, entry.content)
+    layerDeclarations.clear()
+    for (const entry of input.docs) {
+      skeletonFiles.set(entry.path, entry.content)
+      const match = /^([^/]+)\/_layer\.json$/.exec(entry.path)
+      if (match?.[1] !== undefined) {
+        try {
+          const parsed = JSON.parse(entry.content) as { title?: string; hint?: string }
+          layerDeclarations.set(match[1], {
+            title: typeof parsed.title === 'string' ? parsed.title : match[1],
+            hint: typeof parsed.hint === 'string' ? parsed.hint : '',
+          })
+        } catch {
+          // A broken declaration falls back to the directory name, as the Host does.
+        }
+      }
+    }
     skeletonSource = 'custom'
     return skeletonViewStub()
   },

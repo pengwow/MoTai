@@ -72,6 +72,7 @@ const expectedRoutes = [
   '/api/motai/book/tree',
   '/api/motai/book/adopt',
   '/api/motai/book/readme',
+  '/api/motai/book/layers',
   '/api/motai/book/cover-draft',
   '/api/motai/book/update',
   '/api/motai/chapter',
@@ -103,6 +104,9 @@ const expectedRoutes = [
   '/api/motai/skeleton/reset',
   '/api/motai/skeleton/extract',
   '/api/motai/skeleton/apply',
+  '/api/motai/skeleton/layer/create',
+  '/api/motai/skeleton/layer/update',
+  '/api/motai/skeleton/layer/delete',
   '/api/motai/doc/create',
   '/api/motai/doc/delete',
   '/api/motai/doc/restore',
@@ -181,6 +185,7 @@ const expectedRoutes = [
     '/api/motai/book/readme': ['GET', 'POST'],
   }
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
+    '/book/layers',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/book/cover-draft', '/book/readme', '/session/receipt', '/analysis/status', '/analysis/coverage',
     '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc']
@@ -461,6 +466,7 @@ await build({
     docRender: join(repoRoot, 'src/client/doc-render.ts'),
     panes: join(repoRoot, 'src/client/panes.ts'),
     skeleton: join(repoRoot, 'src/core/skeleton.ts'),
+    layers: join(repoRoot, 'src/core/layers.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     state: join(repoRoot, 'src/host/state.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -1930,6 +1936,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
       mode: 'content',
       bookTitle: '书',
       fallbackTitle: '永安公寓',
+      layerIds: ['world', 'cast', 'plot', 'state'],
     }),
     null,
     'skeleton: an arc sheet is per-book content, not a template',
@@ -1941,6 +1948,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
       mode: 'content',
       bookTitle: '长夜灯行',
       fallbackTitle: '工程导航',
+      layerIds: ['world', 'cast', 'plot', 'state'],
     }),
     { path: 'README.md', content: '# {title} · 工程导航\n' },
     'skeleton: extracting keeps the book title as a token',
@@ -1962,6 +1970,11 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(builtin.source, 'builtin', 'skeleton: a fresh library has no custom skeleton')
   assert.equal(builtin.docs.length, 14, 'skeleton: fourteen built-in documents')
   assert.equal(builtin.updatedAt, null, 'skeleton: the built-in one has no timestamp')
+  assert.deepEqual(
+    builtin.layers.map((layer) => layer.id),
+    ['world', 'cast', 'plot', 'state'],
+    'skeleton: the list reports the four built-in layers',
+  )
   const ruleDoc = builtin.docs.find((doc) => doc.path === 'world/rules.md')
   assert.equal(ruleDoc.tier, 'contract', 'skeleton: world/rules.md is contract')
   assert.equal(ruleDoc.enabled, true, 'skeleton: built-in documents are all enabled')
@@ -2085,7 +2098,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   for (const bad of ['plot/beats/vol-01/ch-0001.md', 'setting/outline.md', 'chapters/ch-0001.md', '../x.md']) {
     await assert.rejects(
       () => service.readSkeletonDoc(bad),
-      /invalid|outside|not found|doc path|document/i,
+      /invalid|outside|not found|doc path|document|layer/i,
       `skeleton: ${bad} is refused`,
     )
   }
@@ -2093,6 +2106,181 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     (await service.readSkeletonDoc('chapters/_template.md')).content,
     /章节骨架/,
     'skeleton: the chapter template is a skeleton document',
+  )
+}
+
+/* ------------------------------ Custom layers ---------------------------- */
+
+/**
+ * The author's own layers: a top-level directory with Markdown is a layer, `_layer.json`
+ * names it, and the whole path is otherwise validated against this book's layer table
+ * (the risk called out in the design: never a shape-only check).
+ */
+{
+  const { isLayerId, isLayerDirName, assertLayerId, parseLayerDeclaration, describeLayers, sortLayers } =
+    await import(pathToFileURL(join(bundleDir, 'layers.js')).href + stamp)
+
+  assert.equal(isLayerId('research'), true, 'layers: a slug is a layer id')
+  assert.equal(isLayerId('Research'), false, 'layers: ids are lower-case')
+  assert.equal(isLayerId('research_1'), false, 'layers: ids are hyphen-joined')
+  assert.equal(isLayerId('a'), false, 'layers: ids are at least two characters')
+  assert.equal(isLayerId('x'.repeat(25)), false, 'layers: ids are at most 24 characters')
+  assert.throws(() => assertLayerId('world'), /reserved/, 'layers: built-in ids are reserved')
+  assert.throws(() => assertLayerId('chapters'), /reserved/, 'layers: chapters is reserved')
+  assert.equal(isLayerDirName('研究'), true, 'layers: a hand-written directory is a layer')
+  assert.equal(isLayerDirName('.motai'), false, 'layers: private directories are not layers')
+
+  assert.deepEqual(
+    parseLayerDeclaration('{"title":"研究","hint":"考据"}', 'research'),
+    { title: '研究', hint: '考据' },
+    'layers: a declaration is read',
+  )
+  assert.deepEqual(
+    parseLayerDeclaration('{ broken', 'research'),
+    { title: 'research', hint: '' },
+    'layers: a broken declaration falls back to the directory name',
+  )
+  assert.equal(
+    parseLayerDeclaration(JSON.stringify({ title: '长'.repeat(40) }), 'x').title.length,
+    24,
+    'layers: a title is clipped',
+  )
+  const table = describeLayers([
+    { id: 'world', title: null, hint: '', builtin: true },
+    { id: 'cast', title: null, hint: '', builtin: true },
+    { id: 'plot', title: null, hint: '', builtin: true },
+    { id: 'state', title: null, hint: '', builtin: true },
+    { id: 'research', title: '研究', hint: '现实考据', builtin: false },
+  ])
+  assert.ok(table.includes('- research/（研究）：现实考据（自定义层）'), 'layers: the prompt names the layer')
+  assert.ok(table.trimEnd().endsWith('- chapters/：正文，一章一个文件，文件名前缀是章序号'), 'layers: chapters last')
+  assert.deepEqual(
+    sortLayers([
+      { id: 'research', title: '研究', hint: '', builtin: false },
+      { id: 'world', title: null, hint: '', builtin: true },
+      { id: 'atomic', title: '原子', hint: '', builtin: false },
+    ]).map((layer) => layer.id),
+    ['world', 'atomic', 'research'],
+    'layers: built-in first, custom layers by id',
+  )
+
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    join(library, 'layer-books'),
+  )
+
+  await service.createSkeletonLayer({ id: 'research', title: '研究', hint: '现实考据与原型' })
+  const withLayer = await service.skeletonView()
+  assert.deepEqual(
+    withLayer.layers.map((layer) => layer.id),
+    ['world', 'cast', 'plot', 'state', 'research'],
+    'layers: the skeleton reports the new layer',
+  )
+  assert.ok(
+    withLayer.docs.some((doc) => doc.path === 'research/index.md'),
+    'layers: a new layer starts with one document',
+  )
+  assert.ok(
+    !withLayer.docs.some((doc) => doc.path.endsWith('/_layer.json')),
+    'layers: the declaration is metadata, not a document',
+  )
+
+  const created = await service.createBook({ title: '自定义层书', locale: 'zh' })
+  const bookId = created.book.id
+  const layers = await service.bookLayers(bookId)
+  assert.deepEqual(
+    layers.map((layer) => layer.id),
+    ['world', 'cast', 'plot', 'state', 'research'],
+    'layers: a new book carries the layer',
+  )
+  const researchLayer = layers.find((layer) => layer.id === 'research')
+  assert.equal(researchLayer.title, '研究', 'layers: title comes from _layer.json')
+  assert.equal(researchLayer.hint, '现实考据与原型', 'layers: hint comes from _layer.json')
+  assert.equal(researchLayer.builtin, false, 'layers: it is not a built-in layer')
+
+  const listed = await service.listDocs(bookId)
+  const researchEntry = listed.layers.find((layer) => layer.id === 'research')
+  assert.equal(researchEntry.docs[0].path, 'research/index.md', 'layers: the layer lists its document')
+
+  await service.saveBookDoc(bookId, { path: 'research/note-01.md', content: '# 考据\n' })
+  const made = await service.createBookDoc(bookId, 'research')
+  assert.equal(made.ref.path, 'research/note-02.md', 'layers: the next note is numbered in the layer')
+  await assert.rejects(
+    () => service.saveBookDoc(bookId, { path: 'random/x.md', content: '# x\n' }),
+    /no such layer/,
+    'layers: a path outside the layer table is refused',
+  )
+  await assert.rejects(
+    () => service.createBookDoc(bookId, 'random'),
+    /unknown layer/,
+    'layers: a document cannot be created in a layer that does not exist',
+  )
+  const context = await service.readContextDoc(bookId, 'research/note-01.md')
+  assert.equal(context.path, 'research/note-01.md', 'layers: a custom path is readable through motai_context')
+
+  // The skeleton owns the declaration: rename, then delete a layer.
+  await service.updateSkeletonLayer({ id: 'research', title: '资料', hint: '考据与原型' })
+  assert.equal(
+    (await service.skeletonView()).layers.find((layer) => layer.id === 'research').title,
+    '资料',
+    'layers: renaming only touches the declaration',
+  )
+  await assert.rejects(
+    () => service.updateSkeletonLayer({ id: 'world', title: '真相' }),
+    /built-in/,
+    'layers: a built-in layer cannot be renamed',
+  )
+  await assert.rejects(
+    () => service.deleteSkeletonLayer('state'),
+    /built-in/,
+    'layers: a built-in layer cannot be deleted',
+  )
+
+  // Extraction carries the declaration, and applying it seeds the next book with it.
+  const preview = await service.extractSkeleton({ bookId, mode: 'structure' })
+  const declaration = preview.docs.find((doc) => doc.path === 'research/_layer.json')
+  assert.ok(declaration !== undefined, 'layers: extraction carries _layer.json')
+  assert.ok(declaration.content.includes('考据与原型'), 'layers: the declaration is copied verbatim')
+  await service.applySkeleton({
+    docs: preview.docs.map((doc) => ({ path: doc.path, content: doc.content })),
+  })
+  const after = await service.createBook({ title: '自定义层书二', locale: 'zh' })
+  assert.equal(
+    (await service.bookLayers(after.book.id)).find((layer) => layer.id === 'research').title,
+    // The declaration travelled from the *book*, which was created before the rename:
+    // extraction takes the book's own copy, not the skeleton's newer one.
+    '研究',
+    'layers: a book created after apply gets the extracted declaration',
+  )
+
+  // Partial payloads cannot smuggle in a layer: a document alone is not a declaration.
+  await assert.rejects(
+    () => service.applySkeleton({ docs: [{ path: 'random/x.md', content: '# x\n' }] }),
+    /no such layer/,
+    'layers: apply refuses a layer that arrives without its declaration',
+  )
+
+  // The skeleton cap applies to the fifth custom layer.
+  for (const id of ['scenes', 'series', 'glossary']) {
+    await service.createSkeletonLayer({ id, title: id })
+  }
+  await assert.rejects(
+    () => service.createSkeletonLayer({ id: 'extra', title: 'extra' }),
+    /at most 4/,
+    'layers: a fifth custom layer is refused',
+  )
+
+  // Deleting a layer takes its documents with it.
+  const removed = await service.deleteSkeletonLayer('glossary')
+  assert.ok(
+    !removed.layers.some((layer) => layer.id === 'glossary'),
+    'layers: a deleted layer disappears from the list',
   )
 }
 
@@ -2116,7 +2304,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const docs = await service.listDocs(bookId)
   assert.equal(docs.layout, 2, 'docs: v2 layout reported')
   assert.deepEqual(
-    docs.layers.map((layer) => layer.layer),
+    docs.layers.map((layer) => layer.id),
     ['world', 'cast', 'plot', 'state'],
     'docs: four layers in order',
   )
@@ -2149,8 +2337,8 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   })
   assert.equal(card.ref.layer, 'cast', 'docs: cast card lands in the cast layer')
   const discovered = await service.listDocs(bookId)
-  const worldDocs = discovered.layers.find((layer) => layer.layer === 'world').docs
-  const castDocs = discovered.layers.find((layer) => layer.layer === 'cast').docs
+  const worldDocs = discovered.layers.find((layer) => layer.id === 'world').docs
+  const castDocs = discovered.layers.find((layer) => layer.id === 'cast').docs
   assert.ok(
     worldDocs.some((doc) => doc.path === 'world/arcs/arc-01.md' && doc.title === '永安公寓'),
     'docs: arc discovered after creation',
@@ -2175,7 +2363,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(newCard.ref.title, '新人物', 'docs: card title comes from its H1')
   assert.equal(newCard.ref.tier, 'B', 'docs: card skeleton declares a default tier')
   const listedCard = (await service.listDocs(bookId))
-    .layers.find((layer) => layer.layer === 'cast')
+    .layers.find((layer) => layer.id === 'cast')
     .docs.find((doc) => doc.path === 'cast/char-0001.md')
   assert.equal(listedCard.tier, 'B', 'docs: the list carries the tier without reading bodies')
 
@@ -2191,20 +2379,20 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const seedPath = await service.deleteBookDoc(bookId, { slot: 'state.hooks' })
   assert.equal(seedPath, 'state/hooks.md', 'docs: seed slot deleted')
   const afterDelete = (await service.listDocs(bookId))
-    .layers.find((layer) => layer.layer === 'state')
+    .layers.find((layer) => layer.id === 'state')
     .docs.find((doc) => doc.slot === 'state.hooks')
   assert.equal(afterDelete.exists, false, 'docs: deleted slot is listed as missing')
   const restored = await service.restoreBookDoc(bookId, 'state.hooks')
   assert.equal(restored.content.includes('钩子清单'), true, 'docs: restore rewrites the seed template')
   const afterRestore = (await service.listDocs(bookId))
-    .layers.find((layer) => layer.layer === 'state')
+    .layers.find((layer) => layer.id === 'state')
     .docs.find((doc) => doc.slot === 'state.hooks')
   assert.equal(afterRestore.exists, true, 'docs: restored slot is back')
 
   // Discovery covers every layer now: a note created in `plot/` or `state/` used to
   // vanish from the list on the next load, because only world/arcs and cast/ were walked.
   const notes = (await service.listDocs(bookId)).layers
-  const stateDocs = notes.find((layer) => layer.layer === 'state').docs
+  const stateDocs = notes.find((layer) => layer.id === 'state').docs
   assert.ok(
     stateDocs.some((doc) => doc.path === 'state/note-01.md'),
     'docs: a note created in state/ is discovered',
@@ -2212,7 +2400,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const firstChapter = (await service.readTree(bookId)).volumes[0].chapters[0].id
   await service.saveBeats({ bookId, chapterId: firstChapter, content: '- beat：一个\n' })
   await service.saveBookDoc(bookId, { path: 'plot/note-09.md', content: '# 笔记\n' })
-  const plotDocs = (await service.listDocs(bookId)).layers.find((layer) => layer.layer === 'plot').docs
+  const plotDocs = (await service.listDocs(bookId)).layers.find((layer) => layer.id === 'plot').docs
   assert.ok(
     plotDocs.some((doc) => doc.path === 'plot/note-09.md'),
     'docs: a note created in plot/ is discovered',
@@ -2238,7 +2426,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   ]) {
     await assert.rejects(
       () => service.readBookDoc(bookId, { path: bad }),
-      /invalid|outside|not found|document|doc path/i,
+      /invalid|outside|not found|document|doc path|layer/i,
       `docs: ${bad} is refused`,
     )
   }

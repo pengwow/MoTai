@@ -474,7 +474,9 @@ export function registerMotaiTools(
   })
 
   // Both document vocabularies stay valid: the v1 names a pre-v2 prompt used, and
-  // the v2 slots a layered book is written from.
+  // the v2 slots a layered book is written from. A path is not enumerated — the book
+  // may have layers the tool schema cannot know about — so the service validates it
+  // against that book's layer table instead.
   const contextDocs: string[] = [...Object.keys(STATE_DOC_FILES), ...DOC_SLOT_ORDER]
 
   register({
@@ -485,7 +487,7 @@ export function registerMotaiTools(
       .map((doc) => `"${doc}"`)
       .join(', ')} on an older book, or a layer slot on a layered one: ${DOC_SLOT_ORDER.map(
       (slot) => `"${slot}"`,
-    ).join(', ')}; a path such as "world/arcs/arc-01.md" works too. "append" adds text at the end and is how facts, cast state, foreshadowing and hooks are recorded; it never rewrites existing text.`,
+    ).join(', ')}; a path inside the book works too, including an author-created layer such as "research/note-01.md" (the layer table in the prompt lists what this book has). "append" adds text at the end and is how facts, cast state, foreshadowing and hooks are recorded; it never rewrites existing text.`,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -497,8 +499,7 @@ export function registerMotaiTools(
         },
         doc: {
           type: 'string',
-          enum: contextDocs,
-          description: 'Which document: a v1 name, a v2 slot, or a path inside the book.',
+          description: `Which document: one of ${contextDocs.join(', ')}, or a path inside the book (a book's own layers included).`,
         },
         text: { type: 'string', description: 'Markdown to append (append only).' },
         bookId: BOOK_ID_PARAM,

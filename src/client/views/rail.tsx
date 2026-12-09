@@ -11,8 +11,8 @@ import type {
   AnalysisCoverage,
   BeatsContent,
   BeatsOverview,
-  BookDocLayer,
   BookDocRef,
+  LayerView,
   LoreContent,
   LoreEntry,
   LoreLevel,
@@ -21,6 +21,8 @@ import type {
 import { api, messageOf } from '../api'
 import type { ClientContext, Translate } from '../ctx'
 import { AnalysisDialog, AnalysisPane, useAnalysisRun } from './analysis'
+import { isAnalysisLayer } from '../../core/analysis'
+import type { AnalysisLayer } from '../../core/types'
 import { DocEditor, DocReader, DocStyles } from './doc-view'
 import { LoreImportDialog } from './lore-import'
 import {
@@ -34,18 +36,11 @@ import {
   textarea,
 } from '../styles'
 
-export type RailTab =
-  | 'lore'
-  | 'outline'
-  | 'beats'
-  | 'progress'
-  | 'characterStates'
-  | 'versions'
-  // v2 layers: 设定 / 人物 / 情节 / 状态
-  | 'world'
-  | 'cast'
-  | 'plot'
-  | 'state'
+/**
+ * A rail tab id: a fixed pane (`lore`, `outline`, …) or the id of one of the book's
+ * document layers — which may be a layer the author created, so this stays `string`.
+ */
+export type RailTab = string
 
 /** v1 books: the tabs before the layered layout existed. */
 export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
@@ -67,24 +62,29 @@ export const RAIL_TABS_V2: ReadonlyArray<{ id: RailTab; icon: string }> = [
   { id: 'versions', icon: '版' },
 ]
 
-/** The tabs a book shows, by its on-disk layout generation. */
-export function railTabsFor(layout: 1 | 2): ReadonlyArray<{ id: RailTab; icon: string }> {
-  return layout === 2 ? RAIL_TABS_V2 : RAIL_TABS
-}
-
 /**
- * Layers the docs tab can show.
+ * The tabs a book shows: the fixed panes plus one per document layer.
+ *
+ * A v2 book's layer tabs come from the Host (`/book/layers`), so a layer the author
+ * created is a tab here without any Client change. Custom layers sit after the four
+ * built-ins and before 版本, the pane that is about the whole book.
  *
  * `world` also holds the style sheet (`world/style.md`): a style discipline is part of
  * the reference layer, not a layer of its own — one page does not need a tab.
  */
-type DocTabLayer = BookDocLayer['layer']
-
-const DOC_TAB_LAYERS: Partial<Record<RailTab, DocTabLayer>> = {
-  world: 'world',
-  cast: 'cast',
-  plot: 'plot',
-  state: 'state',
+export function railTabsFor(
+  layout: 1 | 2,
+  layers: readonly LayerView[] = [],
+): ReadonlyArray<{ id: RailTab; icon: string }> {
+  if (layout !== 2) return RAIL_TABS
+  const custom = layers.filter((layer) => !layer.builtin)
+  if (custom.length === 0) return RAIL_TABS_V2
+  const versions = RAIL_TABS_V2[RAIL_TABS_V2.length - 1]!
+  return [
+    ...RAIL_TABS_V2.slice(0, -1),
+    ...custom.map((layer) => ({ id: layer.id, icon: [...(layer.title ?? layer.id)][0] ?? '·' })),
+    versions,
+  ]
 }
 
 const panel: React.CSSProperties = {
@@ -123,6 +123,11 @@ const tabStyle = (active: boolean): React.CSSProperties => ({
   fontSize: 11.5,
   whiteSpace: 'nowrap',
   flex: '0 0 auto',
+  // A custom layer names itself, and its title may be longer than a two-character
+  // built-in label: the strip stays one line and the name is clipped, not wrapped.
+  maxWidth: 96,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
   borderRadius: '7px 7px 0 0',
   border: '1px solid transparent',
   borderBottom: 'none',
@@ -202,6 +207,8 @@ export interface RailProps {
   onOpenChapter: (chapterId: string) => void
   /** 1 = a `setting/` book, 2 = a layered book; picks the tab set. */
   layout: 1 | 2
+  /** The book's document layers (v2 only): built-in four, then the author's. */
+  layers: readonly LayerView[]
   /** v2 only: ask the writing session to bring the five state files up to date. */
   onRefreshState?: () => void
 }
@@ -218,8 +225,17 @@ export function MotaiRail({
   onClose,
   onOpenChapter,
   layout,
+  layers,
   onRefreshState,
 }: RailProps) {
+  const tabs = railTabsFor(layout, layers)
+  /** A custom layer is labelled by its declaration; a built-in one by the UI language. */
+  const labelOf = (id: string): string => {
+    const custom = layers.find((layer) => !layer.builtin && layer.id === id)
+    return custom ? (custom.title ?? custom.id) : t(`rail_${id}`)
+  }
+  const docLayerOf = (id: string): string | undefined =>
+    layers.find((layer) => layer.id === id)?.id
   const scrollRef = React.useRef<HTMLDivElement | null>(null)
   // Bring the active tab into view: the strip scrolls if a future tab set outgrows the
   // rail, and a scrollbar here is hidden by design.
@@ -236,14 +252,15 @@ export function MotaiRail({
           className="motai-rail-tabs"
           style={tabScroll}
         >
-          {railTabsFor(layout).map((item) => (
+          {tabs.map((item) => (
             <button
               key={item.id}
               data-active={tab === item.id ? '1' : '0'}
               style={tabStyle(tab === item.id)}
+              title={labelOf(item.id)}
               onClick={() => onTab(item.id)}
             >
-              {t(`rail_${item.id}`)}
+              {labelOf(item.id)}
             </button>
           ))}
         </div>
@@ -274,13 +291,15 @@ export function MotaiRail({
             onError={onError}
             onChanged={onChanged}
           />
-        ) : DOC_TAB_LAYERS[tab] !== undefined ? (
+        ) : docLayerOf(tab) !== undefined ? (
           <DocsTab
             // Remount per layer: the pane keeps its own selection and textarea, and
             // reusing the instance would flash the previous layer's documents.
-            key={DOC_TAB_LAYERS[tab]}
+            key={tab}
             bookId={bookId}
-            layer={DOC_TAB_LAYERS[tab]!}
+            layer={tab}
+            layerTitle={labelOf(tab)}
+            canAnalyze={isAnalysisLayer(tab)}
             t={t}
             onError={onError}
             onChanged={onChanged}
@@ -578,13 +597,19 @@ const TIERS = ['S', 'A', 'B', 'C'] as const
 function DocsTab({
   bookId,
   layer,
+  layerTitle,
+  canAnalyze,
   t,
   onError,
   onChanged,
   onRefreshState,
 }: {
   bookId: string
-  layer: DocTabLayer
+  layer: string
+  /** What the tab is called in this language (a custom layer names itself). */
+  layerTitle: string
+  /** The AI 识别 pass only owns the five built-in layers: no coverage, no button here. */
+  canAnalyze: boolean
   t: Translate
   onError: (message: string) => void
   onChanged: () => void
@@ -601,12 +626,15 @@ function DocsTab({
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [coverage, setCoverage] = React.useState<AnalysisCoverage | null>(null)
   const [analysisOpen, setAnalysisOpen] = React.useState(false)
-  const analysis = useAnalysisRun(bookId, layer, onError)
+  // The hook polls the one run the Host has; for a custom layer its `layer` never
+  // matches, so it reports no run and nothing below renders it.
+  const analysis = useAnalysisRun(bookId, layer as AnalysisLayer, onError)
 
   const keyOf = (doc: BookDocRef): string => doc.slot ?? doc.path
   const dirty = draft !== saved
 
   const loadCoverage = React.useCallback(async (): Promise<void> => {
+    if (!canAnalyze) return
     try {
       const view = await api.analysisCoverage(bookId)
       setCoverage(view.layers.find((entry) => entry.layer === layer) ?? null)
@@ -614,7 +642,7 @@ function DocsTab({
       // The header line is optional context: a failed read leaves it out rather
       // than failing the whole tab.
     }
-  }, [bookId, layer])
+  }, [bookId, layer, canAnalyze])
 
   React.useEffect(() => {
     void loadCoverage()
@@ -623,7 +651,7 @@ function DocsTab({
   const loadList = React.useCallback(async (): Promise<void> => {
     try {
       const view = await api.listDocs(bookId)
-      const found = view.layers.find((entry) => entry.layer === layer)?.docs ?? []
+      const found = view.layers.find((entry) => entry.id === layer)?.docs ?? []
       setDocs(found)
       // Keep the open document in sync with the list (its title may have changed).
       setOpenDoc((current) =>
@@ -735,7 +763,7 @@ function DocsTab({
     return (
       <AnalysisPane
         bookId={bookId}
-        layer={layer}
+        layer={layer as AnalysisLayer}
         t={t}
         status={analysis.status}
         onExit={() => analysis.clear()}
@@ -773,7 +801,7 @@ function DocsTab({
               setOpenDoc(null)
             }}
           >
-            ‹ {t(`rail_${layer}`)}
+            ‹ {layerTitle}
           </button>
           <span style={{ flex: '1 1 auto' }} />
           {dirty ? <span style={hint}>{t('docUnsaved')}</span> : null}
@@ -882,7 +910,7 @@ function DocsTab({
     <>
       <div style={{ ...row, alignItems: 'center' }}>
         <span style={hint}>{t('docsCount').replace('{n}', String(docs.length))}</span>
-        {coverage !== null && coverage.total > 0 ? (
+        {canAnalyze && coverage !== null && coverage.total > 0 ? (
           <span style={hint}>
             {t('analysisCoverage')
               .replace('{covered}', String(coverage.covered))
@@ -895,22 +923,24 @@ function DocsTab({
             {t('stateRefresh')}
           </button>
         ) : null}
-        <button
-          style={button}
-          disabled={busy || coverage === null || coverage.pending === 0 || analysis.any !== null}
-          title={
-            analysis.any !== null && analysis.any.layer !== layer
-                ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
-                : coverage === null || coverage.total === 0
-                  ? t('analysisNoChapters')
-                  : coverage.pending === 0
-                    ? t('analysisDone')
-                    : t('analysisRunHint')
-            }
-          onClick={() => setAnalysisOpen(true)}
-        >
-          {t('analysisRun')}
-        </button>
+        {canAnalyze ? (
+          <button
+            style={button}
+            disabled={busy || coverage === null || coverage.pending === 0 || analysis.any !== null}
+            title={
+              analysis.any !== null && analysis.any.layer !== layer
+                  ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
+                  : coverage === null || coverage.total === 0
+                    ? t('analysisNoChapters')
+                    : coverage.pending === 0
+                      ? t('analysisDone')
+                      : t('analysisRunHint')
+              }
+            onClick={() => setAnalysisOpen(true)}
+          >
+            {t('analysisRun')}
+          </button>
+        ) : null}
         <button style={button} disabled={busy} title={t('docNewHint')} onClick={() => void create()}>
           ＋ {t('docNew')}
         </button>
@@ -935,7 +965,7 @@ function DocsTab({
       {nothingYet ? (
         <div style={{ ...hint, padding: '8px 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span>{t('docsEmpty')}</span>
-          {coverage !== null && coverage.pending > 0 ? (
+          {canAnalyze && coverage !== null && coverage.pending > 0 ? (
             <button style={button} onClick={() => setAnalysisOpen(true)}>
               {t('analysisEmptyCta')}
             </button>
@@ -954,10 +984,10 @@ function DocsTab({
       )}
       <span style={hint}>{t('docLayerEditHint')}</span>
 
-      {analysisOpen ? (
+      {canAnalyze && analysisOpen ? (
         <AnalysisDialog
           bookId={bookId}
-          layer={layer}
+          layer={layer as AnalysisLayer}
           t={t}
           pending={coverage?.pending ?? 0}
           onClose={() => setAnalysisOpen(false)}

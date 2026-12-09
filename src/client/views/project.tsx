@@ -12,6 +12,7 @@ import type {
   BookTree,
   ChapterNode,
   ChapterStatus,
+  LayerView,
   PublishView,
   MotaiSettings,
   VolumeNode,
@@ -546,11 +547,25 @@ export function Project({
   const [readmeOpen, setReadmeOpen] = React.useState(false)
   /** 2 = the layered book (six layers); 1 = the pre-v2 `setting/` tree. */
   const layout: 1 | 2 = tree?.book.schemaVersion === 2 ? 2 : 1
-  const [railTab, setRailTab] = React.useState<RailTab>(() =>
-    restored
-      ? tabOr(memory.railTab, railTabsFor(tree?.book.schemaVersion === 2 ? 2 : 1).map((i) => i.id))
-      : 'lore',
-  )
+  /**
+   * The book's layers, as the Host reports them. A v2 book's tabs come from here, so a
+   * layer the author added appears without a Client change; a v1 book has none and
+   * keeps its fixed set.
+   */
+  const [railLayers, setRailLayers] = React.useState<LayerView[]>([])
+  const [layersReady, setLayersReady] = React.useState(false)
+  const [railTab, setRailTab] = React.useState<RailTab>(() => {
+    if (!restored) return 'lore'
+    if (tree?.book.schemaVersion === 2) {
+      // The layer table has not arrived yet, so a saved id is trusted unless it names
+      // a pane that only exists on a v1 book. The effect below re-checks it once the
+      // book's own layers are known (a custom layer may have been deleted since).
+      const saved = memory.railTab ?? ''
+      const fixed = ['lore', 'outline', 'progress', 'characterStates']
+      return saved.length > 0 && !fixed.includes(saved) ? saved : 'world'
+    }
+    return tabOr(memory.railTab, railTabsFor(1).map((i) => i.id))
+  })
   /**
    * Pane widths, remembered panel-wide rather than per book: a desk keeps its
    * proportions when you switch manuscript. `panes.ts` owns the bounds, so a number
@@ -686,14 +701,39 @@ export function Project({
     remember({ railTab })
   }, [railTab])
 
+  React.useEffect(() => {
+    if (layout !== 2) {
+      setRailLayers([])
+      setLayersReady(true)
+      return
+    }
+    let alive = true
+    setLayersReady(false)
+    void api
+      .bookLayers(bookId)
+      .then((view) => {
+        if (!alive) return
+        setRailLayers(view.layers)
+        setLayersReady(true)
+      })
+      .catch(() => {
+        // Tabs fall back to the built-in four; the panes themselves report errors.
+        if (alive) setLayersReady(true)
+      })
+    return () => {
+      alive = false
+    }
+  }, [bookId, layout])
+
   // A book remembers one tab across restarts, but a book can also be a different
   // layout than the one the tab was saved in (v1 → v2, or opening the other book):
-  // fall back to the layer that exists instead of showing an empty pane.
+  // fall back to the layer that exists instead of showing an empty pane. The layer
+  // table arrives after the first render, so wait for it before judging a custom id.
   React.useEffect(() => {
-    if (tree === null) return
-    const known = railTabsFor(layout).map((item) => item.id)
+    if (tree === null || !layersReady) return
+    const known = railTabsFor(layout, railLayers).map((item) => item.id)
     if (!known.includes(railTab)) setRailTab(layout === 2 ? 'world' : 'lore')
-  }, [tree, layout, railTab])
+  }, [tree, layout, railTab, railLayers, layersReady])
 
   const refreshTree = React.useCallback(async (): Promise<BookTree | null> => {
     try {
@@ -1830,6 +1870,7 @@ export function Project({
               onClose={() => setRailOpen(false)}
               onOpenChapter={(id) => void switchChapter(id)}
               layout={layout}
+              layers={railLayers}
               onRefreshState={() => void requestWriting('state')}
             />
   )
@@ -2155,16 +2196,20 @@ export function Project({
         </div>
       ) : railOpen ? null : (
         <aside style={railStrip}>
-          {railTabsFor(layout).map((item) => (
-            <button
-              key={item.id}
-              style={stripButton(railTab === item.id)}
-              title={t(`rail_${item.id}`)}
-              onClick={() => openRail(item.id)}
-            >
-              {t(`rail_${item.id}`)}
-            </button>
-          ))}
+          {railTabsFor(layout, railLayers).map((item) => {
+            const custom = railLayers.find((layer) => !layer.builtin && layer.id === item.id)
+            const label = custom ? (custom.title ?? item.id) : t(`rail_${item.id}`)
+            return (
+              <button
+                key={item.id}
+                style={stripButton(railTab === item.id)}
+                title={label}
+                onClick={() => openRail(item.id)}
+              >
+                {label}
+              </button>
+            )
+          })}
           <span style={spacer} />
           <button
             style={{ ...stripButton(false), fontSize: 13, padding: '6px 0' }}
