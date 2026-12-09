@@ -275,6 +275,7 @@ export interface AnalysisStagedFile {
 export interface AnalysisStatus {
   runId: string | null
   layer: AnalysisLayer | null
+  depth: AnalysisDepth | null
   phase: AnalysisPhase
   state: AnalysisRunState
   scope: { chapters: number; words: number }
@@ -284,6 +285,11 @@ export interface AnalysisStatus {
   report: string | null
   reportTruncated: boolean
   createdAt: string | null
+  /**
+   * Newest write under the run (a card, a staged file). `null` means nothing has
+   * landed yet — the panel uses it to show "still working" instead of a dead bar.
+   */
+  lastActivityAt: string | null
 }
 
 /** Per-layer progress for the tab header and the "识别" button's disabled state. */

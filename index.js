@@ -3974,6 +3974,34 @@ ${content.content.trim()}`);
     return rows;
   }
   /**
+   * Where this chapter's card is, accepting the older `extract/chapters/…` spelling.
+   *
+   * The skill says "mirror the chapter path", and the first runs fairly read that as
+   * including the leading `chapters/`. The host's canonical path drops it; both are
+   * accepted so a run in progress is never reported as "0 cards" while cards sit on
+   * disk. New runs migrate the old spelling (see `migrateExtractCards`).
+   */
+  async extractCardPath(bookId, chapterId) {
+    for (const path of [analysisExtractRelPath(chapterId), `${ANALYSIS_EXTRACT_DIR}/${chapterId}`]) {
+      const stat4 = await this.repo.stat(this.absolute(bookId, path));
+      if (stat4?.type === "file") return path;
+    }
+    return null;
+  }
+  /** Move cards written under `extract/chapters/…` to the canonical path. */
+  async migrateExtractCards(bookId, chapterIds) {
+    for (const chapterId of chapterIds) {
+      const legacy = `${ANALYSIS_EXTRACT_DIR}/${chapterId}`;
+      const canonical = analysisExtractRelPath(chapterId);
+      const from = this.absolute(bookId, legacy);
+      if ((await this.repo.stat(from))?.type !== "file") continue;
+      if ((await this.repo.stat(this.absolute(bookId, canonical)))?.type === "file") continue;
+      const parent = canonical.split("/").slice(0, -1).join("/");
+      await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.rename(from, this.absolute(bookId, canonical));
+    }
+  }
+  /**
    * Record the cards this run has produced so far.
    *
    * The Agent writes cards; the Host only checks that the file exists and that the
@@ -3983,8 +4011,7 @@ ${content.content.trim()}`);
   async reconcileCards(bookId, run2, manifest) {
     let dirty = false;
     for (const chapter of run2.chapters) {
-      const stat4 = await this.repo.stat(this.absolute(bookId, analysisExtractRelPath(chapter.id)));
-      if (stat4?.type !== "file") continue;
+      if (await this.extractCardPath(bookId, chapter.id) === null) continue;
       const card = manifest.chapters[chapter.id];
       const usable = card !== void 0 && card.hash === chapter.hash && (run2.depth === "standard" || card.depth === "deep");
       if (usable) continue;
@@ -4035,6 +4062,7 @@ ${content.content.trim()}`);
       }
     }
     const { chapters, layout } = await this.analysisChapters(bookId);
+    await this.migrateExtractCards(bookId, chapters.map((chapter) => chapter.id));
     const manifest = await this.readAnalysisManifest(bookId, chapters);
     const beats = await this.beatsIndex(bookId, layout, chapters);
     const scope = scopeBatch({
@@ -4099,6 +4127,7 @@ ${content.content.trim()}`);
     const empty = {
       runId: null,
       layer: null,
+      depth: null,
       phase: "done",
       state: "idle",
       scope: { chapters: 0, words: 0 },
@@ -4107,7 +4136,8 @@ ${content.content.trim()}`);
       staged: [],
       report: null,
       reportTruncated: false,
-      createdAt: null
+      createdAt: null,
+      lastActivityAt: null
     };
     if (bookLayout(meta) !== LAYOUT_V2) return empty;
     const runs = await this.listAnalysisRuns(bookId);
@@ -4134,9 +4164,24 @@ ${content.content.trim()}`);
     }
     const report = await this.readAnalysisReport(bookId, run2.runId);
     const state_phase = done < run2.chapters.length ? "extract" : report === null ? "assemble" : "done";
+    const staged = await this.stagedFiles(bookId, run2);
+    let activity = 0;
+    for (const chapter of run2.chapters) {
+      const card = await this.extractCardPath(bookId, chapter.id);
+      if (card === null) continue;
+      const stat4 = await this.repo.stat(this.absolute(bookId, card));
+      if (stat4) activity = Math.max(activity, stat4.mtimeMs);
+    }
+    for (const file of staged) {
+      const stat4 = await this.repo.stat(
+        this.absolute(bookId, analysisStagedRelPath(run2.runId, file.path))
+      );
+      if (stat4) activity = Math.max(activity, stat4.mtimeMs);
+    }
     return {
       runId: run2.runId,
       layer: run2.layer,
+      depth: run2.depth,
       phase: state_phase,
       state,
       scope: {
@@ -4145,10 +4190,11 @@ ${content.content.trim()}`);
       },
       done,
       current,
-      staged: await this.stagedFiles(bookId, run2),
+      staged,
       report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
       reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,
-      createdAt: run2.createdAt
+      createdAt: run2.createdAt,
+      lastActivityAt: activity > 0 ? new Date(activity).toISOString() : null
     };
   }
   async requireRun(bookId, runId) {
@@ -5510,7 +5556,7 @@ ${lore}` : "",
       `\u7AE0\u8282\u5FEB\u7167\uFF08\u53EA\u8BFB\uFF09\uFF1A${base}/chapters/\uFF1B\u9010\u7AE0\u6E05\u5355\u4E0E\u5B57\u6570\uFF1A${base}/pending.txt`,
       extract.length > 0 ? `\u9700\u8981\u65B0\u62BD\u5E95\u7A3F\u7684 ${extract.length} \u7AE0\uFF1A${extract.map((id) => basename2(id)).join("\u3001")}` : "\u8FD9\u4E00\u6279\u7684\u5E95\u7A3F\u90FD\u5DF2\u5728\u5E93\u91CC\uFF1A\u76F4\u63A5\u88C5\u914D\uFF0C\u4E0D\u8981\u91CD\u8BFB\u6B63\u6587\u3002",
       reuse.length > 0 ? `\u76F4\u63A5\u590D\u7528\u5DF2\u6709\u5E95\u7A3F\u7684 ${reuse.length} \u7AE0\uFF1A${reuse.map((id) => basename2(id)).join("\u3001")}\uFF08\u5728 ${ANALYSIS_DIR}/extract/ \u4E0B\uFF09` : "",
-      `\u6B65\u9AA4\uFF1A\u2460 \u52A0\u8F7D\u6280\u80FD motai-analyze\uFF1B\u2461 \u9010\u7AE0\u8BFB\u5FEB\u7167\uFF0C\u5E95\u7A3F\u5199\u5230 ${ANALYSIS_DIR}/extract/<\u7AE0>.md\uFF1B\u2462 \u628A${label}\u5C42\u6682\u5B58\u6587\u6863\u5199\u5230 ${base}/files/<\u4E66\u5185\u8DEF\u5F84>\uFF08\u53EA\u5199\u81EA\u52A8\u533A\uFF0C\u533A\u5916\u4E00\u5B57\u4E0D\u52A8\uFF09\uFF1B\u2463 \u6700\u540E\u5199 ${base}/report.md\u3002`,
+      `\u6B65\u9AA4\uFF1A\u2460 \u52A0\u8F7D\u6280\u80FD motai-analyze\uFF1B\u2461 \u9010\u7AE0\u8BFB\u5FEB\u7167\uFF0C\u5E95\u7A3F\u5199\u5230 ${ANALYSIS_DIR}/extract/<\u7AE0 id \u53BB\u6389 chapters/ \u524D\u7F00>.md\uFF08\u5982 chapters/vol-01/ch-0007-x.md \u2192 ${ANALYSIS_DIR}/extract/vol-01/ch-0007-x.md\uFF1B${ANALYSIS_DIR}/extract/chapters/ \u4E0B\u5DF2\u6709\u7684\u65E7\u5361\u76F4\u63A5\u590D\u7528\uFF09\uFF1B\u2462 \u628A${label}\u5C42\u6682\u5B58\u6587\u6863\u5199\u5230 ${base}/files/<\u4E66\u5185\u8DEF\u5F84>\uFF08\u53EA\u5199\u81EA\u52A8\u533A\uFF0C\u533A\u5916\u4E00\u5B57\u4E0D\u52A8\uFF09\uFF1B\u2463 \u6700\u540E\u5199 ${base}/report.md\u3002`,
       run2.layer === "beats" ? `\u8FD9\u4E00\u5C42\u662F\u7EC6\u7EB2\uFF1A\u4E0D\u7528\u5E95\u7A3F\uFF0C\u8BFB\u6BCF\u4E00\u7AE0\u5FEB\u7167\uFF0C\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${base}/files/plot/beats/<\u5377>/<\u7AE0>.md\u3002` : "",
       run2.depth === "deep" ? "\u7CBE\u8BFB\u6863\uFF1A\u6BCF 4 \u7AE0\u6D3E\u4E00\u4E2A\u5B50\u4EE3\u7406\u62BD\u5E95\u7A3F\uFF08\u56DE\u4F20\u540C\u4E00\u683C\u5F0F\uFF09\uFF0C\u4F60\u53EA\u8D1F\u8D23\u5408\u5E76\u4E0E\u88C5\u914D\u3002" : "",
       "\u4E0D\u8981\u6539 chapters/ \u4E0B\u7684\u4E66\u7A3F\uFF0C\u4E0D\u8981\u6539\u4EFB\u4F55\u5C42\u6587\u6863\u672C\u4F53\uFF0C\u4E0D\u8981\u5EFA world/arcs\uFF0C\u4E0D\u8981 git \u63D0\u4EA4\uFF1B\u53EA\u6709\u4F5C\u8005\u70B9\u300C\u5E94\u7528\u300D\u624D\u4F1A\u843D\u76D8\u3002"

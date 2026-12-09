@@ -85,6 +85,7 @@ import {
   DOC_LAYERS,
   type BookLayout,
   ANALYSIS_DIR,
+  ANALYSIS_EXTRACT_DIR,
   ANALYSIS_MANIFEST_FILE,
   ANALYSIS_PENDING,
   ANALYSIS_REPORT,
@@ -2689,6 +2690,36 @@ export class MotaiService {
   }
 
   /**
+   * Where this chapter's card is, accepting the older `extract/chapters/…` spelling.
+   *
+   * The skill says "mirror the chapter path", and the first runs fairly read that as
+   * including the leading `chapters/`. The host's canonical path drops it; both are
+   * accepted so a run in progress is never reported as "0 cards" while cards sit on
+   * disk. New runs migrate the old spelling (see `migrateExtractCards`).
+   */
+  private async extractCardPath(bookId: string, chapterId: string): Promise<string | null> {
+    for (const path of [analysisExtractRelPath(chapterId), `${ANALYSIS_EXTRACT_DIR}/${chapterId}`]) {
+      const stat = await this.repo.stat(this.absolute(bookId, path))
+      if (stat?.type === 'file') return path
+    }
+    return null
+  }
+
+  /** Move cards written under `extract/chapters/…` to the canonical path. */
+  private async migrateExtractCards(bookId: string, chapterIds: ReadonlyArray<string>): Promise<void> {
+    for (const chapterId of chapterIds) {
+      const legacy = `${ANALYSIS_EXTRACT_DIR}/${chapterId}`
+      const canonical = analysisExtractRelPath(chapterId)
+      const from = this.absolute(bookId, legacy)
+      if ((await this.repo.stat(from))?.type !== 'file') continue
+      if ((await this.repo.stat(this.absolute(bookId, canonical)))?.type === 'file') continue
+      const parent = canonical.split('/').slice(0, -1).join('/')
+      await this.repo.ensureDir(join(this.bookDir(bookId), parent))
+      await this.repo.rename(from, this.absolute(bookId, canonical))
+    }
+  }
+
+  /**
    * Record the cards this run has produced so far.
    *
    * The Agent writes cards; the Host only checks that the file exists and that the
@@ -2702,8 +2733,7 @@ export class MotaiService {
   ): Promise<AnalysisManifest> {
     let dirty = false
     for (const chapter of run.chapters) {
-      const stat = await this.repo.stat(this.absolute(bookId, analysisExtractRelPath(chapter.id)))
-      if (stat?.type !== 'file') continue
+      if ((await this.extractCardPath(bookId, chapter.id)) === null) continue
       const card = manifest.chapters[chapter.id]
       const usable =
         card !== undefined &&
@@ -2766,6 +2796,7 @@ export class MotaiService {
     }
 
     const { chapters, layout } = await this.analysisChapters(bookId)
+    await this.migrateExtractCards(bookId, chapters.map((chapter) => chapter.id))
     const manifest = await this.readAnalysisManifest(bookId, chapters)
     const beats = await this.beatsIndex(bookId, layout, chapters)
     const scope = scopeBatch({
@@ -2835,6 +2866,7 @@ export class MotaiService {
     const empty: AnalysisStatus = {
       runId: null,
       layer: null,
+      depth: null,
       phase: 'done',
       state: 'idle',
       scope: { chapters: 0, words: 0 },
@@ -2844,6 +2876,7 @@ export class MotaiService {
       report: null,
       reportTruncated: false,
       createdAt: null,
+      lastActivityAt: null,
     }
     if (bookLayout(meta) !== LAYOUT_V2) return empty
 
@@ -2875,10 +2908,29 @@ export class MotaiService {
     const report = await this.readAnalysisReport(bookId, run.runId)
     const state_phase: AnalysisPhase =
       done < run.chapters.length ? 'extract' : report === null ? 'assemble' : 'done'
+    const staged = await this.stagedFiles(bookId, run)
+
+    // "Still alive" evidence: the newest card or staged write. Without it a slow
+    // chapter looks exactly like a dead run, which is what the progress bar cannot
+    // tell apart on its own.
+    let activity = 0
+    for (const chapter of run.chapters) {
+      const card = await this.extractCardPath(bookId, chapter.id)
+      if (card === null) continue
+      const stat = await this.repo.stat(this.absolute(bookId, card))
+      if (stat) activity = Math.max(activity, stat.mtimeMs)
+    }
+    for (const file of staged) {
+      const stat = await this.repo.stat(
+        this.absolute(bookId, analysisStagedRelPath(run.runId, file.path)),
+      )
+      if (stat) activity = Math.max(activity, stat.mtimeMs)
+    }
 
     return {
       runId: run.runId,
       layer: run.layer,
+      depth: run.depth,
       phase: state_phase,
       state,
       scope: {
@@ -2887,10 +2939,11 @@ export class MotaiService {
       },
       done,
       current,
-      staged: await this.stagedFiles(bookId, run),
+      staged,
       report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
       reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,
       createdAt: run.createdAt,
+      lastActivityAt: activity > 0 ? new Date(activity).toISOString() : null,
     }
   }
 

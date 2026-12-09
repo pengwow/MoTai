@@ -55,6 +55,18 @@ const mono: React.CSSProperties = {
   margin: 0,
 }
 
+/** `mm:ss`, for the "running 2:13" line. */
+function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+/** `8s` / `3m`, short enough to sit in a hint line in both languages. */
+function since(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`
+}
+
 const barTrack: React.CSSProperties = {
   height: 3,
   borderRadius: 2,
@@ -168,6 +180,14 @@ export function AnalysisDialog({
 
   const volumes = tree?.volumes.filter((entry) => entry.id.length > 0) ?? []
   const batch = Math.min(20, pending)
+  const allChapters = tree?.volumes.flatMap((entry) => entry.chapters) ?? []
+  const averageWords =
+    allChapters.length === 0 ? 0 : Math.round((tree?.words ?? 0) / allChapters.length)
+  const batchWords = averageWords * batch
+  // Rough on purpose: reading + one card per chapter + one assembly, with the deep
+  // pass costing more than double. The exact number belongs to the session's usage.
+  const low = Math.round((batchWords * (depth === 'deep' ? 3.5 : 2.2)) / 10000)
+  const high = Math.round((batchWords * (depth === 'deep' ? 6 : 3.5)) / 10000)
 
   const start = async (): Promise<void> => {
     setBusy(true)
@@ -259,6 +279,15 @@ export function AnalysisDialog({
         ) : null}
 
         <span style={hint}>{t('analysisBatch').replace('{n}', String(batch))}</span>
+        {batchWords > 0 && low > 0 ? (
+          <span style={hint}>
+            {t('analysisTokenEstimate')
+              .replace('{words}', String(batchWords))
+              .replace('{low}', String(low))
+              .replace('{high}', String(high))}
+          </span>
+        ) : null}
+        <span style={{ ...hint, color: 'var(--mt-text-2)' }}>{t('analysisTokenNotice')}</span>
         {error !== null ? <span style={errorText}>{error}</span> : null}
 
         <div style={row}>
@@ -309,6 +338,15 @@ export function AnalysisPane({
   const [showReport, setShowReport] = React.useState(false)
   const [confirmDiscard, setConfirmDiscard] = React.useState(false)
   const [chosen, setChosen] = React.useState<Set<string>>(new Set())
+  const [, tick] = React.useState(0)
+
+  // A pass can sit on one long chapter for a minute: the clock keeps moving so the
+  // pane never looks frozen just because the card count has not changed.
+  React.useEffect(() => {
+    if (status.state !== 'running') return
+    const handle = window.setInterval(() => tick((value) => value + 1), 1000)
+    return () => window.clearInterval(handle)
+  }, [status.state])
 
   const signature = status.staged.map((file) => `${file.path}:${file.kind}`).join('|')
   React.useEffect(() => {
@@ -430,6 +468,12 @@ export function AnalysisPane({
             {t('analysisRunning')
               .replace('{done}', String(status.done))
               .replace('{total}', String(status.scope.chapters))}
+            {' · '}
+            {status.depth === 'deep' ? `${t('analysisDepthDeep')} · ` : ''}
+            {t('analysisElapsed').replace(
+              '{time}',
+              clock(Date.now() - Date.parse(status.createdAt ?? new Date().toISOString())),
+            )}
           </span>
           <span style={spacer} />
           <button style={button} disabled={busy} onClick={() => void stop()}>
@@ -450,6 +494,17 @@ export function AnalysisPane({
           {status.phase === 'extract' && status.current !== null
             ? t('analysisReading').replace('{title}', status.current)
             : t('analysisAssembling').replace('{layer}', t(`rail_${layer}`))}
+        </span>
+        <span style={hint}>
+          {t('analysisCards')
+            .replace('{done}', String(status.done))
+            .replace('{total}', String(status.scope.chapters))}
+          {status.lastActivityAt !== null
+            ? ` · ${t('analysisLastWrite').replace(
+                '{time}',
+                since(Date.now() - Date.parse(status.lastActivityAt)),
+              )}`
+            : ''}
         </span>
         {status.staged.length > 0 ? (
           <span style={hint}>
