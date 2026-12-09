@@ -6,7 +6,7 @@
  * and safe to delete.
  */
 import { createHash } from 'node:crypto'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import type {
   AnalysisApplyResult,
   AnalysisChapterRef,
@@ -74,7 +74,7 @@ import {
   PUBLISH_PACK_MAX_BYTES,
   PUBLISH_PACK_MAX_CHAPTERS,
 } from './types'
-import { conflict, invalid, limitExceeded, notFound } from './errors'
+import { MotaiError, conflict, invalid, limitExceeded, notFound } from './errors'
 import {
   PUBLISH_FILE,
   applyPublishPlan,
@@ -640,9 +640,32 @@ export class MotaiService {
 
   private async ready(): Promise<void> {
     this.init ??= (async () => {
-      await this.repo.ensureDir(this.libraryRoot)
+      const existing = await this.repo.stat(this.libraryRoot)
+      if (existing) {
+        if (existing.type !== 'directory') {
+          throw new MotaiError('not_directory', `not a directory: ${this.libraryRoot}`, 409)
+        }
+      } else {
+        // Do not create a root whose parent is gone: an unmounted external disk
+        // would otherwise get a fresh empty directory at the mount point and the
+        // author would think every book vanished.
+        const parent = await this.repo.stat(dirname(this.libraryRoot))
+        if (!parent || parent.type !== 'directory') {
+          throw new MotaiError(
+            'library_missing',
+            `library folder is unavailable: ${this.libraryRoot}`,
+            409,
+          )
+        }
+        await this.repo.ensureDir(this.libraryRoot)
+      }
       await this.repo.ensureDir(join(this.libraryRoot, PRIVATE_DIR))
-    })()
+    })().catch((cause: unknown) => {
+      // A rejected init must not be cached: the author can create the directory
+      // and retry without restarting the plugin.
+      this.init = null
+      throw cause
+    })
     await this.init
   }
 

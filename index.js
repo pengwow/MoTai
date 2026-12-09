@@ -701,7 +701,7 @@ function assertLayerDocPath(path, layerIds) {
 
 // src/core/service.ts
 import { createHash as createHash2 } from "node:crypto";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 
 // src/core/publish.ts
 import { createHash } from "node:crypto";
@@ -1211,7 +1211,8 @@ function pushPublishLog(doc, entry) {
   return { ...doc, log: [...doc.log, entry].slice(-PUBLISH_LOG_MAX) };
 }
 
-// src/core/epub.ts
+// src/core/zip.ts
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 var CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let index = 0; index < 256; index += 1) {
@@ -1238,28 +1239,34 @@ function dosStamp(date) {
   };
 }
 function zipStored(entries, now = /* @__PURE__ */ new Date()) {
-  const stamp = dosStamp(now);
+  return writeZip(entries, { now });
+}
+function writeZip(entries, options = {}) {
+  const stamp = dosStamp(options.now ?? /* @__PURE__ */ new Date());
   const locals = [];
   const centrals = [];
   let offset = 0;
   for (const entry of entries) {
     const name = utf8(entry.name);
+    const stored = entry.bytes.length === 0 || !options.deflate?.(entry.name);
+    const payload = stored ? entry.bytes : new Uint8Array(deflateRawSync(entry.bytes));
+    const method = stored ? 0 : 8;
     const crc = crc32(entry.bytes);
-    const local = new Uint8Array(30 + name.length + entry.bytes.length);
+    const local = new Uint8Array(30 + name.length + payload.length);
     const view = new DataView(local.buffer);
     view.setUint32(0, 67324752, true);
     view.setUint16(4, 20, true);
     view.setUint16(6, 2048, true);
-    view.setUint16(8, 0, true);
+    view.setUint16(8, method, true);
     view.setUint16(10, stamp.time, true);
     view.setUint16(12, stamp.day, true);
     view.setUint32(14, crc, true);
-    view.setUint32(18, entry.bytes.length, true);
+    view.setUint32(18, payload.length, true);
     view.setUint32(22, entry.bytes.length, true);
     view.setUint16(26, name.length, true);
     view.setUint16(28, 0, true);
     local.set(name, 30);
-    local.set(entry.bytes, 30 + name.length);
+    local.set(payload, 30 + name.length);
     locals.push(local);
     const central = new Uint8Array(46 + name.length);
     const centralView = new DataView(central.buffer);
@@ -1267,11 +1274,11 @@ function zipStored(entries, now = /* @__PURE__ */ new Date()) {
     centralView.setUint16(4, 20, true);
     centralView.setUint16(6, 20, true);
     centralView.setUint16(8, 2048, true);
-    centralView.setUint16(10, 0, true);
+    centralView.setUint16(10, method, true);
     centralView.setUint16(12, stamp.time, true);
     centralView.setUint16(14, stamp.day, true);
     centralView.setUint32(16, crc, true);
-    centralView.setUint32(20, entry.bytes.length, true);
+    centralView.setUint32(20, payload.length, true);
     centralView.setUint32(24, entry.bytes.length, true);
     centralView.setUint16(28, name.length, true);
     centralView.setUint16(30, 0, true);
@@ -1301,6 +1308,8 @@ function zipStored(entries, now = /* @__PURE__ */ new Date()) {
   }
   return out;
 }
+
+// src/core/epub.ts
 function escapeXml(text2) {
   return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -1402,9 +1411,9 @@ function buildEpub(input) {
     const file = `ch${String(index + 1).padStart(4, "0")}.xhtml`;
     const id = `ch${index + 1}`;
     const heading = chapter.title.trim().length > 0 ? chapter.title.trim() : `#${index + 1}`;
-    const resolve = input.resolveImage ? (src) => input.resolveImage(src, chapter, index) : void 0;
+    const resolve2 = input.resolveImage ? (src) => input.resolveImage(src, chapter, index) : void 0;
     const body = `<h2>${escapeXml(heading)}</h2>
-${markdownToXhtml(chapter.markdown, resolve)}`;
+${markdownToXhtml(chapter.markdown, resolve2)}`;
     entries.push({ name: `OEBPS/${file}`, bytes: utf8(xhtmlDocument(heading, lang, body)) });
     items.push(
       `<item id="${id}" href="${file}" media-type="application/xhtml+xml"/>`
@@ -2879,9 +2888,27 @@ var MotaiService = class {
   init = null;
   async ready() {
     this.init ??= (async () => {
-      await this.repo.ensureDir(this.libraryRoot);
+      const existing = await this.repo.stat(this.libraryRoot);
+      if (existing) {
+        if (existing.type !== "directory") {
+          throw new MotaiError("not_directory", `not a directory: ${this.libraryRoot}`, 409);
+        }
+      } else {
+        const parent = await this.repo.stat(dirname(this.libraryRoot));
+        if (!parent || parent.type !== "directory") {
+          throw new MotaiError(
+            "library_missing",
+            `library folder is unavailable: ${this.libraryRoot}`,
+            409
+          );
+        }
+        await this.repo.ensureDir(this.libraryRoot);
+      }
       await this.repo.ensureDir(join(this.libraryRoot, PRIVATE_DIR));
-    })();
+    })().catch((cause) => {
+      this.init = null;
+      throw cause;
+    });
     await this.init;
   }
   /* ------------------------------- read side ------------------------------- */
@@ -3001,8 +3028,8 @@ var MotaiService = class {
    * broken, or a `chapters/` directory with Markdown in it.
    */
   async describeBroken(dir, meta, owned) {
-    const absolute = join(this.libraryRoot, dir);
-    const raw = await this.repo.readText(join(absolute, BOOK_META_FILE));
+    const absolute2 = join(this.libraryRoot, dir);
+    const raw = await this.repo.readText(join(absolute2, BOOK_META_FILE));
     const chapters = (await this.scanChapters(dir)).length;
     if (meta) {
       const fallback = meta.id.length > 0 ? meta.id : void 0;
@@ -3062,11 +3089,11 @@ var MotaiService = class {
   async readChapter(bookId, chapterId) {
     await this.ready();
     const rel = assertChapterPath(chapterId);
-    const absolute = this.absolute(bookId, rel);
-    const content = await this.repo.readText(absolute);
+    const absolute2 = this.absolute(bookId, rel);
+    const content = await this.repo.readText(absolute2);
     if (content === null) throw notFound(`chapter not found: ${rel}`);
     const parsed = parseChapterFileName(rel.split("/").pop() ?? "");
-    const stat4 = await this.repo.stat(absolute);
+    const stat4 = await this.repo.stat(absolute2);
     await this.patchStats(bookId, rel, {
       words: countWords(content),
       mtimeMs: stat4?.mtimeMs ?? Date.now(),
@@ -3145,12 +3172,12 @@ var MotaiService = class {
       throw limitExceeded(`${STATE_DOC_FILES[doc]} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
     }
     const relative = `${SETTING_DIR}/${name}`;
-    const absolute = this.absolute(bookId, relative);
+    const absolute2 = this.absolute(bookId, relative);
     const lockKey = `${bookId}\0${relative}`;
     return this.withLock(lockKey, async () => {
       const next = content.replace(/\r\n/g, "\n");
       await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR));
-      await this.repo.writeText(absolute, next);
+      await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { doc, path: relative, content: next, words: countWords(next) };
     });
@@ -3164,10 +3191,10 @@ var MotaiService = class {
     const addition = text2.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const relative = `${SETTING_DIR}/${name}`;
-    const absolute = this.absolute(bookId, relative);
+    const absolute2 = this.absolute(bookId, relative);
     const lockKey = `${bookId}\0${relative}`;
     return this.withLock(lockKey, async () => {
-      const current = await this.repo.readText(absolute) ?? "";
+      const current = await this.repo.readText(absolute2) ?? "";
       const separator = current.length === 0 || current.endsWith("\n") ? "" : "\n";
       const next = `${current}${separator}${addition}
 `;
@@ -3175,7 +3202,7 @@ var MotaiService = class {
         throw limitExceeded(`${relative} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
       }
       await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR));
-      await this.repo.writeText(absolute, next);
+      await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { doc, path: relative, content: next, words: countWords(next) };
     });
@@ -3225,9 +3252,9 @@ var MotaiService = class {
     for (const entry of entries) {
       if (entry.type !== "directory") continue;
       if (!isLayerDirName(entry.name)) continue;
-      const absolute = join(root, entry.name);
-      const declared = await this.repo.stat(join(absolute, LAYER_DECLARATION_FILE)) !== null;
-      if (!declared && (await this.walkLore(absolute, "")).length === 0) continue;
+      const absolute2 = join(root, entry.name);
+      const declared = await this.repo.stat(join(absolute2, LAYER_DECLARATION_FILE)) !== null;
+      if (!declared && (await this.walkLore(absolute2, "")).length === 0) continue;
       dirs.push(entry.name);
     }
     return dirs.sort();
@@ -3305,10 +3332,10 @@ var MotaiService = class {
       target = assertLayerDocPath(wanted, await this.layerIds(bookId));
     }
     const known = slotOfPath(target);
-    const absolute = this.absolute(bookId, target);
-    const exists = await this.repo.stat(absolute) !== null;
+    const absolute2 = this.absolute(bookId, target);
+    const exists = await this.repo.stat(absolute2) !== null;
     if (known !== void 0) return docRefForSlot(known, exists);
-    const content = exists ? await this.repo.readText(absolute) ?? "" : "";
+    const content = exists ? await this.repo.readText(absolute2) ?? "" : "";
     return {
       layer: target.split("/")[0] ?? "",
       path: target,
@@ -3355,9 +3382,9 @@ var MotaiService = class {
     const path = await this.contextDocPath(meta, name);
     const addition = text2.trim();
     if (addition.length === 0) throw invalid("text is required to append");
-    const absolute = this.absolute(bookId, path);
+    const absolute2 = this.absolute(bookId, path);
     return this.withLock(`${bookId}\0${path}`, async () => {
-      const current = await this.repo.readText(absolute) ?? "";
+      const current = await this.repo.readText(absolute2) ?? "";
       const separator = current.length === 0 || current.endsWith("\n") ? "" : "\n";
       const next = `${current}${separator}${addition}
 `;
@@ -3366,7 +3393,7 @@ var MotaiService = class {
       }
       const parent = path.split("/").slice(0, -1).join("/");
       if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
-      await this.repo.writeText(absolute, next);
+      await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { path, words: countWords(next) };
     });
@@ -3390,11 +3417,11 @@ var MotaiService = class {
     const path = nextDocPath(target.id, taken);
     const content = newDocSkeleton(target.id, this.localeOf(meta.title));
     const ref = await this.resolveDocRef(bookId, meta, { path });
-    const absolute = this.absolute(bookId, path);
+    const absolute2 = this.absolute(bookId, path);
     return this.withLock(`${bookId}\0${path}`, async () => {
       const parent = path.split("/").slice(0, -1).join("/");
       await this.repo.ensureDir(join(this.bookDir(bookId), parent));
-      await this.repo.writeText(absolute, content);
+      await this.repo.writeText(absolute2, content);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       const tier = target.id === "cast" ? tierOfContent(content) : void 0;
       return {
@@ -3414,9 +3441,9 @@ var MotaiService = class {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const ref = await this.resolveDocRef(bookId, meta, input);
-    const absolute = this.absolute(bookId, ref.path);
-    if (await this.repo.stat(absolute) === null) throw notFound(`document not found: ${ref.path}`);
-    await this.repo.remove(absolute);
+    const absolute2 = this.absolute(bookId, ref.path);
+    if (await this.repo.stat(absolute2) === null) throw notFound(`document not found: ${ref.path}`);
+    await this.repo.remove(absolute2);
     await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
     return ref.path;
   }
@@ -3432,11 +3459,11 @@ var MotaiService = class {
     const content = stored === void 0 ? seedDocContent(definition.path, this.localeOf(meta.title), meta.title) : fillSkeletonTitle(stored, meta.title);
     if (content === void 0) throw notFound(`no seed template for ${slot}`);
     const ref = docRefForSlot(slot, true);
-    const absolute = this.absolute(bookId, definition.path);
+    const absolute2 = this.absolute(bookId, definition.path);
     return this.withLock(`${bookId}\0${definition.path}`, async () => {
       const parent = definition.path.split("/").slice(0, -1).join("/");
       if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
-      await this.repo.writeText(absolute, content);
+      await this.repo.writeText(absolute2, content);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { ref, content, words: countWords(content) };
     });
@@ -3509,11 +3536,11 @@ var MotaiService = class {
       } catch {
         continue;
       }
-      const absolute = this.skeletonPath(path);
-      const content = await this.repo.readText(absolute);
+      const absolute2 = this.skeletonPath(path);
+      const content = await this.repo.readText(absolute2);
       if (content === null) continue;
       files.set(path, content);
-      const info = await this.repo.stat(absolute);
+      const info = await this.repo.stat(absolute2);
       if (info !== null) newest = Math.max(newest, info.mtimeMs);
     }
     if (files.size === 0) return null;
@@ -3665,9 +3692,9 @@ var MotaiService = class {
     if (skeletonTier(clean) === "contract") {
       throw invalid(`contract documents cannot be removed: ${clean}`);
     }
-    const absolute = this.skeletonPath(clean);
-    if (await this.repo.stat(absolute) === null) throw notFound(`no skeleton document: ${clean}`);
-    await this.repo.remove(absolute);
+    const absolute2 = this.skeletonPath(clean);
+    if (await this.repo.stat(absolute2) === null) throw notFound(`no skeleton document: ${clean}`);
+    await this.repo.remove(absolute2);
     return clean;
   }
   /** Put a seeded document back to its built-in template. */
@@ -3902,10 +3929,10 @@ var MotaiService = class {
     if (byteLength(content) > STATE_DOC_MAX_BYTES) {
       throw limitExceeded(`${README_FILE} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
     }
-    const absolute = this.absolute(bookId, README_FILE);
+    const absolute2 = this.absolute(bookId, README_FILE);
     return this.withLock(`${bookId}\0${README_FILE}`, async () => {
       const next = content.replace(/\r\n/g, "\n");
-      await this.repo.writeText(absolute, next);
+      await this.repo.writeText(absolute2, next);
       return { content: next, words: countWords(next) };
     });
   }
@@ -3917,12 +3944,12 @@ var MotaiService = class {
     if (byteLength(input.content) > STATE_DOC_MAX_BYTES) {
       throw limitExceeded(`${ref.path} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
     }
-    const absolute = this.absolute(bookId, ref.path);
+    const absolute2 = this.absolute(bookId, ref.path);
     return this.withLock(`${bookId}\0${ref.path}`, async () => {
       const next = input.content.replace(/\r\n/g, "\n");
       const parent = ref.path.split("/").slice(0, -1).join("/");
       if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
-      await this.repo.writeText(absolute, next);
+      await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       const title = ref.slot === void 0 ? titleFromContent(ref.path, next) : ref.title;
       return { ref: { ...ref, title, exists: true }, content: next, words: countWords(next) };
@@ -3971,7 +3998,7 @@ var MotaiService = class {
     const title = input.title.trim();
     if (title.length === 0) throw invalid("title is required");
     const relative = input.path ? assertLorePath(input.path) : lorePath(input.group ?? "", title);
-    const absolute = this.absolute(input.bookId, relative);
+    const absolute2 = this.absolute(input.bookId, relative);
     const lockKey = `${input.bookId}\0${relative}`;
     return this.withLock(lockKey, async () => {
       const level = input.level && ["name", "brief", "full"].includes(input.level) ? input.level : DEFAULT_LORE_LEVEL;
@@ -3985,8 +4012,8 @@ var MotaiService = class {
         level,
         body
       });
-      await this.repo.ensureDir(join(absolute, ".."));
-      await this.repo.writeText(absolute, serialized);
+      await this.repo.ensureDir(join(absolute2, ".."));
+      await this.repo.writeText(absolute2, serialized);
       await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
       return this.readLore(input.bookId, relative);
     });
@@ -4051,11 +4078,11 @@ var MotaiService = class {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const relative = assertLorePath(path);
-    const absolute = this.absolute(bookId, relative);
-    if (await this.repo.stat(absolute) === null) {
+    const absolute2 = this.absolute(bookId, relative);
+    if (await this.repo.stat(absolute2) === null) {
       throw notFound(`lore entry not found: ${relative}`);
     }
-    await this.repo.remove(absolute);
+    await this.repo.remove(absolute2);
     await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
   }
   /** Substring search over title, aliases, and body. */
@@ -4323,8 +4350,8 @@ ${content.content.trim()}`);
     }
     candidates.sort((left, right) => right.mtimeMs - left.mtimeMs);
     for (const candidate of candidates) {
-      const absolute = join(dir, candidate.name);
-      const url = candidate.kind === "svg" ? await this.coverSvgUrl(absolute) : await this.coverImageUrl(absolute, candidate.name);
+      const absolute2 = join(dir, candidate.name);
+      const url = candidate.kind === "svg" ? await this.coverSvgUrl(absolute2) : await this.coverImageUrl(absolute2, candidate.name);
       if (!url) continue;
       return {
         exists: true,
@@ -4338,8 +4365,8 @@ ${content.content.trim()}`);
     return { exists: false };
   }
   /** SVG travel as their source: no base64 bloat, and still readable in git. */
-  async coverSvgUrl(absolute) {
-    const text2 = await this.repo.readText(absolute);
+  async coverSvgUrl(absolute2) {
+    const text2 = await this.repo.readText(absolute2);
     if (!text2) return null;
     const body = text2.replace(/^\uFEFF/, "").trim();
     if (!body.startsWith("<svg")) return null;
@@ -4349,10 +4376,10 @@ ${content.content.trim()}`);
     return url;
   }
   /** Raster drafts go over as base64; the client resizes before adopting. */
-  async coverImageUrl(absolute, name) {
+  async coverImageUrl(absolute2, name) {
     const mime = MIME_BY_EXT[extname(name).toLowerCase()];
     if (!mime) return null;
-    const bytes = await this.repo.readBytes(absolute);
+    const bytes = await this.repo.readBytes(absolute2);
     if (!bytes || bytes.byteLength === 0) return null;
     return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
   }
@@ -4405,16 +4432,16 @@ ${content.content.trim()}`);
     }
     const meta = await this.requireMeta(input.bookId);
     const path = beatsPath(rel, bookLayout(meta));
-    const absolute = this.absolute(input.bookId, path);
+    const absolute2 = this.absolute(input.bookId, path);
     if (input.content.trim().length === 0) {
-      await this.repo.remove(absolute);
+      await this.repo.remove(absolute2);
       return { chapterId: rel, path, content: "", words: 0, exists: false };
     }
     const beatsRoot = beatsDir(bookLayout(meta));
     await this.repo.ensureDir(
       join(this.bookDir(input.bookId), beatsRoot, ...path.split("/").slice(2, -1))
     );
-    await this.repo.writeText(absolute, input.content);
+    await this.repo.writeText(absolute2, input.content);
     return {
       chapterId: rel,
       path,
@@ -4562,9 +4589,9 @@ ${content.content.trim()}`);
       const rel = `${CHAPTERS_DIR}/${volumeId}/${chapterFileName(number, chapter.title)}`;
       const body = chapter.body.length > 0 ? `${chapter.body}
 ` : "";
-      const absolute = this.absolute(id, rel);
-      await this.repo.writeText(absolute, body);
-      const stat4 = await this.repo.stat(absolute);
+      const absolute2 = this.absolute(id, rel);
+      await this.repo.writeText(absolute2, body);
+      const stat4 = await this.repo.stat(absolute2);
       stats[rel] = { words: chapter.words, mtimeMs: stat4?.mtimeMs ?? Date.now(), status: "draft" };
     }
     await this.writeStats(id, stats);
@@ -4632,14 +4659,14 @@ ${content.content.trim()}`);
   async adoptBook(dir) {
     await this.ready();
     if (!isBookDirName(dir)) throw invalid("not a book directory name");
-    const absolute = join(this.libraryRoot, dir);
-    const info = await this.repo.stat(absolute);
+    const absolute2 = join(this.libraryRoot, dir);
+    const info = await this.repo.stat(absolute2);
     if (!info || info.type !== "directory") throw notFound(`no such directory: ${dir}`);
     const previous = await this.readMeta(dir);
     const now = iso();
     const order = previous?.order ?? (await this.allMetas()).reduce((max, meta2) => Math.max(max, meta2.order), 0) + 1;
     const title = previous?.title?.trim() || dir;
-    const legacy = await this.repo.stat(join(absolute, SETTING_DIR)) !== null;
+    const legacy = await this.repo.stat(join(absolute2, SETTING_DIR)) !== null;
     const layout = legacy ? 1 : LAYOUT_V2;
     const meta = {
       schemaVersion: layout,
@@ -4657,31 +4684,31 @@ ${content.content.trim()}`);
       ...previous?.model ? { model: previous.model } : {}
     };
     const locale = /[\u4e00-\u9fff]/.test(title) ? "zh" : "en";
-    await this.repo.ensureDir(join(absolute, CHAPTERS_DIR, DEFAULT_VOLUME));
-    await this.repo.ensureDir(join(absolute, PRIVATE_DIR));
-    await this.repo.ensureDir(join(absolute, COVERS_DIR));
+    await this.repo.ensureDir(join(absolute2, CHAPTERS_DIR, DEFAULT_VOLUME));
+    await this.repo.ensureDir(join(absolute2, PRIVATE_DIR));
+    await this.repo.ensureDir(join(absolute2, COVERS_DIR));
     await this.writeMeta(dir, meta);
     if (layout === LAYOUT_V2) {
       for (const relative of SKELETON_DIRS) {
-        await this.repo.ensureDir(join(absolute, ...relative.split("/")));
+        await this.repo.ensureDir(join(absolute2, ...relative.split("/")));
       }
       for (const file of await this.skeletonFiles(locale, title)) {
         const segments = file.path.split("/");
-        const path = join(absolute, ...segments);
+        const path = join(absolute2, ...segments);
         if (segments.length > 1) {
-          await this.repo.ensureDir(join(absolute, ...segments.slice(0, -1)));
+          await this.repo.ensureDir(join(absolute2, ...segments.slice(0, -1)));
         }
         if (await this.repo.stat(path) === null) await this.repo.writeText(path, file.content);
       }
     } else {
       const template = TEMPLATES[locale];
-      await this.repo.ensureDir(join(absolute, SETTING_DIR, "lore"));
+      await this.repo.ensureDir(join(absolute2, SETTING_DIR, "lore"));
       for (const [name, content] of [
         ["outline.md", template.outline],
         ["progress.md", template.progress],
         ["character-states.md", template.characterStates]
       ]) {
-        const path = join(absolute, SETTING_DIR, name);
+        const path = join(absolute2, SETTING_DIR, name);
         if (await this.repo.stat(path) === null) {
           await this.repo.writeText(path, content);
         }
@@ -4723,10 +4750,10 @@ ${content.content.trim()}`);
     const title = input.title?.trim() || (locale === "en" ? `Chapter ${nextNumber}` : `\u7B2C${nextNumber}\u7AE0`);
     const name = chapterFileName(nextNumber, title);
     const id = `${CHAPTERS_DIR}/${volume}/${name}`;
-    const absolute = this.absolute(input.bookId, id);
+    const absolute2 = this.absolute(input.bookId, id);
     await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
-    await this.repo.writeText(absolute, "");
-    const stat4 = await this.repo.stat(absolute);
+    await this.repo.writeText(absolute2, "");
+    const stat4 = await this.repo.stat(absolute2);
     await this.patchStats(input.bookId, id, {
       words: 0,
       mtimeMs: stat4?.mtimeMs ?? Date.now()
@@ -4749,8 +4776,8 @@ ${content.content.trim()}`);
     const lockKey = `${input.bookId}\0${rel}`;
     return this.withLock(lockKey, async () => {
       const meta = await this.requireMeta(input.bookId);
-      const absolute = this.absolute(input.bookId, rel);
-      const current = await this.repo.readText(absolute);
+      const absolute2 = this.absolute(input.bookId, rel);
+      const current = await this.repo.readText(absolute2);
       const currentEtag = current === null ? null : hash(current);
       if (!input.force && input.etag != null && input.etag !== currentEtag) {
         throw conflict("chapter changed elsewhere", {
@@ -4759,8 +4786,8 @@ ${content.content.trim()}`);
         });
       }
       const changed = input.content !== (current ?? "");
-      await this.repo.writeText(absolute, input.content);
-      const stat4 = await this.repo.stat(absolute);
+      await this.repo.writeText(absolute2, input.content);
+      const stat4 = await this.repo.stat(absolute2);
       const words = countWords(input.content);
       const saved = await this.patchStats(input.bookId, rel, {
         words,
@@ -4780,12 +4807,12 @@ ${content.content.trim()}`);
     if (!parsed) throw invalid(`not a chapter file: ${rel}`);
     const name = chapterFileName(parsed.number, input.title);
     const nextRel = rel.replace(/[^/]+$/, name);
-    const absolute = this.absolute(input.bookId, rel);
-    if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`);
+    const absolute2 = this.absolute(input.bookId, rel);
+    if (await this.repo.stat(absolute2) === null) throw notFound(`chapter not found: ${rel}`);
     if (nextRel !== rel) {
       const target = this.absolute(input.bookId, nextRel);
       if (await this.repo.stat(target)) throw conflict(`chapter already exists: ${nextRel}`);
-      await this.repo.rename(absolute, target);
+      await this.repo.rename(absolute2, target);
       await this.moveBeats(input.bookId, rel, nextRel);
       await this.moveStats(input.bookId, rel, nextRel);
       await this.movePublishRecord(input.bookId, rel, nextRel);
@@ -5000,10 +5027,10 @@ ${content.content.trim()}`);
   async deleteChapter(input) {
     await this.ready();
     const rel = assertChapterPath(input.chapterId);
-    const absolute = this.absolute(input.bookId, rel);
-    if (await this.repo.stat(absolute) === null) throw notFound(`chapter not found: ${rel}`);
+    const absolute2 = this.absolute(input.bookId, rel);
+    if (await this.repo.stat(absolute2) === null) throw notFound(`chapter not found: ${rel}`);
     const meta = await this.requireMeta(input.bookId);
-    await this.repo.remove(absolute);
+    await this.repo.remove(absolute2);
     await this.repo.remove(this.absolute(input.bookId, beatsPath(rel, bookLayout(meta)))).catch(() => void 0);
     const stats = await this.readStats(input.bookId);
     delete stats[rel];
@@ -5983,10 +6010,10 @@ ${content.content.trim()}`);
         skipped += 1;
         continue;
       }
-      const absolute = this.absolute(bookId, path);
+      const absolute2 = this.absolute(bookId, path);
       const parent = path.split("/").slice(0, -1).join("/");
       if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
-      await this.repo.writeText(absolute, merged.content);
+      await this.repo.writeText(absolute2, merged.content);
       applied += 1;
     }
     if (applied > 0) {
@@ -6178,15 +6205,15 @@ ${content.content.trim()}`);
     let dirty = false;
     const next = {};
     for (const chapter of scanned) {
-      const absolute = this.absolute(bookId, chapter.id);
-      const stat4 = await this.repo.stat(absolute);
+      const absolute2 = this.absolute(bookId, chapter.id);
+      const stat4 = await this.repo.stat(absolute2);
       if (!stat4) continue;
       const previous = stats[chapter.id];
       if (previous && previous.mtimeMs === stat4.mtimeMs) {
         next[chapter.id] = previous;
         continue;
       }
-      const content = await this.repo.readText(absolute) ?? "";
+      const content = await this.repo.readText(absolute2) ?? "";
       next[chapter.id] = {
         words: countWords(content),
         mtimeMs: stat4.mtimeMs,
@@ -6344,7 +6371,7 @@ var nodeBookRepo = {
     const entries = await readdir(path, { withFileTypes: true });
     return entries.map((entry) => ({
       name: entry.name,
-      type: entry.isDirectory() ? "directory" : "file"
+      type: entry.isSymbolicLink() ? "symlink" : entry.isDirectory() ? "directory" : "file"
     })).sort((a, b) => a.name.localeCompare(b.name));
   },
   async readText(path) {
@@ -6363,6 +6390,9 @@ var nodeBookRepo = {
       if (isMissing(cause)) return null;
       throw cause;
     }
+  },
+  async writeBytes(path, content) {
+    await writeFile(path, content);
   },
   async writeText(path, content) {
     writeSerial = writeSerial + 1 >>> 0;
@@ -6397,7 +6427,7 @@ var nodeBookRepo = {
 };
 
 // src/host/state.ts
-import { dirname, join as join2 } from "node:path";
+import { dirname as dirname2, join as join2 } from "node:path";
 function normalize(parsed) {
   const sessions = {};
   const raw = parsed.sessions;
@@ -6425,7 +6455,7 @@ function createStatePort(repo, libraryRoot2) {
       }
     },
     async write(state) {
-      await repo.ensureDir(dirname(file));
+      await repo.ensureDir(dirname2(file));
       await repo.writeText(
         file,
         `${JSON.stringify(
@@ -6444,10 +6474,93 @@ function createStatePort(repo, libraryRoot2) {
 }
 
 // src/host/paths.ts
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join as join3 } from "node:path";
+import { dirname as dirname3, isAbsolute, join as join3, resolve } from "node:path";
+var CONFIG_VERSION = 1;
+var configCache = null;
+function defaultLibraryRoot() {
+  return join3(homedir(), "Documents", "MoTai");
+}
+function configFilePath() {
+  const override = process.env.MOTAI_CONFIG_FILE?.trim();
+  return override ? resolve(process.cwd(), override) : join3(homedir(), ".motai", "config.json");
+}
+function expandHome(value) {
+  if (value === "~") return homedir();
+  if (value.startsWith("~/") || value.startsWith("~\\")) return join3(homedir(), value.slice(2));
+  return value;
+}
+function absolute(value) {
+  return resolve(process.cwd(), expandHome(value));
+}
+function readConfig() {
+  const file = configFilePath();
+  let info;
+  try {
+    info = statSync(file);
+  } catch (cause) {
+    configCache = null;
+    const code = cause.code;
+    if (code === "ENOENT") return { root: null };
+    return { root: null, warning: `library config is not readable: ${file}` };
+  }
+  if (!info.isFile()) return { root: null, warning: `library config is not a file: ${file}` };
+  if (configCache && configCache.file === file && configCache.mtimeMs === info.mtimeMs) {
+    return configCache.read;
+  }
+  let read;
+  try {
+    const text2 = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    const parsed = JSON.parse(text2);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      read = { root: null, warning: `library config is not a JSON object: ${file}` };
+    } else {
+      const body = parsed;
+      const version = typeof body.version === "number" ? body.version : CONFIG_VERSION;
+      const raw = typeof body.libraryRoot === "string" ? body.libraryRoot.trim() : "";
+      const expanded = raw.length > 0 ? expandHome(raw) : "";
+      if (version > CONFIG_VERSION) {
+        read = {
+          root: null,
+          warning: `library config version ${version} is newer than ${CONFIG_VERSION}; using the next source`
+        };
+      } else if (expanded.length === 0) {
+        read = { root: null, warning: `library config has no libraryRoot: ${file}` };
+      } else if (!isAbsolute(expanded)) {
+        read = { root: null, warning: `library config libraryRoot is not absolute: ${raw}` };
+      } else {
+        read = { root: resolve(expanded) };
+      }
+    }
+  } catch (cause) {
+    read = {
+      root: null,
+      warning: `library config is not readable JSON: ${cause instanceof Error ? cause.message : String(cause)}`
+    };
+  }
+  configCache = { file, mtimeMs: info.mtimeMs, read };
+  return read;
+}
+function resolveLibraryRoot() {
+  const env = process.env.MOTAI_LIBRARY?.trim();
+  if (env) return { root: absolute(env), source: "env" };
+  const configured = readConfig();
+  if (configured.root) {
+    return {
+      root: configured.root,
+      source: "config",
+      ...configured.warning ? { warning: configured.warning } : {}
+    };
+  }
+  return {
+    root: defaultLibraryRoot(),
+    source: "default",
+    ...configured.warning ? { warning: configured.warning } : {}
+  };
+}
 function libraryRoot() {
-  return process.env.MOTAI_LIBRARY?.trim() || join3(homedir(), "Documents", "MoTai");
+  return resolveLibraryRoot().root;
 }
 
 // src/host/git.ts

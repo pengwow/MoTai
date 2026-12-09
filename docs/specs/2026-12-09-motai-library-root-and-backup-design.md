@@ -312,7 +312,7 @@ MoTai-2026-12-09.zip
 不做“原样备份损坏书”，见 §10。
 
 其余全部保留：`book.json`、`publish.json`、`README.md`、`world/`、`cast/`、
-`plot/`、`state/`、`craft/`、`chapters/`、旧布局的 `setting/`、`lore/`、
+`plot/`、`state/`、自定义层目录、`chapters/`、旧布局的 `setting/`、`lore/`、
 `beats/`，以及书内图片。
 
 ### 4.3 清单
