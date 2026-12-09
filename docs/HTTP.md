@@ -6,9 +6,11 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/api/motai/health` | 版本、能力自检、书库根、spike 状态 |
+| GET | `/api/motai/health` | 版本、能力自检、书库根与来源/是否可编辑/是否存在、spike 状态 |
 | GET | `/api/motai/state` | 书架列表 + 上次打开的书 + 设置 |
 | POST | `/api/motai/settings/save` | 保存设置（Host 负责夹取非法区间） |
+| POST | `/api/motai/library/check` | 只读检查候选书库目录（来源锁定、绝对路径、是否库内部、空/已有书、可写、父目录、需确认） |
+| POST | `/api/motai/library/switch` | 切换当前书库：只改 `~/.motai/config.json` 的指向，不搬旧库；空库种设置与骨架 |
 | GET | `/api/motai/book/tree?bookId=` | 卷/章树（含字数与状态） |
 | GET | `/api/motai/chapter?bookId=&chapterId=` | 章节正文 + `etag` |
 | POST | `/api/motai/book/open` · `/book/create` · `/book/update` · `/book/delete` | 书 |
@@ -41,12 +43,18 @@
 | POST | `/api/motai/publish/queue/add` · `/publish/reflow` | 把已完成章节加入队列 / 按计划重排未发布章节 |
 | POST | `/api/motai/publish/pack` | 生成发布包（默认待发，显式 `chapterIds` 可取任意状态正文） |
 | POST | `/api/motai/publish/reminder` | 开关每日提醒（落到 `ctx.schedule`；没有该服务时返回 503） |
-| POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片）/ 丢弃暂存（关掉弹窗时调用） |
+| POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片；`kind: "library"` 时按书库包上限）/ 丢弃暂存（关掉弹窗时调用） |
 | POST | `/api/motai/import/preview` · `/import/commit` | 导入既有书稿：用 `uploadId`（或小文件的内联 base64）→ 编码探测 + 分章预览 / 一次写入并快照 |
+| POST | `/api/motai/library/export` | 整库导出到指定文件夹：`MoTai-YYYY-MM-DD.zip`，每本可读书 + 自定义骨架 + 清单，不含 `.git/`、`.motai/` |
+| POST | `/api/motai/library/import/preview` | 只读预览整库包：逐本冲突/忙/同名、骨架安装或保留、warning |
+| POST | `/api/motai/library/import/commit` | 逐本导入：`import` 选中的 id、`replace` 要替换的 id；旧书进 `.motai/trash/`，单本失败返回 `failed[]` |
 | GET | `/api/motai/analysis/status` · `/analysis/coverage` | 当前识别 run 的状态/进度/暂存清单 / 各层已覆盖多少章 |
 | POST | `/api/motai/analysis/start` · `/analysis/continue` · `/analysis/cancel` | 开一批识别 / 接着跑中断的那一轮 / 软停止 |
 | GET | `/api/motai/analysis/staged` · `/analysis/receipt` | 单个暂存文件与目标现状 / 分析会话最后一句话 |
 | POST | `/api/motai/analysis/apply` · `/analysis/discard` | 应用勾选的暂存文件（只换自动区，然后快照）/ 丢弃这一轮 |
 
 统一返回 `{ ok: true, data }` / `{ ok: false, code, message, details? }`，错误码：
-`invalid_argument` / `not_found` / `conflict` / `limit_exceeded` / `unavailable` / `internal`。
+`invalid_argument` / `not_found` / `conflict` / `limit_exceeded` / `unavailable` / `internal`，
+书库相关还有 `not_directory` / `not_writable` / `library_missing` / `env_override` / `unsafe_path` /
+`needs_confirm` / `same_root` / `inside_library` / `empty_library` / `archive_too_large` /
+`archive_corrupt` / `unsupported_format` / `book_busy` / `book_conflict` / `import_failed`。

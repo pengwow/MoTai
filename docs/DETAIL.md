@@ -149,7 +149,7 @@ words struck through, the proposal on the right with kept and added words washed
 
 ## Where the data lives
 
-Default library root is `~/Documents/MoTai` (`MOTAI_LIBRARY` overrides it; restart DSH):
+Default library root is `~/Documents/MoTai`. Precedence is `MOTAI_LIBRARY` > `~/.motai/config.json` (`MOTAI_CONFIG_FILE` moves that file) > the default. Settings → Library can change it with immediate effect; no restart. When `MOTAI_LIBRARY` is set, the page only reports it and locks editing.
 
 ```
 <library>/b_xxxxxxxx/
@@ -168,6 +168,27 @@ New books are seeded with this skeleton (`schemaVersion: 2`). Books created befo
 `setting/` tree (outline / progress / character-states / style + `lore/` + `beats/`); both layouts
 are read, and nothing is migrated behind your back.
 
+### Changing the library
+
+Settings → Library → Change… picks a new folder. A switch only changes where MoTai points: books are never moved
+or copied, and the old folder stays exactly as it was. An empty new library receives the saved settings and the
+custom book skeleton. Writing sessions opened before the switch keep reading and writing their original library via
+their cwd, even if the new library holds a book with the same id. `MOTAI_LIBRARY` still wins; when set, the
+settings page only reports it.
+
+### Backup and restore
+
+Settings → Library → Export library… writes one zip to a chosen folder (`MoTai-YYYY-MM-DD.zip`, with `-2` on a
+name collision). It holds `motai-library.json`, every readable book as-is, and `library/skeleton/`; it does **not**
+include `.git/` history, `.motai/` derived data, settings, sessions or the recent list. Broken books (`book.json`
+missing, unreadable, or id mismatched) are left out and listed in `warnings`.
+
+Import library… uploads that zip in slices and previews it read-only (title, author, chapters, words, conflicts)
+before committing book by book. A book with the same id is skipped by default; checking Replace moves the old book
+to `<library>/.motai/trash/<timestamp>/<id>/`, installs the new one and makes one git snapshot. One failed book does
+not stop the others, and the staged zip is kept so “Retry failed” can retry just those. The package cap is 256 MiB;
+trash is never cleaned automatically.
+
 ## Limits
 
 - 2 MiB per chapter, 4 MiB per request; import up to 64 MB and 5000 chapters, with automatic encoding detection
@@ -175,13 +196,15 @@ are read, and nothing is migrated behind your back.
 - Volumes keep ASCII ids like `vol-02` with a separate display name; chapters can be dragged or moved up/down, and
   numbering is rewritten for you.
 - Version history needs `git` on the machine; without it writing still works, just without history.
-- Settings are library-wide; the library root is only changeable through the environment variable.
+- Settings are library-wide and only one library is active at a time; the root can be changed in Settings unless `MOTAI_LIBRARY` pins it.
 - Import only creates a new book (it never merges into an existing volume); lore has no separate group manager; the
   blurb has no AI polish yet (the cover does).
+- Backup caps: 256 MiB package, 512 MiB content, 64 MiB per file, 100k entries. Broken books are not exported, and
+  books moved to `.motai/trash/` by a replace are never cleaned automatically.
 - The publish desk is bookkeeping only: no Fanqie login or cookies, no writer-backend scraping, no automatic
   publishing. You mark what actually went live; if the local text changed after upload the row says so. Signing,
   listing rules and revenue share stay with Fanqie.
-- The client is one ~748 KB bundle (766 KB on disk, gzip 257 KB; CodeMirror 6 + markdown-it, minified),
+- The client is one ~918 KB bundle (940 KB on disk, gzip 301 KB; CodeMirror 6 + markdown-it, minified),
   cached after the first load.
 
 Full design and implementation notes: `docs/specs/2026-12-08-motai-design-v0.3.md`; feature reference: `docs/FEATURES.md`; overview: `README.md`.

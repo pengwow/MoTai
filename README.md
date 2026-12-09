@@ -66,7 +66,7 @@
 
 DSH 版本要求、registry / GitHub / 本地 tarball 三种装法、安装后的生效方式，见 [docs/INSTALL.md](docs/INSTALL.md)。
 安装后左侧出现「墨台」，点开即书架；新建书、点「打开写作会话」就能开始写，具体流程见 [docs/FEATURES.md](docs/FEATURES.md)。
-书库默认在 `~/Documents/MoTai`，可用 `MOTAI_LIBRARY` 覆盖；目录结构与派生数据见 [docs/DATA.md](docs/DATA.md)。
+书库默认在 `~/Documents/MoTai`，可在「设置 → 书库」里改（`MOTAI_LIBRARY` 仍可覆盖并锁定）；整库可导出一个 zip 备份、在另一台机器导入。目录结构与派生数据见 [docs/DATA.md](docs/DATA.md)。
 
 ## 文档
 
