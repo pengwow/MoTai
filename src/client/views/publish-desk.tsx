@@ -1072,7 +1072,7 @@ function SettingsTab({ lang, view, tree, busy, onSave, onReminder, onPack }: Set
           />
           <div>
             <div className="pub-book-name">{tree.book.title}</div>
-            <div className="pub-book-meta">{tree.book.author || '—'} · {tree.book.schemaVersion === 2 ? pick(lang, '六层书', 'Layered book') : pick(lang, '老布局', 'Legacy layout')}</div>
+            <div className="pub-book-meta">{tree.book.author || '—'} · {tree.book.schemaVersion === 2 ? pick(lang, '分层书', 'Layered book') : pick(lang, '老布局', 'Legacy layout')}</div>
             <div className="pub-book-meta">{pick(lang, '平台状态由你手填，墨台不抓页面', 'Status is manual; MoTai does not scrape')}</div>
           </div>
         </div>

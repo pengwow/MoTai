@@ -143,7 +143,7 @@ if (host) {
             ? /情节线状态机/
             : which === 'cast'
               ? /人物索引/
-              : which === 'craft'
+              : which === 'style'
                 ? /文风纪律/
                 : /世界观规则|人物索引/
         window.setTimeout(() => {

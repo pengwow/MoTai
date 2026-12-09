@@ -49,5 +49,5 @@ description: 小说写作手艺清单——场景、节奏、对白、细节、�
 3. 有没有段落可以整段删掉而不影响后文？有就删。
 4. 人名、称呼、地点、时间与这本书的人物状态文档和大纲是否一致（分层书是 `state/cast-state.md` 与
    `plot/outline.md`，老书是 `setting/character-states.md` 与 `setting/outline.md`）。
-5. 有没有违反 `world/rules.md`（分层书）或 `craft/style.md` 里的文风纪律——禁用词、视角纪律、
-   描写尺度这些是硬约束，不是建议。
+5. 有没有违反 `world/rules.md`（世界规则）或 `world/style.md`（文风纪律）里的约束——禁用词、视角纪律、
+   描写尺度这些是硬约束，不是建议；老书写在 `setting/style.md`，没有这份就按上面的通用清单自检。

@@ -191,7 +191,6 @@ export const zh: Dict = {
   rail_cast: '人物',
   rail_plot: '情节',
   rail_state: '状态',
-  rail_craft: '文风',
   docsCount: '{n} 篇',
   docNew: '新建',
   docNewHint: '在这一层新建一份文档：文件名自动编号，标题写在第一行 H1',
@@ -212,12 +211,10 @@ export const zh: Dict = {
   docBlank: '这份文档还是空的',
   docAutoLabel: '墨台维护 · 可整体重算',
   docLayerEditHint: '标题取第一行 H1；⌘S 保存，写在磁盘上，每轮会话结束会提交一次快照',
-  craftLayerHint:
-    '文风纪律是硬约束：写作会话的自检会对照它，写提示词里也会带上前 1200 字。它不参与「识别」——文风是作者的取舍，不是从正文里抽出来的。',
   bookReadmeOpen: '工程导航…',
   bookReadme: '工程导航',
   bookReadmeHint:
-    '这本书的目录导航：六层各放什么、先读哪些、每章要更新哪些。写作会话每次都会带上前 1600 字。',
+    '这本书的目录导航：五层各放什么、先读哪些、每章要更新哪些。写作会话每次都会带上前 1600 字。',
 
   docsEmpty: '这一层还没有文档',
 
@@ -402,7 +399,6 @@ export const zh: Dict = {
   skeletonGroupCast: '人物',
   skeletonGroupPlot: '情节',
   skeletonGroupState: '状态',
-  skeletonGroupCraft: '文风',
   skeletonGroupChapters: '章节',
   skeletonRestore: '恢复',
   skeletonRestored: '已恢复内置正文',
@@ -662,7 +658,6 @@ export const en: Dict = {
   rail_cast: 'Cast',
   rail_plot: 'Plot',
   rail_state: 'State',
-  rail_craft: 'Craft',
   docsCount: '{n} files',
   docNew: 'New',
   docNewHint: 'Add a document to this layer: the file is numbered, the title is its first heading',
@@ -682,12 +677,10 @@ export const en: Dict = {
   docBlank: 'This document is empty',
   docAutoLabel: 'Maintained by MoTai · recomputed as a whole',
   docLayerEditHint: 'The title is the first heading; ⌘S saves. Edits write the file on disk, and each session turn commits a snapshot',
-  craftLayerHint:
-    'The style discipline is a hard constraint: the writing session checks against it and the prompt carries its first 1200 characters. It takes no part in 「Recognize」 — style is the author’s choice, not something read out of the manuscript.',
   bookReadmeOpen: 'Project map…',
   bookReadme: 'Project map',
   bookReadmeHint:
-    'What each of the six layers is for, what to read first, what every chapter updates. Each writing prompt carries its first 1600 characters.',
+    'What each of the five layers is for, what to read first, what every chapter updates. Each writing prompt carries its first 1600 characters.',
 
   docsEmpty: 'No documents in this layer yet',
   docMissing: 'missing',
@@ -874,7 +867,6 @@ export const en: Dict = {
   skeletonGroupCast: 'Cast',
   skeletonGroupPlot: 'Plot',
   skeletonGroupState: 'State',
-  skeletonGroupCraft: 'Craft',
   skeletonGroupChapters: 'Chapters',
   skeletonRestore: 'Restore',
   skeletonRestored: 'Built-in text restored',

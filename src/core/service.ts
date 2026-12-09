@@ -272,7 +272,7 @@ const CONTEXT_DOC_ALIASES: Record<string, BookDocSlot> = {
   outline: 'plot.outline',
   progress: 'state.facts',
   characterStates: 'state.cast',
-  style: 'craft.style',
+  style: 'world.style',
 }
 
 /** Upper bound for one chapter's beats: a plan, not a draft. */
@@ -1019,7 +1019,7 @@ export class MotaiService {
    * The documents the author creates, as opposed to the seeded slots.
    *
    * Every layer is walked, not just `world/arcs/` and `cast/`: a custom skeleton can
-   * put documents in `plot/`, `state/` or `craft/`, and a 「新建」 note in those layers
+   * put documents in `plot/` or `state/`, and a 「新建」 note in those layers
    * used to vanish from the list on the next load. `plot/beats/` is skipped — those are
    * per-chapter beat sheets, not layer documents.
    */

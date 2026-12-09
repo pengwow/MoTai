@@ -46,9 +46,10 @@ Audiobooks and comic adaptations come next.
   the syntax marks faded, `⌘S` saves, `Esc` returns to reading, and the file on disk is the same `.md` either
   way. "＋ New" creates the next numbered file in the layer (an arc sheet, a cast card, or a note — the title is
   its first heading), `⋯` deletes one, and a deleted seed document stays visible as "missing" with a "Restore"
-  button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`. **Craft** has its own tab
-  (same list → document pane) but no "Recognize": style is the author's choice, not something read out of the
-  prose. The navigation page (`README.md`) is not a layer, so it opens from the title row's `⋯ → Project map…`.
+  button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`. **Style discipline**
+  (`world/style.md`) is simply one row in the world tab — there is only ever one, so it does not deserve a tab
+  of its own. The navigation page (`README.md`) is not a layer, so it opens from the title row's
+  `⋯ → Project map…`.
 - **Book skeleton** (Settings → "Edit skeleton"): the fourteen documents a new layered book is created from are
   one **library-level** skeleton, and only books created from then on are affected. Rows are grouped by layer and
   carry a tier: **contract** documents (`README.md`, `world/rules.md`, `cast/index.md`, `plot/outline.md`, the five
@@ -148,7 +149,6 @@ Default library root is `~/Documents/MoTai` (`MOTAI_LIBRARY` overrides it; resta
 ├── plot/                # ③ skeleton: outline.md, state-machine.md, beats/ (mirrored by chapter)
 ├── state/               # ④ live state: facts, cast-state, foreshadowing, hooks, tropes
 ├── chapters/            # ⑤ prose: _template.md + vol-01/ch-0001-chapter-one.md
-├── craft/               # ⑥ discipline: style.md
 └── .motai/              # derived: stats.json, state.json, covers (safe to delete)
 ```
 

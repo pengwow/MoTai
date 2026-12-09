@@ -1599,7 +1599,7 @@ export function Project({
                 </button>
                 {exportMenu ? (
                   <div className="motai-menu" style={{ right: 0, top: 22 }}>
-                    {/* 分层书有一页工程导航（README）：六层各放什么、每章要更
+                    {/* 分层书有一页工程导航（README）：五层各放什么、每章要更
                         新哪些。它不属于任何一层，所以收在这个菜单里，而不是
                         再占一格页签。 */}
                     {tree?.book.schemaVersion === 2 ? (
@@ -1831,7 +1831,6 @@ export function Project({
               onOpenChapter={(id) => void switchChapter(id)}
               layout={layout}
               onRefreshState={() => void requestWriting('state')}
-              width={fit.rail}
             />
   )
 

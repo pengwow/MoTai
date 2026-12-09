@@ -71,9 +71,9 @@ export const DOC_SLOTS: Record<BookDocSlot, DocSlotDefinition> = {
     path: 'state/tropes.md',
     title: { zh: '桥段记录', en: 'Trope log' },
   },
-  'craft.style': {
-    layer: 'craft',
-    path: 'craft/style.md',
+  'world.style': {
+    layer: 'world',
+    path: 'world/style.md',
     title: { zh: '文风纪律', en: 'Style discipline' },
   },
 }
@@ -91,11 +91,11 @@ export const DOC_SLOT_ORDER: BookDocSlot[] = [
   'state.foreshadowing',
   'state.hooks',
   'state.tropes',
-  'craft.style',
+  'world.style',
 ]
 
 /** Layer order the panel and the seed skeleton use. */
-export const DOC_LAYER_ORDER: BookDocRef['layer'][] = ['world', 'cast', 'plot', 'state', 'craft']
+export const DOC_LAYER_ORDER: BookDocRef['layer'][] = ['world', 'cast', 'plot', 'state']
 
 export function isDocSlot(value: unknown): value is BookDocSlot {
   return typeof value === 'string' && value in DOC_SLOTS
@@ -142,7 +142,6 @@ export const SKELETON_DIRS: string[] = [
   'plot',
   'plot/beats',
   'state',
-  'craft',
 ]
 
 export { DOC_LAYER_DIR }

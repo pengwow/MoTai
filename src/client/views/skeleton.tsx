@@ -56,7 +56,6 @@ const LAYERS: readonly SkeletonLayer[] = [
   'cast',
   'plot',
   'state',
-  'craft',
   'chapters',
 ]
 
@@ -66,7 +65,6 @@ const GROUP_KEY: Record<SkeletonLayer, string> = {
   cast: 'skeletonGroupCast',
   plot: 'skeletonGroupPlot',
   state: 'skeletonGroupState',
-  craft: 'skeletonGroupCraft',
   chapters: 'skeletonGroupChapters',
 }
 

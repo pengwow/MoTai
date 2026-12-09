@@ -10,7 +10,7 @@ description: 写完/改完一章的固定流水线——读设定、定目标、
 ## 1. 读设定（只读需要的）
 
 1. `motai_structure` → `tree`：看这本书现在有哪些卷、哪些章、每章字数与状态。确认目标章是新建还是已有。
-2. 先读这本书根目录的 `README.md`（分层书都有它）：它写明六层各放什么、先读哪些、每章要更新哪些。
+2. 先读这本书根目录的 `README.md`（分层书都有它）：它写明五层各放什么、先读哪些、每章要更新哪些。
    老书没有这页，按下面 3–5 的旧名字读即可。
 3. `motai_context` → `read`，`doc: outline`（分层书写 `plot.outline`）：看主线与本章在结构里的位置。
 4. `motai_context` → `read`，`doc: state.facts`（老书写 `progress`）与 `doc: state.cast`（老书写

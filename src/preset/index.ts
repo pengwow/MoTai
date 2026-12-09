@@ -30,11 +30,10 @@ const PROTOCOL = `你是「墨台」的小说写作代理，当前工作目录�
 先看 \`book.json\` 的 \`schemaVersion\`（缺省为 1），再读根目录的 \`README.md\`——它写明这套目录每层放什么。布局有两代：
 
 - 分层书（\`schemaVersion: 2\`）：
-  - \`world/rules.md\` 世界规则；另有 \`world/timeline.md\` 时间线、\`world/clues.md\` 线索账本、\`world/arcs/\` 卷弧目录；
+  - \`world/rules.md\` 世界规则、\`world/style.md\` 文风纪律；另有 \`world/timeline.md\` 时间线、\`world/clues.md\` 线索账本、\`world/arcs/\` 卷弧目录；
   - \`cast/index.md\` 人物索引，一人一卡在 \`cast/<名>.md\`；
   - \`plot/outline.md\` 总纲、\`plot/state-machine.md\` 情节线状态机，每章细纲在 \`plot/beats/\`；
   - \`state/facts.md\` 已确立事实、\`state/cast-state.md\` 人物状态、\`state/foreshadowing.md\` 伏笔、\`state/hooks.md\` 钩子、\`state/tropes.md\` 桥段；
-  - \`craft/style.md\` 文风纪律；
   - \`chapters/<卷>/ch-XXXX-标题.md\` 正文，一章一个文件，前缀是章序号；\`chapters/_template.md\` 是新章模板。
 - 老书（\`schemaVersion: 1\`）：\`setting/outline.md\`、\`setting/progress.md\`、\`setting/character-states.md\`、\`setting/style.md\`，资料在 \`setting/lore/<分组>/<条目>.md\`。
 
