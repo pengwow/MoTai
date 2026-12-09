@@ -784,6 +784,80 @@ const cases: Record<string, Case> = {
     expect('没有倒退成"哪本书"的错误', !text().includes('加载失败'))
   },
 
+  /**
+   * Library operations from Settings: change the root, export a package, import a
+   * backup with one conflict replaced. The transport is fake; every assertion is
+   * against the dialog the real component rendered.
+   */
+  library: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('设置')
+    await until(() => text().includes('书库根目录'), '设置页的书库一节')
+    expect('设置页显示当前书库', text().includes('/Users/liupeng/Documents/MoTai'))
+    expect('显示来源', text().includes('自定义位置'))
+    expect('有更改、导出、导入三个出口', ['更改', '导出书库', '导入书库'].every((label) => byText(label) !== undefined))
+
+    // Change root through the native picker and the debounced check.
+    await press('更改')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '更改书库弹窗')
+    await pressDialog('浏览…')
+    await until(() => byExact('更改书库') !== undefined && byExact('更改书库')?.disabled === false, '检查完成')
+    expect('空目录的检查结论', text().includes('空文件夹'))
+    await pressDialog('更改书库')
+    await until(() => calls.librarySwitch.length === 1, '切换书库请求')
+    expect('切换请求带确认与创建标记', calls.librarySwitch[0]?.confirm === false)
+    await until(() => document.querySelector('[role="dialog"]') === null, '切换后弹窗关闭')
+    expect('设置页跟进新根目录', text().includes('/tmp/MoTai-2'))
+
+    // Export through the folder picker.
+    await press('导出书库')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '导出弹窗')
+    await pressDialog('选择文件夹…')
+    await until(
+      () => (document.querySelector('[role="dialog"] input') as HTMLInputElement | null)?.value === '/tmp/MoTai-2',
+      '导出目录已填入',
+    )
+    await pressDialog('导出')
+    await until(() => calls.libraryExport.length === 1, '导出请求')
+    await until(() => text().includes('已导出'), '导出完成')
+    expect('导出显示实际路径', text().includes('/tmp/MoTai-2/MoTai-'))
+    await pressDialog('关闭')
+
+    // Import: one new book is selected by default, the conflicting one needs a
+    // replace checkbox before it can be submitted.
+    await press('导入书库')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '导入弹窗')
+    const input = document.querySelector<HTMLInputElement>('input[type="file"][accept*="zip"]')
+    expect('导入弹窗有 zip 文件输入', input !== null)
+    const file = new File([new Uint8Array([80, 75, 3, 4])], 'backup.zip', { type: 'application/zip' })
+    const transfer = new DataTransfer()
+    transfer.items.add(file)
+    if (input) {
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    await until(() => document.querySelectorAll('.motai-lib-import-row').length === 3, '预览表')
+    expect('新书默认勾选', (document.querySelector('.motai-lib-import-row[data-book-id="b_new"] input') as HTMLInputElement | null)?.checked === true)
+    expect('冲突书默认不勾选', (document.querySelector('.motai-lib-import-row[data-book-id="b_old"] input') as HTMLInputElement | null)?.checked === false)
+    expect('忙书不可选', (document.querySelector('.motai-lib-import-row[data-book-id="b_busy"] input') as HTMLInputElement | null)?.disabled === true)
+
+    const oldRow = document.querySelector<HTMLElement>('.motai-lib-import-row[data-book-id="b_old"]')
+    oldRow?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click()
+    await until(() => oldRow?.querySelectorAll('input[type="checkbox"]').length === 2, '冲突行的替换勾选')
+    oldRow?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]?.click()
+    await pressDialog('导入选中的书')
+    await until(() => calls.libraryImport.length === 1, '导入请求')
+    expect('导入只提交勾选的书', (calls.libraryImport[0].import as string[]).sort().join(',') === 'b_new,b_old')
+    expect('替换集合包含冲突书', (calls.libraryImport[0].replace as string[]).includes('b_old'))
+    await until(() => text().includes('导入结果'), '导入结果')
+    expect('显示回收站路径', text().includes('/tmp/MoTai-trash/'))
+    await pressDialog('刷新书架')
+    await until(() => document.querySelector('[role="dialog"]') === null, '结果后关闭')
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
+    expect('书库操作后能回到书架', true)
+  },
+
   /** Settings round trip: open from the shelf, save, and come back. */
   settings: async () => {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
@@ -983,7 +1057,10 @@ const ctx = {
   },
   slots: { inject: () => () => undefined, register: () => () => undefined },
   layout: { selectPanel: () => undefined },
-  get: () => undefined,
+  get: (name: string) =>
+    name === 'uiWorkspace'
+      ? { pickDirectory: async () => '/tmp/MoTai-2' }
+      : undefined,
   effect: (run: () => void) => {
     run()
     return () => undefined

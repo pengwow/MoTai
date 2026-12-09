@@ -925,6 +925,12 @@ export interface ImportResult {
  * the cap is generous; the file itself travels in `IMPORT_CHUNK_BYTES` slices.
  */
 export const IMPORT_MAX_BYTES = 64 * 1024 * 1024
+/**
+ * Ceiling for one library backup package. Lives here (not in `archive.ts`) so the
+ * browser half can refuse an oversized file before uploading it; `archive.ts`
+ * imports and re-exports it for the Host.
+ */
+export const LIBRARY_PACKAGE_MAX_BYTES = 256 * 1024 * 1024
 /** Raw bytes per upload chunk: base64 makes this ~2.7 MiB, under the 4 MiB body cap. */
 export const IMPORT_CHUNK_BYTES = 2 * 1024 * 1024
 /** Upper bound for chapters produced by one import (a 2000-chapter serial fits). */

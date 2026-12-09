@@ -11,13 +11,14 @@
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { MotaiError } from './errors'
 import type { BookRepo } from './repo'
+import { LIBRARY_PACKAGE_MAX_BYTES } from './types'
 import { readZip, type ReadZipEntry, type ZipEntry, type ZipLimits } from './zip'
 
 export const FORMAT = 'motai-library'
 export const FORMAT_VERSION = 1
 
 /** Caps shared by export and import. Below the ZIP64 threshold on purpose. */
-export const LIBRARY_PACKAGE_MAX_BYTES = 256 * 1024 * 1024
+export { LIBRARY_PACKAGE_MAX_BYTES }
 export const LIBRARY_CONTENT_MAX_BYTES = 512 * 1024 * 1024
 export const LIBRARY_ENTRY_MAX_BYTES = 64 * 1024 * 1024
 export const LIBRARY_ENTRY_MAX_COUNT = 100_000

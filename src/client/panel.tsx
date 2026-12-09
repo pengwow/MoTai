@@ -198,7 +198,12 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             ctx={ctx}
             settings={state?.settings ?? null}
             health={health}
+            state={state}
             onBack={backToShelf}
+            onLibraryChanged={(nextHealth, nextState) => {
+              setHealth(nextHealth)
+              setState(nextState)
+            }}
             onSaved={(next) => {
               setState((current) => (current ? { ...current, settings: next } : current))
             }}
