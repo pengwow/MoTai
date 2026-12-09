@@ -6,7 +6,10 @@
  * writing request to the `motai-writer` agent. Snapshots and exports follow in M3.
  */
 import { Buffer } from 'node:buffer'
-import { basename, join } from 'node:path'
+import { statSync } from 'node:fs'
+import { realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import type {
   AnalysisLayer,
   ApiResult,
@@ -16,12 +19,16 @@ import type {
   ExportScope,
   HealthReport,
   ImportPreview,
+  LibraryCheck,
+  LibraryRootSource,
+  LibrarySwitchResult,
   LoreLevel,
   ModelCatalogView,
   MotaiModelFailure,
   MotaiModelGroup,
   MotaiModelSelection,
   OpenSessionResult,
+  MotaiSettings,
   PublishView,
   SnapshotListResult,
   WriteMode,
@@ -45,9 +52,17 @@ import {
   type SessionSlot,
   type StateDocName,
 } from '../core/service'
+import type { BookRepo } from '../core/repo'
 import { nodeBookRepo } from './repo'
 import { createStatePort } from './state'
-import { libraryRoot } from './paths'
+import {
+  configFilePath,
+  defaultLibraryRoot,
+  libraryOfCwd,
+  libraryPath,
+  resolveLibraryRoot,
+  writeLibraryRoot,
+} from './paths'
 import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } from './git'
 import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 import { actionCardsOf, registerWriteProposal } from './proposal'
@@ -414,16 +429,65 @@ function scopeOf(body: Record<string, unknown>): ExportScope {
 /* --------------------------------- plugin --------------------------------- */
 
 export function apply(ctx: HostContext) {
-  const library = libraryRoot()
-  const service = new MotaiService(
-    nodeBookRepo,
-    createStatePort(nodeBookRepo, library),
-    library,
-  )
+  const initialRoot = resolveLibraryRoot()
+  let library = initialRoot.root
+  let rootSource: LibraryRootSource = initialRoot.source
+  let rootWarning: string | undefined = initialRoot.warning
+
+  const createService = (root: string): MotaiService =>
+    new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+
+  /**
+   * One service per root, kept for the session lifetime: old writing sessions keep
+   * talking to their original library after a switch, and the current root never
+   * disappears from the map.
+   */
+  const services = new Map<string, MotaiService>()
+  const serviceFor = (root: string): MotaiService => {
+    const known = services.get(root)
+    if (known) {
+      services.delete(root)
+      services.set(root, known)
+      return known
+    }
+    const created = createService(root)
+    services.set(root, created)
+    while (services.size > 8) {
+      const oldest = [...services.keys()].find((key) => key !== library)
+      if (oldest === undefined) break
+      services.delete(oldest)
+    }
+    return created
+  }
+
+  let service = serviceFor(library)
+
+  /** Cheap per-request refresh: a hand edit or a switch route is visible next call. */
+  const ensureLibrary = (): void => {
+    let next: ReturnType<typeof resolveLibraryRoot>
+    try {
+      next = resolveLibraryRoot()
+    } catch {
+      return
+    }
+    rootSource = next.source
+    rootWarning = next.warning
+    if (next.root === library) return
+    library = next.root
+    service = serviceFor(library)
+  }
 
   const hasService = (name: string): boolean => {
     try {
       return typeof ctx.get === 'function' ? Boolean(ctx.get(name)) : false
+    } catch {
+      return false
+    }
+  }
+
+  const libraryExists = (): boolean => {
+    try {
+      return statSync(library).isDirectory()
     } catch {
       return false
     }
@@ -436,6 +500,11 @@ export function apply(ctx: HostContext) {
       CAPABILITIES.map((name) => [name, hasService(name)]),
     ),
     libraryRoot: library,
+    libraryRootSource: rootSource,
+    libraryRootEditable: rootSource !== 'env',
+    libraryRootDefault: defaultLibraryRoot(),
+    libraryExists: libraryExists(),
+    ...(rootWarning ? { libraryRootWarning: rootWarning } : {}),
     spikes: {
       S1: 'unverified',
       S2: 'unverified',
@@ -645,11 +714,11 @@ export function apply(ctx: HostContext) {
     `${selection.provider}\u0000${selection.model}\u0000${selection.reasoningEffort ?? ''}`
 
   /** Snapshot failures must never break editing or an agent turn; the log keeps the reason. */
-  const trySnapshot = async (bookId: string, subject: string): Promise<void> => {
+  const trySnapshot = async (bookDir: string, subject: string): Promise<void> => {
     try {
-      await commitSnapshot(bookDirOf(bookId), subject)
+      await commitSnapshot(bookDir, subject)
     } catch (cause) {
-      console.warn(`[motai] snapshot failed for ${bookId}:`, cause instanceof Error ? cause.message : cause)
+      console.warn(`[motai] snapshot failed for ${bookDir}:`, cause instanceof Error ? cause.message : cause)
     }
   }
 
@@ -665,7 +734,12 @@ export function apply(ctx: HostContext) {
       try {
         const cwd = payload?.agent?.session?.header?.cwd
         if (typeof cwd !== 'string' || cwd.length === 0) return
-        const book = await service.bookFromDir(cwd)
+        // A session belongs to the library its cwd lives in, even after a switch.
+        // Falling back to the current service could snapshot the wrong book when the
+        // same id exists in both libraries.
+        const root = (await libraryOfCwd(nodeBookRepo, cwd)) ?? library
+        const sessionService = serviceFor(root)
+        const book = await sessionService.bookFromDir(cwd)
         if (!book) return
         // An analysis turn is not a manuscript change: it stages documents under
         // `.motai/`, so there is nothing to snapshot — but the run needs to know the
@@ -673,14 +747,14 @@ export function apply(ctx: HostContext) {
         const session = payload?.agent?.session
         const sessionId =
           typeof session?.id === 'string' ? session.id : (payload?.agent?.id ?? '')
-        if (sessionId.length > 0 && (await service.markAnalysisTurnEnded(book.id, sessionId))) {
+        if (sessionId.length > 0 && (await sessionService.markAnalysisTurnEnded(book.id, sessionId))) {
           return
         }
-        if (!(await service.readSettings()).snapshotPerTurn) return
+        if (!(await sessionService.readSettings()).snapshotPerTurn) return
         // Books created before versioning existed get their repository here, on the
         // first agent turn that changes them; nothing else in the profile is touched.
         const turn = typeof payload.turn === 'number' ? payload.turn : 0
-        await trySnapshot(book.id, `第 ${turn} 轮（Agent）`)
+        await trySnapshot(join(root, book.id), `第 ${turn} 轮（Agent）`)
       } catch (cause) {
         console.warn('[motai] turn snapshot skipped:', cause instanceof Error ? cause.message : cause)
       }
@@ -1306,10 +1380,263 @@ export function apply(ctx: HostContext) {
     return { text: '', truncated: false }
   }
 
+  /* ---------------------------- library switching --------------------------- */
+
+  const pathInside = (child: string, parent: string): boolean => {
+    const left = child.replace(/[\\/]+$/, '')
+    const right = parent.replace(/[\\/]+$/, '')
+    return left !== right && left.startsWith(`${right}${sep}`)
+  }
+
+  /**
+   * `realpath` of the deepest existing ancestor plus the missing tail.
+   *
+   * A target that does not exist yet (the "create this folder" case) still has to
+   * compare correctly against the current root on macOS, where `/var` is a symlink
+   * to `/private/var`: resolving only the existing side would miss an inside-root
+   * path and let the user pick a library inside the library.
+   */
+  const realOrResolved = async (value: string): Promise<string> => {
+    const missing: string[] = []
+    let current = resolve(value)
+    for (;;) {
+      try {
+        const real = await realpath(current)
+        return missing.length === 0 ? real : join(real, ...missing.reverse())
+      } catch {
+        const parent = dirname(current)
+        if (parent === current) return resolve(value)
+        missing.push(basename(current))
+        current = parent
+      }
+    }
+  }
+
+  const countBooks = async (root: string): Promise<number> => {
+    const entries = await nodeBookRepo.listDir(root).catch(() => null)
+    if (!entries) return 0
+    let count = 0
+    for (const entry of entries) {
+      if (entry.type !== 'directory' || entry.name.startsWith('.')) continue
+      const raw = await nodeBookRepo.readText(join(root, entry.name, 'book.json')).catch(() => null)
+      if (!raw) continue
+      try {
+        const meta = JSON.parse(raw) as { id?: unknown }
+        if (meta.id === entry.name) count += 1
+      } catch {
+        // A broken book.json is not counted; the shelf reports it separately.
+      }
+    }
+    return count
+  }
+
+  const canWrite = async (path: string): Promise<boolean> => {
+    const probe = join(path, `.motai-write-test-${process.pid.toString(36)}-${Date.now().toString(36)}`)
+    try {
+      await nodeBookRepo.writeText(probe, 'ok')
+      await nodeBookRepo.remove(probe)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Validate a candidate root without creating or moving anything. */
+  const checkLibrary = async (raw: string): Promise<LibraryCheck> => {
+    const resolved = resolveLibraryRoot()
+    const { path, absolute } = libraryPath(raw)
+    const realTarget = await realOrResolved(path)
+    const realCurrent = await realOrResolved(library)
+    const home = homedir()
+    const configDir = dirname(configFilePath())
+    const dshHome = process.env.DSH_HOME?.trim() ? resolve(process.env.DSH_HOME.trim()) : ''
+    const volumeRoot = dirname(path) === path
+    const unsafe =
+      !absolute ||
+      volumeRoot ||
+      path === resolve(home) ||
+      path === configDir ||
+      (dshHome.length > 0 && path === dshHome)
+    const sameRoot = realTarget === realCurrent
+    const insideCurrent = pathInside(realTarget, realCurrent)
+    const containsCurrent = pathInside(realCurrent, realTarget)
+    // Read-only stat is fine anywhere; listing and the write probe are not. Doing
+    // either inside a rejected path (home, `$DSH_HOME`) would be a side effect of a
+    // check that can never succeed, so those fields stay at their "no" values.
+    const inspect = absolute && !unsafe
+    const info = await nodeBookRepo.stat(path).catch(() => null)
+    const exists = info !== null
+    const isDirectory = info?.type === 'directory'
+    let entryCount = 0
+    let isEmpty = false
+    let isLibrary = false
+    let bookCount = 0
+    if (isDirectory && inspect) {
+      const entries = await nodeBookRepo.listDir(path).catch(() => [])
+      entryCount = entries.length
+      isEmpty = entryCount === 0
+      bookCount = await countBooks(path)
+      const privateDir = await nodeBookRepo.stat(join(path, '.motai')).catch(() => null)
+      isLibrary = privateDir?.type === 'directory' || bookCount > 0
+    }
+    const parentInfo = await nodeBookRepo.stat(dirname(path)).catch(() => null)
+    const parentExists = parentInfo?.type === 'directory'
+    const writable = !inspect
+      ? false
+      : isDirectory
+        ? await canWrite(path)
+        : parentExists
+          ? await canWrite(dirname(path))
+          : false
+    const needsConfirm = exists && isDirectory && !isEmpty && !isLibrary
+    const canUse = absolute && !unsafe && !insideCurrent && !sameRoot && isDirectory && writable
+    return {
+      path,
+      editable: resolved.source !== 'env',
+      absolute,
+      unsafe,
+      insideCurrent,
+      containsCurrent,
+      sameRoot,
+      exists,
+      isDirectory,
+      isEmpty,
+      isLibrary,
+      parentExists,
+      writable,
+      bookCount,
+      entryCount,
+      needsConfirm,
+      canUse,
+    }
+  }
+
+  const copyTree = async (repo: BookRepo, from: string, to: string): Promise<void> => {
+    await repo.ensureDir(to)
+    const entries = await repo.listDir(from)
+    for (const entry of entries) {
+      if (entry.type === 'symlink') continue
+      const source = join(from, entry.name)
+      const target = join(to, entry.name)
+      if (entry.type === 'directory') {
+        await copyTree(repo, source, target)
+      } else {
+        const bytes = await repo.readBytes(source)
+        if (bytes) await repo.writeBytes(target, bytes)
+      }
+    }
+  }
+
+  /** Repoint the library. Books are never moved; only the bootstrap and the new library's seed are written. */
+  const switchLibrary = async (
+    raw: string,
+    confirm: boolean,
+    create: boolean,
+  ): Promise<LibrarySwitchResult> => {
+    const checked = await checkLibrary(raw)
+    if (!checked.editable) {
+      throw new MotaiError('env_override', 'library root is pinned by MOTAI_LIBRARY', 409)
+    }
+    if (!checked.absolute || checked.unsafe) {
+      throw new MotaiError('unsafe_path', `not a usable library path: ${checked.path}`, 400)
+    }
+    if (checked.sameRoot) {
+      throw new MotaiError('same_root', 'this is already the active library', 409)
+    }
+    if (checked.insideCurrent) {
+      throw new MotaiError('inside_library', 'the new library cannot live inside the current one', 400)
+    }
+    if (checked.exists && !checked.isDirectory) {
+      throw new MotaiError('not_directory', `not a directory: ${checked.path}`, 400)
+    }
+    if (!checked.exists && !checked.parentExists && !create) {
+      throw new MotaiError(
+        'library_missing',
+        `parent folder does not exist: ${dirname(checked.path)}`,
+        409,
+      )
+    }
+    if (checked.needsConfirm && !confirm) {
+      throw new MotaiError(
+        'needs_confirm',
+        'the folder is not empty and does not look like a library',
+        409,
+      )
+    }
+    if (checked.exists && !checked.writable) {
+      throw new MotaiError('not_writable', `not writable: ${checked.path}`, 400)
+    }
+
+    const warnings: string[] = []
+    if (!checked.exists) {
+      try {
+        await nodeBookRepo.ensureDir(checked.path)
+      } catch (cause) {
+        throw new MotaiError(
+          'not_writable',
+          `could not create ${checked.path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          400,
+        )
+      }
+    }
+
+    let previousSettings: MotaiSettings | null = null
+    try {
+      previousSettings = await service.readSettings()
+    } catch (cause) {
+      warnings.push(`previous settings could not be read: ${cause instanceof Error ? cause.message : String(cause)}`)
+    }
+
+    const seeded = { settings: false, skeleton: false }
+    const nextStateFile = join(checked.path, '.motai', 'state.json')
+    const nextStateInfo = await nodeBookRepo.stat(nextStateFile).catch(() => null)
+    if (!nextStateInfo && previousSettings) {
+      await createStatePort(nodeBookRepo, checked.path).write({
+        lastBookId: null,
+        sessions: {},
+        settings: previousSettings,
+      })
+      seeded.settings = true
+    }
+
+    const previousSkeleton = join(library, '.motai', 'skeleton')
+    const nextSkeleton = join(checked.path, '.motai', 'skeleton')
+    const skeletonInfo = await nodeBookRepo.stat(previousSkeleton).catch(() => null)
+    const nextSkeletonInfo = await nodeBookRepo.stat(nextSkeleton).catch(() => null)
+    if (skeletonInfo?.type === 'directory' && !nextSkeletonInfo) {
+      try {
+        await copyTree(nodeBookRepo, previousSkeleton, nextSkeleton)
+        seeded.skeleton = true
+      } catch (cause) {
+        warnings.push(`skeleton could not be copied: ${cause instanceof Error ? cause.message : String(cause)}`)
+      }
+    }
+
+    const candidate = serviceFor(checked.path)
+    const state = await candidate.state()
+    writeLibraryRoot(checked.path)
+    ensureLibrary()
+    return { health: health(), state, seeded, warnings }
+  }
+
   const routes: FetchRoute[] = [
     route('GET', '/health', async () => health()),
 
     route('GET', '/state', async () => service.state()),
+
+    route('POST', '/library/check', async (request) => {
+      const body = await readJson(request)
+      return checkLibrary(requiredString(body, 'path', 4096))
+    }),
+
+    route('POST', '/library/switch', async (request) => {
+      const body = await readJson(request)
+      return switchLibrary(
+        requiredString(body, 'path', 4096),
+        body.confirm === true,
+        body.create === true,
+      )
+    }),
 
     route('POST', '/settings/save', async (request) => {
       const body = await readJson(request)
@@ -2242,8 +2569,9 @@ export function apply(ctx: HostContext) {
     ctx.effect(() => {
       const dispose = registerWriteProposal({
         cards,
-        service,
-        bookDir: bookDirOf,
+        serviceFor,
+        libraryOfCwd: (cwd) => libraryOfCwd(nodeBookRepo, cwd),
+        bookDir: (root, bookId) => join(root, bookId),
         snapshot: commitSnapshot,
       })
       return () => dispose?.()
@@ -2251,7 +2579,19 @@ export function apply(ctx: HostContext) {
   }
 
   ctx.effect(() => {
-    const dispose = routes.map((entry) => ctx.connection.fetch.register(entry))
+    const dispose = routes.map((entry) =>
+      ctx.connection.fetch.register({
+        ...entry,
+        async fetch(request: Request): Promise<Response> {
+          try {
+            ensureLibrary()
+          } catch (cause) {
+            console.warn('[motai] library refresh failed:', cause instanceof Error ? cause.message : cause)
+          }
+          return entry.fetch(request)
+        },
+      }),
+    )
     return () => {
       for (const release of dispose) release()
     }

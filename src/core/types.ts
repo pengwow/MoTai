@@ -62,7 +62,46 @@ export interface HealthReport {
   capabilities: Record<string, boolean>
   /** Where books live on disk. */
   libraryRoot: string
+  /** `env` when MOTAI_LIBRARY pins it (the settings page then only reports it). */
+  libraryRootSource: LibraryRootSource
+  /** False when the root is pinned by the environment. */
+  libraryRootEditable: boolean
+  /** `~/Documents/MoTai`, shown as the fallback in the settings dialog. */
+  libraryRootDefault: string
+  /** True only when the root exists and is a directory. */
+  libraryExists: boolean
+  /** A broken/newer bootstrap file, or a missing explicit root. */
+  libraryRootWarning?: string
   spikes: Record<SpikeId, SpikeStatus>
+}
+
+/** Result of `POST /library/check`; computed without creating anything. */
+export interface LibraryCheck {
+  path: string
+  editable: boolean
+  absolute: boolean
+  unsafe: boolean
+  insideCurrent: boolean
+  containsCurrent: boolean
+  sameRoot: boolean
+  exists: boolean
+  isDirectory: boolean
+  isEmpty: boolean
+  isLibrary: boolean
+  parentExists: boolean
+  writable: boolean
+  bookCount: number
+  entryCount: number
+  needsConfirm: boolean
+  canUse: boolean
+}
+
+/** Result of `POST /library/switch`. */
+export interface LibrarySwitchResult {
+  health: HealthReport
+  state: MotaiState
+  seeded: { settings: boolean; skeleton: boolean }
+  warnings: string[]
 }
 
 /** `book.json` on disk. The file is the source of truth; ids stay stable. */

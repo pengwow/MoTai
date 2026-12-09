@@ -95,21 +95,33 @@ const details: DetailsSchema = { safeParse: parseProposalDetails }
 export interface ProposalDeps {
   /** `actionCards` host service, when the profile has one. */
   cards: ActionCardsLike
-  service: MotaiService
+  /** The service for a library root; old sessions must keep their original library. */
+  serviceFor: (root: string) => MotaiService
+  /** Which library a session's cwd belongs to; `null` when it is not inside a book. */
+  libraryOfCwd: (cwd?: string) => Promise<string | null>
   /** Absolute directory of a book, for snapshots. */
-  bookDir: (bookId: string) => string
+  bookDir: (root: string, bookId: string) => string
   /** Injectable for the smoke check; defaults to a real git commit. */
   snapshot?: (dir: string, subject: string) => Promise<unknown>
+}
+
+interface BookTarget {
+  service: MotaiService
+  root: string
+  bookId: string
 }
 
 /** Register the kind. Returns a disposer, or null when the service refused it. */
 export function registerWriteProposal(deps: ProposalDeps): (() => void) | null {
   const snapshot = deps.snapshot ?? commitSnapshot
-  const bookOf = async (agent: AgentLike): Promise<string | null> => {
+  const bookOf = async (agent: AgentLike): Promise<BookTarget | null> => {
     const cwd = agent?.session?.header?.cwd
     if (typeof cwd !== 'string' || cwd.length === 0) return null
-    const book = await deps.service.bookFromDir(cwd)
-    return book?.id ?? null
+    const root = await deps.libraryOfCwd(cwd)
+    if (!root) return null
+    const service = deps.serviceFor(root)
+    const book = await service.bookFromDir(cwd)
+    return book ? { service, root, bookId: book.id } : null
   }
 
   const kind = {
@@ -124,9 +136,9 @@ export function registerWriteProposal(deps: ProposalDeps): (() => void) | null {
      * was proposed is refused instead of overwritten. Throwing becomes a refusal.
      */
     async reconcile(agent: AgentLike, proposal: ProposalLike): Promise<void> {
-      const bookId = await bookOf(agent)
-      if (!bookId) throw new Error('this session is not inside a book directory')
-      const content = await deps.service.readChapter(bookId, proposal.details.chapterId)
+      const target = await bookOf(agent)
+      if (!target) throw new Error('this session is not inside a book directory')
+      const content = await target.service.readChapter(target.bookId, proposal.details.chapterId)
       const expected = proposal.details.etag
       if (expected && expected !== content.etag) {
         throw new Error('chapter changed since the card was proposed')
@@ -134,19 +146,19 @@ export function registerWriteProposal(deps: ProposalDeps): (() => void) | null {
     },
     async act(agent: AgentLike, proposal: ProposalLike, verb: string) {
       if (verb !== 'apply') return { status: 'refused' as const, reason: 'unknown-verb' }
-      const bookId = await bookOf(agent)
-      if (!bookId) return { status: 'refused' as const, reason: 'no-book' }
+      const target = await bookOf(agent)
+      if (!target) return { status: 'refused' as const, reason: 'no-book' }
       const { chapterId, proposed, summary } = proposal.details
       try {
-        const saved = await deps.service.saveChapter({
-          bookId,
+        const saved = await target.service.saveChapter({
+          bookId: target.bookId,
           chapterId,
           content: proposed,
           force: true,
         })
         const subject = summary && summary.length > 0 ? `接受改写建议：${summary}` : '接受改写建议'
         try {
-          await snapshot(deps.bookDir(bookId), subject)
+          await snapshot(deps.bookDir(target.root, target.bookId), subject)
         } catch {
           // A machine without git still gets the chapter; only the version is missing.
         }

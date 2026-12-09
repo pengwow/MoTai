@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict'
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
@@ -67,6 +67,8 @@ assert.deepEqual([...host.inject], ['connection'], 'host: inject export')
 
 const expectedRoutes = [
   '/api/motai/book/create',
+  '/api/motai/library/check',
+  '/api/motai/library/switch',
   '/api/motai/book/delete',
   '/api/motai/book/open',
   '/api/motai/book/tree',
@@ -809,6 +811,197 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
   } finally {
     await rm(rootA, { recursive: true, force: true })
     await rm(rootB, { recursive: true, force: true })
+  }
+}
+
+/* --------------------- Library root switch (host) ------------------------ */
+
+/**
+ * Repointing the library is a hot switch: the bootstrap file moves, both halves
+ * resolve per call, and nothing is copied or deleted. The old library must stay
+ * readable, and a session whose cwd lives there must keep writing there even when a
+ * new library holds a book with the same id.
+ */
+{
+  const previousEnv = process.env.MOTAI_LIBRARY
+  const previousConfig = process.env.MOTAI_CONFIG_FILE
+  const workspace = await mkdtemp(join(tmpdir(), 'motai-switch-'))
+  const configFile = join(workspace, 'config.json')
+  const oldRoot = join(workspace, 'old')
+  const newRoot = join(workspace, 'new')
+  const pictures = join(workspace, 'pictures')
+  const filePath = join(workspace, 'not-a-folder.txt')
+  const git = await import(pathToFileURL(join(bundleDir, 'git.js')).href + stamp)
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  try {
+    delete process.env.MOTAI_LIBRARY
+    process.env.MOTAI_CONFIG_FILE = configFile
+    await mkdir(join(oldRoot, 'b_old', 'chapters'), { recursive: true })
+    await mkdir(join(oldRoot, '.motai', 'skeleton'), { recursive: true })
+    await mkdir(newRoot, { recursive: true })
+    await mkdir(pictures, { recursive: true })
+    await writeFile(join(oldRoot, 'b_old', 'book.json'), JSON.stringify({ id: 'b_old', title: '旧书' }))
+    await writeFile(join(oldRoot, 'b_old', 'chapters', 'ch-0001-开头.md'), '# 旧\n')
+    await writeFile(join(oldRoot, '.motai', 'skeleton', 'README.md'), '# 骨架\n')
+    await writeFile(join(pictures, 'a.jpg'), 'junk')
+    await writeFile(filePath, 'not a folder')
+    const oldService = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, oldRoot), oldRoot)
+    await oldService.saveSettings({ autosaveMs: 4321, snapshotPerTurn: true })
+    await git.ensureRepo(join(oldRoot, 'b_old'))
+    assert.ok(await git.commitSnapshot(join(oldRoot, 'b_old'), '初始化'), 'switch: old book has a baseline')
+    paths.writeLibraryRoot(oldRoot)
+
+    const handlers = new Map()
+    const routes2 = []
+    const ctx2 = {
+      connection: { fetch: { register(route) { routes2.push(route); return () => {} } } },
+      effect(run) { return run() },
+      get() { return undefined },
+      on(name, listener) { handlers.set(name, listener) },
+    }
+    host.apply(ctx2)
+    const byPath2 = new Map(routes2.map((route) => [route.path, route]))
+    const call = async (path, body) => {
+      const route = byPath2.get(path)
+      assert.ok(route, `switch: route ${path} registered`)
+      const init = body === undefined
+        ? {}
+        : {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+      const response = await route.fetch(new Request(`http://local${path}`, init))
+      return { status: response.status, body: await response.json() }
+    }
+
+    const healthReply = await call('/api/motai/health')
+    const healthData = healthReply.body.data
+    assert.equal(healthData.libraryRoot, oldRoot, 'switch: health reports config root')
+    assert.equal(healthData.libraryRootSource, 'config', 'switch: health root source')
+    assert.equal(healthData.libraryRootEditable, true, 'switch: config root is editable')
+    assert.equal(healthData.libraryRootDefault, paths.defaultLibraryRoot(), 'switch: default root reported')
+    assert.equal(healthData.libraryExists, true, 'switch: root exists')
+
+    const check = async (value) => (await call('/api/motai/library/check', { path: value })).body.data
+    const same = await check(oldRoot)
+    assert.equal(same.sameRoot, true, 'check: same root')
+    assert.equal(same.isLibrary, true, 'check: .motai marks a library')
+    assert.equal(same.canUse, false, 'check: same root is not usable')
+    const relative = await check('relative/library')
+    assert.equal(relative.absolute, false, 'check: relative path flagged')
+    assert.equal(relative.canUse, false, 'check: relative path is not usable')
+    const home = await check(homedir())
+    assert.equal(home.unsafe, true, 'check: home is unsafe')
+    assert.equal(home.writable, false, 'check: unsafe path is not probed')
+    assert.equal(home.canUse, false, 'check: unsafe path is not usable')
+    const inside = await check(join(oldRoot, 'nested'))
+    assert.equal(inside.insideCurrent, true, 'check: nested root flagged')
+    assert.equal(inside.canUse, false, 'check: nested root is not usable')
+    const confirm = await check(pictures)
+    assert.equal(confirm.exists, true, 'check: pictures exists')
+    assert.equal(confirm.isLibrary, false, 'check: pictures is not a library')
+    assert.equal(confirm.needsConfirm, true, 'check: non-empty non-library needs confirmation')
+    assert.equal(confirm.canUse, true, 'check: folder is usable once confirmed')
+    const empty = await check(newRoot)
+    assert.equal(empty.isEmpty, true, 'check: empty folder')
+    assert.equal(empty.needsConfirm, false, 'check: empty folder needs no confirmation')
+    assert.equal(empty.canUse, true, 'check: empty writable folder is usable')
+    const missing = await check(join(workspace, 'fresh'))
+    assert.equal(missing.exists, false, 'check: missing folder')
+    assert.equal(missing.parentExists, true, 'check: its parent exists')
+    const fileCheck = await check(filePath)
+    assert.equal(fileCheck.isDirectory, false, 'check: a file is not a directory')
+
+    const failedSwitch = async (value, body = {}) => {
+      const reply = await call('/api/motai/library/switch', { path: value, ...body })
+      assert.equal(reply.body.ok, false, `switch: ${value} refused`)
+      return reply
+    }
+    assert.equal((await failedSwitch(oldRoot)).body.code, 'same_root', 'switch: same root refused')
+    assert.equal((await failedSwitch(join(oldRoot, 'nested'))).body.code, 'inside_library', 'switch: nested root refused')
+    assert.equal((await failedSwitch('relative/library')).body.code, 'unsafe_path', 'switch: relative path refused')
+    assert.equal((await failedSwitch(filePath)).body.code, 'not_directory', 'switch: file refused')
+    assert.equal(
+      (await failedSwitch(join(workspace, 'gone', 'deeper'))).body.code,
+      'library_missing',
+      'switch: missing parent refused',
+    )
+    const pending = await failedSwitch(pictures)
+    assert.equal(pending.status, 409, 'switch: needs confirmation is a conflict')
+    assert.equal(pending.body.code, 'needs_confirm', 'switch: needs_confirm code')
+    assert.equal(await stat(join(pictures, '.motai')).catch(() => null), null, 'switch: a rejected switch writes nothing')
+
+    const switched = await call('/api/motai/library/switch', { path: newRoot })
+    assert.equal(switched.body.ok, true, 'switch: empty folder accepted')
+    assert.equal(switched.body.data.seeded.settings, true, 'switch: settings seeded')
+    assert.equal(switched.body.data.seeded.skeleton, true, 'switch: skeleton seeded')
+    assert.equal(switched.body.data.state.settings.autosaveMs, 4321, 'switch: settings carried over')
+    assert.equal(switched.body.data.state.books.length, 0, 'switch: new library starts empty')
+    assert.equal(switched.body.data.health.libraryRoot, newRoot, 'switch: health follows the root')
+    assert.equal(await readFile(join(newRoot, '.motai', 'skeleton', 'README.md'), 'utf8'), '# 骨架\n', 'switch: skeleton copied')
+    assert.equal(
+      JSON.parse(await readFile(configFile, 'utf8')).libraryRoot,
+      newRoot,
+      'switch: config file rewritten',
+    )
+    assert.equal(await readFile(join(oldRoot, 'b_old', 'book.json'), 'utf8'), JSON.stringify({ id: 'b_old', title: '旧书' }), 'switch: old book untouched')
+    assert.equal(await git.commitSnapshot(join(oldRoot, 'b_old'), 'no change'), null, 'switch: old repo still commit-able')
+
+    const after = await call('/api/motai/state')
+    assert.equal(after.body.data.books.length, 0, 'switch: state reads the new library')
+    const created = await call('/api/motai/book/create', { title: '新库第一本' })
+    assert.equal(created.body.ok, true, 'switch: create in the new library')
+    const newId = created.body.data.book.id
+    assert.ok(await stat(join(newRoot, newId, 'book.json')), 'switch: new book lands in the new root')
+    assert.equal(await stat(join(oldRoot, newId)).catch(() => null), null, 'switch: new book not written to the old root')
+
+    // The old session's cwd still resolves to the old library, so its turn closes
+    // with a snapshot there — and never touches the same id in the new library.
+    await mkdir(join(newRoot, 'b_old'), { recursive: true })
+    await writeFile(join(newRoot, 'b_old', 'book.json'), JSON.stringify({ id: 'b_old', title: '同名新书' }))
+    const turnStop = handlers.get('agent/turn-stopping')
+    assert.equal(typeof turnStop, 'function', 'switch: turn-stopping listener registered')
+    await turnStop({
+      agent: { id: 's_old', session: { id: 's_old', header: { cwd: join(oldRoot, 'b_old') } } },
+      turn: 4,
+    })
+    const history = await git.listSnapshots(join(oldRoot, 'b_old'))
+    assert.ok(
+      history.some((entry) => entry.subject.includes('第 4 轮')),
+      'switch: old session snapshots in its own library',
+    )
+    assert.equal(
+      await stat(join(newRoot, 'b_old', '.git')).catch(() => null),
+      null,
+      'switch: the same-id book in the new library is not snapshotted',
+    )
+
+    // Creating a root several levels down is explicit: `create` is the only way to
+    // cross a missing parent, and it lands in the config once the folders exist.
+    const deep = join(workspace, 'deep', 'nested')
+    const deepSwitch = await call('/api/motai/library/switch', { path: deep, create: true })
+    assert.equal(deepSwitch.body.ok, true, 'switch: create crosses a missing parent')
+    assert.equal(deepSwitch.body.data.health.libraryRoot, deep, 'switch: deep root active')
+    assert.ok(await stat(join(deep, '.motai', 'state.json')), 'switch: deep root seeded')
+
+    // `MOTAI_LIBRARY` stays the highest priority and pins the root: the settings
+    // page must explain that instead of offering an edit that cannot be saved.
+    process.env.MOTAI_LIBRARY = join(workspace, 'env-library')
+    const pinned = await call('/api/motai/health')
+    assert.equal(pinned.body.data.libraryRootSource, 'env', 'switch: env root wins')
+    assert.equal(pinned.body.data.libraryRootEditable, false, 'switch: env root is locked')
+    const pinnedCheck = await call('/api/motai/library/check', { path: newRoot })
+    assert.equal(pinnedCheck.body.data.editable, false, 'switch: check reports the lock')
+    const pinnedSwitch = await failedSwitch(newRoot)
+    assert.equal(pinnedSwitch.status, 409, 'switch: env lock is a conflict')
+    assert.equal(pinnedSwitch.body.code, 'env_override', 'switch: env lock code')
+  } finally {
+    if (previousEnv === undefined) delete process.env.MOTAI_LIBRARY
+    else process.env.MOTAI_LIBRARY = previousEnv
+    if (previousConfig === undefined) delete process.env.MOTAI_CONFIG_FILE
+    else process.env.MOTAI_CONFIG_FILE = previousConfig
+    await rm(workspace, { recursive: true, force: true })
   }
 }
 
@@ -3340,6 +3533,40 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
   assert.ok(deletedLore.deleted, 'preset: lore delete')
   const afterDelete = await tool('motai_lore').execute({ action: 'list', bookId }, owner)
   assert.equal(afterDelete.entries.length, 0, 'preset: lore list after delete')
+
+  /* ---- a session pinned to another library ---- */
+  // The cwd is the book, so a session opened before a library switch keeps
+  // answering from its original shelf: no book id from the new library leaks in.
+  const otherRoot = await mkdtemp(join(tmpdir(), 'motai-preset-other-'))
+  try {
+    const otherService = new MotaiService(
+      nodeBookRepo,
+      {
+        async read() {
+          return { lastBookId: null }
+        },
+        async write() {},
+      },
+      otherRoot,
+    )
+    const other = await otherService.createBook({ title: '另一库的书', locale: 'zh' })
+    const oldOwner = { agent: { id: 'session-old', session: { header: { cwd: join(otherRoot, other.book.id) } } } }
+    const oldList = await tool('motai_book').execute({ action: 'list' }, oldOwner)
+    assert.deepEqual(
+      oldList.books.map((entry) => entry.bookId),
+      [other.book.id],
+      'preset: cwd selects its own library',
+    )
+    const oldTree = await tool('motai_structure').execute({ action: 'tree' }, oldOwner)
+    assert.equal(oldTree.bookId, other.book.id, 'preset: tree follows the session cwd')
+    await assert.rejects(
+      tool('motai_book').execute({ action: 'read', bookId }, oldOwner),
+      /not_found/,
+      'preset: another library is not visible from this session',
+    )
+  } finally {
+    await rm(otherRoot, { recursive: true, force: true })
+  }
 }
 
 /* --------------------------- Write-proposal card -------------------------- */

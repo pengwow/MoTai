@@ -12,7 +12,7 @@
 import { MotaiService } from '../core/service'
 import { nodeBookRepo } from '../host/repo'
 import { createStatePort } from '../host/state'
-import { libraryRoot } from '../host/paths'
+import { libraryOfCwd, resolveLibraryRoot } from '../host/paths'
 import { registerMotaiTools, type PresetTool } from './tools'
 
 /** Cordis plugin name (the row id in the preset's plugin list is `motai`). */
@@ -70,8 +70,33 @@ interface PresetContext {
 }
 
 export function apply(ctx: PresetContext): void {
-  const library = libraryRoot()
-  const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, library), library)
+  /**
+   * A writing session is pinned to the library its cwd lives in. Tools resolve the
+   * service per call, so a session opened before a library switch keeps editing its
+   * original book instead of failing or — worse — writing into the new library's
+   * book with the same id.
+   */
+  const services = new Map<string, MotaiService>()
+  const serviceFor = (root: string): MotaiService => {
+    const known = services.get(root)
+    if (known) {
+      services.delete(root)
+      services.set(root, known)
+      return known
+    }
+    const created = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+    services.set(root, created)
+    while (services.size > 8) {
+      const oldest = services.keys().next().value
+      if (oldest === undefined) break
+      services.delete(oldest)
+    }
+    return created
+  }
+  const serviceOfSession = async (cwd?: string): Promise<MotaiService> => {
+    const root = (await libraryOfCwd(nodeBookRepo, cwd)) ?? resolveLibraryRoot().root
+    return serviceFor(root)
+  }
 
   ctx.effect(
     () =>
@@ -87,5 +112,5 @@ export function apply(ctx: PresetContext): void {
 
   registerMotaiTools((tool) => {
     ctx.effect(() => ctx.tools.register(tool), `motai.tool(${tool.name})`)
-  }, service)
+  }, serviceOfSession)
 }
