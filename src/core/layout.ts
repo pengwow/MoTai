@@ -204,10 +204,13 @@ export function beatsPath(chapterId: string, layout: BookLayout = 1): string {
 }
 
 /**
- * Validate a v2 document path: `<layer>/<...>.md`, inside the book, never a
- * chapter and never a beats file (both have their own writers).
+ * Shape of a v2 document path: `<layer>/<...>.md`, inside the book, never a chapter
+ * and never a beats file (both have their own writers).
+ *
+ * This half knows nothing about which layers a book has; `layers.ts` adds that
+ * membership check against the book's own layer list.
  */
-export function assertDocPath(path: string): string {
+export function assertDocPathShape(path: string): string {
   if (!path || path.trim() !== path) throw invalid('doc path is empty or padded')
   if (path.includes('\0') || path.includes('\\') || path.startsWith('/') || path.includes('..')) {
     throw invalid(`invalid doc path: ${path}`)
@@ -217,12 +220,24 @@ export function assertDocPath(path: string): string {
   if (segments.length < 2 || segments.some((part) => part === '.' || part === '..')) {
     throw invalid(`invalid doc path: ${path}`)
   }
-  const layer = segments[0] as DocLayer
-  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`)
-  if (layer === 'plot' && segments[1] === 'beats') {
+  if (segments[0] === 'plot' && segments[1] === 'beats') {
     throw invalid(`beats are not a document: ${path}`)
   }
   return segments.join('/')
+}
+
+/**
+ * Validate a document path in one of the four built-in layers.
+ *
+ * The skeleton's seed table and the analysis pass are written against these layers,
+ * so they keep this stricter entry point; author-facing paths go through
+ * `assertLayerDocPath` instead.
+ */
+export function assertDocPath(path: string): string {
+  const clean = assertDocPathShape(path)
+  const layer = clean.split('/')[0] as DocLayer
+  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`)
+  return clean
 }
 
 /** Layer a validated doc path belongs to. */
