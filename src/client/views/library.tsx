@@ -126,8 +126,11 @@ export function LibrarySection({
 }: LibrarySectionProps) {
   const t = useTranslate(ctx)
   const [dialog, setDialog] = React.useState<LibraryDialog>(null)
-  const rootMissing = health !== null && !health.libraryExists
-  const unavailable = health === null || rootMissing
+  // A Client-only hot reload can leave the previous Host half running: then the
+  // new health fields are missing. Say so instead of claiming the library is gone.
+  const hostReady = health !== null && typeof health.libraryExists === 'boolean'
+  const rootMissing = hostReady && !health.libraryExists
+  const unavailable = !hostReady || rootMissing
   const bookCount = state?.books.length ?? 0
 
   const refresh = async (): Promise<void> => {
@@ -146,24 +149,25 @@ export function LibrarySection({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
           <span style={mono}>{health?.libraryRoot ?? '—'}</span>
           <span style={{ ...hint, color: rootMissing ? 'var(--mt-error)' : undefined }}>
-            {health
-              ? `${sourceLabel(t, health)} · ${bookCount} ${t('settingsLibraryBooks')}${
+            {!hostReady
+              ? t('settingsLibraryRestart')
+              : `${sourceLabel(t, health)} · ${bookCount} ${t('settingsLibraryBooks')}${
                   rootMissing ? ` · ${t('settingsLibraryMissing')}` : ''
-                }`
-              : '—'}
+                }`}
           </span>
           {health?.libraryRootWarning ? <span style={warn}>{health.libraryRootWarning}</span> : null}
           {rootMissing ? <span style={{ ...hint, color: 'var(--mt-error)' }}>{t('settingsLibraryRootMissingHint')}</span> : null}
         </div>
       </div>
 
+      <style>{`.motai-lib-actions button:disabled { opacity: 0.45; cursor: not-allowed; }`}</style>
       <div className="motai-set-field">
-        <span style={label}>{t('settingsLibraryExport')}</span>
+        <span style={label}>{t('settingsLibraryActions')}</span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={wrapRow}>
+          <div className="motai-lib-actions" style={wrapRow}>
             <button
               style={button}
-              disabled={dialog !== null || health?.libraryRootSource === 'env'}
+              disabled={!hostReady || dialog !== null || health?.libraryRootSource === 'env'}
               onClick={() => setDialog('change')}
               title={health?.libraryRootSource === 'env' ? t('settingsLibraryEnvLocked') : undefined}
             >
