@@ -48,6 +48,8 @@ export type MotaiErrorCode =
   | 'archive_corrupt'
   | 'unsupported_format'
   | 'book_busy'
+  | 'book_conflict'
+  | 'import_failed'
 
 /** Where the active library root came from. */
 export type LibraryRootSource = 'env' | 'config' | 'default'
@@ -102,6 +104,67 @@ export interface LibrarySwitchResult {
   state: MotaiState
   seeded: { settings: boolean; skeleton: boolean }
   warnings: string[]
+}
+
+/** Result of `POST /library/export`; the archive is written to `path`, not downloaded. */
+export interface LibraryExportResult {
+  path: string
+  bytes: number
+  /** How many books went into the package. */
+  books: number
+  warnings: string[]
+  /** Writing sessions whose cwd sits inside the current library. */
+  activeSessions: number
+}
+
+/** One book row in the import preview. */
+export interface LibraryImportBook {
+  id: string
+  title: string
+  author: string
+  chapters: number | null
+  words: number | null
+  bytes: number
+  /** `<root>/<id>` already exists; the default is to leave it unchecked. */
+  conflict: boolean
+  /** An active writing session owns this book; replacing it is refused. */
+  busy: boolean
+  /** Title of the existing book when `conflict` is true. */
+  existingTitle?: string
+  /** Another book already has this title under a different id. */
+  sameTitleAs?: string
+}
+
+/** Result of `POST /library/import/preview`; nothing on disk has changed yet. */
+export interface LibraryImportPreview {
+  formatVersion: number
+  createdAt: string
+  appVersion: string
+  libraryName: string
+  books: LibraryImportBook[]
+  skeleton: 'install' | 'keep'
+  warnings: string[]
+  /** Size of the uploaded package in bytes. */
+  totalBytes: number
+  totalBooks: number
+}
+
+/** One book that could not be imported; other books still proceed. */
+export interface LibraryImportFailure {
+  id: string
+  code: MotaiErrorCode
+  message: string
+}
+
+/** Result of `POST /library/import/commit`. */
+export interface LibraryImportResult {
+  imported: string[]
+  replaced: string[]
+  skipped: string[]
+  failed: LibraryImportFailure[]
+  skeleton: 'installed' | 'kept'
+  /** Present when at least one old book was moved aside; its parent directory. */
+  trashDir?: string
 }
 
 /** `book.json` on disk. The file is the source of truth; ids stay stable. */

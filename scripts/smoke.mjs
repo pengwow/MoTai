@@ -9,7 +9,7 @@
  *    registration options, dictionaries and locale metadata are asserted.
  */
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -69,6 +69,9 @@ const expectedRoutes = [
   '/api/motai/book/create',
   '/api/motai/library/check',
   '/api/motai/library/switch',
+  '/api/motai/library/export',
+  '/api/motai/library/import/preview',
+  '/api/motai/library/import/commit',
   '/api/motai/book/delete',
   '/api/motai/book/open',
   '/api/motai/book/tree',
@@ -996,6 +999,371 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
     const pinnedSwitch = await failedSwitch(newRoot)
     assert.equal(pinnedSwitch.status, 409, 'switch: env lock is a conflict')
     assert.equal(pinnedSwitch.body.code, 'env_override', 'switch: env lock code')
+  } finally {
+    if (previousEnv === undefined) delete process.env.MOTAI_LIBRARY
+    else process.env.MOTAI_LIBRARY = previousEnv
+    if (previousConfig === undefined) delete process.env.MOTAI_CONFIG_FILE
+    else process.env.MOTAI_CONFIG_FILE = previousConfig
+    await rm(workspace, { recursive: true, force: true })
+  }
+}
+
+/* ------------------------- Library backup (host) ------------------------- */
+
+/**
+ * Export writes one ZIP to a folder the author picked; import stages it through
+ * the existing chunked upload, previews conflicts without touching the shelf, and
+ * moves replaced books to trash instead of deleting them. The package excludes
+ * `.git/` and `.motai/`, so a restore on another machine is just the manuscripts.
+ */
+{
+  const previousEnv = process.env.MOTAI_LIBRARY
+  const previousConfig = process.env.MOTAI_CONFIG_FILE
+  const workspace = await mkdtemp(join(tmpdir(), 'motai-backup-'))
+  const configFile = join(workspace, 'config.json')
+  const root = join(workspace, 'library')
+  const cleanRoot = join(workspace, 'clean')
+  const emptyRoot = join(workspace, 'empty')
+  const dest = join(workspace, 'backups')
+  const locked = join(workspace, 'locked')
+  const git = await import(pathToFileURL(join(bundleDir, 'git.js')).href + stamp)
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  try {
+    delete process.env.MOTAI_LIBRARY
+    process.env.MOTAI_CONFIG_FILE = configFile
+    await mkdir(root, { recursive: true })
+    await mkdir(cleanRoot, { recursive: true })
+    await mkdir(emptyRoot, { recursive: true })
+    await mkdir(dest, { recursive: true })
+    await mkdir(locked, { recursive: true })
+    await mkdir(join(root, '.motai', 'skeleton'), { recursive: true })
+    await writeFile(join(root, '.motai', 'skeleton', 'README.md'), '# 我的骨架\n')
+    paths.writeLibraryRoot(root)
+
+    const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+    const bookA = await service.createBook({ title: '备份甲', author: '墨客', locale: 'zh' })
+    const bookB = await service.createBook({ title: '备份乙', locale: 'zh' })
+    const idA = bookA.book.id
+    const idB = bookB.book.id
+    await service.saveChapter({
+      bookId: idA,
+      chapterId: bookA.tree.volumes[0].chapters[0].id,
+      content: '# 备份甲\n\n第一章正文。\n',
+      force: true,
+    })
+    await mkdir(join(root, idA, 'world'), { recursive: true })
+    await writeFile(join(root, idA, 'world', 'rules.md'), '# 规则\n')
+    await writeFile(join(root, idA, 'publish.json'), '{}\n')
+    const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
+    await nodeBookRepo.writeBytes(join(root, idA, 'cover.png'), png)
+    await mkdir(join(root, idA, '.motai'), { recursive: true })
+    await writeFile(join(root, idA, '.motai', 'stats.json'), '{}\n')
+    await git.ensureRepo(join(root, idA))
+    await git.commitSnapshot(join(root, idA), '初始化')
+    await git.ensureRepo(join(root, idB))
+    await git.commitSnapshot(join(root, idB), '初始化')
+
+    const services = {}
+    const routes3 = []
+    const ctx3 = {
+      connection: { fetch: { register(route) { routes3.push(route); return () => {} } } },
+      effect(run) { return run() },
+      get(name) { return services[name] },
+    }
+    host.apply(ctx3)
+    const byPath3 = new Map(routes3.map((route) => [route.path, route]))
+    const call = async (path, body) => {
+      const route = byPath3.get(path)
+      assert.ok(route, `backup: route ${path} registered`)
+      const init = body === undefined
+        ? {}
+        : {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+      const response = await route.fetch(new Request(`http://local${path}`, init))
+      return { status: response.status, body: await response.json() }
+    }
+    const upload = async (bytes) => {
+      const uploadId = `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+      const reply = await call('/api/motai/import/upload', {
+        uploadId,
+        index: 0,
+        contentBase64: Buffer.from(bytes).toString('base64'),
+        kind: 'library',
+      })
+      assert.equal(reply.body.ok, true, 'backup: chunk uploaded')
+      return uploadId
+    }
+
+    /* ---- export ---- */
+    const exported = await call('/api/motai/library/export', { destDir: dest })
+    assert.equal(exported.body.ok, true, 'backup: export ok')
+    const exportResult = exported.body.data
+    assert.match(
+      exportResult.path,
+      new RegExp(`^${dest.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/MoTai-\\d{4}-\\d{2}-\\d{2}\\.zip$`),
+      'backup: dated file name',
+    )
+    assert.equal(exportResult.books, 2, 'backup: two books reported')
+    assert.equal(exportResult.activeSessions, 0, 'backup: no active sessions')
+    const packageBytes = new Uint8Array(await readFile(exportResult.path))
+    assert.equal(exportResult.bytes, packageBytes.length, 'backup: reported size matches disk')
+
+    const zipEntries = zip.readZip(packageBytes, archive.LIBRARY_LIMITS)
+    const entryMap = new Map(zipEntries.map((entry) => [entry.name, entry]))
+    assert.ok(entryMap.has('motai-library.json'), 'backup: manifest present')
+    assert.ok(entryMap.has(`books/${idA}/book.json`), 'backup: book.json present')
+    assert.ok(entryMap.has(`books/${idA}/world/rules.md`), 'backup: world folder included')
+    assert.ok(entryMap.has(`books/${idA}/publish.json`), 'backup: publish.json included')
+    assert.ok(entryMap.has('library/skeleton/README.md'), 'backup: skeleton included')
+    assert.ok(![...entryMap.keys()].some((name) => name.includes('/.git/')), 'backup: git excluded')
+    assert.ok(![...entryMap.keys()].some((name) => name.includes('/.motai/')), 'backup: derived excluded')
+    assert.deepEqual(
+      [...entryMap.get(`books/${idA}/cover.png`).bytes],
+      [...png],
+      'backup: image bytes preserved',
+    )
+    const manifest = JSON.parse(new TextDecoder().decode(entryMap.get('motai-library.json').bytes))
+    assert.equal(manifest.formatVersion, 1, 'backup: manifest version')
+    assert.equal(manifest.books.length, 2, 'backup: manifest books')
+    assert.ok(
+      entryMap.get(`books/${idA}/book.json`).method === 8,
+      'backup: book.json is deflated',
+    )
+    assert.ok(entryMap.get(`books/${idA}/cover.png`).method === 0, 'backup: png stays stored')
+
+    const inside = join(root, 'backup-here')
+    await mkdir(inside, { recursive: true })
+    const insideReply = await call('/api/motai/library/export', { destDir: inside })
+    assert.equal(insideReply.body.ok, false, 'backup: destination inside library refused')
+    assert.equal(insideReply.body.code, 'inside_library', 'backup: inside_library code')
+    const fileDest = join(workspace, 'dest.txt')
+    await writeFile(fileDest, 'x')
+    const fileReply = await call('/api/motai/library/export', { destDir: fileDest })
+    assert.equal(fileReply.body.code, 'not_directory', 'backup: file destination refused')
+    await chmod(locked, 0o555)
+    const lockedReply = await call('/api/motai/library/export', { destDir: locked })
+    await chmod(locked, 0o755)
+    assert.equal(lockedReply.body.code, 'not_writable', 'backup: read-only destination refused')
+
+    services.agents = {
+      list: () => [{ session: { header: { cwd: join(root, idA) } } }],
+    }
+    const busyExport = await call('/api/motai/library/export', { destDir: dest })
+    assert.equal(busyExport.body.data.activeSessions, 1, 'backup: active session counted')
+    assert.equal(busyExport.body.data.warnings.length, 0, 'backup: no warning with agents available')
+    delete services.agents
+
+    /* ---- import into a clean library ---- */
+    const switched = await call('/api/motai/library/switch', { path: cleanRoot })
+    assert.equal(switched.body.ok, true, 'backup: switched to the clean library')
+    // The switch seeds the custom skeleton; drop it so the package's own skeleton
+    // is the one this import has to install.
+    await rm(join(cleanRoot, '.motai', 'skeleton'), { recursive: true, force: true })
+    const uploadId = await upload(packageBytes)
+    const preview = await call('/api/motai/library/import/preview', { uploadId })
+    assert.equal(preview.body.ok, true, 'backup: preview ok')
+    const previewData = preview.body.data
+    assert.equal(previewData.totalBooks, 2, 'backup: preview sees two books')
+    assert.equal(previewData.totalBytes, packageBytes.length, 'backup: preview package size')
+    assert.equal(previewData.skeleton, 'install', 'backup: skeleton will be installed')
+    assert.ok(previewData.books.every((book) => !book.conflict), 'backup: clean library has no conflicts')
+    assert.deepEqual(
+      previewData.books.map((book) => book.title).sort(),
+      ['备份乙', '备份甲'].sort(),
+      'backup: preview titles',
+    )
+    const previewBookA = previewData.books.find((book) => book.id === idA)
+    assert.equal(previewBookA.chapters, 1, 'backup: preview chapter count from manifest')
+    assert.ok(previewBookA.bytes > 0, 'backup: preview bytes per book')
+
+    const committed = await call('/api/motai/library/import/commit', {
+      uploadId,
+      import: [idA, idB],
+      replace: [],
+    })
+    assert.equal(committed.body.ok, true, 'backup: import ok')
+    const importedResult = committed.body.data
+    assert.deepEqual(importedResult.imported.sort(), [idA, idB].sort(), 'backup: both imported')
+    assert.deepEqual(importedResult.failed, [], 'backup: no failures')
+    assert.equal(importedResult.skeleton, 'installed', 'backup: skeleton installed')
+    assert.equal(
+      await readFile(join(cleanRoot, '.motai', 'skeleton', 'README.md'), 'utf8'),
+      '# 我的骨架\n',
+      'backup: skeleton content',
+    )
+    assert.equal(
+      await readFile(join(cleanRoot, idA, 'world', 'rules.md'), 'utf8'),
+      '# 规则\n',
+      'backup: imported file content',
+    )
+    assert.deepEqual(
+      [...(await readFile(join(cleanRoot, idA, 'cover.png')))],
+      [...png],
+      'backup: imported image bytes',
+    )
+    assert.equal(
+      await stat(join(cleanRoot, idA, '.motai')).catch(() => null),
+      null,
+      'backup: derived folder not imported',
+    )
+    assert.equal(
+      JSON.parse(await readFile(join(cleanRoot, idA, 'book.json'), 'utf8')).id,
+      idA,
+      'backup: imported book id',
+    )
+
+    /* ---- conflicts, skip by default, replace into trash ---- */
+    const secondUpload = await upload(packageBytes)
+    const conflictPreview = await call('/api/motai/library/import/preview', { uploadId: secondUpload })
+    const conflictBooks = conflictPreview.body.data.books
+    assert.ok(conflictBooks.every((book) => book.conflict), 'backup: conflicts reported')
+    assert.equal(
+      conflictBooks.find((book) => book.id === idA).existingTitle,
+      '备份甲',
+      'backup: existing title shown',
+    )
+    const conflictCommit = await call('/api/motai/library/import/commit', {
+      uploadId: secondUpload,
+      import: [idA, idB],
+    })
+    assert.deepEqual(conflictCommit.body.data.imported, [], 'backup: conflicts are skipped')
+    assert.deepEqual(
+      conflictCommit.body.data.failed.map((entry) => entry.code),
+      ['book_conflict', 'book_conflict'],
+      'backup: conflict codes',
+    )
+    assert.deepEqual(
+      conflictCommit.body.data.skipped,
+      [],
+      'backup: all package books were selected',
+    )
+
+    const replaced = await call('/api/motai/library/import/commit', {
+      uploadId: secondUpload,
+      import: [idA],
+      replace: [idA],
+    })
+    assert.equal(replaced.body.ok, true, 'backup: replace commit ok')
+    assert.deepEqual(replaced.body.data.imported, [idA], 'backup: one book imported')
+    assert.deepEqual(replaced.body.data.replaced, [idA], 'backup: one book replaced')
+    assert.deepEqual(replaced.body.data.skipped, [idB], 'backup: unselected book reported skipped')
+    const trashDir = replaced.body.data.trashDir
+    assert.ok(trashDir, 'backup: trash path returned')
+    assert.ok(
+      await readFile(join(trashDir, idA, 'book.json'), 'utf8'),
+      'backup: old book sits in trash',
+    )
+    assert.ok(
+      (await readdir(join(cleanRoot, idA, 'chapters', 'vol-01'))).length > 0,
+      'backup: new book is readable',
+    )
+
+    /* ---- busy replace, retry with the same upload id ---- */
+    const retryUpload = await upload(packageBytes)
+    services.agents = {
+      list: () => [{ session: { header: { cwd: join(cleanRoot, idA) } } }],
+    }
+    const busyPreview = await call('/api/motai/library/import/preview', { uploadId: retryUpload })
+    assert.equal(
+      busyPreview.body.data.books.find((book) => book.id === idA).busy,
+      true,
+      'backup: preview marks the busy book',
+    )
+    const busyCommit = await call('/api/motai/library/import/commit', {
+      uploadId: retryUpload,
+      import: [idA],
+      replace: [idA],
+    })
+    assert.deepEqual(busyCommit.body.data.failed.map((entry) => entry.code), ['book_busy'], 'backup: busy replace refused')
+    assert.ok(
+      await stat(join(cleanRoot, '.motai', 'uploads', `${retryUpload}.bin`)).catch(() => null),
+      'backup: staged package is kept after a failure',
+    )
+    assert.ok(
+      await readFile(join(cleanRoot, idA, 'book.json'), 'utf8'),
+      'backup: busy book is still there',
+    )
+    delete services.agents
+    const retried = await call('/api/motai/library/import/commit', {
+      uploadId: retryUpload,
+      import: [idA],
+      replace: [idA],
+    })
+    assert.deepEqual(retried.body.data.replaced, [idA], 'backup: retry after the session closed')
+    assert.deepEqual(retried.body.data.failed, [], 'backup: retry succeeds')
+
+    /* ---- same title under a different id ---- */
+    const sameTitle = zip.writeZip([
+      { name: 'motai-library.json', bytes: zip.utf8(JSON.stringify({ format: 'motai-library', formatVersion: 1, books: [] })) },
+      {
+        name: 'books/b_same/book.json',
+        bytes: zip.utf8(JSON.stringify({ id: 'b_same', title: '备份甲' })),
+      },
+      { name: 'books/b_same/chapters/ch-0001-开场.md', bytes: zip.utf8('# 同名\n') },
+    ])
+    const sameUpload = await upload(sameTitle)
+    const samePreview = await call('/api/motai/library/import/preview', { uploadId: sameUpload })
+    const sameBook = samePreview.body.data.books[0]
+    assert.equal(sameBook.conflict, false, 'backup: a different id is not a conflict')
+    assert.equal(sameBook.sameTitleAs, '备份甲', 'backup: same title is reported')
+    await call('/api/motai/import/discard', { uploadId: sameUpload })
+
+    /* ---- malformed packages and selected ids ---- */
+    const badManifest = zip.writeZip([
+      { name: 'motai-library.json', bytes: zip.utf8(JSON.stringify({ format: 'motai-library', formatVersion: 1, books: [] })) },
+      { name: 'books/b_bad/book.json', bytes: zip.utf8(JSON.stringify({ id: 'b_other', title: '错位' })) },
+    ])
+    const badUpload = await upload(badManifest)
+    const badPreview = await call('/api/motai/library/import/preview', { uploadId: badUpload })
+    assert.equal(badPreview.status, 400, 'backup: id mismatch is a bad request')
+    assert.equal(badPreview.body.code, 'archive_corrupt', 'backup: id mismatch code')
+    await call('/api/motai/import/discard', { uploadId: badUpload })
+
+    const escapeZip = zip.writeZip([
+      { name: 'motai-library.json', bytes: zip.utf8(JSON.stringify({ format: 'motai-library', formatVersion: 1, books: [] })) },
+      { name: 'books/b_esc/../../evil.txt', bytes: zip.utf8('nope') },
+    ])
+    const importsBefore = await readdir(join(cleanRoot, '.motai', 'import')).catch(() => [])
+    const escapeUpload = await upload(escapeZip)
+    const escapePreview = await call('/api/motai/library/import/preview', { uploadId: escapeUpload })
+    assert.equal(escapePreview.status, 400, 'backup: escaping entry refused')
+    assert.equal(escapePreview.body.code, 'archive_corrupt', 'backup: escaping entry code')
+    assert.deepEqual(
+      await readdir(join(cleanRoot, '.motai', 'import')).catch(() => []),
+      importsBefore,
+      'backup: nothing written by a rejected preview',
+    )
+    assert.equal(await stat(join(workspace, 'evil.txt')).catch(() => null), null, 'backup: no escaped file')
+    assert.equal(await stat(join(cleanRoot, 'evil.txt')).catch(() => null), null, 'backup: no escaped library file')
+
+    const crcUpload = await upload(packageBytes)
+    const crcPath = join(cleanRoot, '.motai', 'uploads', `${crcUpload}.bin`)
+    const tampered = new Uint8Array(await readFile(crcPath))
+    tampered[100] ^= 0xff
+    await writeFile(crcPath, tampered)
+    const crcPreview = await call('/api/motai/library/import/preview', { uploadId: crcUpload })
+    assert.equal(crcPreview.status, 400, 'backup: checksum mismatch is a bad request')
+    assert.equal(crcPreview.body.code, 'archive_corrupt', 'backup: checksum mismatch code')
+    await call('/api/motai/import/discard', { uploadId: crcUpload })
+
+    const currentUpload = await upload(packageBytes)
+    const unknown = await call('/api/motai/library/import/commit', {
+      uploadId: currentUpload,
+      import: ['b_nothere'],
+    })
+    assert.equal(unknown.body.code, 'invalid_argument', 'backup: unknown selected id refused')
+    const none = await call('/api/motai/library/import/commit', { uploadId: currentUpload, import: [] })
+    assert.equal(none.body.code, 'invalid_argument', 'backup: empty selection refused')
+    await call('/api/motai/import/discard', { uploadId: currentUpload })
+
+    /* ---- empty library ---- */
+    const emptySwitch = await call('/api/motai/library/switch', { path: emptyRoot })
+    assert.equal(emptySwitch.body.ok, true, 'backup: switched to an empty library')
+    const emptyExport = await call('/api/motai/library/export', { destDir: dest })
+    assert.equal(emptyExport.body.code, 'empty_library', 'backup: empty library refused')
   } finally {
     if (previousEnv === undefined) delete process.env.MOTAI_LIBRARY
     else process.env.MOTAI_LIBRARY = previousEnv

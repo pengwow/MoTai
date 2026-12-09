@@ -7,7 +7,7 @@
  */
 import { Buffer } from 'node:buffer'
 import { statSync } from 'node:fs'
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type {
@@ -20,6 +20,11 @@ import type {
   HealthReport,
   ImportPreview,
   LibraryCheck,
+  LibraryExportResult,
+  LibraryImportBook,
+  LibraryImportFailure,
+  LibraryImportPreview,
+  LibraryImportResult,
   LibraryRootSource,
   LibrarySwitchResult,
   LoreLevel,
@@ -64,8 +69,17 @@ import {
   writeLibraryRoot,
 } from './paths'
 import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } from './git'
-import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
+import { appendChunk, dropStaged, readStaged, stagingPath, sweepStaged } from './upload'
 import { actionCardsOf, registerWriteProposal } from './proposal'
+import {
+  LIBRARY_PACKAGE_MAX_BYTES,
+  collectLibrary,
+  extractBook,
+  extractSkeleton,
+  parseLibraryPackage,
+  shouldDeflate,
+} from '../core/archive'
+import { writeZip } from '../core/zip'
 
 /**
  * Author quotes are context, not a second manuscript.
@@ -1619,6 +1633,116 @@ export function apply(ctx: HostContext) {
     return { health: health(), state, seeded, warnings }
   }
 
+  /* ------------------------------ backups ------------------------------- */
+
+  interface AgentLike {
+    session?: { header?: { cwd?: string } }
+  }
+
+  /**
+   * Live agents and their cwds. `available: false` means the profile has no agents
+   * service; the caller must warn instead of claiming "no session is running".
+   */
+  const agentCwds = (): { cwds: string[]; available: boolean } => {
+    const agents = serviceOf<{ list?: () => unknown }>('agents')
+    if (!agents || typeof agents.list !== 'function') return { cwds: [], available: false }
+    try {
+      const list = agents.list()
+      if (!Array.isArray(list)) return { cwds: [], available: false }
+      const cwds: string[] = []
+      for (const entry of list) {
+        const cwd = (entry as AgentLike | null)?.session?.header?.cwd
+        if (typeof cwd === 'string' && cwd.length > 0) cwds.push(cwd)
+      }
+      return { cwds, available: true }
+    } catch {
+      return { cwds: [], available: false }
+    }
+  }
+
+  /** A cwd is "in" a root when it is the root or below it, after symlink resolution. */
+  const insideLibrary = async (cwd: string, root: string): Promise<boolean> => {
+    const target = await realOrResolved(cwd)
+    const base = await realOrResolved(root)
+    return target === base || pathInside(target, base)
+  }
+
+  const bookBusy = async (bookDir: string, cwds: string[]): Promise<boolean> => {
+    for (const cwd of cwds) {
+      if (await insideLibrary(cwd, bookDir)) return true
+    }
+    return false
+  }
+
+  const titleOfInstalledBook = async (id: string): Promise<string | undefined> => {
+    const raw = await nodeBookRepo.readText(join(library, id, 'book.json')).catch(() => null)
+    if (raw === null) return undefined
+    try {
+      const meta = JSON.parse(raw) as { title?: unknown }
+      return typeof meta.title === 'string' ? meta.title.trim() || undefined : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Read the staged package once, with the size gate before allocating. */
+  const stagedPackage = async (uploadId: string): Promise<Uint8Array> => {
+    const path = stagingPath(library, uploadId)
+    const info = await stat(path).catch(() => null)
+    if (!info || !info.isFile()) {
+      throw new MotaiError('not_found', `upload not found: ${uploadId} (it may have expired)`, 404)
+    }
+    if (info.size > LIBRARY_PACKAGE_MAX_BYTES) {
+      throw new MotaiError(
+        'archive_too_large',
+        `library package is larger than ${LIBRARY_PACKAGE_MAX_BYTES} bytes`,
+        413,
+      )
+    }
+    return readStaged(library, uploadId)
+  }
+
+  const localDate = (now: Date): string => {
+    const year = now.getFullYear()
+    const month = String(now.getMonth() + 1).padStart(2, '0')
+    const day = String(now.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
+
+  /** `MoTai-YYYY-MM-DD.zip`, then `-2`, `-3`… without overwriting an older backup. */
+  const uniqueExportName = async (dest: string): Promise<string> => {
+    const base = `MoTai-${localDate(new Date())}`
+    for (let index = 1; index <= 99; index += 1) {
+      const name = index === 1 ? `${base}.zip` : `${base}-${index}.zip`
+      const info = await nodeBookRepo.stat(join(dest, name)).catch(() => null)
+      if (!info) return name
+    }
+    throw new MotaiError('conflict', 'too many backups in this folder for today', 409)
+  }
+
+  const importTimestamp = (now: Date): string => {
+    const pad = (value: number): string => String(value).padStart(2, '0')
+    return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  }
+
+  const verifyImportedBook = async (dir: string, id: string): Promise<void> => {
+    const raw = await nodeBookRepo.readText(join(dir, 'book.json')).catch(() => null)
+    if (raw === null) throw new MotaiError('archive_corrupt', `imported book has no book.json: ${id}`, 400)
+    let meta: unknown
+    try {
+      meta = JSON.parse(raw)
+    } catch {
+      throw new MotaiError('archive_corrupt', `imported book.json is not valid JSON: ${id}`, 400)
+    }
+    const record = meta as { id?: unknown; title?: unknown }
+    if (!record || typeof record !== 'object' || record.id !== id) {
+      throw new MotaiError('archive_corrupt', `imported book.json id does not match its folder: ${id}`, 400)
+    }
+    if (typeof record.title !== 'string' || record.title.trim().length === 0) {
+      throw new MotaiError('archive_corrupt', `imported book.json has no title: ${id}`, 400)
+    }
+  }
+
   const routes: FetchRoute[] = [
     route('GET', '/health', async () => health()),
 
@@ -1636,6 +1760,287 @@ export function apply(ctx: HostContext) {
         body.confirm === true,
         body.create === true,
       )
+    }),
+
+    route('POST', '/library/export', async (request): Promise<LibraryExportResult> => {
+      const body = await readJson(request)
+      const dest = libraryPath(requiredString(body, 'destDir', 4096)).path
+      const info = await stat(dest).catch(() => null)
+      if (!info || !info.isDirectory()) {
+        throw new MotaiError('not_directory', `not a directory: ${dest}`, 400)
+      }
+      const realDest = await realOrResolved(dest)
+      const realLibrary = await realOrResolved(library)
+      if (realDest === realLibrary || pathInside(realDest, realLibrary)) {
+        throw new MotaiError('inside_library', 'the backup folder cannot live inside the library', 400)
+      }
+      if (!(await canWrite(dest))) {
+        throw new MotaiError('not_writable', `not writable: ${dest}`, 400)
+      }
+
+      const state = await service.state()
+      if (state.books.length === 0) {
+        throw new MotaiError('empty_library', 'there are no books to export', 409)
+      }
+      const agents = agentCwds()
+      const collected = await collectLibrary({
+        repo: nodeBookRepo,
+        libraryRoot: library,
+        books: state.books.map((book) => ({
+          id: book.id,
+          title: book.title,
+          author: book.author,
+          chapterCount: book.chapterCount,
+          words: book.words,
+        })),
+        broken: state.broken.map((book) => ({ dir: book.dir, reason: book.reason })),
+        appVersion: VERSION,
+      })
+      const bytes = writeZip(collected.entries, { deflate: shouldDeflate })
+      if (bytes.length > LIBRARY_PACKAGE_MAX_BYTES) {
+        throw new MotaiError(
+          'archive_too_large',
+          `library package is larger than ${LIBRARY_PACKAGE_MAX_BYTES} bytes`,
+          413,
+        )
+      }
+
+      const name = await uniqueExportName(dest)
+      const target = join(dest, name)
+      const temporary = join(dest, `.${name}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`)
+      try {
+        await nodeBookRepo.writeBytes(temporary, bytes)
+        await nodeBookRepo.rename(temporary, target)
+      } catch (cause) {
+        await nodeBookRepo.remove(temporary).catch(() => undefined)
+        throw new MotaiError(
+          'not_writable',
+          `could not write ${target}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          400,
+        )
+      }
+
+      let activeSessions = 0
+      for (const cwd of agents.cwds) {
+        if (await insideLibrary(cwd, library)) activeSessions += 1
+      }
+      const warnings = [...collected.manifest.warnings]
+      if (!agents.available) {
+        warnings.push('active sessions could not be checked; the export is a disk snapshot')
+      }
+      return {
+        path: target,
+        bytes: bytes.length,
+        books: state.books.length,
+        warnings,
+        activeSessions,
+      }
+    }),
+
+    route('POST', '/library/import/preview', async (request): Promise<LibraryImportPreview> => {
+      const body = await readJson(request)
+      const uploadId = requiredString(body, 'uploadId', 40)
+      const bytes = await stagedPackage(uploadId)
+      const parsed = parseLibraryPackage(bytes)
+      const state = await service.state()
+      const agents = agentCwds()
+      const warnings = [...parsed.warnings]
+      if (!agents.available) {
+        warnings.push('active sessions could not be checked; replacing a busy book may interrupt a running session')
+      }
+
+      const books: LibraryImportBook[] = []
+      for (const book of parsed.books) {
+        const dir = join(library, book.id)
+        const existing = await nodeBookRepo.stat(dir).catch(() => null)
+        const conflict = existing !== null
+        const sameTitle = state.books.find(
+          (entry) => entry.id !== book.id && entry.title === book.title,
+        )
+        books.push({
+          id: book.id,
+          title: book.title,
+          author: book.author,
+          chapters: book.chapters,
+          words: book.words,
+          bytes: book.bytes,
+          conflict,
+          busy: conflict && agents.available ? await bookBusy(dir, agents.cwds) : false,
+          ...(conflict
+            ? { existingTitle: (await titleOfInstalledBook(book.id)) ?? undefined }
+            : {}),
+          ...(sameTitle ? { sameTitleAs: sameTitle.title } : {}),
+        })
+      }
+      const skeletonDir = await nodeBookRepo.stat(join(library, '.motai', 'skeleton')).catch(() => null)
+      return {
+        formatVersion: parsed.manifest.formatVersion,
+        createdAt: parsed.manifest.createdAt,
+        appVersion: parsed.manifest.appVersion,
+        libraryName: parsed.manifest.libraryName,
+        books,
+        skeleton: parsed.skeleton && !skeletonDir ? 'install' : 'keep',
+        warnings,
+        totalBytes: bytes.length,
+        totalBooks: parsed.books.length,
+      }
+    }),
+
+    route('POST', '/library/import/commit', async (request): Promise<LibraryImportResult> => {
+      const body = await readJson(request)
+      const uploadId = requiredString(body, 'uploadId', 40)
+      const requested = (stringList(body, 'import') ?? []).map((id) => id.trim()).filter((id) => id.length > 0)
+      if (requested.length === 0) throw invalid('select at least one book to import')
+      if (requested.length > 2000) throw invalid('too many books selected')
+      const selected = [...new Set(requested)]
+      const replace = new Set(
+        (stringList(body, 'replace') ?? []).map((id) => id.trim()).filter((id) => id.length > 0),
+      )
+      for (const id of selected) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(id)) {
+          throw invalid(`invalid book id: ${id}`)
+        }
+      }
+
+      const bytes = await stagedPackage(uploadId)
+      const parsed = parseLibraryPackage(bytes)
+      const available = new Map(parsed.books.map((book) => [book.id, book]))
+      const missing = selected.filter((id) => !available.has(id))
+      if (missing.length > 0) throw invalid(`library package has no book: ${missing.join(', ')}`)
+
+      const stamp = `${importTimestamp(new Date())}-${Math.random().toString(36).slice(2, 6)}`
+      const tempRoot = join(library, '.motai', 'import', stamp)
+      const trashRoot = join(library, '.motai', 'trash', stamp)
+      try {
+        await nodeBookRepo.ensureDir(tempRoot)
+      } catch (cause) {
+        throw new MotaiError(
+          'import_failed',
+          `could not create the import folder: ${cause instanceof Error ? cause.message : String(cause)}`,
+          500,
+        )
+      }
+
+      const agents = agentCwds()
+      const imported: string[] = []
+      const replaced: string[] = []
+      const failed: LibraryImportFailure[] = []
+      let trashUsed = false
+      let skeleton: 'installed' | 'kept' = 'kept'
+
+      const fail = (id: string, cause: unknown): void => {
+        failed.push({
+          id,
+          code: cause instanceof MotaiError ? cause.code : 'import_failed',
+          message: cause instanceof Error ? cause.message : String(cause),
+        })
+      }
+
+      for (const id of selected) {
+        const dir = join(library, id)
+        const existing = await nodeBookRepo.stat(dir).catch(() => null)
+        const wantsReplace = replace.has(id) && existing !== null
+        try {
+          if (existing && !wantsReplace) {
+            throw new MotaiError(
+              'book_conflict',
+              `a book with this id already exists: ${id}`,
+              409,
+            )
+          }
+          if (wantsReplace && agents.available && (await bookBusy(dir, agents.cwds))) {
+            throw new MotaiError('book_busy', `a writing session is using this book: ${id}`, 409)
+          }
+
+          const stagingBook = join(tempRoot, id)
+          await nodeBookRepo.remove(stagingBook).catch(() => undefined)
+          await extractBook({
+            repo: nodeBookRepo,
+            entries: parsed.entries,
+            id,
+            destDir: stagingBook,
+          })
+          await verifyImportedBook(stagingBook, id)
+
+          if (wantsReplace) {
+            if (agents.available && (await bookBusy(dir, agents.cwds))) {
+              throw new MotaiError('book_busy', `a writing session is using this book: ${id}`, 409)
+            }
+            await nodeBookRepo.ensureDir(trashRoot)
+            const trashBook = join(trashRoot, id)
+            await nodeBookRepo.remove(trashBook).catch(() => undefined)
+            await nodeBookRepo.rename(dir, trashBook)
+            try {
+              await nodeBookRepo.rename(stagingBook, dir)
+            } catch (cause) {
+              // Put the old book back rather than leaving the shelf without it.
+              await nodeBookRepo.rename(trashBook, dir).catch(() => undefined)
+              throw new MotaiError(
+                'not_writable',
+                `could not install ${id}; the old book should still be at ${dir} (backup: ${trashBook}): ${cause instanceof Error ? cause.message : String(cause)}`,
+                500,
+              )
+            }
+            trashUsed = true
+            replaced.push(id)
+          } else {
+            try {
+              await nodeBookRepo.rename(stagingBook, dir)
+            } catch (cause) {
+              if (await nodeBookRepo.stat(dir).catch(() => null)) {
+                throw new MotaiError('book_conflict', `a book with this id appeared during import: ${id}`, 409)
+              }
+              throw cause
+            }
+          }
+          imported.push(id)
+          try {
+            await ensureRepo(dir)
+            await commitSnapshot(dir, '从备份包导入')
+          } catch (cause) {
+            console.warn('[motai] import snapshot skipped:', cause instanceof Error ? cause.message : cause)
+          }
+        } catch (cause) {
+          fail(id, cause)
+        }
+      }
+
+      if (parsed.skeleton) {
+        const skeletonTarget = join(library, '.motai', 'skeleton')
+        const existing = await nodeBookRepo.stat(skeletonTarget).catch(() => null)
+        if (!existing) {
+          try {
+            await extractSkeleton({
+              repo: nodeBookRepo,
+              entries: parsed.entries,
+              destDir: skeletonTarget,
+            })
+            skeleton = 'installed'
+          } catch (cause) {
+            failed.push({
+              id: 'library/skeleton',
+              code: 'import_failed',
+              message: `could not install the book skeleton: ${cause instanceof Error ? cause.message : String(cause)}`,
+            })
+          }
+        }
+      }
+
+      await nodeBookRepo.remove(tempRoot).catch(() => undefined)
+      if (failed.length === 0) {
+        await dropStaged(library, uploadId).catch(() => undefined)
+      }
+      const skipped = parsed.books
+        .map((book) => book.id)
+        .filter((id) => !selected.includes(id))
+      return {
+        imported,
+        replaced,
+        skipped,
+        failed,
+        skeleton,
+        ...(trashUsed ? { trashDir: trashRoot } : {}),
+      }
     }),
 
     route('POST', '/settings/save', async (request) => {
@@ -1712,11 +2117,15 @@ export function apply(ctx: HostContext) {
       }
       // Sweeping on every chunk would stat the whole staging directory per request.
       if (index === 0) void sweepStaged(library).catch(() => undefined)
+      // A library package can be much larger than one manuscript; the chunk cap is
+      // still per-request, only the total staged bytes differ.
+      const maxBytes = body.kind === 'library' ? LIBRARY_PACKAGE_MAX_BYTES : IMPORT_MAX_BYTES
       return appendChunk(
         library,
         uploadId,
         index,
         base64Bytes(body, 'contentBase64', IMPORT_CHUNK_BYTES),
+        maxBytes,
       )
     }),
 

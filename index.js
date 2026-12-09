@@ -1,9 +1,9 @@
 // src/host/index.ts
 import { Buffer as Buffer2 } from "node:buffer";
 import { statSync as statSync2 } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, stat as stat4 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename2, dirname as dirname4, join as join6, resolve as resolve2, sep } from "node:path";
+import { basename as basename3, dirname as dirname5, join as join7, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -1235,6 +1235,9 @@ function crc32(bytes) {
 function utf8(text2) {
   return new TextEncoder().encode(text2);
 }
+function decodeUtf8(bytes) {
+  return new TextDecoder("utf-8").decode(bytes);
+}
 function dosStamp(date) {
   return {
     time: date.getHours() << 11 | date.getMinutes() << 5 | date.getSeconds() >> 1,
@@ -1308,6 +1311,105 @@ function writeZip(entries, options = {}) {
   for (const part of [...locals, ...centrals, end]) {
     out.set(part, cursor);
     cursor += part.length;
+  }
+  return out;
+}
+function corrupt(message) {
+  return new MotaiError("archive_corrupt", message, 400);
+}
+function tooLarge(message) {
+  return new MotaiError("archive_too_large", message, 413);
+}
+function safePath(name) {
+  if (name.length === 0 || name.includes("\0") || name.includes("\\")) return false;
+  if (name.startsWith("/") || /^[A-Za-z]:/.test(name)) return false;
+  return name.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
+}
+function readZip(bytes, limits) {
+  if (bytes.length < 22) throw corrupt("zip: too short");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  const floor = Math.max(0, bytes.length - 22 - 65535);
+  for (let index = bytes.length - 22; index >= floor; index -= 1) {
+    if (view.getUint32(index, true) === 101010256) {
+      eocd = index;
+      break;
+    }
+  }
+  if (eocd < 0) throw corrupt("zip: end of central directory not found");
+  const total = view.getUint16(eocd + 10, true);
+  const centralSize = view.getUint32(eocd + 12, true);
+  const centralOffset = view.getUint32(eocd + 16, true);
+  if (total === 65535 || centralSize === 4294967295 || centralOffset === 4294967295) {
+    throw corrupt("zip: ZIP64 is not supported");
+  }
+  if (total > limits.maxEntries) {
+    throw tooLarge(`zip: more than ${limits.maxEntries} entries`);
+  }
+  if (centralOffset + centralSize > bytes.length) throw corrupt("zip: central directory is out of range");
+  const out = [];
+  const names = /* @__PURE__ */ new Set();
+  let cursor = centralOffset;
+  let contentBytes = 0;
+  for (let index = 0; index < total; index += 1) {
+    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== 33639248) {
+      throw corrupt("zip: central directory entry is truncated");
+    }
+    const flags = view.getUint16(cursor + 8, true);
+    const method = view.getUint16(cursor + 10, true);
+    const crc = view.getUint32(cursor + 16, true);
+    const compressed = view.getUint32(cursor + 20, true);
+    const uncompressed = view.getUint32(cursor + 24, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const external = view.getUint32(cursor + 38, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const nameStart = cursor + 46;
+    if (nameStart + nameLength > bytes.length) throw corrupt("zip: entry name is out of range");
+    const name = decodeUtf8(bytes.subarray(nameStart, nameStart + nameLength));
+    cursor = nameStart + nameLength + extraLength + commentLength;
+    if ((flags & 1) !== 0) throw corrupt(`zip: encrypted entry is not supported: ${name}`);
+    if (method !== 0 && method !== 8) throw corrupt(`zip: unsupported compression method ${method}: ${name}`);
+    if (name.endsWith("/")) continue;
+    if (!safePath(name)) throw corrupt(`zip: unsafe path: ${name}`);
+    if ((external >>> 16 & 61440) === 40960) {
+      throw corrupt(`zip: symbolic links are not allowed: ${name}`);
+    }
+    if (names.has(name)) throw corrupt(`zip: duplicate entry: ${name}`);
+    names.add(name);
+    if (uncompressed > limits.maxEntryBytes) {
+      throw tooLarge(`zip: entry is larger than ${limits.maxEntryBytes} bytes: ${name}`);
+    }
+    contentBytes += uncompressed;
+    if (contentBytes > limits.maxContentBytes) {
+      throw tooLarge(`zip: package is larger than ${limits.maxContentBytes} bytes`);
+    }
+    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 67324752) {
+      throw corrupt(`zip: local header is out of range: ${name}`);
+    }
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const localNameStart = localOffset + 30;
+    const dataStart = localNameStart + localNameLength + localExtraLength;
+    if (dataStart + compressed > bytes.length) throw corrupt(`zip: entry data is out of range: ${name}`);
+    const localName = decodeUtf8(bytes.subarray(localNameStart, localNameStart + localNameLength));
+    if (localName !== name) throw corrupt(`zip: local name does not match the central directory: ${name}`);
+    const payload = bytes.subarray(dataStart, dataStart + compressed);
+    let data = payload;
+    if (method === 8) {
+      try {
+        data = new Uint8Array(inflateRawSync(payload, { maxOutputLength: limits.maxEntryBytes }));
+      } catch (cause) {
+        if (cause.code === "ERR_BUFFER_TOO_LARGE") {
+          throw tooLarge(`zip: entry inflates past ${limits.maxEntryBytes} bytes: ${name}`);
+        }
+        throw corrupt(`zip: data could not be decompressed: ${name}`);
+      }
+    }
+    if (data.length !== uncompressed) throw corrupt(`zip: size mismatch: ${name}`);
+    if (crc32(data) !== crc) throw corrupt(`zip: checksum mismatch: ${name}`);
+    out.push({ name, bytes: data, method });
   }
   return out;
 }
@@ -2985,9 +3087,9 @@ var MotaiService = class {
         order: meta.order
       });
       for (const chapter of scanned) {
-        const stat4 = stats[chapter.id];
-        if (!stat4) continue;
-        const at = new Date(stat4.mtimeMs);
+        const stat5 = stats[chapter.id];
+        if (!stat5) continue;
+        const at = new Date(stat5.mtimeMs);
         touched.push({
           bookId: meta.id,
           bookTitle: meta.title,
@@ -2996,7 +3098,7 @@ var MotaiService = class {
           chapterTitle: chapter.title,
           chapterNumber: chapter.number,
           volumeTitle: meta.volumeTitles?.[chapter.volumeId]?.trim() || chapter.volumeId,
-          words: stat4.words,
+          words: stat5.words,
           at: at.toISOString()
         });
         const day = localDay(at);
@@ -3096,10 +3198,10 @@ var MotaiService = class {
     const content = await this.repo.readText(absolute2);
     if (content === null) throw notFound(`chapter not found: ${rel}`);
     const parsed = parseChapterFileName(rel.split("/").pop() ?? "");
-    const stat4 = await this.repo.stat(absolute2);
+    const stat5 = await this.repo.stat(absolute2);
     await this.patchStats(bookId, rel, {
       words: countWords(content),
-      mtimeMs: stat4?.mtimeMs ?? Date.now(),
+      mtimeMs: stat5?.mtimeMs ?? Date.now(),
       reopenOnMtime: true
     });
     return {
@@ -4594,8 +4696,8 @@ ${content.content.trim()}`);
 ` : "";
       const absolute2 = this.absolute(id, rel);
       await this.repo.writeText(absolute2, body);
-      const stat4 = await this.repo.stat(absolute2);
-      stats[rel] = { words: chapter.words, mtimeMs: stat4?.mtimeMs ?? Date.now(), status: "draft" };
+      const stat5 = await this.repo.stat(absolute2);
+      stats[rel] = { words: chapter.words, mtimeMs: stat5?.mtimeMs ?? Date.now(), status: "draft" };
     }
     await this.writeStats(id, stats);
     await this.writeMeta(id, meta);
@@ -4756,10 +4858,10 @@ ${content.content.trim()}`);
     const absolute2 = this.absolute(input.bookId, id);
     await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
     await this.repo.writeText(absolute2, "");
-    const stat4 = await this.repo.stat(absolute2);
+    const stat5 = await this.repo.stat(absolute2);
     await this.patchStats(input.bookId, id, {
       words: 0,
-      mtimeMs: stat4?.mtimeMs ?? Date.now()
+      mtimeMs: stat5?.mtimeMs ?? Date.now()
     });
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
     return {
@@ -4790,11 +4892,11 @@ ${content.content.trim()}`);
       }
       const changed = input.content !== (current ?? "");
       await this.repo.writeText(absolute2, input.content);
-      const stat4 = await this.repo.stat(absolute2);
+      const stat5 = await this.repo.stat(absolute2);
       const words = countWords(input.content);
       const saved = await this.patchStats(input.bookId, rel, {
         words,
-        mtimeMs: stat4?.mtimeMs ?? Date.now(),
+        mtimeMs: stat5?.mtimeMs ?? Date.now(),
         ...changed ? { status: "draft" } : {}
       });
       const updatedAt = iso();
@@ -5622,8 +5724,8 @@ ${content.content.trim()}`);
     const found = {};
     for (const chapter of chapters) {
       const path = beatsPath(chapter.id, layout);
-      const stat4 = await this.repo.stat(this.absolute(bookId, path));
-      if (stat4?.type === "file") found[chapter.id] = path;
+      const stat5 = await this.repo.stat(this.absolute(bookId, path));
+      if (stat5?.type === "file") found[chapter.id] = path;
     }
     return found;
   }
@@ -5683,17 +5785,17 @@ ${content.content.trim()}`);
   async walkStaged(bookId, runId) {
     const root = this.absolute(bookId, `${analysisRunRelPath(runId)}/${ANALYSIS_STAGED_DIR}`);
     const found = [];
-    const walk = async (relative) => {
+    const walk2 = async (relative) => {
       const entries = await this.repo.listDir(
         relative.length === 0 ? root : join(root, ...relative.split("/"))
       ).catch(() => []);
       for (const entry of entries) {
         const next = relative.length === 0 ? entry.name : `${relative}/${entry.name}`;
-        if (entry.type === "directory") await walk(next);
+        if (entry.type === "directory") await walk2(next);
         else if (next.toLowerCase().endsWith(".md")) found.push(next);
       }
     };
-    await walk("");
+    await walk2("");
     return found.sort();
   }
   /** Where a staged document may land: a v2 layer document, or a beats file. */
@@ -5745,8 +5847,8 @@ ${content.content.trim()}`);
    */
   async extractCardPath(bookId, chapterId) {
     for (const path of [analysisExtractRelPath(chapterId), `${ANALYSIS_EXTRACT_DIR}/${chapterId}`]) {
-      const stat4 = await this.repo.stat(this.absolute(bookId, path));
-      if (stat4?.type === "file") return path;
+      const stat5 = await this.repo.stat(this.absolute(bookId, path));
+      if (stat5?.type === "file") return path;
     }
     return null;
   }
@@ -5931,14 +6033,14 @@ ${content.content.trim()}`);
     for (const chapter of run2.chapters) {
       const card = await this.extractCardPath(bookId, chapter.id);
       if (card === null) continue;
-      const stat4 = await this.repo.stat(this.absolute(bookId, card));
-      if (stat4) activity = Math.max(activity, stat4.mtimeMs);
+      const stat5 = await this.repo.stat(this.absolute(bookId, card));
+      if (stat5) activity = Math.max(activity, stat5.mtimeMs);
     }
     for (const file of staged) {
-      const stat4 = await this.repo.stat(
+      const stat5 = await this.repo.stat(
         this.absolute(bookId, analysisStagedRelPath(run2.runId, file.path))
       );
-      if (stat4) activity = Math.max(activity, stat4.mtimeMs);
+      if (stat5) activity = Math.max(activity, stat5.mtimeMs);
     }
     return {
       runId: run2.runId,
@@ -6209,17 +6311,17 @@ ${content.content.trim()}`);
     const next = {};
     for (const chapter of scanned) {
       const absolute2 = this.absolute(bookId, chapter.id);
-      const stat4 = await this.repo.stat(absolute2);
-      if (!stat4) continue;
+      const stat5 = await this.repo.stat(absolute2);
+      if (!stat5) continue;
       const previous = stats[chapter.id];
-      if (previous && previous.mtimeMs === stat4.mtimeMs) {
+      if (previous && previous.mtimeMs === stat5.mtimeMs) {
         next[chapter.id] = previous;
         continue;
       }
       const content = await this.repo.readText(absolute2) ?? "";
       next[chapter.id] = {
         words: countWords(content),
-        mtimeMs: stat4.mtimeMs,
+        mtimeMs: stat5.mtimeMs,
         status: "draft"
       };
       dirty = true;
@@ -6690,12 +6792,12 @@ async function sizeOf(path) {
   const info = await stat3(path).catch(() => null);
   return info && info.isFile() ? info.size : 0;
 }
-async function appendChunk(libraryRoot, uploadId, index, bytes) {
+async function appendChunk(libraryRoot, uploadId, index, bytes, maxBytes = IMPORT_MAX_BYTES) {
   const path = stagingPath(libraryRoot, uploadId);
   await mkdir2(stagingDir(libraryRoot), { recursive: true });
   const current = await sizeOf(path);
-  if (current + bytes.length > IMPORT_MAX_BYTES) {
-    throw limitExceeded(`import is larger than ${IMPORT_MAX_BYTES} bytes`);
+  if (current + bytes.length > maxBytes) {
+    throw limitExceeded(`upload is larger than ${maxBytes} bytes`);
   }
   const expected = Math.floor(current / IMPORT_CHUNK_BYTES);
   if (index !== expected) {
@@ -6838,6 +6940,273 @@ function actionCardsOf(get) {
     return cards && typeof cards.register === "function" ? cards : null;
   } catch {
     return null;
+  }
+}
+
+// src/core/archive.ts
+import { basename as basename2, dirname as dirname4, extname as extname2, join as join6, sep } from "node:path";
+var FORMAT = "motai-library";
+var FORMAT_VERSION = 1;
+var LIBRARY_PACKAGE_MAX_BYTES = 256 * 1024 * 1024;
+var LIBRARY_CONTENT_MAX_BYTES = 512 * 1024 * 1024;
+var LIBRARY_ENTRY_MAX_BYTES = 64 * 1024 * 1024;
+var LIBRARY_ENTRY_MAX_COUNT = 1e5;
+var LIBRARY_LIMITS = {
+  maxEntries: LIBRARY_ENTRY_MAX_COUNT,
+  maxContentBytes: LIBRARY_CONTENT_MAX_BYTES,
+  maxEntryBytes: LIBRARY_ENTRY_MAX_BYTES
+};
+var MANIFEST_FILE = "motai-library.json";
+var MANIFEST_BOOKS = "books";
+var SKELETON_PREFIX = "library/skeleton";
+var BOOK_JSON = "book.json";
+var BOOK_SKIP_FILES = /* @__PURE__ */ new Set([".DS_Store", "Thumbs.db"]);
+var BOOK_SKIP_DIRS = /* @__PURE__ */ new Set([".git", ".motai"]);
+var TEXT_EXTENSIONS = /* @__PURE__ */ new Set([
+  ".md",
+  ".json",
+  ".txt",
+  ".yml",
+  ".yaml",
+  ".csv",
+  ".html",
+  ".svg",
+  ".css"
+]);
+function shouldDeflate(name) {
+  return TEXT_EXTENSIONS.has(extname2(name).toLowerCase());
+}
+function tooLarge2(message) {
+  return new MotaiError("archive_too_large", message, 413);
+}
+function corrupt2(message) {
+  return new MotaiError("archive_corrupt", message, 400);
+}
+function unsupported(message) {
+  return new MotaiError("unsupported_format", message, 400);
+}
+async function walk(repo, absolute2, prefix, state, limits) {
+  const entries = await repo.listDir(absolute2).catch(() => null);
+  if (!entries) {
+    state.warnings.push(`folder could not be read and was skipped: ${prefix}`);
+    return;
+  }
+  for (const entry of entries) {
+    if (BOOK_SKIP_FILES.has(entry.name)) continue;
+    if (entry.type === "symlink") {
+      state.warnings.push(`symlink was skipped: ${prefix}/${entry.name}`);
+      continue;
+    }
+    const absolutePath = join6(absolute2, entry.name);
+    const name = `${prefix}/${entry.name}`;
+    if (entry.type === "directory") {
+      if (BOOK_SKIP_DIRS.has(entry.name)) continue;
+      await walk(repo, absolutePath, name, state, limits);
+      continue;
+    }
+    const bytes = await repo.readBytes(absolutePath);
+    if (bytes === null) {
+      state.warnings.push(`file could not be read and was skipped: ${name}`);
+      continue;
+    }
+    if (bytes.length > limits.maxEntryBytes) {
+      throw tooLarge2(`file is larger than ${limits.maxEntryBytes} bytes: ${name}`);
+    }
+    state.entriesCount += 1;
+    if (state.entriesCount > limits.maxEntries) {
+      throw tooLarge2(`package has more than ${limits.maxEntries} entries`);
+    }
+    state.contentBytes += bytes.length;
+    if (state.contentBytes > limits.maxContentBytes) {
+      throw tooLarge2(`package content is larger than ${limits.maxContentBytes} bytes`);
+    }
+    state.entries.push({ name, bytes });
+  }
+}
+async function collectLibrary(input) {
+  const limits = input.limits ?? LIBRARY_LIMITS;
+  const state = { entries: [], entriesCount: 0, contentBytes: 0, warnings: [] };
+  const books = [];
+  for (const broken of input.broken) {
+    state.warnings.push(`book-like folder was not exported (${broken.reason}): ${broken.dir}`);
+  }
+  for (const book of input.books) {
+    const prefix = `${MANIFEST_BOOKS}/${book.id}`;
+    const before = state.entriesCount;
+    const bytesBefore = state.contentBytes;
+    await walk(input.repo, join6(input.libraryRoot, book.id), prefix, state, limits);
+    books.push({
+      id: book.id,
+      title: book.title,
+      author: book.author,
+      chapters: book.chapterCount,
+      words: book.words,
+      bytes: state.contentBytes - bytesBefore
+    });
+    if (state.entriesCount === before) {
+      state.warnings.push(`book folder was empty and was skipped: ${book.id}`);
+    }
+  }
+  let skeleton = false;
+  const skeletonRoot = join6(input.libraryRoot, ".motai", "skeleton");
+  const skeletonInfo = await input.repo.stat(skeletonRoot).catch(() => null);
+  if (skeletonInfo?.type === "directory") {
+    skeleton = true;
+    await walk(input.repo, skeletonRoot, SKELETON_PREFIX, state, limits);
+  }
+  const manifest = {
+    format: FORMAT,
+    formatVersion: FORMAT_VERSION,
+    createdAt: (input.now ?? /* @__PURE__ */ new Date()).toISOString(),
+    appVersion: input.appVersion,
+    libraryName: basename2(input.libraryRoot) || "library",
+    books,
+    skeleton,
+    warnings: state.warnings.slice(0, 200)
+  };
+  const manifestBytes = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}
+`);
+  return {
+    entries: [{ name: MANIFEST_FILE, bytes: manifestBytes }, ...state.entries],
+    manifest
+  };
+}
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function numberOrNull(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function parseLibraryPackage(bytes, limits = LIBRARY_LIMITS) {
+  const zipEntries = readZip(bytes, limits);
+  const manifestEntry = zipEntries.find((entry) => entry.name === MANIFEST_FILE);
+  if (!manifestEntry) throw unsupported("not a MoTai library package: motai-library.json is missing");
+  let raw;
+  try {
+    raw = JSON.parse(new TextDecoder().decode(manifestEntry.bytes));
+  } catch {
+    throw corrupt2("motai-library.json is not valid JSON");
+  }
+  if (!isRecord(raw) || raw.format !== FORMAT) {
+    throw unsupported("not a MoTai library package");
+  }
+  const formatVersion = numberOrNull(raw.formatVersion);
+  if (formatVersion !== FORMAT_VERSION) {
+    throw unsupported(
+      formatVersion === null ? "motai-library.json has no formatVersion" : `library package format ${formatVersion} is not supported (expected ${FORMAT_VERSION})`
+    );
+  }
+  const warnings = [];
+  const manifestBooks = Array.isArray(raw.books) ? raw.books : [];
+  const described = /* @__PURE__ */ new Map();
+  for (const entry of manifestBooks) {
+    if (isRecord(entry) && typeof entry.id === "string") described.set(entry.id, entry);
+  }
+  const byBook = /* @__PURE__ */ new Map();
+  const kept = [];
+  let skeleton = false;
+  for (const entry of zipEntries) {
+    if (entry.name === MANIFEST_FILE) continue;
+    if (entry.name === SKELETON_PREFIX || entry.name.startsWith(`${SKELETON_PREFIX}/`)) {
+      skeleton = true;
+      kept.push(entry);
+      continue;
+    }
+    if (!entry.name.startsWith(`${MANIFEST_BOOKS}/`)) {
+      if (warnings.length < 20) warnings.push(`unexpected entry was ignored: ${entry.name}`);
+      continue;
+    }
+    const rest = entry.name.slice(MANIFEST_BOOKS.length + 1);
+    const slash = rest.indexOf("/");
+    const id = slash < 0 ? rest : rest.slice(0, slash);
+    if (!id || slash < 0) {
+      if (warnings.length < 20) warnings.push(`entry outside a book folder was ignored: ${entry.name}`);
+      continue;
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(id)) {
+      throw corrupt2(`book folder id is not valid: ${id}`);
+    }
+    const relative = rest.slice(id.length + 1);
+    const first = relative.split("/")[0];
+    if (first === ".git" || first === ".motai") {
+      if (warnings.length < 20) warnings.push(`derived or history entry was ignored: ${entry.name}`);
+      continue;
+    }
+    const list2 = byBook.get(id);
+    if (list2) list2.push(entry);
+    else byBook.set(id, [entry]);
+    kept.push(entry);
+  }
+  const books = [];
+  for (const [id, entries] of byBook) {
+    const bookEntry = entries.find((entry) => entry.name === `${MANIFEST_BOOKS}/${id}/${BOOK_JSON}`);
+    if (!bookEntry) throw corrupt2(`book has no book.json: ${id}`);
+    let meta;
+    try {
+      meta = JSON.parse(new TextDecoder().decode(bookEntry.bytes));
+    } catch {
+      throw corrupt2(`book.json is not valid JSON: ${id}`);
+    }
+    if (!isRecord(meta) || meta.id !== id) throw corrupt2(`book.json id does not match its folder: ${id}`);
+    const title = typeof meta.title === "string" ? meta.title.trim() : "";
+    if (title.length === 0) throw corrupt2(`book.json has no title: ${id}`);
+    const author = typeof meta.author === "string" ? meta.author.trim() : "";
+    const about = described.get(id);
+    books.push({
+      id,
+      title,
+      author,
+      chapters: numberOrNull(about?.chapters),
+      words: numberOrNull(about?.words),
+      bytes: entries.reduce((sum, entry) => sum + entry.bytes.length, 0),
+      bookJson: new TextDecoder().decode(bookEntry.bytes)
+    });
+  }
+  const manifest = {
+    format: FORMAT,
+    formatVersion: FORMAT_VERSION,
+    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : "",
+    appVersion: typeof raw.appVersion === "string" ? raw.appVersion : "",
+    libraryName: typeof raw.libraryName === "string" ? raw.libraryName : "",
+    books: books.map((book) => ({
+      id: book.id,
+      title: book.title,
+      author: book.author,
+      chapters: book.chapters ?? 0,
+      words: book.words ?? 0,
+      bytes: book.bytes
+    })),
+    skeleton,
+    warnings
+  };
+  return { manifest, entries: kept, books, skeleton, warnings };
+}
+function inside(root, relative) {
+  if (relative.length === 0 || relative.startsWith("/") || relative.includes("\0")) return null;
+  const base = root.replace(/[\\/]+$/, "");
+  const target = join6(base, relative);
+  return target === base || !target.startsWith(`${base}${sep}`) ? null : target;
+}
+async function extractBook(input) {
+  const prefix = `${MANIFEST_BOOKS}/${input.id}/`;
+  for (const entry of input.entries) {
+    if (!entry.name.startsWith(prefix)) continue;
+    const relative = entry.name.slice(prefix.length);
+    const target = inside(input.destDir, relative);
+    if (!target) throw corrupt2(`book entry escapes its folder: ${entry.name}`);
+    await input.repo.ensureDir(dirname4(target));
+    await input.repo.writeBytes(target, entry.bytes);
+  }
+}
+async function extractSkeleton(input) {
+  const prefix = `${SKELETON_PREFIX}/`;
+  for (const entry of input.entries) {
+    if (!entry.name.startsWith(prefix)) continue;
+    const relative = entry.name.slice(prefix.length);
+    const target = inside(input.destDir, relative);
+    if (!target) throw corrupt2(`skeleton entry escapes its folder: ${entry.name}`);
+    await input.repo.ensureDir(dirname4(target));
+    await input.repo.writeBytes(target, entry.bytes);
   }
 }
 
@@ -7094,7 +7463,7 @@ function apply(ctx) {
     reminder: { ...view.reminder, available: scheduleReady() }
   });
   const publishReply = async (pending) => publishViewNow(await pending);
-  const bookDirOf = (bookId) => join6(library, bookId);
+  const bookDirOf = (bookId) => join7(library, bookId);
   const sessionControllerOf = () => serviceOf("sessionController");
   const defaultSelection = async () => {
     const settings = await service.readSettings();
@@ -7236,7 +7605,7 @@ function apply(ctx) {
         }
         if (!(await sessionService.readSettings()).snapshotPerTurn) return;
         const turn = typeof payload.turn === "number" ? payload.turn : 0;
-        await trySnapshot(join6(root, book.id), `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
+        await trySnapshot(join7(root, book.id), `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
       } catch (cause) {
         console.warn("[motai] turn snapshot skipped:", cause instanceof Error ? cause.message : cause);
       }
@@ -7246,10 +7615,10 @@ function apply(ctx) {
     const registry = serviceOf("workspaceRegistry");
     if (!registry) return void 0;
     const meta = await service.readBook(bookId);
-    const dir = join6(library, bookId);
+    const dir = join7(library, bookId);
     const existing = await registry.resolveByPath(dir);
     if (!existing) return { workspace: await registry.create(dir, meta.title), created: true };
-    const automatic = !existing.title || existing.title === basename2(dir);
+    const automatic = !existing.title || existing.title === basename3(dir);
     if (automatic && existing.title !== meta.title && typeof existing.setTitle === "function") {
       try {
         await existing.setTitle(meta.title);
@@ -7287,7 +7656,7 @@ function apply(ctx) {
       return { sessionId: stored, sessionCreated: false };
     }
     const created = await controller.create({
-      ...target ? { workspaceId: target.id } : { cwd: join6(library, bookId) },
+      ...target ? { workspaceId: target.id } : { cwd: join7(library, bookId) },
       agentPreset: WRITER_PRESET
     });
     if (target) await attachToWorkspace(target, created.sessionId);
@@ -7553,8 +7922,8 @@ ${lore}` : "",
     const lines = [
       `\u3010\u8BC6\u522B\u4EFB\u52A1\u3011\u5C42=${label}\uFF08${run2.layer}\uFF09\xB7 ${run2.chapters.length} \u7AE0\uFF08${chapterRangeLabel(run2)}\uFF09\xB7 \u6DF1\u5EA6=${run2.depth === "deep" ? "\u7CBE\u8BFB" : "\u6807\u51C6"}`,
       `\u7AE0\u8282\u5FEB\u7167\uFF08\u53EA\u8BFB\uFF09\uFF1A${base}/chapters/\uFF1B\u9010\u7AE0\u6E05\u5355\u4E0E\u5B57\u6570\uFF1A${base}/pending.txt`,
-      extract.length > 0 ? `\u9700\u8981\u65B0\u62BD\u5E95\u7A3F\u7684 ${extract.length} \u7AE0\uFF1A${extract.map((id) => basename2(id)).join("\u3001")}` : "\u8FD9\u4E00\u6279\u7684\u5E95\u7A3F\u90FD\u5DF2\u5728\u5E93\u91CC\uFF1A\u76F4\u63A5\u88C5\u914D\uFF0C\u4E0D\u8981\u91CD\u8BFB\u6B63\u6587\u3002",
-      reuse.length > 0 ? `\u76F4\u63A5\u590D\u7528\u5DF2\u6709\u5E95\u7A3F\u7684 ${reuse.length} \u7AE0\uFF1A${reuse.map((id) => basename2(id)).join("\u3001")}\uFF08\u5728 ${ANALYSIS_DIR}/extract/ \u4E0B\uFF09` : "",
+      extract.length > 0 ? `\u9700\u8981\u65B0\u62BD\u5E95\u7A3F\u7684 ${extract.length} \u7AE0\uFF1A${extract.map((id) => basename3(id)).join("\u3001")}` : "\u8FD9\u4E00\u6279\u7684\u5E95\u7A3F\u90FD\u5DF2\u5728\u5E93\u91CC\uFF1A\u76F4\u63A5\u88C5\u914D\uFF0C\u4E0D\u8981\u91CD\u8BFB\u6B63\u6587\u3002",
+      reuse.length > 0 ? `\u76F4\u63A5\u590D\u7528\u5DF2\u6709\u5E95\u7A3F\u7684 ${reuse.length} \u7AE0\uFF1A${reuse.map((id) => basename3(id)).join("\u3001")}\uFF08\u5728 ${ANALYSIS_DIR}/extract/ \u4E0B\uFF09` : "",
       `\u6B65\u9AA4\uFF1A\u2460 \u52A0\u8F7D\u6280\u80FD motai-analyze\uFF1B\u2461 \u9010\u7AE0\u8BFB\u5FEB\u7167\uFF0C\u5E95\u7A3F\u5199\u5230 ${ANALYSIS_DIR}/extract/<\u7AE0 id \u53BB\u6389 chapters/ \u524D\u7F00>.md\uFF08\u5982 chapters/vol-01/ch-0007-x.md \u2192 ${ANALYSIS_DIR}/extract/vol-01/ch-0007-x.md\uFF1B${ANALYSIS_DIR}/extract/chapters/ \u4E0B\u5DF2\u6709\u7684\u65E7\u5361\u76F4\u63A5\u590D\u7528\uFF09\uFF1B\u2462 \u628A${label}\u5C42\u6682\u5B58\u6587\u6863\u5199\u5230 ${base}/files/<\u4E66\u5185\u8DEF\u5F84>\uFF08\u53EA\u5199\u81EA\u52A8\u533A\uFF0C\u533A\u5916\u4E00\u5B57\u4E0D\u52A8\uFF09\uFF1B\u2463 \u6700\u540E\u5199 ${base}/report.md\u3002`,
       run2.layer === "beats" ? `\u8FD9\u4E00\u5C42\u662F\u7EC6\u7EB2\uFF1A\u4E0D\u7528\u5E95\u7A3F\uFF0C\u8BFB\u6BCF\u4E00\u7AE0\u5FEB\u7167\uFF0C\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${base}/files/plot/beats/<\u5377>/<\u7AE0>.md\u3002` : "",
       run2.depth === "deep" ? "\u7CBE\u8BFB\u6863\uFF1A\u6BCF 4 \u7AE0\u6D3E\u4E00\u4E2A\u5B50\u4EE3\u7406\u62BD\u5E95\u7A3F\uFF08\u56DE\u4F20\u540C\u4E00\u683C\u5F0F\uFF09\uFF0C\u4F60\u53EA\u8D1F\u8D23\u5408\u5E76\u4E0E\u88C5\u914D\u3002" : "",
@@ -7663,7 +8032,7 @@ ${lore}` : "",
   const pathInside = (child, parent) => {
     const left = child.replace(/[\\/]+$/, "");
     const right = parent.replace(/[\\/]+$/, "");
-    return left !== right && left.startsWith(`${right}${sep}`);
+    return left !== right && left.startsWith(`${right}${sep2}`);
   };
   const realOrResolved = async (value) => {
     const missing = [];
@@ -7671,11 +8040,11 @@ ${lore}` : "",
     for (; ; ) {
       try {
         const real = await realpath(current);
-        return missing.length === 0 ? real : join6(real, ...missing.reverse());
+        return missing.length === 0 ? real : join7(real, ...missing.reverse());
       } catch {
-        const parent = dirname4(current);
+        const parent = dirname5(current);
         if (parent === current) return resolve2(value);
-        missing.push(basename2(current));
+        missing.push(basename3(current));
         current = parent;
       }
     }
@@ -7686,7 +8055,7 @@ ${lore}` : "",
     let count2 = 0;
     for (const entry of entries) {
       if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
-      const raw = await nodeBookRepo.readText(join6(root, entry.name, "book.json")).catch(() => null);
+      const raw = await nodeBookRepo.readText(join7(root, entry.name, "book.json")).catch(() => null);
       if (!raw) continue;
       try {
         const meta = JSON.parse(raw);
@@ -7697,7 +8066,7 @@ ${lore}` : "",
     return count2;
   };
   const canWrite = async (path) => {
-    const probe = join6(path, `.motai-write-test-${process.pid.toString(36)}-${Date.now().toString(36)}`);
+    const probe = join7(path, `.motai-write-test-${process.pid.toString(36)}-${Date.now().toString(36)}`);
     try {
       await nodeBookRepo.writeText(probe, "ok");
       await nodeBookRepo.remove(probe);
@@ -7712,9 +8081,9 @@ ${lore}` : "",
     const realTarget = await realOrResolved(path);
     const realCurrent = await realOrResolved(library);
     const home = homedir2();
-    const configDir = dirname4(configFilePath());
+    const configDir = dirname5(configFilePath());
     const dshHome = process.env.DSH_HOME?.trim() ? resolve2(process.env.DSH_HOME.trim()) : "";
-    const volumeRoot = dirname4(path) === path;
+    const volumeRoot = dirname5(path) === path;
     const unsafe = !absolute2 || volumeRoot || path === resolve2(home) || path === configDir || dshHome.length > 0 && path === dshHome;
     const sameRoot = realTarget === realCurrent;
     const insideCurrent = pathInside(realTarget, realCurrent);
@@ -7732,12 +8101,12 @@ ${lore}` : "",
       entryCount = entries.length;
       isEmpty = entryCount === 0;
       bookCount = await countBooks(path);
-      const privateDir = await nodeBookRepo.stat(join6(path, ".motai")).catch(() => null);
+      const privateDir = await nodeBookRepo.stat(join7(path, ".motai")).catch(() => null);
       isLibrary = privateDir?.type === "directory" || bookCount > 0;
     }
-    const parentInfo = await nodeBookRepo.stat(dirname4(path)).catch(() => null);
+    const parentInfo = await nodeBookRepo.stat(dirname5(path)).catch(() => null);
     const parentExists = parentInfo?.type === "directory";
-    const writable = !inspect ? false : isDirectory ? await canWrite(path) : parentExists ? await canWrite(dirname4(path)) : false;
+    const writable = !inspect ? false : isDirectory ? await canWrite(path) : parentExists ? await canWrite(dirname5(path)) : false;
     const needsConfirm = exists && isDirectory && !isEmpty && !isLibrary;
     const canUse = absolute2 && !unsafe && !insideCurrent && !sameRoot && isDirectory && writable;
     return {
@@ -7765,8 +8134,8 @@ ${lore}` : "",
     const entries = await repo.listDir(from);
     for (const entry of entries) {
       if (entry.type === "symlink") continue;
-      const source = join6(from, entry.name);
-      const target = join6(to, entry.name);
+      const source = join7(from, entry.name);
+      const target = join7(to, entry.name);
       if (entry.type === "directory") {
         await copyTree(repo, source, target);
       } else {
@@ -7795,7 +8164,7 @@ ${lore}` : "",
     if (!checked.exists && !checked.parentExists && !create) {
       throw new MotaiError(
         "library_missing",
-        `parent folder does not exist: ${dirname4(checked.path)}`,
+        `parent folder does not exist: ${dirname5(checked.path)}`,
         409
       );
     }
@@ -7828,7 +8197,7 @@ ${lore}` : "",
       warnings.push(`previous settings could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
     const seeded = { settings: false, skeleton: false };
-    const nextStateFile = join6(checked.path, ".motai", "state.json");
+    const nextStateFile = join7(checked.path, ".motai", "state.json");
     const nextStateInfo = await nodeBookRepo.stat(nextStateFile).catch(() => null);
     if (!nextStateInfo && previousSettings) {
       await createStatePort(nodeBookRepo, checked.path).write({
@@ -7838,8 +8207,8 @@ ${lore}` : "",
       });
       seeded.settings = true;
     }
-    const previousSkeleton = join6(library, ".motai", "skeleton");
-    const nextSkeleton = join6(checked.path, ".motai", "skeleton");
+    const previousSkeleton = join7(library, ".motai", "skeleton");
+    const nextSkeleton = join7(checked.path, ".motai", "skeleton");
     const skeletonInfo = await nodeBookRepo.stat(previousSkeleton).catch(() => null);
     const nextSkeletonInfo = await nodeBookRepo.stat(nextSkeleton).catch(() => null);
     if (skeletonInfo?.type === "directory" && !nextSkeletonInfo) {
@@ -7856,6 +8225,94 @@ ${lore}` : "",
     ensureLibrary();
     return { health: health(), state, seeded, warnings };
   };
+  const agentCwds = () => {
+    const agents = serviceOf("agents");
+    if (!agents || typeof agents.list !== "function") return { cwds: [], available: false };
+    try {
+      const list2 = agents.list();
+      if (!Array.isArray(list2)) return { cwds: [], available: false };
+      const cwds = [];
+      for (const entry of list2) {
+        const cwd = entry?.session?.header?.cwd;
+        if (typeof cwd === "string" && cwd.length > 0) cwds.push(cwd);
+      }
+      return { cwds, available: true };
+    } catch {
+      return { cwds: [], available: false };
+    }
+  };
+  const insideLibrary = async (cwd, root) => {
+    const target = await realOrResolved(cwd);
+    const base = await realOrResolved(root);
+    return target === base || pathInside(target, base);
+  };
+  const bookBusy = async (bookDir, cwds) => {
+    for (const cwd of cwds) {
+      if (await insideLibrary(cwd, bookDir)) return true;
+    }
+    return false;
+  };
+  const titleOfInstalledBook = async (id) => {
+    const raw = await nodeBookRepo.readText(join7(library, id, "book.json")).catch(() => null);
+    if (raw === null) return void 0;
+    try {
+      const meta = JSON.parse(raw);
+      return typeof meta.title === "string" ? meta.title.trim() || void 0 : void 0;
+    } catch {
+      return void 0;
+    }
+  };
+  const stagedPackage = async (uploadId) => {
+    const path = stagingPath(library, uploadId);
+    const info = await stat4(path).catch(() => null);
+    if (!info || !info.isFile()) {
+      throw new MotaiError("not_found", `upload not found: ${uploadId} (it may have expired)`, 404);
+    }
+    if (info.size > LIBRARY_PACKAGE_MAX_BYTES) {
+      throw new MotaiError(
+        "archive_too_large",
+        `library package is larger than ${LIBRARY_PACKAGE_MAX_BYTES} bytes`,
+        413
+      );
+    }
+    return readStaged(library, uploadId);
+  };
+  const localDate = (now) => {
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+  const uniqueExportName = async (dest) => {
+    const base = `MoTai-${localDate(/* @__PURE__ */ new Date())}`;
+    for (let index = 1; index <= 99; index += 1) {
+      const name = index === 1 ? `${base}.zip` : `${base}-${index}.zip`;
+      const info = await nodeBookRepo.stat(join7(dest, name)).catch(() => null);
+      if (!info) return name;
+    }
+    throw new MotaiError("conflict", "too many backups in this folder for today", 409);
+  };
+  const importTimestamp = (now) => {
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  };
+  const verifyImportedBook = async (dir, id) => {
+    const raw = await nodeBookRepo.readText(join7(dir, "book.json")).catch(() => null);
+    if (raw === null) throw new MotaiError("archive_corrupt", `imported book has no book.json: ${id}`, 400);
+    let meta;
+    try {
+      meta = JSON.parse(raw);
+    } catch {
+      throw new MotaiError("archive_corrupt", `imported book.json is not valid JSON: ${id}`, 400);
+    }
+    const record = meta;
+    if (!record || typeof record !== "object" || record.id !== id) {
+      throw new MotaiError("archive_corrupt", `imported book.json id does not match its folder: ${id}`, 400);
+    }
+    if (typeof record.title !== "string" || record.title.trim().length === 0) {
+      throw new MotaiError("archive_corrupt", `imported book.json has no title: ${id}`, 400);
+    }
+  };
   const routes = [
     route("GET", "/health", async () => health()),
     route("GET", "/state", async () => service.state()),
@@ -7870,6 +8327,266 @@ ${lore}` : "",
         body.confirm === true,
         body.create === true
       );
+    }),
+    route("POST", "/library/export", async (request) => {
+      const body = await readJson(request);
+      const dest = libraryPath(requiredString(body, "destDir", 4096)).path;
+      const info = await stat4(dest).catch(() => null);
+      if (!info || !info.isDirectory()) {
+        throw new MotaiError("not_directory", `not a directory: ${dest}`, 400);
+      }
+      const realDest = await realOrResolved(dest);
+      const realLibrary = await realOrResolved(library);
+      if (realDest === realLibrary || pathInside(realDest, realLibrary)) {
+        throw new MotaiError("inside_library", "the backup folder cannot live inside the library", 400);
+      }
+      if (!await canWrite(dest)) {
+        throw new MotaiError("not_writable", `not writable: ${dest}`, 400);
+      }
+      const state = await service.state();
+      if (state.books.length === 0) {
+        throw new MotaiError("empty_library", "there are no books to export", 409);
+      }
+      const agents = agentCwds();
+      const collected = await collectLibrary({
+        repo: nodeBookRepo,
+        libraryRoot: library,
+        books: state.books.map((book) => ({
+          id: book.id,
+          title: book.title,
+          author: book.author,
+          chapterCount: book.chapterCount,
+          words: book.words
+        })),
+        broken: state.broken.map((book) => ({ dir: book.dir, reason: book.reason })),
+        appVersion: VERSION
+      });
+      const bytes = writeZip(collected.entries, { deflate: shouldDeflate });
+      if (bytes.length > LIBRARY_PACKAGE_MAX_BYTES) {
+        throw new MotaiError(
+          "archive_too_large",
+          `library package is larger than ${LIBRARY_PACKAGE_MAX_BYTES} bytes`,
+          413
+        );
+      }
+      const name = await uniqueExportName(dest);
+      const target = join7(dest, name);
+      const temporary = join7(dest, `.${name}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`);
+      try {
+        await nodeBookRepo.writeBytes(temporary, bytes);
+        await nodeBookRepo.rename(temporary, target);
+      } catch (cause) {
+        await nodeBookRepo.remove(temporary).catch(() => void 0);
+        throw new MotaiError(
+          "not_writable",
+          `could not write ${target}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          400
+        );
+      }
+      let activeSessions = 0;
+      for (const cwd of agents.cwds) {
+        if (await insideLibrary(cwd, library)) activeSessions += 1;
+      }
+      const warnings = [...collected.manifest.warnings];
+      if (!agents.available) {
+        warnings.push("active sessions could not be checked; the export is a disk snapshot");
+      }
+      return {
+        path: target,
+        bytes: bytes.length,
+        books: state.books.length,
+        warnings,
+        activeSessions
+      };
+    }),
+    route("POST", "/library/import/preview", async (request) => {
+      const body = await readJson(request);
+      const uploadId = requiredString(body, "uploadId", 40);
+      const bytes = await stagedPackage(uploadId);
+      const parsed = parseLibraryPackage(bytes);
+      const state = await service.state();
+      const agents = agentCwds();
+      const warnings = [...parsed.warnings];
+      if (!agents.available) {
+        warnings.push("active sessions could not be checked; replacing a busy book may interrupt a running session");
+      }
+      const books = [];
+      for (const book of parsed.books) {
+        const dir = join7(library, book.id);
+        const existing = await nodeBookRepo.stat(dir).catch(() => null);
+        const conflict2 = existing !== null;
+        const sameTitle = state.books.find(
+          (entry) => entry.id !== book.id && entry.title === book.title
+        );
+        books.push({
+          id: book.id,
+          title: book.title,
+          author: book.author,
+          chapters: book.chapters,
+          words: book.words,
+          bytes: book.bytes,
+          conflict: conflict2,
+          busy: conflict2 && agents.available ? await bookBusy(dir, agents.cwds) : false,
+          ...conflict2 ? { existingTitle: await titleOfInstalledBook(book.id) ?? void 0 } : {},
+          ...sameTitle ? { sameTitleAs: sameTitle.title } : {}
+        });
+      }
+      const skeletonDir = await nodeBookRepo.stat(join7(library, ".motai", "skeleton")).catch(() => null);
+      return {
+        formatVersion: parsed.manifest.formatVersion,
+        createdAt: parsed.manifest.createdAt,
+        appVersion: parsed.manifest.appVersion,
+        libraryName: parsed.manifest.libraryName,
+        books,
+        skeleton: parsed.skeleton && !skeletonDir ? "install" : "keep",
+        warnings,
+        totalBytes: bytes.length,
+        totalBooks: parsed.books.length
+      };
+    }),
+    route("POST", "/library/import/commit", async (request) => {
+      const body = await readJson(request);
+      const uploadId = requiredString(body, "uploadId", 40);
+      const requested = (stringList(body, "import") ?? []).map((id) => id.trim()).filter((id) => id.length > 0);
+      if (requested.length === 0) throw invalid2("select at least one book to import");
+      if (requested.length > 2e3) throw invalid2("too many books selected");
+      const selected = [...new Set(requested)];
+      const replace = new Set(
+        (stringList(body, "replace") ?? []).map((id) => id.trim()).filter((id) => id.length > 0)
+      );
+      for (const id of selected) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(id)) {
+          throw invalid2(`invalid book id: ${id}`);
+        }
+      }
+      const bytes = await stagedPackage(uploadId);
+      const parsed = parseLibraryPackage(bytes);
+      const available = new Map(parsed.books.map((book) => [book.id, book]));
+      const missing = selected.filter((id) => !available.has(id));
+      if (missing.length > 0) throw invalid2(`library package has no book: ${missing.join(", ")}`);
+      const stamp = `${importTimestamp(/* @__PURE__ */ new Date())}-${Math.random().toString(36).slice(2, 6)}`;
+      const tempRoot = join7(library, ".motai", "import", stamp);
+      const trashRoot = join7(library, ".motai", "trash", stamp);
+      try {
+        await nodeBookRepo.ensureDir(tempRoot);
+      } catch (cause) {
+        throw new MotaiError(
+          "import_failed",
+          `could not create the import folder: ${cause instanceof Error ? cause.message : String(cause)}`,
+          500
+        );
+      }
+      const agents = agentCwds();
+      const imported = [];
+      const replaced = [];
+      const failed = [];
+      let trashUsed = false;
+      let skeleton = "kept";
+      const fail = (id, cause) => {
+        failed.push({
+          id,
+          code: cause instanceof MotaiError ? cause.code : "import_failed",
+          message: cause instanceof Error ? cause.message : String(cause)
+        });
+      };
+      for (const id of selected) {
+        const dir = join7(library, id);
+        const existing = await nodeBookRepo.stat(dir).catch(() => null);
+        const wantsReplace = replace.has(id) && existing !== null;
+        try {
+          if (existing && !wantsReplace) {
+            throw new MotaiError(
+              "book_conflict",
+              `a book with this id already exists: ${id}`,
+              409
+            );
+          }
+          if (wantsReplace && agents.available && await bookBusy(dir, agents.cwds)) {
+            throw new MotaiError("book_busy", `a writing session is using this book: ${id}`, 409);
+          }
+          const stagingBook = join7(tempRoot, id);
+          await nodeBookRepo.remove(stagingBook).catch(() => void 0);
+          await extractBook({
+            repo: nodeBookRepo,
+            entries: parsed.entries,
+            id,
+            destDir: stagingBook
+          });
+          await verifyImportedBook(stagingBook, id);
+          if (wantsReplace) {
+            if (agents.available && await bookBusy(dir, agents.cwds)) {
+              throw new MotaiError("book_busy", `a writing session is using this book: ${id}`, 409);
+            }
+            await nodeBookRepo.ensureDir(trashRoot);
+            const trashBook = join7(trashRoot, id);
+            await nodeBookRepo.remove(trashBook).catch(() => void 0);
+            await nodeBookRepo.rename(dir, trashBook);
+            try {
+              await nodeBookRepo.rename(stagingBook, dir);
+            } catch (cause) {
+              await nodeBookRepo.rename(trashBook, dir).catch(() => void 0);
+              throw new MotaiError(
+                "not_writable",
+                `could not install ${id}; the old book should still be at ${dir} (backup: ${trashBook}): ${cause instanceof Error ? cause.message : String(cause)}`,
+                500
+              );
+            }
+            trashUsed = true;
+            replaced.push(id);
+          } else {
+            try {
+              await nodeBookRepo.rename(stagingBook, dir);
+            } catch (cause) {
+              if (await nodeBookRepo.stat(dir).catch(() => null)) {
+                throw new MotaiError("book_conflict", `a book with this id appeared during import: ${id}`, 409);
+              }
+              throw cause;
+            }
+          }
+          imported.push(id);
+          try {
+            await ensureRepo(dir);
+            await commitSnapshot(dir, "\u4ECE\u5907\u4EFD\u5305\u5BFC\u5165");
+          } catch (cause) {
+            console.warn("[motai] import snapshot skipped:", cause instanceof Error ? cause.message : cause);
+          }
+        } catch (cause) {
+          fail(id, cause);
+        }
+      }
+      if (parsed.skeleton) {
+        const skeletonTarget = join7(library, ".motai", "skeleton");
+        const existing = await nodeBookRepo.stat(skeletonTarget).catch(() => null);
+        if (!existing) {
+          try {
+            await extractSkeleton({
+              repo: nodeBookRepo,
+              entries: parsed.entries,
+              destDir: skeletonTarget
+            });
+            skeleton = "installed";
+          } catch (cause) {
+            failed.push({
+              id: "library/skeleton",
+              code: "import_failed",
+              message: `could not install the book skeleton: ${cause instanceof Error ? cause.message : String(cause)}`
+            });
+          }
+        }
+      }
+      await nodeBookRepo.remove(tempRoot).catch(() => void 0);
+      if (failed.length === 0) {
+        await dropStaged(library, uploadId).catch(() => void 0);
+      }
+      const skipped = parsed.books.map((book) => book.id).filter((id) => !selected.includes(id));
+      return {
+        imported,
+        replaced,
+        skipped,
+        failed,
+        skeleton,
+        ...trashUsed ? { trashDir: trashRoot } : {}
+      };
     }),
     route("POST", "/settings/save", async (request) => {
       const body = await readJson(request);
@@ -7931,11 +8648,13 @@ ${lore}` : "",
         throw invalid2("index must be a small non-negative integer");
       }
       if (index === 0) void sweepStaged(library).catch(() => void 0);
+      const maxBytes = body.kind === "library" ? LIBRARY_PACKAGE_MAX_BYTES : IMPORT_MAX_BYTES;
       return appendChunk(
         library,
         uploadId,
         index,
-        base64Bytes(body, "contentBase64", IMPORT_CHUNK_BYTES)
+        base64Bytes(body, "contentBase64", IMPORT_CHUNK_BYTES),
+        maxBytes
       );
     }),
     route("POST", "/import/discard", async (request) => {
@@ -8682,7 +9401,7 @@ ${lore}` : "",
         cards,
         serviceFor,
         libraryOfCwd: (cwd) => libraryOfCwd(nodeBookRepo, cwd),
-        bookDir: (root, bookId) => join6(root, bookId),
+        bookDir: (root, bookId) => join7(root, bookId),
         snapshot: commitSnapshot
       });
       return () => dispose?.();
