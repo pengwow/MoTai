@@ -497,6 +497,32 @@ for day from startAt.date:
 - `Tab` 在弹层内循环；`Esc` 关闭；`⌘S` 保存当前页签（计划 / 设置）。
 - 批量操作有确认；「标记已发」不自动勾选下一章，避免误触。
 
+### 9.5 原型
+
+下面是原型渲染，不是画稿：`scripts/design-shots/publish-desk.tsx` 用**真实主题变量与排版**，
+在无头 Chrome 里叠在真实项目视图上（背景是真组件，传输是假数据）。跑
+`node scripts/design-shots/build-publish.mjs` 可重新生成。
+
+**队列**：异常置顶，状态、计划发布、上传截止、操作在一行里；逾期 / 审核未过 / 版本不一致各有行内说明。
+
+![发布台 · 队列](images/2026-12-09-publish-queue.png)
+
+**计划**：节奏、时刻、提前量、缓冲与例外日期；右侧是未来 6 个发布槽，底部给出每周需要与当前存稿。
+
+![发布台 · 计划](images/2026-12-09-publish-plan.png)
+
+**设置**：平台档案、里程碑、规则阈值、提醒开关与发布包。
+
+![发布台 · 设置](images/2026-12-09-publish-settings.png)
+
+**台账**：全部记录与操作日志。
+
+![发布台 · 台账](images/2026-12-09-publish-ledger.png)
+
+**深色**：同一套排版与状态色，暖墨底。
+
+![发布台 · 深色队列](images/2026-12-09-publish-queue-dark.png)
+
 ---
 
 ## 10. 接口
