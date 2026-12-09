@@ -260,6 +260,7 @@ v2 六层布局解决了"真相层 / 活状态层分开"，但没有解决**存�
 |---|---|---|
 | GET | `/analysis/status?bookId=` | 当前 run：状态、阶段、进度、暂存清单、`report` |
 | POST | `/analysis/start` | `{ layer, volume?, depth, overwriteBeats? }` → `{ runId }`；已有 running run 时 409 |
+| POST | `/analysis/continue` | `{ bookId, runId }`：把中断的那一轮再交给会话，已有底稿全部复用 |
 | POST | `/analysis/cancel` | `{ bookId, runId }`，软取消 |
 | GET | `/analysis/staged?bookId=&runId=&path=` | 单个暂存文件内容 + 目标现状（供对照） |
 | POST | `/analysis/apply` | `{ bookId, runId, paths: string[] }` → `{ applied, commit }` |

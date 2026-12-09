@@ -193,10 +193,48 @@ const cases: Record<string, Case> = {
     await until(() => text().includes('未分层') || text().includes('S 级'), '人物分组')
     expect('人物页按 tier 分组', text().includes('S 级') && text().includes('A 级'))
     await press('状态', true)
-    await until(() => text().includes('让墨台刷新状态'), '状态页的刷新按钮')
-    await press('让墨台刷新状态', true)
+    await until(() => text().includes('刷新本章'), '状态页的刷新按钮')
+    await press('刷新本章', true)
     await until(() => calls.writeRequest.length === 1, '状态刷新请求')
     expect('刷新状态投递为 state 模式', calls.writeRequest[0]?.mode === 'state')
+  },
+
+  /** The recognition pass: dialog → running pane, on the cast tab. */
+  analysis: async () => {
+    await openFirstBook()
+    await press('人物', true)
+    await until(() => byExact('识别') !== undefined, '人物层的识别按钮')
+    expect('页签报出已识别多少章', text().includes('已识别 13/25 章'))
+
+    await press('识别', true)
+    await until(() => text().includes('识别这一层'), '识别对话框')
+    expect('对话框给范围与深度', text().includes('全部卷') && text().includes('精读'))
+    await press('开始识别', true)
+    await until(() => calls.startAnalysis.length === 1, '识别请求')
+    expect('识别按层投递', calls.startAnalysis[0]?.layer === 'cast')
+
+    await until(() => text().includes('识别中 7/20'), '运行中的进度')
+    expect('运行中报出正在读的章', text().includes('正在读：ch-0008'))
+    expect('运行中可以停止', byExact('停止') !== undefined)
+  },
+
+  /** A finished run: the result list, the block diff and applying the selection. */
+  analysisResult: async () => {
+    await openFirstBook()
+    await press('人物', true)
+    await until(() => text().includes('识别结果'), '识别结果页')
+    expect('结果页列出两个暂存文件', text().includes('cast/index.md') && text().includes('cast/char-0001.md'))
+    expect('结果页报出读了 20 章', text().includes('读了 20 章'))
+
+    await press('看对照', true)
+    await until(() => text().includes('江烬'), '自动区的行级对照')
+    expect('对照只显示自动区内容', text().includes('（空骨架）') === false)
+
+    await press('应用所选（2）', true)
+    await until(() => calls.applyAnalysis.length === 1, '应用请求')
+    expect('应用提交两个文件', (calls.applyAnalysis[0]?.paths as string[]).length === 2)
+    await until(() => byExact('＋ 新建') !== undefined, '回到文档列表')
+    expect('应用后回到列表', text().includes('人物索引'))
   },
 
   /** Agent hand-off: 续写 / 审稿 / 拟细纲 all deliver without leaving the page. */

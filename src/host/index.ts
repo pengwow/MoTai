@@ -1054,6 +1054,43 @@ export function apply(ctx: HostContext) {
    * leaves nothing pretending to be running: the run is discarded and the error
    * surfaces in the dialog.
    */
+  /** Hand one prepared run to its Session; the run is already on disk. */
+  const sendAnalysisPrompt = async (
+    bookId: string,
+    sessionId: string,
+    run: { runId: string },
+    extract: readonly string[],
+    reuse: readonly string[],
+  ): Promise<void> => {
+    const controller = sessionControllerOf()
+    if (!controller) {
+      throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
+    }
+    const content = await buildAnalysisPrompt(bookId, run.runId, extract, reuse)
+    try {
+      await assertSessionModel(bookId, sessionId)
+    } catch (cause) {
+      console.warn(
+        '[motai] model not applied to the analysis session:',
+        cause instanceof Error ? cause.message : cause,
+      )
+    }
+    try {
+      await controller.prompt(
+        {
+          requestId: `motai-analysis-${run.runId}-${Math.random().toString(36).slice(2, 8)}`,
+          sessionId,
+          mode: 'queue',
+          content: [{ type: 'text', text: content }],
+        },
+        AbortSignal.timeout(15_000),
+      )
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause)
+      throw new MotaiError('unavailable', `analysis session refused the request: ${reason}`, 503)
+    }
+  }
+
   const startAnalysisRun = async (
     body: Record<string, unknown>,
   ): Promise<{ runId: string; sessionId: string }> => {
@@ -1064,8 +1101,7 @@ export function apply(ctx: HostContext) {
     const depth = body.depth === 'deep' ? 'deep' : 'standard'
     const overwriteBeats = body.overwriteBeats === true
 
-    const controller = sessionControllerOf()
-    if (!controller) {
+    if (!sessionControllerOf()) {
       throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
     }
     const session = await ensureAnalysisSession(bookId)
@@ -1077,30 +1113,38 @@ export function apply(ctx: HostContext) {
       overwriteBeats,
       sessionId: session.sessionId,
     })
-    const content = await buildAnalysisPrompt(bookId, run.runId, extract, reuse)
     try {
-      await assertSessionModel(bookId, session.sessionId)
+      await sendAnalysisPrompt(bookId, session.sessionId, run, extract, reuse)
     } catch (cause) {
-      console.warn(
-        '[motai] model not applied to the analysis session:',
-        cause instanceof Error ? cause.message : cause,
-      )
-    }
-    try {
-      await controller.prompt(
-        {
-          requestId: `motai-analysis-${run.runId}`,
-          sessionId: session.sessionId,
-          mode: 'queue',
-          content: [{ type: 'text', text: content }],
-        },
-        AbortSignal.timeout(15_000),
-      )
-    } catch (cause) {
+      // Nothing was read yet: drop the run so the panel does not show a live
+      // progress bar for a request that never reached the Session.
       await service.discardAnalysis(bookId, run.runId).catch(() => undefined)
-      const reason = cause instanceof Error ? cause.message : String(cause)
-      throw new MotaiError('unavailable', `analysis session refused the request: ${reason}`, 503)
+      throw cause
     }
+    return { runId: run.runId, sessionId: session.sessionId }
+  }
+
+  /**
+   * Re-hand an interrupted run to the Session.
+   *
+   * Same run directory, same frozen chapters; the cards written before the turn
+   * died are reused, so this is a resume rather than a restart.
+   */
+  const continueAnalysisRun = async (
+    body: Record<string, unknown>,
+  ): Promise<{ runId: string; sessionId: string }> => {
+    const bookId = requiredString(body, 'bookId', 80)
+    const runId = requiredString(body, 'runId', 60)
+    if (!sessionControllerOf()) {
+      throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
+    }
+    const session = await ensureAnalysisSession(bookId)
+    const { run, extract, reuse } = await service.resumeAnalysis(
+      bookId,
+      runId,
+      session.sessionId,
+    )
+    await sendAnalysisPrompt(bookId, session.sessionId, run, extract, reuse)
     return { runId: run.runId, sessionId: session.sessionId }
   }
 
@@ -1683,6 +1727,10 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/analysis/start', async (request) =>
       startAnalysisRun(await readJson(request)),
+    ),
+
+    route('POST', '/analysis/continue', async (request) =>
+      continueAnalysisRun(await readJson(request)),
     ),
 
     route('POST', '/analysis/cancel', async (request) => {

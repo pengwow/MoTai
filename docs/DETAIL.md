@@ -19,6 +19,15 @@ version guards all apply.
   a composer at the bottom, and a right rail (a layered book shows world / cast / plot / beats / state /
   versions; an older book keeps lore / outline / progress / cast / versions). Autosave is guarded
   by an `etag`, so an external change surfaces an inline conflict bar instead of losing words.
+- **Layer recognition**: every content tab (world / cast / plot / beats / state) has a "Recognize" button that
+  reads the manuscript and fills that layer — the path for an imported book, or one whose layers stopped a
+  hundred chapters ago. One batch is 20 chapters; the run stops there and you resume by hand. Output is staged
+  under `.motai/analysis/`, never written into the book: the pane lists each file as new / updated / `+N −M`,
+  shows a line diff of the AI block only, and "Apply selected" writes the chosen files and takes one snapshot.
+  AI edits live between `<!-- motai:auto:begin -->` and `<!-- motai:auto:end -->`; everything outside is
+  untouched. One reading feeds four layers through per-chapter extract cards, the pass runs in its own session
+  so the manuscript stays writable, and a guess that the text does not support goes to `report.md` instead of
+  into canon.
 - **Agent writing**: `continue` / `review` / `plan beats` / `rewrite selection` are delivered to a per-book
   "墨台写作" session (files, search, terminal, skills, subagents) with the current chapter, the previous two,
   the outline, progress and the lore index in the prompt.

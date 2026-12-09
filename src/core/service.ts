@@ -2757,9 +2757,10 @@ export class MotaiService {
     const depth: AnalysisDepth = input.depth === 'deep' ? 'deep' : 'standard'
     const volume = input.volume?.trim() ? input.volume.trim() : null
 
+    // One open run at a time, including one waiting to be reviewed: a second run
+    // would hide the first one's result, and the panel only ever shows the newest.
     for (const existing of await this.listAnalysisRuns(bookId)) {
-      const state = await this.runState(bookId, existing)
-      if (state === 'running' || state === 'interrupted') {
+      if ((await this.runState(bookId, existing)) !== 'cancelled') {
         throw conflict('another analysis run is still open')
       }
     }
@@ -3015,6 +3016,53 @@ export class MotaiService {
       marked = true
     }
     return marked
+  }
+
+  /**
+   * Resume an interrupted run: same frozen batch, same run directory.
+   *
+   * Cards written before the turn died are reused, so 「继续」 never re-reads a
+   * chapter it already read. `turnEndedAt` goes back to null — the run is running
+   * again from the panel's point of view.
+   */
+  async resumeAnalysis(
+    bookId: string,
+    runId: string,
+    sessionId: string,
+  ): Promise<{ run: AnalysisRunMeta; extract: string[]; reuse: string[] }> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    const run = await this.requireRun(bookId, runId)
+    if ((await this.runState(bookId, run)) !== 'interrupted') {
+      throw conflict('only an interrupted run can continue')
+    }
+
+    const tree = await this.readTree(bookId)
+    const all = tree.volumes.flatMap((volume) => volume.chapters)
+    const manifest = await this.reconcileCards(
+      bookId,
+      run,
+      await this.readAnalysisManifest(bookId, all),
+    )
+
+    const extract: string[] = []
+    const reuse: string[] = []
+    if (run.layer !== 'beats') {
+      for (const chapter of run.chapters) {
+        const card = manifest.chapters[chapter.id]
+        const usable =
+          card !== undefined &&
+          card.hash === chapter.hash &&
+          (run.depth === 'standard' || card.depth === 'deep')
+        if (usable) reuse.push(chapter.id)
+        else extract.push(chapter.id)
+      }
+    }
+
+    const next: AnalysisRunMeta = { ...run, sessionId, turnEndedAt: null }
+    await this.writeAnalysisRun(bookId, next)
+    return { run: next, extract, reuse }
   }
 
   /** One run, for the Host's prompt builder. */

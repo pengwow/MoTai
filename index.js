@@ -215,67 +215,8 @@ function paletteHints() {
   ).join("\n");
 }
 
-// src/core/errors.ts
-var MotaiError = class extends Error {
-  code;
-  status;
-  details;
-  constructor(code, message, status, details2) {
-    super(message);
-    this.name = "MotaiError";
-    this.code = code;
-    this.status = status;
-    this.details = details2;
-  }
-};
-function notFound(message) {
-  return new MotaiError("not_found", message, 404);
-}
-function invalid(message, details2) {
-  return new MotaiError("invalid_argument", message, 400, details2);
-}
-function limitExceeded(message) {
-  return new MotaiError("limit_exceeded", message, 413);
-}
-function conflict(message, details2) {
-  return new MotaiError("conflict", message, 409, details2);
-}
-
-// src/core/layout.ts
-var BOOK_META_FILE = "book.json";
-var CHAPTERS_DIR = "chapters";
-var SETTING_DIR = "setting";
-var PRIVATE_DIR = ".motai";
-var LORE_DIR = `${SETTING_DIR}/lore`;
-var BEATS_DIR = `${SETTING_DIR}/beats`;
-var LAYOUT_V2 = 2;
-var WORLD_DIR = "world";
-var ARCS_DIR = `${WORLD_DIR}/arcs`;
-var CAST_DIR = "cast";
-var PLOT_DIR = "plot";
-var PLOT_BEATS_DIR = `${PLOT_DIR}/beats`;
-var STATE_DIR = "state";
-var CRAFT_DIR = "craft";
-var README_FILE = "README.md";
-var CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`;
-var DOC_LAYERS = ["world", "cast", "plot", "state", "craft"];
-var DOC_LAYER_DIR = {
-  world: WORLD_DIR,
-  cast: CAST_DIR,
-  plot: PLOT_DIR,
-  state: STATE_DIR,
-  craft: CRAFT_DIR
-};
-function bookLayout(meta) {
-  return meta.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1;
-}
-function beatsDir(layout) {
-  return layout === LAYOUT_V2 ? PLOT_BEATS_DIR : BEATS_DIR;
-}
-var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
-var COVERS_DIR = `${PRIVATE_DIR}/covers`;
-var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
-var ANALYSIS_DIR = `${PRIVATE_DIR}/analysis`;
+// src/core/analysis.ts
+var ANALYSIS_DIR = ".motai/analysis";
 var ANALYSIS_EXTRACT_DIR = `${ANALYSIS_DIR}/extract`;
 var ANALYSIS_RUNS_DIR = `${ANALYSIS_DIR}/runs`;
 var ANALYSIS_MANIFEST_FILE = `${ANALYSIS_DIR}/manifest.json`;
@@ -284,126 +225,6 @@ var ANALYSIS_PENDING = "pending.txt";
 var ANALYSIS_REPORT = "report.md";
 var ANALYSIS_STAGED_DIR = "files";
 var ANALYSIS_SNAPSHOT_DIR = "chapters";
-var DEFAULT_VOLUME = "vol-01";
-var CHAPTER_EXT = ".md";
-var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
-var CHAPTER_PATTERN = /^ch-(\d{3,})-(.*)\.md$/i;
-var PLAIN_CHAPTER = /^(.+)\.md$/i;
-function sanitizeTitle(title) {
-  const cleaned = title.replace(ILLEGAL_FILENAME, " ").replace(/\s+/g, " ").trim();
-  const bounded = cleaned.slice(0, 60).trim();
-  return bounded.length > 0 ? bounded : "untitled";
-}
-function sanitizeVolume(volume) {
-  const cleaned = volume.replace(ILLEGAL_FILENAME, "-").replace(/^\.+/, "").trim();
-  if (!/^[A-Za-z0-9_-]{1,40}$/.test(cleaned)) {
-    throw invalid(`invalid volume id: ${volume}`);
-  }
-  return cleaned;
-}
-function chapterFileName(number, title) {
-  return `ch-${String(number).padStart(4, "0")}-${sanitizeTitle(title)}${CHAPTER_EXT}`;
-}
-function parseChapterFileName(name) {
-  const numbered = CHAPTER_PATTERN.exec(name);
-  if (numbered) {
-    const number = Number(numbered[1]);
-    const title = numbered[2].trim() || `ch-${number}`;
-    return Number.isFinite(number) ? { number, title } : null;
-  }
-  const plain = PLAIN_CHAPTER.exec(name);
-  if (plain) return { number: 0, title: plain[1].trim() || name };
-  return null;
-}
-function assertChapterPath(chapterId) {
-  if (!chapterId || chapterId.trim() !== chapterId) {
-    throw invalid("chapter id is empty or padded");
-  }
-  if (chapterId.includes("\0") || chapterId.includes("\\")) {
-    throw invalid(`invalid chapter id: ${chapterId}`);
-  }
-  if (chapterId.startsWith("/") || chapterId.includes("..")) {
-    throw invalid(`invalid chapter id: ${chapterId}`);
-  }
-  if (!chapterId.toLowerCase().endsWith(CHAPTER_EXT)) {
-    throw invalid(`chapter id must end with ${CHAPTER_EXT}: ${chapterId}`);
-  }
-  const segments = chapterId.split("/").filter((part) => part.length > 0);
-  if (segments.length === 0 || segments.some((part) => part === "." || part === "..")) {
-    throw invalid(`invalid chapter id: ${chapterId}`);
-  }
-  if (segments[0] !== CHAPTERS_DIR) {
-    throw notFound(`chapter outside ${CHAPTERS_DIR}/: ${chapterId}`);
-  }
-  return segments.join("/");
-}
-var LORE_PATTERN = /\.md$/i;
-function assertLorePath(path) {
-  if (!path || path.trim() !== path) throw invalid("lore path is empty or padded");
-  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
-    throw invalid(`invalid lore path: ${path}`);
-  }
-  if (!LORE_PATTERN.test(path)) throw invalid(`lore path must end with .md: ${path}`);
-  const segments = path.split("/").filter((part) => part.length > 0);
-  if (segments.some((part) => part === "." || part === "..")) {
-    throw invalid(`invalid lore path: ${path}`);
-  }
-  if (segments.length < 3 || segments[0] !== SETTING_DIR || segments[1] !== "lore") {
-    throw notFound(`lore path outside ${LORE_DIR}/: ${path}`);
-  }
-  return segments.join("/");
-}
-function splitLorePath(path) {
-  const segments = assertLorePath(path).split("/");
-  const file = segments[segments.length - 1] ?? "";
-  const name = file.replace(LORE_PATTERN, "");
-  const group = segments.slice(2, -1).join("/");
-  return { group, name };
-}
-function lorePath(group, name) {
-  const cleanedName = sanitizeTitle(name);
-  const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
-  return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
-}
-function beatsPath(chapterId, layout = 1) {
-  const rel = assertChapterPath(chapterId);
-  return `${beatsDir(layout)}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
-}
-function assertDocPath(path) {
-  if (!path || path.trim() !== path) throw invalid("doc path is empty or padded");
-  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
-    throw invalid(`invalid doc path: ${path}`);
-  }
-  if (!LORE_PATTERN.test(path)) throw invalid(`doc path must end with .md: ${path}`);
-  const segments = path.split("/").filter((part) => part.length > 0);
-  if (segments.length < 2 || segments.some((part) => part === "." || part === "..")) {
-    throw invalid(`invalid doc path: ${path}`);
-  }
-  const layer = segments[0];
-  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`);
-  if (layer === "plot" && segments[1] === "beats") {
-    throw invalid(`beats are not a document: ${path}`);
-  }
-  return segments.join("/");
-}
-function bookIdPattern(value) {
-  return /^b_[a-z0-9]{6,}$/.test(value);
-}
-function isBookDirName(value) {
-  if (value.length === 0 || value.length > 120) return false;
-  if (value.startsWith(".")) return false;
-  return !value.includes("/") && !value.includes("\\");
-}
-function newBookId(now = Date.now()) {
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `b_${now.toString(36)}${rand}`;
-}
-function volumeDisplayNumber(volumeId) {
-  const match = /^vol-(\S+)$/.exec(volumeId);
-  return match ? match[1] : volumeId;
-}
-
-// src/core/analysis.ts
 var AUTO_BEGIN = "<!-- motai:auto:begin -->";
 var AUTO_END = "<!-- motai:auto:end -->";
 var AUTO_HEADING = "## \u8BC6\u522B\u8865\u5145";
@@ -571,6 +392,185 @@ function coverageOf(chapters, manifest, layer, beats = {}, overwriteBeats = fals
   }
   const pending = layer === "beats" && overwriteBeats ? chapters.length : chapters.length - covered;
   return { covered, pending, total: chapters.length };
+}
+
+// src/core/errors.ts
+var MotaiError = class extends Error {
+  code;
+  status;
+  details;
+  constructor(code, message, status, details2) {
+    super(message);
+    this.name = "MotaiError";
+    this.code = code;
+    this.status = status;
+    this.details = details2;
+  }
+};
+function notFound(message) {
+  return new MotaiError("not_found", message, 404);
+}
+function invalid(message, details2) {
+  return new MotaiError("invalid_argument", message, 400, details2);
+}
+function limitExceeded(message) {
+  return new MotaiError("limit_exceeded", message, 413);
+}
+function conflict(message, details2) {
+  return new MotaiError("conflict", message, 409, details2);
+}
+
+// src/core/layout.ts
+var BOOK_META_FILE = "book.json";
+var CHAPTERS_DIR = "chapters";
+var SETTING_DIR = "setting";
+var PRIVATE_DIR = ".motai";
+var LORE_DIR = `${SETTING_DIR}/lore`;
+var BEATS_DIR = `${SETTING_DIR}/beats`;
+var LAYOUT_V2 = 2;
+var WORLD_DIR = "world";
+var ARCS_DIR = `${WORLD_DIR}/arcs`;
+var CAST_DIR = "cast";
+var PLOT_DIR = "plot";
+var PLOT_BEATS_DIR = `${PLOT_DIR}/beats`;
+var STATE_DIR = "state";
+var CRAFT_DIR = "craft";
+var README_FILE = "README.md";
+var CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`;
+var DOC_LAYERS = ["world", "cast", "plot", "state", "craft"];
+var DOC_LAYER_DIR = {
+  world: WORLD_DIR,
+  cast: CAST_DIR,
+  plot: PLOT_DIR,
+  state: STATE_DIR,
+  craft: CRAFT_DIR
+};
+function bookLayout(meta) {
+  return meta.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1;
+}
+function beatsDir(layout) {
+  return layout === LAYOUT_V2 ? PLOT_BEATS_DIR : BEATS_DIR;
+}
+var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
+var COVERS_DIR = `${PRIVATE_DIR}/covers`;
+var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
+var DEFAULT_VOLUME = "vol-01";
+var CHAPTER_EXT = ".md";
+var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
+var CHAPTER_PATTERN = /^ch-(\d{3,})-(.*)\.md$/i;
+var PLAIN_CHAPTER = /^(.+)\.md$/i;
+function sanitizeTitle(title) {
+  const cleaned = title.replace(ILLEGAL_FILENAME, " ").replace(/\s+/g, " ").trim();
+  const bounded = cleaned.slice(0, 60).trim();
+  return bounded.length > 0 ? bounded : "untitled";
+}
+function sanitizeVolume(volume) {
+  const cleaned = volume.replace(ILLEGAL_FILENAME, "-").replace(/^\.+/, "").trim();
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(cleaned)) {
+    throw invalid(`invalid volume id: ${volume}`);
+  }
+  return cleaned;
+}
+function chapterFileName(number, title) {
+  return `ch-${String(number).padStart(4, "0")}-${sanitizeTitle(title)}${CHAPTER_EXT}`;
+}
+function parseChapterFileName(name) {
+  const numbered = CHAPTER_PATTERN.exec(name);
+  if (numbered) {
+    const number = Number(numbered[1]);
+    const title = numbered[2].trim() || `ch-${number}`;
+    return Number.isFinite(number) ? { number, title } : null;
+  }
+  const plain = PLAIN_CHAPTER.exec(name);
+  if (plain) return { number: 0, title: plain[1].trim() || name };
+  return null;
+}
+function assertChapterPath(chapterId) {
+  if (!chapterId || chapterId.trim() !== chapterId) {
+    throw invalid("chapter id is empty or padded");
+  }
+  if (chapterId.includes("\0") || chapterId.includes("\\")) {
+    throw invalid(`invalid chapter id: ${chapterId}`);
+  }
+  if (chapterId.startsWith("/") || chapterId.includes("..")) {
+    throw invalid(`invalid chapter id: ${chapterId}`);
+  }
+  if (!chapterId.toLowerCase().endsWith(CHAPTER_EXT)) {
+    throw invalid(`chapter id must end with ${CHAPTER_EXT}: ${chapterId}`);
+  }
+  const segments = chapterId.split("/").filter((part) => part.length > 0);
+  if (segments.length === 0 || segments.some((part) => part === "." || part === "..")) {
+    throw invalid(`invalid chapter id: ${chapterId}`);
+  }
+  if (segments[0] !== CHAPTERS_DIR) {
+    throw notFound(`chapter outside ${CHAPTERS_DIR}/: ${chapterId}`);
+  }
+  return segments.join("/");
+}
+var LORE_PATTERN = /\.md$/i;
+function assertLorePath(path) {
+  if (!path || path.trim() !== path) throw invalid("lore path is empty or padded");
+  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
+    throw invalid(`invalid lore path: ${path}`);
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`lore path must end with .md: ${path}`);
+  const segments = path.split("/").filter((part) => part.length > 0);
+  if (segments.some((part) => part === "." || part === "..")) {
+    throw invalid(`invalid lore path: ${path}`);
+  }
+  if (segments.length < 3 || segments[0] !== SETTING_DIR || segments[1] !== "lore") {
+    throw notFound(`lore path outside ${LORE_DIR}/: ${path}`);
+  }
+  return segments.join("/");
+}
+function splitLorePath(path) {
+  const segments = assertLorePath(path).split("/");
+  const file = segments[segments.length - 1] ?? "";
+  const name = file.replace(LORE_PATTERN, "");
+  const group = segments.slice(2, -1).join("/");
+  return { group, name };
+}
+function lorePath(group, name) {
+  const cleanedName = sanitizeTitle(name);
+  const cleanGroup = group.trim().length > 0 ? sanitizeTitle(group) : "";
+  return cleanGroup.length > 0 ? `${LORE_DIR}/${cleanGroup}/${cleanedName}${CHAPTER_EXT}` : `${LORE_DIR}/${cleanedName}${CHAPTER_EXT}`;
+}
+function beatsPath(chapterId, layout = 1) {
+  const rel = assertChapterPath(chapterId);
+  return `${beatsDir(layout)}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
+}
+function assertDocPath(path) {
+  if (!path || path.trim() !== path) throw invalid("doc path is empty or padded");
+  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
+    throw invalid(`invalid doc path: ${path}`);
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`doc path must end with .md: ${path}`);
+  const segments = path.split("/").filter((part) => part.length > 0);
+  if (segments.length < 2 || segments.some((part) => part === "." || part === "..")) {
+    throw invalid(`invalid doc path: ${path}`);
+  }
+  const layer = segments[0];
+  if (!DOC_LAYERS.includes(layer)) throw notFound(`doc path outside the v2 layers: ${path}`);
+  if (layer === "plot" && segments[1] === "beats") {
+    throw invalid(`beats are not a document: ${path}`);
+  }
+  return segments.join("/");
+}
+function bookIdPattern(value) {
+  return /^b_[a-z0-9]{6,}$/.test(value);
+}
+function isBookDirName(value) {
+  if (value.length === 0 || value.length > 120) return false;
+  if (value.startsWith(".")) return false;
+  return !value.includes("/") && !value.includes("\\");
+}
+function newBookId(now = Date.now()) {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `b_${now.toString(36)}${rand}`;
+}
+function volumeDisplayNumber(volumeId) {
+  const match = /^vol-(\S+)$/.exec(volumeId);
+  return match ? match[1] : volumeId;
 }
 
 // src/core/service.ts
@@ -4030,8 +4030,7 @@ ${content.content.trim()}`);
     const depth = input.depth === "deep" ? "deep" : "standard";
     const volume = input.volume?.trim() ? input.volume.trim() : null;
     for (const existing of await this.listAnalysisRuns(bookId)) {
-      const state = await this.runState(bookId, existing);
-      if (state === "running" || state === "interrupted") {
+      if (await this.runState(bookId, existing) !== "cancelled") {
         throw conflict("another analysis run is still open");
       }
     }
@@ -4257,6 +4256,42 @@ ${content.content.trim()}`);
       marked = true;
     }
     return marked;
+  }
+  /**
+   * Resume an interrupted run: same frozen batch, same run directory.
+   *
+   * Cards written before the turn died are reused, so 「继续」 never re-reads a
+   * chapter it already read. `turnEndedAt` goes back to null — the run is running
+   * again from the panel's point of view.
+   */
+  async resumeAnalysis(bookId, runId, sessionId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const run2 = await this.requireRun(bookId, runId);
+    if (await this.runState(bookId, run2) !== "interrupted") {
+      throw conflict("only an interrupted run can continue");
+    }
+    const tree = await this.readTree(bookId);
+    const all = tree.volumes.flatMap((volume) => volume.chapters);
+    const manifest = await this.reconcileCards(
+      bookId,
+      run2,
+      await this.readAnalysisManifest(bookId, all)
+    );
+    const extract = [];
+    const reuse = [];
+    if (run2.layer !== "beats") {
+      for (const chapter of run2.chapters) {
+        const card = manifest.chapters[chapter.id];
+        const usable = card !== void 0 && card.hash === chapter.hash && (run2.depth === "standard" || card.depth === "deep");
+        if (usable) reuse.push(chapter.id);
+        else extract.push(chapter.id);
+      }
+    }
+    const next = { ...run2, sessionId, turnEndedAt: null };
+    await this.writeAnalysisRun(bookId, next);
+    return { run: next, extract, reuse };
   }
   /** One run, for the Host's prompt builder. */
   async analysisRun(bookId, runId) {
@@ -5482,6 +5517,35 @@ ${lore}` : "",
     ];
     return lines.filter((line) => line.length > 0).join("\n");
   };
+  const sendAnalysisPrompt = async (bookId, sessionId, run2, extract, reuse) => {
+    const controller = sessionControllerOf();
+    if (!controller) {
+      throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
+    }
+    const content = await buildAnalysisPrompt(bookId, run2.runId, extract, reuse);
+    try {
+      await assertSessionModel(bookId, sessionId);
+    } catch (cause) {
+      console.warn(
+        "[motai] model not applied to the analysis session:",
+        cause instanceof Error ? cause.message : cause
+      );
+    }
+    try {
+      await controller.prompt(
+        {
+          requestId: `motai-analysis-${run2.runId}-${Math.random().toString(36).slice(2, 8)}`,
+          sessionId,
+          mode: "queue",
+          content: [{ type: "text", text: content }]
+        },
+        AbortSignal.timeout(15e3)
+      );
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new MotaiError("unavailable", `analysis session refused the request: ${reason}`, 503);
+    }
+  };
   const startAnalysisRun = async (body) => {
     const bookId = requiredString(body, "bookId", 80);
     const layer = requiredString(body, "layer", 20);
@@ -5489,8 +5553,7 @@ ${lore}` : "",
     const volume = optionalString(body, "volume", 40) ?? null;
     const depth = body.depth === "deep" ? "deep" : "standard";
     const overwriteBeats = body.overwriteBeats === true;
-    const controller = sessionControllerOf();
-    if (!controller) {
+    if (!sessionControllerOf()) {
       throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
     }
     const session = await ensureAnalysisSession(bookId);
@@ -5502,30 +5565,27 @@ ${lore}` : "",
       overwriteBeats,
       sessionId: session.sessionId
     });
-    const content = await buildAnalysisPrompt(bookId, run2.runId, extract, reuse);
     try {
-      await assertSessionModel(bookId, session.sessionId);
-    } catch (cause) {
-      console.warn(
-        "[motai] model not applied to the analysis session:",
-        cause instanceof Error ? cause.message : cause
-      );
-    }
-    try {
-      await controller.prompt(
-        {
-          requestId: `motai-analysis-${run2.runId}`,
-          sessionId: session.sessionId,
-          mode: "queue",
-          content: [{ type: "text", text: content }]
-        },
-        AbortSignal.timeout(15e3)
-      );
+      await sendAnalysisPrompt(bookId, session.sessionId, run2, extract, reuse);
     } catch (cause) {
       await service.discardAnalysis(bookId, run2.runId).catch(() => void 0);
-      const reason = cause instanceof Error ? cause.message : String(cause);
-      throw new MotaiError("unavailable", `analysis session refused the request: ${reason}`, 503);
+      throw cause;
     }
+    return { runId: run2.runId, sessionId: session.sessionId };
+  };
+  const continueAnalysisRun = async (body) => {
+    const bookId = requiredString(body, "bookId", 80);
+    const runId = requiredString(body, "runId", 60);
+    if (!sessionControllerOf()) {
+      throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
+    }
+    const session = await ensureAnalysisSession(bookId);
+    const { run: run2, extract, reuse } = await service.resumeAnalysis(
+      bookId,
+      runId,
+      session.sessionId
+    );
+    await sendAnalysisPrompt(bookId, session.sessionId, run2, extract, reuse);
     return { runId: run2.runId, sessionId: session.sessionId };
   };
   const textOfMessage = (message) => {
@@ -6033,6 +6093,11 @@ ${lore}` : "",
       "POST",
       "/analysis/start",
       async (request) => startAnalysisRun(await readJson(request))
+    ),
+    route(
+      "POST",
+      "/analysis/continue",
+      async (request) => continueAnalysisRun(await readJson(request))
     ),
     route("POST", "/analysis/cancel", async (request) => {
       const body = await readJson(request);

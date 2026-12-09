@@ -121,6 +121,7 @@ const expectedRoutes = [
   '/api/motai/analysis/coverage',
   '/api/motai/analysis/receipt',
   '/api/motai/analysis/start',
+  '/api/motai/analysis/continue',
   '/api/motai/analysis/cancel',
   '/api/motai/analysis/staged',
   '/api/motai/analysis/apply',
@@ -3092,6 +3093,16 @@ assert.ok(
     }),
     /another analysis run/,
     'analysis: a second run is refused while one is open',
+  )
+
+  const resumed = await service.resumeAnalysis(bookId, started.run.runId, 's_analysis_2')
+  assert.equal(resumed.extract.length, 0, 'analysis: resume re-reads nothing')
+  assert.equal(resumed.reuse.length, 20, 'analysis: resume reuses every card')
+  assert.equal(resumed.run.turnEndedAt, null, 'analysis: resume reopens the turn')
+  assert.equal(
+    (await service.analysisStatus(bookId)).state,
+    'running',
+    'analysis: a resumed run is running again',
   )
 
   await mkdir(join(runDir, 'files', 'cast'), { recursive: true })

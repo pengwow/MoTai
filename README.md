@@ -65,6 +65,19 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
   或**整书 EPUB**）；书名行连同「← 书架」钉在左侧栏顶部，目录再长也不会跟着滚走。
   章节行 hover 出 `⋯`：改名、上移/下移、
   换卷、删除都在那里；树底部可新建章、新建卷。资料条目可指定分组（下拉里是已有分组，也能直接输入新分组）。
+- **六层识别（AI 补课）**：设定 / 人物 / 情节 / 细纲 / 状态每个页签都有「识别」。导入的书、或者写了一段时间、
+  六层停在某一章的书，点一下就让墨台读正文、把这一层补起来。一次只处理 20 章，跑完停下，顶部写着
+  「已识别 13/25 章」，想接着补就再点一次。
+  - **先看结果再落盘**：AI 只往 `.motai/analysis/` 写暂存副本，右栏逐文件列出「新建 / 更新 / +12 −3」，
+    可以点开看**自动区内的行级对照**，勾选后点「应用所选」才写进书里，并打一个 `分析：人物 ch-0001–ch-0020` 快照。
+  - **自动区**：AI 只改 `<!-- motai:auto:begin -->` 与 `<!-- motai:auto:end -->` 之间的内容，区外你写的段落
+    一个字节都不动；没有标记的模板文件会在末尾追加「## 识别补充」再放标记。
+  - **一次阅读、五层复用**：先跑过的层会把每章一张的「底稿」留在 `.motai/analysis/extract/`，换一层识别时
+    直接拿底稿装配，不重读正文；分批复跑也只补没抽过的章。
+  - **独立会话**：识别跑在另一条会话里，正文照写不排队；「停止」是软停止，已抽到的底稿保留，下次接着用。
+  - 标准档读一遍正文，精读档把每 4 章派给一个子代理细读；推断不出、拿不准的东西不写进书，只进这一轮的
+    `report.md`「待确认」。
+
 - **细纲总览**：右栏「细纲总览」标签列出全书每一章的细纲状态与开头一行，点一行直接跳到那一章。
 - **结构编辑**：章节可以直接**拖动排序**（拖到某章上下半区插到它前面/后面，拖到卷标题就落到那卷末尾），
   也可以跨卷拖；卷标题的 `⋯` 能**改名卷**（显示名可以写中文，目录名仍是 `vol-01`）、**并入上一卷**、
@@ -196,7 +209,21 @@ plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.1.0-rc
 ├── state/             # ④ 活文件：facts、cast-state、foreshadowing、hooks、tropes
 ├── chapters/          # ⑤ 正文：_template.md + vol-01/ch-0001-第一章.md
 ├── craft/             # ⑥ 规范：style.md（文风纪律）
-└── .motai/            # 派生数据：stats.json / state.json / covers（可随时删）
+└── .motai/            # 派生数据：stats.json / state.json / covers / analysis（可随时删）
+```
+
+`.motai/analysis/` 是六层识别的中间产物，删掉等于「从没识别过」，书稿不受影响：
+
+```
+.motai/analysis/
+├── manifest.json                  # 每章底稿的 hash 与档位；各层已覆盖到哪些章
+├── extract/<卷>/<章>.md           # 一章一张底稿：出场 / 事件 / 新设定 / 伏笔 / 人物变化 / 可引原句
+└── runs/<run>/                    # 一次识别一个目录
+    ├── run.json                   # 层、范围、档位、冻结的章节与 hash
+    ├── pending.txt                # 本次要新抽的章
+    ├── chapters/                  # 冻结的章节快照（期间改正文不影响这一批）
+    ├── files/                     # 暂存文档，路径与书内一致
+    └── report.md                  # 本次结论 / 待确认 / 没做
 ```
 
 - 新建书按上面这套骨架落盘（`schemaVersion: 2`，14 份模板 + 第一章）；`_` 开头的文件不当章节扫。
@@ -239,6 +266,10 @@ plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.1.0-rc
 | POST | `/api/motai/export` | 导出整书（或单卷 / 单章）Markdown / 纯文本 / EPUB（EPUB 以 base64 返回，`encoding: base64`） |
 | POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片）/ 丢弃暂存（关掉弹窗时调用） |
 | POST | `/api/motai/import/preview` · `/import/commit` | 导入既有书稿：用 `uploadId`（或小文件的内联 base64）→ 编码探测 + 分章预览 / 一次写入并快照 |
+| GET | `/api/motai/analysis/status` · `/analysis/coverage` | 当前识别 run 的状态/进度/暂存清单 / 各层已覆盖多少章 |
+| POST | `/api/motai/analysis/start` · `/analysis/continue` · `/analysis/cancel` | 开一批识别 / 接着跑中断的那一轮 / 软停止 |
+| GET | `/api/motai/analysis/staged` · `/analysis/receipt` | 单个暂存文件与目标现状 / 分析会话最后一句话 |
+| POST | `/api/motai/analysis/apply` · `/analysis/discard` | 应用勾选的暂存文件（只换自动区，然后快照）/ 丢弃这一轮 |
 
 统一返回 `{ ok: true, data }` / `{ ok: false, code, message, details? }`，错误码：
 `invalid_argument` / `not_found` / `conflict` / `limit_exceeded` / `unavailable` / `internal`。
