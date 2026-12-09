@@ -104,13 +104,20 @@ function place(
   height: number,
   beside: boolean,
 ): { top: number; left: number } {
-  // Beside the passage, but out at the pane's right edge: the manuscript column is
-  // 604px inside a wider pane, so that strip is empty and the bar covers nothing.
-  // Only when even that would cross the caret does it drop under the selection.
-  const marginLeft = bounds.width - MARGIN - width
-  if (beside && marginLeft >= rect.right + GAP) {
+  // 就贴在选区的后面：它在读者的目光落点上，不用再往右找。
+  // 这一行后面还有字时就只能退到面板右侧的空白，免得把正文压住；一行放不下
+  // （选区一直划到右边）则退到下一行。
+  if (beside) {
     const line = rect.bottom - rect.top
-    return { top: Math.round(rect.top + (line - height) / 2), left: marginLeft }
+    const top = Math.round(rect.top + (line - height) / 2)
+    const after = rect.right + GAP
+    const marginLeft = bounds.width - MARGIN - width
+    if (after + width <= bounds.width - MARGIN) {
+      if (!rect.tail || marginLeft < after) return { top, left: after }
+      return { top, left: marginLeft }
+    }
+    const below = Math.min(Math.round(rect.bottom + GAP / 2), bounds.height - height - MARGIN)
+    return { top: Math.max(MARGIN, below), left: Math.max(MARGIN, marginLeft) }
   }
   const below = rect.bottom + GAP
   const above = rect.top - GAP - height

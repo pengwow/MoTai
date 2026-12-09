@@ -882,7 +882,7 @@ export function Project({
       const rect = next.rect
       if (prev === null || rect === null) return rect
       return prev.top === rect.top && prev.bottom === rect.bottom
-        && prev.left === rect.left && prev.right === rect.right
+        && prev.left === rect.left && prev.right === rect.right && prev.tail === rect.tail
         ? prev
         : rect
     })
