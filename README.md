@@ -26,11 +26,11 @@
 |:---:|:---:|
 | ![书架](docs/styles-demo/png/light-shelf.png) | ![写作台](docs/styles-demo/png/light-project.png) |
 
-| 写作 · 预览（排版即书页：宋体、首行缩进、双细线标题） | 深色（暖墨底，同一套排版与度量） |
+| 写作 · 划线就地编辑（选中正文，就地写要求；改写先看对照再采纳） | 深色（暖墨底，同一套排版与度量） |
 |:---:|:---:|
-| ![预览](docs/styles-demo/png/light-preview.png) | ![深色写作台](docs/styles-demo/png/dark-project.png) |
+| ![划线就地编辑](docs/specs/images/2026-12-09-selection-2.png) | ![深色写作台](docs/styles-demo/png/dark-project.png) |
 
-浅色与深色是同一套排版的两套色板。这些图不是画稿，是真实组件渲染的；
+这些图不是画稿，是真实组件渲染的；浅色与深色是同一套排版的两套色板。
 更多截图见 [docs/styles-demo](docs/styles-demo/README.md)。
 
 ## 现在能做什么
