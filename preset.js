@@ -3524,6 +3524,39 @@ var MotaiService = class {
     if (content === null) return null;
     return { ref: { ...ref, exists: true }, content, words: countWords(content) };
   }
+  /**
+   * The book's navigation page.
+   *
+   * `README.md` sits at the book root, and the layer paths all require two segments,
+   * so it cannot go through `readBookDoc`. It is still a document the author edits —
+   * the rail opens it from the title row — hence its own pair of methods.
+   */
+  async readReadme(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw notFound("this book has no README");
+    const content = await this.repo.readText(this.absolute(bookId, README_FILE));
+    if (content === null) return null;
+    return { content, words: countWords(content) };
+  }
+  /**
+   * Write it back, without touching `updatedAt`: the navigation page is not part of
+   * the manuscript, and editing it should not jump this book to the top of the shelf.
+   */
+  async writeReadme(bookId, content) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw notFound("this book has no README");
+    if (byteLength(content) > STATE_DOC_MAX_BYTES) {
+      throw limitExceeded(`${README_FILE} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+    }
+    const absolute = this.absolute(bookId, README_FILE);
+    return this.withLock(`${bookId}\0${README_FILE}`, async () => {
+      const next = content.replace(/\r\n/g, "\n");
+      await this.repo.writeText(absolute, next);
+      return { content: next, words: countWords(next) };
+    });
+  }
   /** Replace one v2 document; creating an arc sheet or a card is the same call. */
   async saveBookDoc(bookId, input) {
     await this.ready();

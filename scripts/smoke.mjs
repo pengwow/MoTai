@@ -71,6 +71,7 @@ const expectedRoutes = [
   '/api/motai/book/open',
   '/api/motai/book/tree',
   '/api/motai/book/adopt',
+  '/api/motai/book/readme',
   '/api/motai/book/cover-draft',
   '/api/motai/book/update',
   '/api/motai/chapter',
@@ -175,10 +176,13 @@ const expectedRoutes = [
   // (`exact Fetch route … is already registered`) and that refusal fails the whole
   // plugin activation, so a path needing two verbs carries both in `methods` and
   // dispatches inside `fetch` — which is what `/models` does.
-  const MULTI_VERB = { '/api/motai/models': ['GET', 'POST'] }
+  const MULTI_VERB = {
+    '/api/motai/models': ['GET', 'POST'],
+    '/api/motai/book/readme': ['GET', 'POST'],
+  }
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
-    '/book/cover-draft', '/session/receipt', '/analysis/status', '/analysis/coverage',
+    '/book/cover-draft', '/book/readme', '/session/receipt', '/analysis/status', '/analysis/coverage',
     '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc']
   const seenPaths = new Set()
   for (const route of registered) {
@@ -1192,6 +1196,24 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   )
   assert.ok(await readFile(join(bookDir, '.gitignore'), 'utf8'), 'service: gitignore')
   assert.equal(savedState.lastBookId, bookId, 'service: lastBookId recorded')
+
+  // The navigation page is the one document at the book root, so it does not go
+  // through the layer path rules; editing it must not reorder the shelf.
+  const readme = await service.readReadme(bookId)
+  assert.ok(readme !== null && readme.content.includes('工程导航'), 'readme: read the navigation page')
+  const readmeWritten = await service.writeReadme(bookId, '# 起风了 · 工程导航\n\n新的一页\n')
+  assert.equal(readmeWritten.content, '# 起风了 · 工程导航\n\n新的一页\n', 'readme: write returns the text')
+  assert.equal(
+    await readFile(join(bookDir, 'README.md'), 'utf8'),
+    '# 起风了 · 工程导航\n\n新的一页\n',
+    'readme: written to the book root',
+  )
+  assert.equal((await service.readReadme(bookId))?.content, readmeWritten.content, 'readme: read-back')
+  assert.equal(
+    JSON.parse(await readFile(join(bookDir, 'book.json'), 'utf8')).updatedAt,
+    bookMeta.updatedAt,
+    'readme: editing it does not bump updatedAt',
+  )
 
   const tree = await service.readTree(bookId)
   assert.equal(tree.volumes.length, 1, 'service: one default volume')
@@ -2268,6 +2290,12 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   await writeFile(join(root, id, 'setting/outline.md'), '# 大纲\n\n## 主线\n')
   await writeFile(join(root, id, 'setting/progress.md'), '# 进度\n')
   await writeFile(join(root, id, 'setting/character-states.md'), '# 角色状态\n')
+
+  await assert.rejects(
+    service.readReadme(id),
+    (cause) => cause.code === 'not_found',
+    'readme: a v1 book has no navigation page',
+  )
 
   const tree = await service.readTree(id)
   const chapterId = tree.volumes[0].chapters[0].id

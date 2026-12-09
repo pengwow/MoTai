@@ -25,6 +25,7 @@
 | POST | `/api/motai/lore/save` · `/lore/delete` | 资料增改 / 删除 |
 | POST | `/api/motai/lore/import` | 批量导入资料 / 角色卡（CSV / JSON，逐行校验） |
 | GET | `/api/motai/doc?doc=` · POST `/doc/save` · `/doc/append` | 设定文档读写 / 追加 |
+| GET · POST | `/api/motai/book/readme` | 分层书的工程导航（`README.md`）：读 / 写。它不在五层里，所以不走 `/doc` |
 | GET · POST | `/api/motai/skeleton` · `/skeleton/doc` · `/skeleton/doc/save` · `/create` · `/delete` · `/restore` · `/reset` · `/extract` · `/apply` | 书库级书骨架：列表 / 读 / 写 / 新建 / 删除或停用 / 恢复内置正文 / 恢复出厂 / 从书提取（只返回预览）/ 原子替换整份 |
 | GET | `/api/motai/beats?bookId=&chapterId=` · POST `/beats/save` | 本章细纲读 / 写（空内容等于删掉） |
 | GET | `/api/motai/beats/overview?bookId=` | 全书细纲总览（每章是否有细纲 + 首行摘要） |

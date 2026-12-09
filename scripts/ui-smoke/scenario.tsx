@@ -198,7 +198,7 @@ const cases: Record<string, Case> = {
     await openFirstBook()
 
     // The strip is the closed rail: its labels are the layout's tab set.
-    for (const tab of ['设定', '人物', '情节', '细纲', '状态', '版本']) {
+    for (const tab of ['设定', '人物', '情节', '细纲', '状态', '文风', '版本']) {
       expect(`书是 v2 布局，页签有「${tab}」`, byExact(tab) !== undefined)
     }
     expect('v1 的「资料」页签不出现', byExact('资料') === undefined)
@@ -286,6 +286,33 @@ const cases: Record<string, Case> = {
     await press('刷新本章', true)
     await until(() => calls.writeRequest.length === 1, '状态刷新请求')
     expect('刷新状态投递为 state 模式', calls.writeRequest[0]?.mode === 'state')
+
+    // 文风：第七格，只有文档页——文风不参与「识别」。
+    await press('文风', true)
+    await until(() => text().includes('文风纪律'), '文风层的文档列表')
+    expect('文风页列出风格纪律', railExact('识别') === undefined)
+    expect('文风页说明它不参与识别', text().includes('不是从正文里抽出来的'))
+    await pressRail('文风纪律')
+    await until(() => document.querySelector('.motai-doc') !== null, '文风文档页')
+    expect('文风文档渲染出禁用词与视角', text().includes('禁用') && text().includes('视角'))
+    expect('文风文档页也不给识别', railExact('识别') === undefined)
+    await press('‹ 文风')
+
+    // 工程导航：README 不在任何一层，收在书名行的 ⋯ 里。
+    ;(document.querySelector('.motai-menu-trigger') as HTMLElement).click()
+    await until(() => byExact('工程导航…') !== undefined, '书名行菜单里的工程导航')
+    await press('工程导航…', true)
+    await until(
+      () => (document.querySelector('[role="dialog"]')?.textContent ?? '').includes('六层'),
+      '工程导航弹层',
+    )
+    const readmeDialog = (): HTMLElement | null =>
+      document.querySelector('[role="dialog"] .motai-doc')
+    expect('导航页按 Markdown 渲染', readmeDialog()?.querySelector('blockquote') !== null)
+    expect('导航页不是原文', !(readmeDialog()?.textContent ?? '').includes('## 六层'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await until(() => document.querySelector('[role="dialog"]') === null, '工程导航关闭')
+    expect('Esc 关掉导航页', true)
   },
 
   /**
@@ -375,6 +402,41 @@ const cases: Record<string, Case> = {
     handles()[1]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await until(() => paneWidth('.motai-pane-rail') === 300, '右栏双击复位')
     expect('右栏复位落盘', stored().railWidth === 300)
+
+    // Seven tabs: they fit at the 300px default *and* at the 260px floor, and the
+    // collapse button sits outside the scroller so it cannot scroll away with the
+    // last tab (which is exactly what happened when it was the seventh item).
+    const strip = (): HTMLElement | null => document.querySelector('.motai-rail-tabs')
+    const collapse = (): HTMLElement | null => document.querySelector('.motai-rail-collapse')
+    const railEdge = (): number => {
+      const pane = document.querySelector('.motai-pane-rail')
+      return pane === null ? 0 : Math.round(pane.getBoundingClientRect().right)
+    }
+    const fits = (): boolean => {
+      const node = strip()
+      return node !== null && node.scrollWidth <= node.clientWidth + 1
+    }
+    expect('右栏列满七格', (strip()?.querySelectorAll('button').length ?? 0) === 7)
+    expect('默认 300px 下七格不溢出', fits(), `${strip()?.scrollWidth}/${strip()?.clientWidth}`)
+
+    await drag(handles()[1]!, 5000)
+    await until(() => paneWidth('.motai-pane-rail') === 260, '右栏缩到最小 260')
+    expect(
+      '260px 下七格仍不溢出',
+      fits(),
+      `${strip()?.scrollWidth}/${strip()?.clientWidth}`,
+    )
+    expect(
+      '260px 下折叠按钮仍留在右栏里',
+      collapse() !== null && Math.round(collapse()!.getBoundingClientRect().right) <= railEdge() + 1,
+    )
+    // The last tab is reachable and clickable at the floor width.
+    await press('版本', true)
+    await until(
+      () => (document.querySelector('.motai-rail-tabs')?.querySelector('[data-active="1"]')?.textContent ?? '').trim() === '版本',
+      '第七格可点',
+    )
+    expect('260px 下最后一格点得到', fits())
   },
 
   /** The recognition pass: dialog → running pane, on the cast tab. */

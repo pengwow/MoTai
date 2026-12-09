@@ -299,6 +299,7 @@ export const calls: {
   restoreBookDoc: Array<Record<string, unknown>>
   startAnalysis: Array<Record<string, unknown>>
   applyAnalysis: Array<Record<string, unknown>>
+  saveReadme: Array<Record<string, unknown>>
   saveSkeletonDoc: Array<Record<string, unknown>>
   createSkeletonDoc: Array<Record<string, unknown>>
   applySkeleton: Array<Record<string, unknown>>
@@ -312,6 +313,7 @@ export const calls: {
   restoreBookDoc: [],
   startAnalysis: [],
   applyAnalysis: [],
+  saveReadme: [],
   saveSkeletonDoc: [],
   createSkeletonDoc: [],
   applySkeleton: [],
@@ -454,6 +456,21 @@ function docPathOf(slot: string): string {
   return DOC_SLOT_PATHS[slot] ?? `${slot.replace('.', '/')}.md`
 }
 
+/** The book's navigation page; mutable so the dialog's edit round-trip is visible. */
+let readmeText = `# 长夜灯行 · 工程导航
+
+> 这本书的目录就是工作台：六层各管一类东西。
+
+## 六层
+
+- world/ 真相层
+- cast/ 人物
+- plot/ 情节
+- state/ 活文件
+- chapters/ 正文
+- craft/ 文风纪律
+`
+
 /** Canned document bodies, so the editor shows real text instead of a blank box. */
 const docContent: Record<string, string> = {
   'world/rules.md': `# 世界观规则
@@ -490,6 +507,19 @@ const docContent: Record<string, string> = {
 <!-- motai:auto:begin -->
 - [ch-0001] 只有前言，没有一条线换过阶段。
 <!-- motai:auto:end -->
+`,
+  'craft/style.md': `# 文风纪律
+
+> 硬约束：这一页写的是这本书"怎么写"，不是"写什么"。
+
+## 禁用
+
+- 不写"仿佛""不禁"这类 AI 腔的连接词。
+- 不用感叹号收尾：情绪靠动作，不靠标点。
+
+## 视角
+
+- 第三人称限知，只跟无籍；别人的心理只能从他看见的动作推。
 `,
   'cast/index.md': `# 人物索引
 
@@ -951,6 +981,12 @@ const base = {
   discardAnalysis: async () => {
     analysisRun = { ...analysisRun, runId: null, state: 'idle', staged: [] }
     return { discarded: true }
+  },
+  readReadme: async () => ({ content: readmeText, words: readmeText.length, exists: true }),
+  saveReadme: async (input: { content: string }) => {
+    calls.saveReadme.push(input)
+    readmeText = input.content
+    return { content: readmeText, words: readmeText.length }
   },
   skeleton: async () => skeletonViewStub(),
   readSkeletonDoc: async (path: string) => skeletonOf(path),

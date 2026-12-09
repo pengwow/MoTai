@@ -41,11 +41,12 @@ export type RailTab =
   | 'progress'
   | 'characterStates'
   | 'versions'
-  // v2 layers: 设定 / 人物 / 情节 / 状态
+  // v2 layers: 设定 / 人物 / 情节 / 状态 / 文风
   | 'world'
   | 'cast'
   | 'plot'
   | 'state'
+  | 'craft'
 
 /** v1 books: the tabs before the layered layout existed. */
 export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
@@ -57,13 +58,14 @@ export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
   { id: 'versions', icon: '版' },
 ]
 
-/** v2 books: config sheets, people, plot, beats, live state, versions. */
+/** v2 books: config sheets, people, plot, beats, live state, style, versions. */
 export const RAIL_TABS_V2: ReadonlyArray<{ id: RailTab; icon: string }> = [
   { id: 'world', icon: '设' },
   { id: 'cast', icon: '人' },
   { id: 'plot', icon: '节' },
   { id: 'beats', icon: '细' },
   { id: 'state', icon: '态' },
+  { id: 'craft', icon: '风' },
   { id: 'versions', icon: '版' },
 ]
 
@@ -73,18 +75,20 @@ export function railTabsFor(layout: 1 | 2): ReadonlyArray<{ id: RailTab; icon: s
 }
 
 /**
- * Layers the docs tab can show.
+ * Layers the docs tab can show: every layer on disk, `craft` included.
  *
- * `craft` is deliberately absent: the style sheet has a slot on disk but no tab,
- * and the analysis pass only knows the five layers it can actually produce.
+ * Craft has no analysis pass (see `AnalysisLayer`), so its pane passes `null` where
+ * the other layers pass the layer to watch — the style sheet is the author's taste,
+ * not something read out of the manuscript.
  */
-type DocTabLayer = Exclude<BookDocLayer['layer'], 'craft'>
+type DocTabLayer = BookDocLayer['layer']
 
 const DOC_TAB_LAYERS: Partial<Record<RailTab, DocTabLayer>> = {
   world: 'world',
   cast: 'cast',
   plot: 'plot',
   state: 'state',
+  craft: 'craft',
 }
 
 const panel: React.CSSProperties = {
@@ -93,18 +97,35 @@ const panel: React.CSSProperties = {
   minHeight: 0,
   height: '100%',
 }
-const tabs: React.CSSProperties = {
+/**
+ * The tab strip is a scroller with the collapse button pinned outside it.
+ *
+ * Seven two-character tabs at the old padding needed ~330px against a 300px rail,
+ * and the button used to ride along inside the same scroller — so at a narrow width
+ * it scrolled out of reach and the last tab was clipped with no visible scrollbar.
+ * The scroll area still scrolls; the button never moves.
+ */
+const tabsBar: React.CSSProperties = {
   display: 'flex',
-  gap: 2,
-  padding: '8px 8px 0',
+  alignItems: 'flex-end',
+  padding: '6px 4px 0 8px',
   borderBottom: '1px solid var(--mt-line)',
   flex: '0 0 auto',
-  // Six two-character tabs in a 300px rail: scroll rather than wrap each label.
+}
+const tabScroll: React.CSSProperties = {
+  display: 'flex',
+  gap: 2,
+  flex: '1 1 auto',
+  minWidth: 0,
   overflowX: 'auto',
   scrollbarWidth: 'none',
 }
+/** Below this the gaps tighten; the labels stay two characters. */
+const RAIL_COMPACT_W = 300
 const tabStyle = (active: boolean): React.CSSProperties => ({
-  padding: '6px 8px',
+  // 4px sides is what makes seven tabs fit: 7 × 33px + gaps ≈ 243 of the 261 the
+  // strip gets at the 300px default. The labels themselves are never shortened.
+  padding: '6px 4px',
   fontSize: 11.5,
   whiteSpace: 'nowrap',
   flex: '0 0 auto',
@@ -116,6 +137,24 @@ const tabStyle = (active: boolean): React.CSSProperties => ({
   color: active ? 'var(--mt-text)' : 'var(--mt-text-3)',
   borderColor: active ? 'var(--mt-line)' : 'transparent',
 })
+const tabScrollTight: React.CSSProperties = { gap: 0 }
+const tabsBarTight: React.CSSProperties = { padding: '6px 2px 0 4px' }
+const railCollapse: React.CSSProperties = {
+  flex: '0 0 auto',
+  width: 22,
+  height: 22,
+  margin: '0 0 2px 4px',
+  padding: 0,
+  border: 'none',
+  borderRadius: 6,
+  background: 'transparent',
+  color: 'var(--mt-text-3)',
+  fontSize: 13,
+  lineHeight: '20px',
+  cursor: 'pointer',
+}
+/** 18px and 2px of margin buys the last 6px the strip needs at the 260px floor. */
+const railCollapseTight: React.CSSProperties = { width: 18, margin: '0 0 2px 2px' }
 const body: React.CSSProperties = {
   flex: '1 1 auto',
   minHeight: 0,
@@ -174,6 +213,8 @@ export interface RailProps {
   layout: 1 | 2
   /** v2 only: ask the writing session to bring the five state files up to date. */
   onRefreshState?: () => void
+  /** Pane width, so the tab strip can tighten its spacing on a narrow rail. */
+  width: number
 }
 
 export function MotaiRail({
@@ -189,17 +230,39 @@ export function MotaiRail({
   onOpenChapter,
   layout,
   onRefreshState,
+  width,
 }: RailProps) {
+  const compact = width < RAIL_COMPACT_W
+  const scrollRef = React.useRef<HTMLDivElement | null>(null)
+  // Switching tabs must bring the active one into view: at 260px the last tab is
+  // only reachable by scrolling, and a scrollbar here is hidden by design.
+  React.useEffect(() => {
+    scrollRef.current
+      ?.querySelector<HTMLElement>('[data-active="1"]')
+      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [tab])
   return (
     <div className="motai-rail" style={panel}>
-      <div style={tabs}>
-        {railTabsFor(layout).map((item) => (
-          <button key={item.id} style={tabStyle(tab === item.id)} onClick={() => onTab(item.id)}>
-            {t(`rail_${item.id}`)}
-          </button>
-        ))}
+      <div style={compact ? { ...tabsBar, ...tabsBarTight } : tabsBar} data-compact={compact ? '1' : '0'}>
+        <div
+          ref={scrollRef}
+          className="motai-rail-tabs"
+          style={compact ? { ...tabScroll, ...tabScrollTight } : tabScroll}
+        >
+          {railTabsFor(layout).map((item) => (
+            <button
+              key={item.id}
+              data-active={tab === item.id ? '1' : '0'}
+              style={tabStyle(tab === item.id)}
+              onClick={() => onTab(item.id)}
+            >
+              {t(`rail_${item.id}`)}
+            </button>
+          ))}
+        </div>
         <button
-          style={{ ...tabStyle(false), marginLeft: 'auto' }}
+          className="motai-rail-collapse"
+          style={compact ? { ...railCollapse, ...railCollapseTight } : railCollapse}
           title={t('railClose')}
           onClick={onClose}
         >
@@ -551,20 +614,24 @@ function DocsTab({
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [coverage, setCoverage] = React.useState<AnalysisCoverage | null>(null)
   const [analysisOpen, setAnalysisOpen] = React.useState(false)
-  const analysis = useAnalysisRun(bookId, layer, onError)
+  // Craft has no analysis pass: `null` keeps the status read and the whole 「识别」
+  // block out of this pane, so another layer's run can never take it over.
+  const analysisLayer = layer === 'craft' ? null : layer
+  const analysis = useAnalysisRun(bookId, analysisLayer, onError)
 
   const keyOf = (doc: BookDocRef): string => doc.slot ?? doc.path
   const dirty = draft !== saved
 
   const loadCoverage = React.useCallback(async (): Promise<void> => {
+    if (analysisLayer === null) return
     try {
       const view = await api.analysisCoverage(bookId)
-      setCoverage(view.layers.find((entry) => entry.layer === layer) ?? null)
+      setCoverage(view.layers.find((entry) => entry.layer === analysisLayer) ?? null)
     } catch {
       // The header line is optional context: a failed read leaves it out rather
       // than failing the whole tab.
     }
-  }, [bookId, layer])
+  }, [bookId, analysisLayer])
 
   React.useEffect(() => {
     void loadCoverage()
@@ -681,11 +748,11 @@ function DocsTab({
     }
   }
 
-  if (analysis.status !== null) {
+  if (analysis.status !== null && analysisLayer !== null) {
     return (
       <AnalysisPane
         bookId={bookId}
-        layer={layer}
+        layer={analysisLayer}
         t={t}
         status={analysis.status}
         onExit={() => analysis.clear()}
@@ -832,7 +899,7 @@ function DocsTab({
     <>
       <div style={{ ...row, alignItems: 'center' }}>
         <span style={hint}>{t('docsCount').replace('{n}', String(docs.length))}</span>
-        {coverage !== null && coverage.total > 0 ? (
+        {analysisLayer !== null && coverage !== null && coverage.total > 0 ? (
           <span style={hint}>
             {t('analysisCoverage')
               .replace('{covered}', String(coverage.covered))
@@ -845,22 +912,24 @@ function DocsTab({
             {t('stateRefresh')}
           </button>
         ) : null}
-        <button
-          style={button}
-          disabled={busy || coverage === null || coverage.pending === 0 || analysis.any !== null}
-          title={
-            analysis.any !== null && analysis.any.layer !== layer
-              ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
-              : coverage === null || coverage.total === 0
-                ? t('analysisNoChapters')
-                : coverage.pending === 0
-                  ? t('analysisDone')
-                  : t('analysisRunHint')
-          }
-          onClick={() => setAnalysisOpen(true)}
-        >
-          {t('analysisRun')}
-        </button>
+        {analysisLayer !== null ? (
+          <button
+            style={button}
+            disabled={busy || coverage === null || coverage.pending === 0 || analysis.any !== null}
+            title={
+              analysis.any !== null && analysis.any.layer !== analysisLayer
+                ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
+                : coverage === null || coverage.total === 0
+                  ? t('analysisNoChapters')
+                  : coverage.pending === 0
+                    ? t('analysisDone')
+                    : t('analysisRunHint')
+            }
+            onClick={() => setAnalysisOpen(true)}
+          >
+            {t('analysisRun')}
+          </button>
+        ) : null}
         <button style={button} disabled={busy} title={t('docNewHint')} onClick={() => void create()}>
           ＋ {t('docNew')}
         </button>
@@ -902,12 +971,13 @@ function DocsTab({
           ))}
         </>
       )}
+      {layer === 'craft' ? <span style={hint}>{t('craftLayerHint')}</span> : null}
       <span style={hint}>{t('docLayerEditHint')}</span>
 
-      {analysisOpen ? (
+      {analysisOpen && analysisLayer !== null ? (
         <AnalysisDialog
           bookId={bookId}
-          layer={layer}
+          layer={analysisLayer}
           t={t}
           pending={coverage?.pending ?? 0}
           onClose={() => setAnalysisOpen(false)}
