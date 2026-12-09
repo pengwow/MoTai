@@ -47,6 +47,10 @@ import type {
   ImportPreview,
   ImportResult,
   ImportUploadResult,
+  SkeletonDocContent,
+  SkeletonExtractMode,
+  SkeletonExtractView,
+  SkeletonView,
   SnapshotEntry,
   SnapshotListResult,
   WriteRequestInput,
@@ -224,6 +228,45 @@ export const api = {
     input: { bookId: string; slot: string },
   ): Promise<{ ref: BookDocContent['ref']; content: string; words: number }> =>
     post('/doc/restore', input),
+  /* ------------------------------ book skeleton ----------------------------- */
+
+  /** The library's skeleton: what every book created from now on starts with. */
+  skeleton: (locale?: 'zh' | 'en'): Promise<SkeletonView> =>
+    call(`/skeleton${locale ? `?locale=${locale}` : ''}`),
+  readSkeletonDoc: (path: string, locale?: 'zh' | 'en'): Promise<SkeletonDocContent> =>
+    call(
+      `/skeleton/doc?path=${encodeURIComponent(path)}${locale ? `&locale=${locale}` : ''}`,
+    ),
+  saveSkeletonDoc: (input: {
+    path: string
+    content: string
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonDocContent> => post('/skeleton/doc/save', input),
+  /** Next numbered document in a layer, with that layer's blank skeleton. */
+  createSkeletonDoc: (input: {
+    layer: string
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonDocContent> => post('/skeleton/doc/create', input),
+  /** Removing an optional document turns it off; a contract document is refused here. */
+  deleteSkeletonDoc: (path: string): Promise<{ deleted: true; path: string }> =>
+    post('/skeleton/doc/delete', { path }),
+  restoreSkeletonDoc: (input: {
+    path: string
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonDocContent> => post('/skeleton/doc/restore', input),
+  resetSkeleton: (): Promise<{ reset: true }> => post('/skeleton/reset', {}),
+  /** Preview only: the book's structure as a proposed skeleton, nothing written yet. */
+  extractSkeleton: (input: {
+    bookId: string
+    mode: SkeletonExtractMode
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonExtractView> => post('/skeleton/extract', input),
+  /** Replace the whole skeleton atomically — extraction commits through here. */
+  applySkeleton: (input: {
+    docs: ReadonlyArray<{ path: string; content: string }>
+    locale?: 'zh' | 'en'
+  }): Promise<SkeletonView> => post('/skeleton/apply', input),
+
   exportBook: (input: {
     bookId: string
     scope?: ExportScope

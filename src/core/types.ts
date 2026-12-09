@@ -190,6 +190,65 @@ export interface BookDocLayer {
   docs: BookDocRef[]
 }
 
+/**
+ * The library-level book skeleton (settings → 书骨架).
+ *
+ * `source: 'builtin'` means no custom skeleton exists yet, so the built-in seeds are
+ * what a new book gets; touching any document switches it to `custom`.
+ */
+export type SkeletonSource = 'builtin' | 'custom'
+
+/** `contract` paths cannot be removed, `optional` ones can be turned off, the rest are the author's. */
+export type SkeletonTier = 'contract' | 'optional' | 'custom'
+
+export type SkeletonLayer = 'readme' | 'world' | 'cast' | 'plot' | 'state' | 'craft' | 'chapters'
+
+/** One document in the skeleton list. */
+export interface SkeletonDocRef {
+  path: string
+  layer: SkeletonLayer
+  tier: SkeletonTier
+  title: string
+  words: number
+  /** `false` for an optional document that is turned off — listed so it can be restored. */
+  enabled: boolean
+}
+
+export interface SkeletonView {
+  source: SkeletonSource
+  /** When the custom skeleton was last written; `null` for the built-in one. */
+  updatedAt: string | null
+  docs: SkeletonDocRef[]
+}
+
+export interface SkeletonDocContent {
+  path: string
+  tier: SkeletonTier
+  title: string
+  content: string
+  words: number
+}
+
+/** How much of a book's own text an extraction carries over. */
+export type SkeletonExtractMode = 'structure' | 'content'
+
+export interface SkeletonExtractDoc {
+  path: string
+  title: string
+  content: string
+  words: number
+  /** `create` when the current skeleton has no such path, `update` when it does. */
+  action: 'create' | 'update'
+}
+
+/** Extraction preview: nothing is written until the panel posts it back to `apply`. */
+export interface SkeletonExtractView {
+  bookId: string
+  bookTitle: string
+  mode: SkeletonExtractMode
+  docs: SkeletonExtractDoc[]
+}
+
 /** Everything the panel's 设定 / 人物 / 情节 / 状态 tabs render. */
 export interface BookDocsView {
   layout: 1 | 2

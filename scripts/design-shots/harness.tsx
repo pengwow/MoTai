@@ -69,6 +69,37 @@ if (host) {
     }, 500)
   }
 
+  // Settings → 书骨架: the library skeleton page, optionally with one document open
+  // (`skdoc=1`) and its source (`edit=1`).
+  if (params.get('view') === 'skeleton') {
+    const click = (label: string): void => {
+      const button = Array.from(document.querySelectorAll('button')).find((node) =>
+        node.textContent?.includes(label),
+      )
+      ;(button as HTMLElement | undefined)?.click()
+    }
+    window.setTimeout(() => {
+      click('设置')
+      window.setTimeout(() => {
+        click('维护书骨架')
+        if (params.get('skdoc') === '1') {
+          window.setTimeout(() => {
+            const row = document.querySelector('.motai-sk-row button')
+            ;(row as HTMLElement | undefined)?.click()
+            if (params.get('edit') === '1') {
+              window.setTimeout(() => {
+                const edit = Array.from(document.querySelectorAll('button')).find(
+                  (node) => node.textContent?.trim() === '编辑',
+                )
+                ;(edit as HTMLElement | undefined)?.click()
+              }, 400)
+            }
+          }, 600)
+        }
+      }, 600)
+    }, 600)
+  }
+
   // Deep-link check: the hero button must land on that chapter, not chapter one.
   if (params.get('view') === 'shelf' && params.get('continue') === '1') {
     window.setTimeout(() => {

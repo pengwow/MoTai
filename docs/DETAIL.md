@@ -44,6 +44,17 @@ version guards all apply.
   way. "＋ New" creates the next numbered file in the layer (an arc sheet, a cast card, or a note — the title is
   its first heading), `⋯` deletes one, and a deleted seed document stays visible as "missing" with a "Restore"
   button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`.
+- **Book skeleton** (Settings → "Edit skeleton"): the fourteen documents a new layered book is created from are
+  one **library-level** skeleton, and only books created from then on are affected. Rows are grouped by layer and
+  carry a tier: **contract** documents (`README.md`, `world/rules.md`, `cast/index.md`, `plot/outline.md`, the five
+  `state/` files and `chapters/_template.md` — the writing protocol, the skills and the recognition pass all read
+  these by path) can be reworded but never removed; **optional** ones (timeline, clue ledger, plot state machine,
+  style discipline) can be turned off and stay listed, greyed, with a "Restore"; **custom** documents are yours to
+  add or delete. A document opens in the same read-first pane, and the first save copies the whole built-in set to
+  `<library>/.motai/skeleton/`, which every later book is generated from. "Extract from a book" turns an existing
+  book into a template — structure only (headings kept, prose cleared) or with its content — shown as a preview
+  (each row says new or overwrite) before it replaces the set; cast cards, volume arcs and per-chapter beat sheets
+  stay out of a skeleton. "Restore built-ins" drops the custom directory. Existing books are never touched.
 - **Resizable columns**: the tree keeps 180–420px and the rail 260–640px — wide enough for a reference
   document, which the rail can afford because it collapses to a 48px strip. Drag the hairline between them
   (double-click resets to 234 / 300, `←/→` nudges 16px, `Shift` 64px). The manuscript always keeps 420px, so a

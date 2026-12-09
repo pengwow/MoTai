@@ -6,6 +6,21 @@
  * like the host's responses.
  */
 import { generatedCover } from '../../src/client/cover'
+import { titleFromContent } from '../../src/core/docs'
+import {
+  SKELETON_CONTRACT_PATHS,
+  SKELETON_OPTIONAL_PATHS,
+  nextSkeletonPath,
+  skeletonLayerOf,
+  skeletonTier,
+  sortSkeletonPaths,
+} from '../../src/core/skeleton'
+import {
+  BUILTIN_SKELETON_PATHS,
+  SKELETON_TITLE_TOKEN,
+  newDocSkeleton,
+  seedDocContent,
+} from '../../src/core/templates'
 import type {
   BeatsContent,
   BookTree,
@@ -284,6 +299,9 @@ export const calls: {
   restoreBookDoc: Array<Record<string, unknown>>
   startAnalysis: Array<Record<string, unknown>>
   applyAnalysis: Array<Record<string, unknown>>
+  saveSkeletonDoc: Array<Record<string, unknown>>
+  createSkeletonDoc: Array<Record<string, unknown>>
+  applySkeleton: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -294,6 +312,9 @@ export const calls: {
   restoreBookDoc: [],
   startAnalysis: [],
   applyAnalysis: [],
+  saveSkeletonDoc: [],
+  createSkeletonDoc: [],
+  applySkeleton: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -312,6 +333,46 @@ let broken: BrokenBook[] = [
   { dir: '改过名的', reason: 'id-mismatch', id: 'b_00k9x2zq', title: '长夜灯行', chapterCount: 38 },
   { dir: '副本', reason: 'duplicate-id', id: 'b_0001', title: '望春台', chapterCount: 4 },
 ]
+
+/**
+ * Settings → 书骨架: a mutable copy of the built-in skeleton, so the panel's edit,
+ * create, extract and reset flows round-trip the way they do against real files.
+ */
+const skeletonFiles = new Map<string, string>()
+for (const path of BUILTIN_SKELETON_PATHS) {
+  const seed = seedDocContent(path, 'zh', SKELETON_TITLE_TOKEN)
+  if (seed !== undefined) skeletonFiles.set(path, seed)
+}
+let skeletonSource: 'builtin' | 'custom' = 'builtin'
+
+function skeletonOf(path: string) {
+  const content = skeletonFiles.get(path) ?? seedDocContent(path, 'zh', SKELETON_TITLE_TOKEN) ?? ''
+  const tier = skeletonTier(path)
+  return {
+    path,
+    layer: skeletonLayerOf(path),
+    tier,
+    title: titleFromContent(path, content),
+    content,
+    words: content.length,
+    // A turned-off optional document is still listed, with its built-in text readable.
+    enabled: skeletonFiles.has(path) || tier === 'contract',
+  }
+}
+
+function skeletonViewStub() {
+  const paths = sortSkeletonPaths([
+    ...new Set([...SKELETON_CONTRACT_PATHS, ...SKELETON_OPTIONAL_PATHS, ...skeletonFiles.keys()]),
+  ])
+  return {
+    source: skeletonSource,
+    updatedAt: skeletonSource === 'custom' ? new Date().toISOString() : null,
+    docs: paths.map((path) => {
+      const { content, ...ref } = skeletonOf(path)
+      return ref
+    }),
+  }
+}
 
 /**
  * The chapter as it currently is on "disk". `saveChapter` moves it, so the
@@ -890,6 +951,73 @@ const base = {
   discardAnalysis: async () => {
     analysisRun = { ...analysisRun, runId: null, state: 'idle', staged: [] }
     return { discarded: true }
+  },
+  skeleton: async () => skeletonViewStub(),
+  readSkeletonDoc: async (path: string) => skeletonOf(path),
+  saveSkeletonDoc: async (input: { path: string; content: string }) => {
+    calls.saveSkeletonDoc.push(input)
+    skeletonSource = 'custom'
+    skeletonFiles.set(input.path, input.content)
+    return skeletonOf(input.path)
+  },
+  createSkeletonDoc: async (input: { layer: string }) => {
+    calls.createSkeletonDoc.push(input)
+    const layer = input.layer as 'world' | 'cast' | 'plot' | 'state' | 'craft'
+    const path = nextSkeletonPath(layer, [...skeletonFiles.keys()])
+    skeletonSource = 'custom'
+    skeletonFiles.set(path, newDocSkeleton(layer, 'zh'))
+    return skeletonOf(path)
+  },
+  deleteSkeletonDoc: async (path: string) => {
+    skeletonFiles.delete(path)
+    return { deleted: true as const, path }
+  },
+  restoreSkeletonDoc: async (input: { path: string }) => {
+    const seed = seedDocContent(input.path, 'zh', SKELETON_TITLE_TOKEN)
+    if (seed !== undefined) {
+      skeletonSource = 'custom'
+      skeletonFiles.set(input.path, seed)
+    }
+    return skeletonOf(input.path)
+  },
+  resetSkeleton: async () => {
+    skeletonFiles.clear()
+    for (const path of BUILTIN_SKELETON_PATHS) {
+      const seed = seedDocContent(path, 'zh', SKELETON_TITLE_TOKEN)
+      if (seed !== undefined) skeletonFiles.set(path, seed)
+    }
+    skeletonSource = 'builtin'
+    return { reset: true as const }
+  },
+  /**
+   * Two documents the book already has and one it wrote itself: enough for the
+   * preview to show both actions, and for `apply` to prove it replaces the set.
+   */
+  extractSkeleton: async (input: { bookId: string; mode: 'structure' | 'content' }) => {
+    const docs = [
+      { path: 'README.md', content: '# 旧日灯塔 · 工程导航\n\n（结构）\n' },
+      { path: 'world/rules.md', content: '# 世界规则\n\n## 代价\n' },
+      { path: 'world/note-09.md', content: '# 摘记\n' },
+    ]
+    return {
+      bookId: input.bookId,
+      bookTitle: '长夜将尽',
+      mode: input.mode,
+      docs: docs.map((entry) => ({
+        path: entry.path,
+        title: titleFromContent(entry.path, entry.content),
+        content: entry.content,
+        words: entry.content.length,
+        action: skeletonFiles.has(entry.path) ? ('update' as const) : ('create' as const),
+      })),
+    }
+  },
+  applySkeleton: async (input: { docs: ReadonlyArray<{ path: string; content: string }> }) => {
+    calls.applySkeleton.push({ count: input.docs.length })
+    skeletonFiles.clear()
+    for (const entry of input.docs) skeletonFiles.set(entry.path, entry.content)
+    skeletonSource = 'custom'
+    return skeletonViewStub()
   },
   pinModel: async () => catalog,
   createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),

@@ -1460,7 +1460,8 @@ function nextDocPath(layer, taken) {
 }
 
 // src/core/templates.ts
-var TITLE_TOKEN = "{title}";
+var SKELETON_TITLE_TOKEN = "{title}";
+var TITLE_TOKEN = SKELETON_TITLE_TOKEN;
 var FIRST_CHAPTER_TITLE = {
   zh: "\u7B2C\u4E00\u7AE0",
   en: "Chapter 1"
@@ -2074,6 +2075,7 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 `
   }
 };
+var BUILTIN_SKELETON_PATHS = Object.keys(DOCS);
 function firstChapterTitle(locale) {
   return FIRST_CHAPTER_TITLE[locale];
 }
@@ -2209,6 +2211,89 @@ function newDocSkeleton(layer, locale) {
 function seedDocContent(path, locale, title) {
   const entry = DOCS[path];
   return entry === void 0 ? void 0 : entry[locale].replaceAll(TITLE_TOKEN, () => title);
+}
+
+// src/core/skeleton.ts
+var SKELETON_MAX_BYTES = 256 * 1024;
+var SKELETON_CONTRACT_PATHS = [
+  "README.md",
+  "world/rules.md",
+  "cast/index.md",
+  "plot/outline.md",
+  "state/facts.md",
+  "state/cast-state.md",
+  "state/foreshadowing.md",
+  "state/hooks.md",
+  "state/tropes.md",
+  CHAPTER_TEMPLATE_FILE
+];
+var SKELETON_OPTIONAL_PATHS = [
+  "world/timeline.md",
+  "world/clues.md",
+  "plot/state-machine.md",
+  "craft/style.md"
+];
+function skeletonTier(path) {
+  if (SKELETON_CONTRACT_PATHS.includes(path)) return "contract";
+  if (SKELETON_OPTIONAL_PATHS.includes(path)) return "optional";
+  return "custom";
+}
+function assertSkeletonPath(path) {
+  if (path === CHAPTER_TEMPLATE_FILE || path === README_FILE) return path;
+  return assertDocPath(path);
+}
+function skeletonLayerOf(path) {
+  const clean = assertSkeletonPath(path);
+  if (clean === README_FILE) return "readme";
+  if (clean === CHAPTER_TEMPLATE_FILE) return "chapters";
+  return clean.split("/")[0];
+}
+function sortSkeletonPaths(paths) {
+  const rank = (path) => {
+    if (path === "README.md") return -1;
+    if (path === CHAPTER_TEMPLATE_FILE) return DOC_LAYERS.length + 1;
+    const layer = path.split("/")[0];
+    const index = DOC_LAYERS.indexOf(layer);
+    return index === -1 ? DOC_LAYERS.length : index;
+  };
+  return [...paths].sort((left, right) => rank(left) - rank(right) || left.localeCompare(right));
+}
+function structureOnly(content, fallbackTitle) {
+  const headings = content.split("\n").map((line) => line.trimEnd()).filter((line) => /^#{1,6}[ \t]+\S/.test(line));
+  const kept = headings.length > 0 ? headings : [`# ${fallbackTitle}`];
+  return `${kept.join("\n\n")}
+`;
+}
+function tokenizeSkeletonTitle(path, content, title) {
+  if (path !== "README.md") return content;
+  const needle = title.trim();
+  return needle.length === 0 ? content : content.replaceAll(needle, "{title}");
+}
+function fillSkeletonTitle(content, title) {
+  return content.includes("{title}") ? content.replaceAll("{title}", title) : content;
+}
+function extractableFromBook(path) {
+  const clean = assertSkeletonPath(path);
+  if (clean === CHAPTER_TEMPLATE_FILE) return true;
+  if (clean.startsWith("world/arcs/")) return false;
+  if (clean.startsWith("plot/beats/")) return false;
+  if (clean.startsWith("cast/")) return clean === "cast/index.md";
+  return true;
+}
+function nextSkeletonPath(layer, taken) {
+  const pattern = new RegExp(`^${layer}/note-(\\d+)\\.md$`, "i");
+  let highest = 0;
+  for (const path of taken) {
+    const match = pattern.exec(path);
+    if (match?.[1] !== void 0) highest = Math.max(highest, Number(match[1]));
+  }
+  return `${layer}/note-${String(highest + 1).padStart(2, "0")}.md`;
+}
+function extractSkeletonDoc(input) {
+  const path = assertSkeletonPath(input.path);
+  if (!extractableFromBook(path)) return null;
+  const body = input.mode === "structure" ? structureOnly(input.content, input.fallbackTitle) : tokenizeSkeletonTitle(path, input.content, input.bookTitle);
+  return { path, content: body };
 }
 
 // src/core/lore.ts
@@ -3006,11 +3091,20 @@ var MotaiService = class {
       layers: DOC_LAYER_ORDER.map((layer) => ({ layer, docs: layers.get(layer) ?? [] }))
     };
   }
-  /** Arc sheets and cast cards: the documents the author creates, not the seeds. */
+  /**
+   * The documents the author creates, as opposed to the seeded slots.
+   *
+   * Every layer is walked, not just `world/arcs/` and `cast/`: a custom skeleton can
+   * put documents in `plot/`, `state/` or `craft/`, and a 「新建」 note in those layers
+   * used to vanish from the list on the next load. `plot/beats/` is skipped — those are
+   * per-chapter beat sheets, not layer documents.
+   */
   async discoverDocs(bookId) {
     const found = [];
-    for (const dir of [ARCS_DIR, CAST_DIR]) {
+    for (const layer of DOC_LAYERS) {
+      const dir = DOC_LAYER_DIR[layer];
       for (const relative of await this.walkLore(this.absolute(bookId, dir), "")) {
+        if (layer === "plot" && relative.startsWith("beats/")) continue;
         const path = assertDocPath(`${dir}/${relative}`);
         if (slotOfPath(path) === void 0) found.push(path);
       }
@@ -3150,7 +3244,9 @@ var MotaiService = class {
     if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
     if (!isDocSlot(slot)) throw invalid(`unknown doc slot: ${slot}`);
     const definition = DOC_SLOTS[slot];
-    const content = seedDocContent(definition.path, this.localeOf(meta.title), meta.title);
+    const custom = await this.readCustomSkeleton();
+    const stored = custom?.files.get(definition.path);
+    const content = stored === void 0 ? seedDocContent(definition.path, this.localeOf(meta.title), meta.title) : fillSkeletonTitle(stored, meta.title);
     if (content === void 0) throw notFound(`no seed template for ${slot}`);
     const ref = docRefForSlot(slot, true);
     const absolute = this.absolute(bookId, definition.path);
@@ -3161,6 +3257,317 @@ var MotaiService = class {
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { ref, content, words: countWords(content) };
     });
+  }
+  /* ----------------------------- book skeleton ----------------------------- */
+  /**
+   * Where the library's custom skeleton lives.
+   *
+   * It mirrors a book's directory (`world/rules.md`, …) and has no manifest: the
+   * presence of a document is what a new book gets, so a deleted optional document is
+   * simply "off" and there is no list to fall out of sync. It sits under the library's
+   * private `.motai/`, which the shelf scan skips because it starts with a dot.
+   */
+  skeletonDir() {
+    return join(this.libraryRoot, PRIVATE_DIR, "skeleton");
+  }
+  skeletonPath(path) {
+    return join(this.skeletonDir(), ...path.split("/"));
+  }
+  /**
+   * The custom skeleton on disk.
+   *
+   * `null` means the author never customized one — the built-in templates are in
+   * force. Anything the path validator refuses is ignored rather than repaired: a
+   * stray `notes.txt` is not part of a skeleton.
+   */
+  async readCustomSkeleton() {
+    const root = this.skeletonDir();
+    const relatives = await this.walkLore(root, "");
+    if (relatives.length === 0) return null;
+    const files = /* @__PURE__ */ new Map();
+    let newest = 0;
+    for (const relative of relatives) {
+      let path;
+      try {
+        path = assertSkeletonPath(relative);
+      } catch {
+        continue;
+      }
+      const absolute = this.skeletonPath(path);
+      const content = await this.repo.readText(absolute);
+      if (content === null) continue;
+      files.set(path, content);
+      const info = await this.repo.stat(absolute);
+      if (info !== null) newest = Math.max(newest, info.mtimeMs);
+    }
+    if (files.size === 0) return null;
+    return { files, updatedAt: new Date(newest).toISOString() };
+  }
+  /** One built-in seed, with the title left as a token so a new book can fill it in. */
+  builtinSkeleton(path, locale) {
+    return seedDocContent(path, locale, SKELETON_TITLE_TOKEN) ?? "";
+  }
+  /**
+   * Seed documents for a book about to be created.
+   *
+   * Contract documents are always present: if a contract file is missing from a custom
+   * skeleton (hand-deleted, or an older skeleton), the built-in template fills the gap
+   * rather than giving the book a prompt that points at nothing.
+   */
+  async skeletonFiles(locale, title) {
+    const custom = await this.readCustomSkeleton();
+    if (custom === null) return bookSkeleton(locale, title);
+    const files = new Map(custom.files);
+    for (const path of SKELETON_CONTRACT_PATHS) {
+      if (!files.has(path)) files.set(path, this.builtinSkeleton(path, locale));
+    }
+    return sortSkeletonPaths([...files.keys()]).map((path) => ({
+      path,
+      content: fillSkeletonTitle(files.get(path) ?? "", title)
+    }));
+  }
+  async writeSkeletonFile(path, content) {
+    const parent = path.split("/").slice(0, -1);
+    await this.repo.ensureDir(
+      parent.length > 0 ? join(this.skeletonDir(), ...parent) : this.skeletonDir()
+    );
+    await this.repo.writeText(this.skeletonPath(path), content);
+  }
+  /**
+   * Copy the built-in skeleton into the library before the first edit.
+   *
+   * Editing one document must not silently drop the other thirteen: the promise on the
+   * page is "改任何一份，就会生成你自己的骨架副本", so the copy happens first and the
+   * edit lands on a complete skeleton.
+   */
+  async ensureCustomSkeleton(locale) {
+    if (await this.readCustomSkeleton() !== null) return;
+    for (const path of BUILTIN_SKELETON_PATHS) {
+      const seed = seedDocContent(path, locale, SKELETON_TITLE_TOKEN);
+      if (seed !== void 0) await this.writeSkeletonFile(path, seed);
+    }
+  }
+  /**
+   * What the settings page lists: every contract and optional path (off ones included,
+   * so they can be restored), plus the author's own documents.
+   */
+  async skeletonView(locale = "zh") {
+    await this.ready();
+    const custom = await this.readCustomSkeleton();
+    const paths = sortSkeletonPaths([
+      .../* @__PURE__ */ new Set([
+        ...SKELETON_CONTRACT_PATHS,
+        ...SKELETON_OPTIONAL_PATHS,
+        ...custom === null ? [] : [...custom.files.keys()]
+      ])
+    ]);
+    const docs = paths.map((path) => {
+      const stored = custom === null ? void 0 : custom.files.get(path);
+      const tier = skeletonTier(path);
+      const content = stored ?? this.builtinSkeleton(path, locale);
+      return {
+        path,
+        layer: skeletonLayerOf(path),
+        tier,
+        title: titleFromContent(path, content),
+        words: countWords(content),
+        // A contract document is never "off": the writing protocol names its path.
+        enabled: stored !== void 0 || tier === "contract" || custom === null
+      };
+    });
+    return {
+      source: custom === null ? "builtin" : "custom",
+      updatedAt: custom === null ? null : custom.updatedAt,
+      docs
+    };
+  }
+  /** Read one skeleton document; an off optional document reads as its built-in template. */
+  async readSkeletonDoc(path, locale = "zh") {
+    await this.ready();
+    const clean = assertSkeletonPath(path);
+    const tier = skeletonTier(clean);
+    const custom = await this.readCustomSkeleton();
+    const stored = custom === null ? void 0 : custom.files.get(clean);
+    if (stored === void 0 && tier === "custom") {
+      throw notFound(`no skeleton document: ${clean}`);
+    }
+    const content = stored ?? this.builtinSkeleton(clean, locale);
+    return {
+      path: clean,
+      tier,
+      title: titleFromContent(clean, content),
+      content,
+      words: countWords(content)
+    };
+  }
+  /** Write one skeleton document, creating the skeleton from the built-ins if needed. */
+  async saveSkeletonDoc(input) {
+    await this.ready();
+    const clean = assertSkeletonPath(input.path);
+    if (byteLength(input.content) > SKELETON_MAX_BYTES) {
+      throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`);
+    }
+    await this.ensureCustomSkeleton(input.locale ?? "zh");
+    return this.withLock(`skeleton\0${clean}`, async () => {
+      await this.writeSkeletonFile(clean, input.content);
+      return {
+        path: clean,
+        tier: skeletonTier(clean),
+        title: titleFromContent(clean, input.content),
+        content: input.content,
+        words: countWords(input.content)
+      };
+    });
+  }
+  /** Add a document type to the skeleton: a numbered note in that layer. */
+  async createSkeletonDoc(layer, locale = "zh") {
+    await this.ready();
+    if (!DOC_LAYERS.includes(layer)) {
+      throw invalid(`unknown layer: ${layer}`);
+    }
+    const target = layer;
+    const view = await this.skeletonView(locale);
+    const path = nextSkeletonPath(target, view.docs.map((doc) => doc.path));
+    return this.saveSkeletonDoc({
+      path,
+      content: newDocSkeleton(target, locale),
+      locale
+    });
+  }
+  /**
+   * Remove a document from the skeleton.
+   *
+   * Contract paths are refused — the prompt, the skills and the analysis pass all name
+   * them, so a book without them is a book whose instructions point at nothing. An
+   * optional path is simply "turned off": the file goes, the row stays as a way back.
+   */
+  async deleteSkeletonDoc(path) {
+    await this.ready();
+    const clean = assertSkeletonPath(path);
+    if (skeletonTier(clean) === "contract") {
+      throw invalid(`contract documents cannot be removed: ${clean}`);
+    }
+    const absolute = this.skeletonPath(clean);
+    if (await this.repo.stat(absolute) === null) throw notFound(`no skeleton document: ${clean}`);
+    await this.repo.remove(absolute);
+    return clean;
+  }
+  /** Put a seeded document back to its built-in template. */
+  async restoreSkeletonDoc(path, locale = "zh") {
+    await this.ready();
+    const clean = assertSkeletonPath(path);
+    const seed = seedDocContent(clean, locale, SKELETON_TITLE_TOKEN);
+    if (seed === void 0) throw notFound(`no built-in template for ${clean}`);
+    return this.saveSkeletonDoc({ path: clean, content: seed, locale });
+  }
+  /** Drop the custom skeleton; the next new book gets the built-in one again. */
+  async resetSkeleton() {
+    await this.ready();
+    await this.repo.remove(this.skeletonDir());
+  }
+  /**
+   * Read a book's document set as a proposed skeleton.
+   *
+   * Nothing is written: the page shows this list, then posts back what it wants via
+   * `applySkeleton`. Per-book content (arcs, cast cards, beat sheets) is skipped — see
+   * `extractableFromBook` for why.
+   */
+  async extractSkeleton(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) {
+      throw invalid("only a layered book has a skeleton to extract");
+    }
+    const current = await this.readCustomSkeleton();
+    const docs = [];
+    const paths = [];
+    for (const layer of DOC_LAYERS) {
+      const dir = DOC_LAYER_DIR[layer];
+      for (const relative of await this.walkLore(this.absolute(input.bookId, dir), "")) {
+        paths.push(`${dir}/${relative}`);
+      }
+    }
+    for (const outside of [README_FILE, CHAPTER_TEMPLATE_FILE]) {
+      if (await this.repo.stat(this.absolute(input.bookId, outside)) !== null) {
+        paths.push(outside);
+      }
+    }
+    for (const path of sortSkeletonPaths(paths)) {
+      let clean;
+      try {
+        clean = assertSkeletonPath(path);
+      } catch {
+        continue;
+      }
+      const content = await this.repo.readText(this.absolute(input.bookId, clean));
+      if (content === null) continue;
+      const title = titleFromContent(clean, content);
+      const extracted = extractSkeletonDoc({
+        path: clean,
+        content,
+        mode: input.mode,
+        bookTitle: meta.title,
+        fallbackTitle: title
+      });
+      if (extracted === null) continue;
+      docs.push({
+        path: extracted.path,
+        title,
+        content: extracted.content,
+        words: countWords(extracted.content),
+        action: current !== null && current.files.has(extracted.path) ? "update" : "create"
+      });
+    }
+    return { bookId: input.bookId, bookTitle: meta.title, mode: input.mode, docs };
+  }
+  /**
+   * Replace the whole skeleton with the given documents.
+   *
+   * Written to a temporary directory and swapped in, so a failure half way leaves the
+   * previous skeleton in place. Missing contract documents are filled from the
+   * built-ins; an empty list is refused.
+   */
+  async applySkeleton(input) {
+    await this.ready();
+    const locale = input.locale ?? "zh";
+    const files = /* @__PURE__ */ new Map();
+    for (const doc of input.docs) {
+      const clean = assertSkeletonPath(doc.path);
+      if (files.has(clean)) throw invalid(`duplicate skeleton path: ${clean}`);
+      if (byteLength(doc.content) > SKELETON_MAX_BYTES) {
+        throw limitExceeded(`${clean} exceeds ${SKELETON_MAX_BYTES} bytes`);
+      }
+      files.set(clean, doc.content);
+    }
+    if (files.size === 0) throw invalid("a skeleton needs at least one document");
+    for (const path of SKELETON_CONTRACT_PATHS) {
+      if (!files.has(path)) files.set(path, this.builtinSkeleton(path, locale));
+    }
+    const dir = this.skeletonDir();
+    const temp = `${dir}.tmp-${Date.now().toString(36)}`;
+    const backup = `${dir}.old-${Date.now().toString(36)}`;
+    await this.repo.remove(temp);
+    await this.repo.ensureDir(temp);
+    for (const path of sortSkeletonPaths([...files.keys()])) {
+      const segments = path.split("/");
+      if (segments.length > 1) {
+        await this.repo.ensureDir(join(temp, ...segments.slice(0, -1)));
+      }
+      await this.repo.writeText(join(temp, ...segments), files.get(path) ?? "");
+    }
+    const replacing = await this.repo.stat(dir) !== null;
+    try {
+      if (replacing) await this.repo.rename(dir, backup);
+      await this.repo.rename(temp, dir);
+      if (replacing) await this.repo.remove(backup);
+    } catch (cause) {
+      if (replacing && await this.repo.stat(dir) === null) {
+        await this.repo.rename(backup, dir).catch(() => void 0);
+      }
+      await this.repo.remove(temp);
+      throw cause;
+    }
+    return this.skeletonView(locale);
   }
   /** Seed language of a book, from its title: Chinese titles get the Chinese skeleton. */
   localeOf(title) {
@@ -3743,7 +4150,7 @@ ${content.content.trim()}`);
    */
   async writeSkeleton(bookId, locale, title) {
     const dir = this.bookDir(bookId);
-    for (const file of bookSkeleton(locale, title)) {
+    for (const file of await this.skeletonFiles(locale, title)) {
       const segments = file.path.split("/");
       const parent = segments.slice(0, -1);
       if (parent.length > 0) await this.repo.ensureDir(join(dir, ...parent));
@@ -3931,8 +4338,12 @@ ${content.content.trim()}`);
       for (const relative of SKELETON_DIRS) {
         await this.repo.ensureDir(join(absolute, ...relative.split("/")));
       }
-      for (const file of bookSkeleton(locale, title)) {
-        const path = join(absolute, ...file.path.split("/"));
+      for (const file of await this.skeletonFiles(locale, title)) {
+        const segments = file.path.split("/");
+        const path = join(absolute, ...segments);
+        if (segments.length > 1) {
+          await this.repo.ensureDir(join(absolute, ...segments.slice(0, -1)));
+        }
         if (await this.repo.stat(path) === null) await this.repo.writeText(path, file.content);
       }
     } else {
@@ -6055,6 +6466,9 @@ function query(url, key) {
 function localeOf(body) {
   return body.locale === "en" ? "en" : "zh";
 }
+function localeParam(url) {
+  return url.searchParams.get("locale") === "en" ? "en" : "zh";
+}
 function statusOf(body) {
   return body.status === "done" ? "done" : "draft";
 }
@@ -7014,6 +7428,62 @@ ${lore}` : "",
       }
       const written = await service.writeDoc(bookId, docOf(body, "doc"), content);
       return { doc: written.doc, path: written.path, words: written.words };
+    }),
+    // The library's book skeleton: what a NEW v2 book starts with. Library-level on
+    // purpose — editing it must not touch a book that already exists.
+    route("GET", "/skeleton", async (_request, url) => service.skeletonView(localeParam(url))),
+    route(
+      "GET",
+      "/skeleton/doc",
+      async (_request, url) => service.readSkeletonDoc(query(url, "path"), localeParam(url))
+    ),
+    route("POST", "/skeleton/doc/save", async (request) => {
+      const body = await readJson(request);
+      if (typeof body.content !== "string") throw invalid2("content must be a string");
+      return service.saveSkeletonDoc({
+        path: requiredString(body, "path", 400),
+        content: body.content,
+        locale: localeOf(body)
+      });
+    }),
+    route("POST", "/skeleton/doc/create", async (request) => {
+      const body = await readJson(request);
+      return service.createSkeletonDoc(requiredString(body, "layer", 20), localeOf(body));
+    }),
+    route("POST", "/skeleton/doc/delete", async (request) => {
+      const body = await readJson(request);
+      const removed = await service.deleteSkeletonDoc(requiredString(body, "path", 400));
+      return { deleted: true, path: removed };
+    }),
+    route("POST", "/skeleton/doc/restore", async (request) => {
+      const body = await readJson(request);
+      return service.restoreSkeletonDoc(requiredString(body, "path", 400), localeOf(body));
+    }),
+    route("POST", "/skeleton/reset", async () => {
+      await service.resetSkeleton();
+      return { reset: true };
+    }),
+    route("POST", "/skeleton/extract", async (request) => {
+      const body = await readJson(request);
+      return service.extractSkeleton({
+        bookId: requiredString(body, "bookId", 80),
+        mode: body.mode === "content" ? "content" : "structure",
+        locale: localeOf(body)
+      });
+    }),
+    route("POST", "/skeleton/apply", async (request) => {
+      const body = await readJson(request);
+      const entries = Array.isArray(body.docs) ? body.docs : [];
+      return service.applySkeleton({
+        docs: entries.map((entry) => {
+          const item = entry ?? {};
+          return {
+            path: requiredString(item, "path", 400),
+            content: typeof item.content === "string" ? item.content : ""
+          };
+        }),
+        locale: localeOf(body)
+      });
     }),
     route("POST", "/doc/append", async (request) => {
       const body = await readJson(request);
