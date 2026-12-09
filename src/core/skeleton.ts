@@ -16,9 +16,10 @@ import {
   CHAPTER_TEMPLATE_FILE,
   DOC_LAYERS,
   README_FILE,
-  assertDocPath,
   type DocLayer,
 } from './layout'
+import { assertLayerDocPath, isLayerDeclarationPath } from './layers'
+import { invalid } from './errors'
 
 /** A skeleton document's place in the rules above. */
 export type SkeletonTier = 'contract' | 'optional' | 'custom'
@@ -29,7 +30,7 @@ export type SkeletonTier = 'contract' | 'optional' | 'custom'
  * `readme` is the navigation page at the book root, `chapters` holds the chapter
  * template; the rest are the five document layers.
  */
-export type SkeletonLayer = DocLayer | 'chapters' | 'readme'
+export type SkeletonLayer = string
 
 /** Largest single skeleton document; the same ceiling a book's documents have. */
 export const SKELETON_MAX_BYTES = 256 * 1024
@@ -73,23 +74,28 @@ export function skeletonTier(path: string): SkeletonTier {
 }
 
 /**
- * Validate a skeleton path.
+ * Validate a skeleton path against the skeleton's layer list.
  *
- * Same rules as a book document (inside the five layers, `.md`, no traversal) plus the
- * one file that lives outside them: the chapter template.
+ * Same rules as a book document (inside a layer, `.md`, no traversal) plus the two
+ * files that live outside the layers — the navigation page and the chapter template —
+ * and the declaration file of a custom layer.
  */
-export function assertSkeletonPath(path: string): string {
-  // Two files live outside the five layers, and both are part of the skeleton.
+export function assertSkeletonPath(path: string, layerIds: readonly string[]): string {
   if (path === CHAPTER_TEMPLATE_FILE || path === README_FILE) return path
-  return assertDocPath(path)
+  if (isLayerDeclarationPath(path)) {
+    const id = path.split('/')[0] ?? ''
+    if (!layerIds.includes(id)) throw invalid(`no such layer: ${id}`)
+    return path
+  }
+  return assertLayerDocPath(path, layerIds)
 }
 
 /** Layer a skeleton path belongs to, for grouping the list. */
-export function skeletonLayerOf(path: string): SkeletonLayer {
-  const clean = assertSkeletonPath(path)
+export function skeletonLayerOf(path: string, layerIds: readonly string[]): SkeletonLayer {
+  const clean = assertSkeletonPath(path, layerIds)
   if (clean === README_FILE) return 'readme'
   if (clean === CHAPTER_TEMPLATE_FILE) return 'chapters'
-  return clean.split('/')[0] as DocLayer
+  return clean.split('/')[0] as string
 }
 
 /** True when a path is one of the seeds (contract or optional) rather than a custom one. */
@@ -154,8 +160,8 @@ export function fillSkeletonTitle(content: string, title: string): string {
  * chapter. Copying them would give every new book a dead character and a strange arc.
  * The cast index is a seeded slot, so it stays.
  */
-export function extractableFromBook(path: string): boolean {
-  const clean = assertSkeletonPath(path)
+export function extractableFromBook(path: string, layerIds: readonly string[]): boolean {
+  const clean = assertSkeletonPath(path, layerIds)
   if (clean === CHAPTER_TEMPLATE_FILE) return true
   if (clean.startsWith('world/arcs/')) return false
   if (clean.startsWith('plot/beats/')) return false
@@ -170,7 +176,7 @@ export function extractableFromBook(path: string): boolean {
  * unit (`world/arcs/arc-01.md`): an arc sheet is one arc of one book, while a custom
  * skeleton document is a document *type* every new book should have.
  */
-export function nextSkeletonPath(layer: DocLayer, taken: readonly string[]): string {
+export function nextSkeletonPath(layer: string, taken: readonly string[]): string {
   const pattern = new RegExp(`^${layer}/note-(\\d+)\\.md$`, 'i')
   let highest = 0
   for (const path of taken) {
@@ -198,9 +204,10 @@ export function extractSkeletonDoc(input: {
   mode: 'structure' | 'content'
   bookTitle: string
   fallbackTitle: string
+  layerIds: readonly string[]
 }): ExtractedDoc | null {
-  const path = assertSkeletonPath(input.path)
-  if (!extractableFromBook(path)) return null
+  const path = assertSkeletonPath(input.path, input.layerIds)
+  if (!extractableFromBook(path, input.layerIds)) return null
   const body =
     input.mode === 'structure'
       ? structureOnly(input.content, input.fallbackTitle)

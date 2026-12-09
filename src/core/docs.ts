@@ -161,8 +161,10 @@ export function tierOfContent(content: string): DocTier | undefined {
  * file name stays ASCII and predictable while the title can be any language.
  * `world` files are arc sheets (the layer's unit); everything else is a plain note.
  */
-export function nextDocPath(layer: DocLayer, taken: readonly string[]): string {
-  const folder = layer === 'world' ? ARCS_DIR : DOC_LAYER_DIR[layer]
+export function nextDocPath(layer: string, taken: readonly string[]): string {
+  const builtin = layer in DOC_LAYER_DIR ? (DOC_LAYER_DIR as Record<string, string>)[layer] : undefined
+  // A custom layer's documents live directly in its directory, as plain notes.
+  const folder = layer === 'world' ? ARCS_DIR : builtin ?? layer
   const prefix = layer === 'world' ? 'arc' : layer === 'cast' ? 'char' : 'note'
   const pattern = new RegExp(`^${folder}/${prefix}-(\\d+)\\.md$`, 'i')
   let highest = 0
