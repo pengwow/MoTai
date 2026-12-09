@@ -280,6 +280,8 @@ export const calls: {
   createBookDoc: Array<Record<string, unknown>>
   deleteBookDoc: Array<Record<string, unknown>>
   restoreBookDoc: Array<Record<string, unknown>>
+  startAnalysis: Array<Record<string, unknown>>
+  applyAnalysis: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -288,6 +290,8 @@ export const calls: {
   createBookDoc: [],
   deleteBookDoc: [],
   restoreBookDoc: [],
+  startAnalysis: [],
+  applyAnalysis: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -434,6 +438,42 @@ const liveTree = (): BookTree => ({
       chapter.id === SETTLED_CHAPTER ? { ...chapter, status: liveStatus } : chapter),
   })),
 })
+
+/** `analysisReady=1`: a finished run with two staged documents, for the apply flow. */
+const analysisReady = params.get('analysisReady') === '1'
+
+/** The one analysis run the fake Host reports; `null` runId means "nothing open". */
+let analysisRun = {
+  runId: null as string | null,
+  layer: null as 'world' | 'cast' | 'plot' | 'beats' | 'state' | null,
+  phase: 'extract' as 'extract' | 'assemble' | 'done',
+  state: 'idle' as 'idle' | 'running' | 'ready' | 'interrupted' | 'cancelled',
+  scope: { chapters: 0, words: 0 },
+  done: 0,
+  current: null as string | null,
+  staged: [] as Array<{ path: string; kind: string; added: number; removed: number }>,
+  report: null as string | null,
+  reportTruncated: false,
+  createdAt: null as string | null,
+}
+
+if (analysisReady) {
+  analysisRun = {
+    ...analysisRun,
+    runId: 'run-1',
+    layer: 'cast',
+    phase: 'done',
+    state: 'ready',
+    scope: { chapters: 20, words: 42000 },
+    done: 20,
+    staged: [
+      { path: 'cast/index.md', kind: 'update', added: 6, removed: 1 },
+      { path: 'cast/char-0001.md', kind: 'create', added: 9, removed: 0 },
+    ],
+    report: '## 本次结论\n- 新增 14 条，更新 2 个文件',
+    createdAt: new Date().toISOString(),
+  }
+}
 
 const base = {
   health: async () => ({ version: '0.1.0-rc.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
@@ -596,6 +636,56 @@ const base = {
     if (hit) hit.exists = true
     const body = docContent[path] ?? `# 已恢复\n`
     return { ref: hit ?? { layer: 'world' as const, path, title: '', exists: true }, content: body, words: 0 }
+  },
+  /**
+   * The recognition pass: one mutable run, so the dialog → running pane flow can be
+   * driven without a real Host. `layers` reports 13/25 covered, 12 pending.
+   */
+  analysisCoverage: async () => ({
+    layers: (['world', 'cast', 'plot', 'beats', 'state'] as const).map((layer) => ({
+      layer,
+      covered: layer === 'beats' ? 3 : 13,
+      pending: layer === 'beats' ? 22 : 12,
+      total: 25,
+      updatedAt: null,
+    })),
+  }),
+  analysisStatus: async () => analysisRun,
+  analysisReceipt: async () => ({ sessionId: 's1', text: '', truncated: false }),
+  startAnalysis: async (input: Record<string, unknown>) => {
+    calls.startAnalysis.push(input)
+    analysisRun = {
+      ...analysisRun,
+      runId: 'run-1',
+      layer: typeof input.layer === 'string' ? input.layer : 'cast',
+      state: 'running',
+      phase: 'extract',
+      done: 7,
+      current: 'ch-0008-灯下黑',
+      scope: { chapters: 20, words: 42000 },
+      createdAt: new Date().toISOString(),
+    }
+    return { runId: 'run-1', sessionId: 's1' }
+  },
+  continueAnalysis: async () => ({ runId: 'run-1' }),
+  cancelAnalysis: async () => {
+    analysisRun = { ...analysisRun, state: 'cancelled' }
+    return { cancelled: true }
+  },
+  readStaged: async (input: { path: string }) => ({
+    path: input.path,
+    target: '# 人物索引\n\n（空骨架）\n',
+    staged: '# 人物索引\n\n<!-- motai:auto:begin -->\n| 江烬 | 主角 | A |\n<!-- motai:auto:end -->\n',
+    exists: true,
+  }),
+  applyAnalysis: async (input: Record<string, unknown>) => {
+    calls.applyAnalysis.push(input)
+    analysisRun = { ...analysisRun, runId: null, state: 'idle', staged: [] }
+    return { applied: 1, skipped: 0, commit: 'abc1234' }
+  },
+  discardAnalysis: async () => {
+    analysisRun = { ...analysisRun, runId: null, state: 'idle', staged: [] }
+    return { discarded: true }
   },
   pinModel: async () => catalog,
   createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),

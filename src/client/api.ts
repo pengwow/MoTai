@@ -6,6 +6,11 @@
  * the host Remote + file watch once agent turns land).
  */
 import type {
+  AnalysisApplyResult,
+  AnalysisCoverageView,
+  AnalysisStagedContent,
+  AnalysisStartInput,
+  AnalysisStatus,
   ApiResult,
   BeatsContent,
   BeatsOverview,
@@ -333,6 +338,41 @@ export const api = {
     post('/version/create', input),
   restoreVersion: (input: { bookId: string; ref: string }): Promise<{ version: SnapshotEntry | null }> =>
     post('/version/restore', input),
+
+  /* ------------------------------ analysis pass ----------------------------- */
+
+  analysisStatus: (bookId: string): Promise<AnalysisStatus> =>
+    call(`/analysis/status?bookId=${encodeURIComponent(bookId)}`),
+  analysisCoverage: (bookId: string): Promise<AnalysisCoverageView> =>
+    call(`/analysis/coverage?bookId=${encodeURIComponent(bookId)}`),
+  /** Per-layer progress, for the tab header and the disabled state of 「识别」. */
+  analysisReceipt: (bookId: string): Promise<SessionReceipt> =>
+    call(`/analysis/receipt?bookId=${encodeURIComponent(bookId)}`),
+  startAnalysis: (
+    input: AnalysisStartInput,
+  ): Promise<{ runId: string; sessionId: string }> => post('/analysis/start', input),
+  /** Re-open an interrupted run: its cards are reused, not re-read. */
+  continueAnalysis: (input: { bookId: string; runId: string }): Promise<{ runId: string }> =>
+    post('/analysis/continue', input),
+  cancelAnalysis: (input: { bookId: string; runId: string }): Promise<unknown> =>
+    post('/analysis/cancel', input),
+  readStaged: (input: {
+    bookId: string
+    runId: string
+    path: string
+  }): Promise<AnalysisStagedContent> =>
+    call(
+      `/analysis/staged?bookId=${encodeURIComponent(input.bookId)}&runId=${encodeURIComponent(
+        input.runId,
+      )}&path=${encodeURIComponent(input.path)}`,
+    ),
+  applyAnalysis: (input: {
+    bookId: string
+    runId: string
+    paths: string[]
+  }): Promise<AnalysisApplyResult> => post('/analysis/apply', input),
+  discardAnalysis: (input: { bookId: string; runId: string }): Promise<unknown> =>
+    post('/analysis/discard', input),
 }
 
 /** Human-readable message for an unknown failure. */

@@ -432,6 +432,185 @@ ${markdownToXhtml(chapter.markdown, resolve)}`;
   return { bytes: zipStored(entries), words };
 }
 
+// src/core/analysis.ts
+var ANALYSIS_DIR = ".motai/analysis";
+var ANALYSIS_EXTRACT_DIR = `${ANALYSIS_DIR}/extract`;
+var ANALYSIS_RUNS_DIR = `${ANALYSIS_DIR}/runs`;
+var ANALYSIS_MANIFEST_FILE = `${ANALYSIS_DIR}/manifest.json`;
+var ANALYSIS_RUN_META = "run.json";
+var ANALYSIS_PENDING = "pending.txt";
+var ANALYSIS_REPORT = "report.md";
+var ANALYSIS_STAGED_DIR = "files";
+var ANALYSIS_SNAPSHOT_DIR = "chapters";
+var AUTO_BEGIN = "<!-- motai:auto:begin -->";
+var AUTO_END = "<!-- motai:auto:end -->";
+var AUTO_HEADING = "## \u8BC6\u522B\u8865\u5145";
+var ANALYSIS_BATCH = 20;
+var MAX_DIFF_CELLS = 4e5;
+var RUN_ID_PATTERN = /^[0-9a-z][0-9a-z-]{5,39}$/;
+var ANALYSIS_LAYERS = [
+  "world",
+  "cast",
+  "plot",
+  "beats",
+  "state"
+];
+function isAnalysisLayer(value) {
+  return typeof value === "string" && ANALYSIS_LAYERS.includes(value);
+}
+function underChapters(chapterId) {
+  const prefix = "chapters/";
+  return chapterId.startsWith(prefix) ? chapterId.slice(prefix.length) : chapterId;
+}
+function analysisExtractRelPath(chapterId) {
+  return `${ANALYSIS_DIR}/extract/${underChapters(chapterId)}`;
+}
+function analysisRunRelPath(runId) {
+  if (!RUN_ID_PATTERN.test(runId)) throw new Error(`invalid run id: ${runId}`);
+  return `${ANALYSIS_DIR}/runs/${runId}`;
+}
+function analysisSnapshotRelPath(runId, chapterId) {
+  return `${analysisRunRelPath(runId)}/chapters/${underChapters(chapterId)}`;
+}
+function analysisStagedRelPath(runId, docPath) {
+  return `${analysisRunRelPath(runId)}/files/${docPath}`;
+}
+function scanAutoRegion(content) {
+  const begins = [];
+  let index = 0;
+  for (; ; ) {
+    const found = content.indexOf(AUTO_BEGIN, index);
+    if (found === -1) break;
+    begins.push(found);
+    index = found + AUTO_BEGIN.length;
+  }
+  if (begins.length === 0) {
+    return content.includes(AUTO_END) ? { kind: "broken", reason: "unterminated" } : { kind: "none" };
+  }
+  if (begins.length > 1) return { kind: "broken", reason: "multiple" };
+  const begin = begins[0];
+  const end = content.indexOf(AUTO_END, begin + AUTO_BEGIN.length);
+  if (end === -1) return { kind: "broken", reason: "unterminated" };
+  const innerStart = begin + AUTO_BEGIN.length;
+  return {
+    kind: "one",
+    region: {
+      begin,
+      end: end + AUTO_END.length,
+      inner: content.slice(innerStart, end)
+    }
+  };
+}
+function normalizeInner(inner) {
+  return inner.replace(/^[ \t]*\r?\n/, "").replace(/\r?\n[ \t]*$/, "");
+}
+function block(inner) {
+  const body = normalizeInner(inner);
+  return body.length === 0 ? `${AUTO_BEGIN}
+${AUTO_END}` : `${AUTO_BEGIN}
+${body}
+${AUTO_END}`;
+}
+function spliceAutoRegion(target, staged) {
+  const scanned = scanAutoRegion(staged);
+  if (scanned.kind !== "one") {
+    return { content: target, kind: "invalid", added: 0, removed: 0 };
+  }
+  const stagedInner = normalizeInner(scanned.region.inner);
+  if (target.trim().length === 0) {
+    return {
+      content: staged,
+      kind: "create",
+      ...lineChanges("", staged)
+    };
+  }
+  const current = scanAutoRegion(target);
+  if (current.kind === "broken") {
+    return { content: target, kind: "invalid", added: 0, removed: 0 };
+  }
+  if (current.kind === "one") {
+    const next2 = target.slice(0, current.region.begin + AUTO_BEGIN.length) + `
+${stagedInner}
+` + target.slice(current.region.end - AUTO_END.length);
+    if (next2 === target) return { content: target, kind: "noop", added: 0, removed: 0 };
+    return {
+      content: next2,
+      kind: "update",
+      ...lineChanges(current.region.inner, stagedInner)
+    };
+  }
+  const tail = target.endsWith("\n") ? "" : "\n";
+  const next = `${target}${tail}
+${AUTO_HEADING}
+
+${block(stagedInner)}
+`;
+  return { content: next, kind: "update", ...lineChanges("", stagedInner) };
+}
+function lineChanges(before, after) {
+  if (before === after) return { added: 0, removed: 0 };
+  const left = before.length === 0 ? [] : before.split("\n");
+  const right = after.length === 0 ? [] : after.split("\n");
+  if (left.length === 0) return { added: right.length, removed: 0 };
+  if (right.length === 0) return { added: 0, removed: left.length };
+  if (left.length * right.length > MAX_DIFF_CELLS) {
+    return { added: right.length, removed: left.length };
+  }
+  let previous = new Int32Array(right.length + 1);
+  let current = new Int32Array(right.length + 1);
+  for (let row = 1; row <= left.length; row += 1) {
+    for (let column = 1; column <= right.length; column += 1) {
+      current[column] = left[row - 1] === right[column - 1] ? previous[column - 1] + 1 : Math.max(previous[column], current[column - 1]);
+    }
+    const swap = previous;
+    previous = current;
+    current = swap;
+    current.fill(0);
+  }
+  const kept = previous[right.length];
+  return { added: right.length - kept, removed: left.length - kept };
+}
+function cardIsUsable(card, hash2, depth) {
+  if (!card || card.hash !== hash2) return false;
+  return depth === "standard" || card.depth === "deep";
+}
+function scopeBatch(input) {
+  const limit = Math.max(1, Math.trunc(input.limit ?? ANALYSIS_BATCH));
+  const batch = [];
+  const extract = [];
+  const reuse = [];
+  for (const chapter of input.chapters) {
+    if (batch.length >= limit) break;
+    if (input.volume && chapter.volume !== input.volume) continue;
+    const coveredHash = input.coverage[chapter.id];
+    const covered = coveredHash !== void 0 && coveredHash === chapter.hash;
+    const beatsMissing = input.beats[chapter.id] === void 0;
+    const pending = input.layer === "beats" ? beatsMissing || input.overwriteBeats === true : !covered;
+    if (!pending) continue;
+    batch.push({ id: chapter.id, words: chapter.words, hash: chapter.hash });
+    if (input.layer === "beats") continue;
+    if (cardIsUsable(input.extracts[chapter.id], chapter.hash, input.depth)) {
+      reuse.push(chapter.id);
+    } else {
+      extract.push(chapter.id);
+    }
+  }
+  return { batch, extract, reuse };
+}
+function coverageOf(chapters, manifest, layer, beats = {}, overwriteBeats = false) {
+  const coverage = manifest.coverage[layer]?.chapters ?? {};
+  let covered = 0;
+  for (const chapter of chapters) {
+    if (layer === "beats") {
+      if (beats[chapter.id] !== void 0) covered += 1;
+    } else if (coverage[chapter.id] === chapter.hash) {
+      covered += 1;
+    }
+  }
+  const pending = layer === "beats" && overwriteBeats ? chapters.length : chapters.length - covered;
+  return { covered, pending, total: chapters.length };
+}
+
 // src/core/layout.ts
 var BOOK_META_FILE = "book.json";
 var CHAPTERS_DIR = "chapters";
@@ -466,15 +645,6 @@ function beatsDir(layout) {
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var COVERS_DIR = `${PRIVATE_DIR}/covers`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
-var ANALYSIS_DIR = `${PRIVATE_DIR}/analysis`;
-var ANALYSIS_EXTRACT_DIR = `${ANALYSIS_DIR}/extract`;
-var ANALYSIS_RUNS_DIR = `${ANALYSIS_DIR}/runs`;
-var ANALYSIS_MANIFEST_FILE = `${ANALYSIS_DIR}/manifest.json`;
-var ANALYSIS_RUN_META = "run.json";
-var ANALYSIS_PENDING = "pending.txt";
-var ANALYSIS_REPORT = "report.md";
-var ANALYSIS_STAGED_DIR = "files";
-var ANALYSIS_SNAPSHOT_DIR = "chapters";
 var DEFAULT_VOLUME = "vol-01";
 var CHAPTER_EXT = ".md";
 var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
@@ -1677,176 +1847,6 @@ function parseLoreImport(text2, format = "auto") {
   const kind = format === "json" || format === "auto" && /^[[{]/.test(trimmed) ? "json" : "csv";
   const parsed = kind === "json" ? parseJsonRows(trimmed) : parseCsvRows(trimmed);
   return { format: kind, rows: parsed.rows, errors: parsed.errors };
-}
-
-// src/core/analysis.ts
-var AUTO_BEGIN = "<!-- motai:auto:begin -->";
-var AUTO_END = "<!-- motai:auto:end -->";
-var AUTO_HEADING = "## \u8BC6\u522B\u8865\u5145";
-var ANALYSIS_BATCH = 20;
-var MAX_DIFF_CELLS = 4e5;
-var RUN_ID_PATTERN = /^[0-9a-z][0-9a-z-]{5,39}$/;
-var ANALYSIS_LAYERS = [
-  "world",
-  "cast",
-  "plot",
-  "beats",
-  "state"
-];
-function isAnalysisLayer(value) {
-  return typeof value === "string" && ANALYSIS_LAYERS.includes(value);
-}
-function underChapters(chapterId) {
-  const prefix = "chapters/";
-  return chapterId.startsWith(prefix) ? chapterId.slice(prefix.length) : chapterId;
-}
-function analysisExtractRelPath(chapterId) {
-  return `${ANALYSIS_DIR}/extract/${underChapters(chapterId)}`;
-}
-function analysisRunRelPath(runId) {
-  if (!RUN_ID_PATTERN.test(runId)) throw new Error(`invalid run id: ${runId}`);
-  return `${ANALYSIS_DIR}/runs/${runId}`;
-}
-function analysisSnapshotRelPath(runId, chapterId) {
-  return `${analysisRunRelPath(runId)}/chapters/${underChapters(chapterId)}`;
-}
-function analysisStagedRelPath(runId, docPath) {
-  return `${analysisRunRelPath(runId)}/files/${docPath}`;
-}
-function scanAutoRegion(content) {
-  const begins = [];
-  let index = 0;
-  for (; ; ) {
-    const found = content.indexOf(AUTO_BEGIN, index);
-    if (found === -1) break;
-    begins.push(found);
-    index = found + AUTO_BEGIN.length;
-  }
-  if (begins.length === 0) {
-    return content.includes(AUTO_END) ? { kind: "broken", reason: "unterminated" } : { kind: "none" };
-  }
-  if (begins.length > 1) return { kind: "broken", reason: "multiple" };
-  const begin = begins[0];
-  const end = content.indexOf(AUTO_END, begin + AUTO_BEGIN.length);
-  if (end === -1) return { kind: "broken", reason: "unterminated" };
-  const innerStart = begin + AUTO_BEGIN.length;
-  return {
-    kind: "one",
-    region: {
-      begin,
-      end: end + AUTO_END.length,
-      inner: content.slice(innerStart, end)
-    }
-  };
-}
-function normalizeInner(inner) {
-  return inner.replace(/^[ \t]*\r?\n/, "").replace(/\r?\n[ \t]*$/, "");
-}
-function block(inner) {
-  const body = normalizeInner(inner);
-  return body.length === 0 ? `${AUTO_BEGIN}
-${AUTO_END}` : `${AUTO_BEGIN}
-${body}
-${AUTO_END}`;
-}
-function spliceAutoRegion(target, staged) {
-  const scanned = scanAutoRegion(staged);
-  if (scanned.kind !== "one") {
-    return { content: target, kind: "invalid", added: 0, removed: 0 };
-  }
-  const stagedInner = normalizeInner(scanned.region.inner);
-  if (target.trim().length === 0) {
-    return {
-      content: staged,
-      kind: "create",
-      ...lineChanges("", staged)
-    };
-  }
-  const current = scanAutoRegion(target);
-  if (current.kind === "broken") {
-    return { content: target, kind: "invalid", added: 0, removed: 0 };
-  }
-  if (current.kind === "one") {
-    const next2 = target.slice(0, current.region.begin + AUTO_BEGIN.length) + `
-${stagedInner}
-` + target.slice(current.region.end - AUTO_END.length);
-    if (next2 === target) return { content: target, kind: "noop", added: 0, removed: 0 };
-    return {
-      content: next2,
-      kind: "update",
-      ...lineChanges(current.region.inner, stagedInner)
-    };
-  }
-  const tail = target.endsWith("\n") ? "" : "\n";
-  const next = `${target}${tail}
-${AUTO_HEADING}
-
-${block(stagedInner)}
-`;
-  return { content: next, kind: "update", ...lineChanges("", stagedInner) };
-}
-function lineChanges(before, after) {
-  if (before === after) return { added: 0, removed: 0 };
-  const left = before.length === 0 ? [] : before.split("\n");
-  const right = after.length === 0 ? [] : after.split("\n");
-  if (left.length === 0) return { added: right.length, removed: 0 };
-  if (right.length === 0) return { added: 0, removed: left.length };
-  if (left.length * right.length > MAX_DIFF_CELLS) {
-    return { added: right.length, removed: left.length };
-  }
-  let previous = new Int32Array(right.length + 1);
-  let current = new Int32Array(right.length + 1);
-  for (let row = 1; row <= left.length; row += 1) {
-    for (let column = 1; column <= right.length; column += 1) {
-      current[column] = left[row - 1] === right[column - 1] ? previous[column - 1] + 1 : Math.max(previous[column], current[column - 1]);
-    }
-    const swap = previous;
-    previous = current;
-    current = swap;
-    current.fill(0);
-  }
-  const kept = previous[right.length];
-  return { added: right.length - kept, removed: left.length - kept };
-}
-function cardIsUsable(card, hash2, depth) {
-  if (!card || card.hash !== hash2) return false;
-  return depth === "standard" || card.depth === "deep";
-}
-function scopeBatch(input) {
-  const limit = Math.max(1, Math.trunc(input.limit ?? ANALYSIS_BATCH));
-  const batch = [];
-  const extract = [];
-  const reuse = [];
-  for (const chapter of input.chapters) {
-    if (batch.length >= limit) break;
-    if (input.volume && chapter.volume !== input.volume) continue;
-    const coveredHash = input.coverage[chapter.id];
-    const covered = coveredHash !== void 0 && coveredHash === chapter.hash;
-    const beatsMissing = input.beats[chapter.id] === void 0;
-    const pending = input.layer === "beats" ? beatsMissing || input.overwriteBeats === true : !covered;
-    if (!pending) continue;
-    batch.push({ id: chapter.id, words: chapter.words, hash: chapter.hash });
-    if (input.layer === "beats") continue;
-    if (cardIsUsable(input.extracts[chapter.id], chapter.hash, input.depth)) {
-      reuse.push(chapter.id);
-    } else {
-      extract.push(chapter.id);
-    }
-  }
-  return { batch, extract, reuse };
-}
-function coverageOf(chapters, manifest, layer, beats = {}, overwriteBeats = false) {
-  const coverage = manifest.coverage[layer]?.chapters ?? {};
-  let covered = 0;
-  for (const chapter of chapters) {
-    if (layer === "beats") {
-      if (beats[chapter.id] !== void 0) covered += 1;
-    } else if (coverage[chapter.id] === chapter.hash) {
-      covered += 1;
-    }
-  }
-  const pending = layer === "beats" && overwriteBeats ? chapters.length : chapters.length - covered;
-  return { covered, pending, total: chapters.length };
 }
 
 // src/core/service.ts
@@ -3972,8 +3972,7 @@ ${content.content.trim()}`);
     const depth = input.depth === "deep" ? "deep" : "standard";
     const volume = input.volume?.trim() ? input.volume.trim() : null;
     for (const existing of await this.listAnalysisRuns(bookId)) {
-      const state = await this.runState(bookId, existing);
-      if (state === "running" || state === "interrupted") {
+      if (await this.runState(bookId, existing) !== "cancelled") {
         throw conflict("another analysis run is still open");
       }
     }
@@ -4199,6 +4198,42 @@ ${content.content.trim()}`);
       marked = true;
     }
     return marked;
+  }
+  /**
+   * Resume an interrupted run: same frozen batch, same run directory.
+   *
+   * Cards written before the turn died are reused, so 「继续」 never re-reads a
+   * chapter it already read. `turnEndedAt` goes back to null — the run is running
+   * again from the panel's point of view.
+   */
+  async resumeAnalysis(bookId, runId, sessionId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const run = await this.requireRun(bookId, runId);
+    if (await this.runState(bookId, run) !== "interrupted") {
+      throw conflict("only an interrupted run can continue");
+    }
+    const tree = await this.readTree(bookId);
+    const all = tree.volumes.flatMap((volume) => volume.chapters);
+    const manifest = await this.reconcileCards(
+      bookId,
+      run,
+      await this.readAnalysisManifest(bookId, all)
+    );
+    const extract = [];
+    const reuse = [];
+    if (run.layer !== "beats") {
+      for (const chapter of run.chapters) {
+        const card = manifest.chapters[chapter.id];
+        const usable = card !== void 0 && card.hash === chapter.hash && (run.depth === "standard" || card.depth === "deep");
+        if (usable) reuse.push(chapter.id);
+        else extract.push(chapter.id);
+      }
+    }
+    const next = { ...run, sessionId, turnEndedAt: null };
+    await this.writeAnalysisRun(bookId, next);
+    return { run: next, extract, reuse };
   }
   /** One run, for the Host's prompt builder. */
   async analysisRun(bookId, runId) {

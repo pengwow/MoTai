@@ -65,6 +65,8 @@ const cases = [
   { id: 'broken', query: 'broken=1' },
   // A layered (v2) book: the rail tabs and the docs pane are new code paths.
   { id: 'layers', query: 'layout=2' },
+  { id: 'analysis', query: 'layout=2' },
+  { id: 'analysisResult', query: 'layout=2&analysisReady=1' },
 ]
 
 for (const item of cases) {

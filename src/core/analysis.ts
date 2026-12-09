@@ -18,7 +18,23 @@ import type {
   AnalysisManifest,
   AnalysisStagedKind,
 } from './types'
-import { ANALYSIS_DIR } from './layout'
+
+
+/**
+ * Where the pass keeps its derived data. Declared here rather than in `layout.ts`
+ * because the Client renders these paths, and `layout.ts` imports `node:path`.
+ * `.motai/` is the private area every layout generation shares; deleting this whole
+ * directory is always safe.
+ */
+export const ANALYSIS_DIR = '.motai/analysis'
+export const ANALYSIS_EXTRACT_DIR = `${ANALYSIS_DIR}/extract`
+export const ANALYSIS_RUNS_DIR = `${ANALYSIS_DIR}/runs`
+export const ANALYSIS_MANIFEST_FILE = `${ANALYSIS_DIR}/manifest.json`
+export const ANALYSIS_RUN_META = 'run.json'
+export const ANALYSIS_PENDING = 'pending.txt'
+export const ANALYSIS_REPORT = 'report.md'
+export const ANALYSIS_STAGED_DIR = 'files'
+export const ANALYSIS_SNAPSHOT_DIR = 'chapters'
 
 export const AUTO_BEGIN = '<!-- motai:auto:begin -->'
 export const AUTO_END = '<!-- motai:auto:end -->'
@@ -220,6 +236,65 @@ export function lineChanges(before: string, after: string): { added: number; rem
   }
   const kept = previous[right.length]!
   return { added: right.length - kept, removed: left.length - kept }
+}
+
+export interface DiffRow {
+  kind: 'same' | 'add' | 'del'
+  text: string
+}
+
+/**
+ * Full line diff for the review pane.
+ *
+ * `lineChanges` only answers "how many"; the author also wants to see which lines.
+ * Same table and same cap, so the two stay consistent about when they give up.
+ */
+export function lineDiff(before: string, after: string): DiffRow[] {
+  const left = before.length === 0 ? [] : before.split('\n')
+  const right = after.length === 0 ? [] : after.split('\n')
+  if (left.length * right.length > MAX_DIFF_CELLS) {
+    return [
+      ...left.map((text): DiffRow => ({ kind: 'del', text })),
+      ...right.map((text): DiffRow => ({ kind: 'add', text })),
+    ]
+  }
+
+  const width = right.length + 1
+  const table = new Int32Array((left.length + 1) * width)
+  for (let row = left.length - 1; row >= 0; row -= 1) {
+    for (let column = right.length - 1; column >= 0; column -= 1) {
+      table[row * width + column] =
+        left[row] === right[column]
+          ? table[(row + 1) * width + column + 1]! + 1
+          : Math.max(table[(row + 1) * width + column]!, table[row * width + column + 1]!)
+    }
+  }
+
+  const rows: DiffRow[] = []
+  let row = 0
+  let column = 0
+  while (row < left.length && column < right.length) {
+    if (left[row] === right[column]) {
+      rows.push({ kind: 'same', text: left[row]! })
+      row += 1
+      column += 1
+    } else if (table[(row + 1) * width + column]! >= table[row * width + column + 1]!) {
+      rows.push({ kind: 'del', text: left[row]! })
+      row += 1
+    } else {
+      rows.push({ kind: 'add', text: right[column]! })
+      column += 1
+    }
+  }
+  while (row < left.length) {
+    rows.push({ kind: 'del', text: left[row]! })
+    row += 1
+  }
+  while (column < right.length) {
+    rows.push({ kind: 'add', text: right[column]! })
+    column += 1
+  }
+  return rows
 }
 
 /* --------------------------------- scope ---------------------------------- */

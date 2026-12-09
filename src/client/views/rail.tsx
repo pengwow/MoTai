@@ -8,6 +8,7 @@
  */
 import * as React from 'react'
 import type {
+  AnalysisCoverage,
   BeatsContent,
   BeatsOverview,
   BookDocLayer,
@@ -19,6 +20,7 @@ import type {
 } from '../../core/types'
 import { api, messageOf } from '../api'
 import type { ClientContext, Translate } from '../ctx'
+import { AnalysisDialog, AnalysisPane, useAnalysisRun } from './analysis'
 import { LoreImportDialog } from './lore-import'
 import {
   button,
@@ -69,8 +71,15 @@ export function railTabsFor(layout: 1 | 2): ReadonlyArray<{ id: RailTab; icon: s
   return layout === 2 ? RAIL_TABS_V2 : RAIL_TABS
 }
 
-/** Layers the docs tab can show; the rest of the tabs have their own views. */
-const DOC_TAB_LAYERS: Partial<Record<RailTab, BookDocLayer['layer']>> = {
+/**
+ * Layers the docs tab can show.
+ *
+ * `craft` is deliberately absent: the style sheet has a slot on disk but no tab,
+ * and the analysis pass only knows the five layers it can actually produce.
+ */
+type DocTabLayer = Exclude<BookDocLayer['layer'], 'craft'>
+
+const DOC_TAB_LAYERS: Partial<Record<RailTab, DocTabLayer>> = {
   world: 'world',
   cast: 'cast',
   plot: 'plot',
@@ -524,7 +533,7 @@ function DocsTab({
   onRefreshState,
 }: {
   bookId: string
-  layer: BookDocLayer['layer']
+  layer: DocTabLayer
   t: Translate
   onError: (message: string) => void
   onChanged: () => void
@@ -537,9 +546,26 @@ function DocsTab({
   const [busy, setBusy] = React.useState(false)
   const [pendingDelete, setPendingDelete] = React.useState<BookDocRef | null>(null)
   const [loadError, setLoadError] = React.useState<string | null>(null)
+  const [coverage, setCoverage] = React.useState<AnalysisCoverage | null>(null)
+  const [analysisOpen, setAnalysisOpen] = React.useState(false)
+  const analysis = useAnalysisRun(bookId, layer, onError)
 
   const keyOf = (doc: BookDocRef): string => doc.slot ?? doc.path
   const dirty = draft !== saved
+
+  const loadCoverage = React.useCallback(async (): Promise<void> => {
+    try {
+      const view = await api.analysisCoverage(bookId)
+      setCoverage(view.layers.find((entry) => entry.layer === layer) ?? null)
+    } catch {
+      // The header line is optional context: a failed read leaves it out rather
+      // than failing the whole tab.
+    }
+  }, [bookId, layer])
+
+  React.useEffect(() => {
+    void loadCoverage()
+  }, [loadCoverage])
 
   const loadList = React.useCallback(async (): Promise<void> => {
     try {
@@ -650,6 +676,26 @@ function DocsTab({
     }
   }
 
+  if (analysis.status !== null) {
+    return (
+      <AnalysisPane
+        bookId={bookId}
+        layer={layer}
+        t={t}
+        status={analysis.status}
+        onExit={() => analysis.clear()}
+        onDone={() => {
+          analysis.clear()
+          void loadList()
+          void loadCoverage()
+          onChanged()
+        }}
+        onError={onError}
+        onRefresh={() => void analysis.refresh()}
+      />
+    )
+  }
+
   if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void loadList()} />
   if (docs === null) return <div style={hint}>{t('loading')}</div>
 
@@ -756,12 +802,35 @@ function DocsTab({
     <>
       <div style={{ ...row, alignItems: 'center' }}>
         <span style={hint}>{t('docsCount').replace('{n}', String(docs.length))}</span>
+        {coverage !== null && coverage.total > 0 ? (
+          <span style={hint}>
+            {t('analysisCoverage')
+              .replace('{covered}', String(coverage.covered))
+              .replace('{total}', String(coverage.total))}
+          </span>
+        ) : null}
         <span style={{ flex: '1 1 auto' }} />
         {onRefreshState ? (
           <button style={button} title={t('stateRefreshHint')} onClick={onRefreshState}>
             {t('stateRefresh')}
           </button>
         ) : null}
+        <button
+          style={button}
+          disabled={busy || coverage === null || coverage.pending === 0 || analysis.any !== null}
+          title={
+            analysis.any !== null && analysis.any.layer !== layer
+              ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
+              : coverage === null || coverage.total === 0
+                ? t('analysisNoChapters')
+                : coverage.pending === 0
+                  ? t('analysisDone')
+                  : t('analysisRunHint')
+          }
+          onClick={() => setAnalysisOpen(true)}
+        >
+          {t('analysisRun')}
+        </button>
         <button style={button} disabled={busy} title={t('docNewHint')} onClick={() => void create()}>
           ＋ {t('docNew')}
         </button>
@@ -784,7 +853,14 @@ function DocsTab({
       ) : null}
 
       {nothingYet ? (
-        <div style={{ ...hint, padding: '8px 0' }}>{t('docsEmpty')}</div>
+        <div style={{ ...hint, padding: '8px 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span>{t('docsEmpty')}</span>
+          {coverage !== null && coverage.pending > 0 ? (
+            <button style={button} onClick={() => setAnalysisOpen(true)}>
+              {t('analysisEmptyCta')}
+            </button>
+          ) : null}
+        </div>
       ) : (
         <>
           {seedDocs.map(docRow)}
@@ -797,6 +873,21 @@ function DocsTab({
         </>
       )}
       <span style={hint}>{t('docLayerEditHint')}</span>
+
+      {analysisOpen ? (
+        <AnalysisDialog
+          bookId={bookId}
+          layer={layer}
+          t={t}
+          pending={coverage?.pending ?? 0}
+          onClose={() => setAnalysisOpen(false)}
+          onStarted={() => {
+            setAnalysisOpen(false)
+            void analysis.refresh()
+          }}
+          onError={onError}
+        />
+      ) : null}
     </>
   )
 }
@@ -930,6 +1021,22 @@ function BeatsOverviewTab({
   const [data, setData] = React.useState<BeatsOverview | null>(null)
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [query, setQuery] = React.useState('')
+  const [coverage, setCoverage] = React.useState<AnalysisCoverage | null>(null)
+  const [analysisOpen, setAnalysisOpen] = React.useState(false)
+  const analysis = useAnalysisRun(bookId, 'beats', onError)
+
+  const loadCoverage = React.useCallback(async (): Promise<void> => {
+    try {
+      const view = await api.analysisCoverage(bookId)
+      setCoverage(view.layers.find((entry) => entry.layer === 'beats') ?? null)
+    } catch {
+      // Optional header text; the tab works without it.
+    }
+  }, [bookId])
+
+  React.useEffect(() => {
+    void loadCoverage()
+  }, [loadCoverage])
 
   const load = React.useCallback(async () => {
     try {
@@ -944,6 +1051,25 @@ function BeatsOverviewTab({
   React.useEffect(() => {
     void load()
   }, [load])
+
+  if (analysis.status !== null) {
+    return (
+      <AnalysisPane
+        bookId={bookId}
+        layer="beats"
+        t={t}
+        status={analysis.status}
+        onExit={() => analysis.clear()}
+        onDone={() => {
+          analysis.clear()
+          void load()
+          void loadCoverage()
+        }}
+        onError={onError}
+        onRefresh={() => void analysis.refresh()}
+      />
+    )
+  }
 
   if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void load()} />
   if (data === null) return <div style={hint}>{t('loading')}</div>
@@ -969,6 +1095,22 @@ function BeatsOverviewTab({
         <button style={button} onClick={() => void load()}>
           ↻
         </button>
+        <button
+          style={button}
+          disabled={coverage === null || coverage.pending === 0 || analysis.any !== null}
+          title={
+            analysis.any !== null && analysis.any.layer !== 'beats'
+              ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
+              : coverage === null || coverage.total === 0
+                ? t('analysisNoChapters')
+                : coverage.pending === 0
+                  ? t('analysisDone')
+                  : t('analysisRunHint')
+          }
+          onClick={() => setAnalysisOpen(true)}
+        >
+          {t('analysisRun')}
+        </button>
       </div>
       <div style={{ ...hint, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontWeight: 600, color: 'var(--mt-text)' }}>
@@ -977,6 +1119,13 @@ function BeatsOverviewTab({
         <span>
           {t('beatsOverviewCount')} {data.planned} / {data.chapters}
         </span>
+        {coverage !== null ? (
+          <span>
+            {t('analysisCoverage')
+              .replace('{covered}', String(coverage.covered))
+              .replace('{total}', String(coverage.total))}
+          </span>
+        ) : null}
       </div>
       <div style={{ ...column, gap: 2, marginTop: 2 }}>
         {rows.map((row) => (
@@ -1011,6 +1160,21 @@ function BeatsOverviewTab({
         {rows.length === 0 ? <div style={hint}>{t('beatsOverviewMissing')}</div> : null}
       </div>
       <span style={hint}>{t('beatsHint')}</span>
+
+      {analysisOpen ? (
+        <AnalysisDialog
+          bookId={bookId}
+          layer="beats"
+          t={t}
+          pending={coverage?.pending ?? 0}
+          onClose={() => setAnalysisOpen(false)}
+          onStarted={() => {
+            setAnalysisOpen(false)
+            void analysis.refresh()
+          }}
+          onError={onError}
+        />
+      ) : null}
     </>
   )
 }
