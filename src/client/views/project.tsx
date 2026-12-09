@@ -50,6 +50,7 @@ import { ModelCapsule } from '../model'
 import { PaneResizer } from './resizer'
 import { MotaiRail, railTabsFor, type RailTab } from './rail'
 import { PublishDesk } from './publish-desk'
+import { ReadmeDialog } from './readme-dialog'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
@@ -541,6 +542,8 @@ export function Project({
   const [quotes, setQuotes] = React.useState<Quote[]>([])
   const [instruction, setInstruction] = React.useState('')
   const [railOpen, setRailOpen] = React.useState(false)
+  /** The book's navigation page (v2), opened from the title row's `⋯`. */
+  const [readmeOpen, setReadmeOpen] = React.useState(false)
   /** 2 = the layered book (six layers); 1 = the pre-v2 `setting/` tree. */
   const layout: 1 | 2 = tree?.book.schemaVersion === 2 ? 2 : 1
   const [railTab, setRailTab] = React.useState<RailTab>(() =>
@@ -1596,6 +1599,20 @@ export function Project({
                 </button>
                 {exportMenu ? (
                   <div className="motai-menu" style={{ right: 0, top: 22 }}>
+                    {/* 分层书有一页工程导航（README）：六层各放什么、每章要更
+                        新哪些。它不属于任何一层，所以收在这个菜单里，而不是
+                        再占一格页签。 */}
+                    {tree?.book.schemaVersion === 2 ? (
+                      <button
+                        style={menuItem}
+                        onClick={() => {
+                          setExportMenu(false)
+                          setReadmeOpen(true)
+                        }}
+                      >
+                        {t('bookReadmeOpen')}
+                      </button>
+                    ) : null}
                     <button
                       style={menuItem}
                       onClick={() => {
@@ -1814,6 +1831,7 @@ export function Project({
               onOpenChapter={(id) => void switchChapter(id)}
               layout={layout}
               onRefreshState={() => void requestWriting('state')}
+              width={fit.rail}
             />
   )
 
@@ -2166,6 +2184,15 @@ export function Project({
             {railBody}
           </aside>
         </>
+      ) : null}
+
+      {readmeOpen && layout === 2 ? (
+        <ReadmeDialog
+          bookId={bookId}
+          t={t}
+          onClose={() => setReadmeOpen(false)}
+          onError={onError}
+        />
       ) : null}
 
       {publishOpen && tree ? (

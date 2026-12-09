@@ -8,7 +8,7 @@
 ```
 <library>/b_xxxxxxxx/
 ├── book.json          # id / title / author / summary / schemaVersion
-├── README.md          # 工程导航：六层各放什么、先读哪些、每章要更新哪些
+├── README.md          # 工程导航：六层各放什么、先读哪些、每章要更新哪些（面板里从书名行 ⋯ 打开）
 ├── world/             # ① 真相层：rules.md、timeline.md、clues.md、arcs/*.md（A 面 / B 面）
 ├── cast/              # ② 人物：index.md（S/A/B/C 索引）+ 一人一卡（frontmatter 写 tier）
 ├── plot/              # ③ 骨架：outline.md（总纲）、state-machine.md、beats/（每章细纲）

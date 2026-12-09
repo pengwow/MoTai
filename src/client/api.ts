@@ -200,6 +200,13 @@ export const api = {
   appendDoc: (
     input: { bookId: string; doc: 'outline' | 'progress' | 'characterStates' | 'style'; text: string },
   ): Promise<{ doc: string; path: string; words: number }> => post('/doc/append', input),
+  /** The book's navigation page (`README.md`, v2 only): the one doc outside every layer. */
+  readReadme: (bookId: string): Promise<{ content: string; words: number; exists: boolean }> =>
+    call(`/book/readme?bookId=${encodeURIComponent(bookId)}`),
+  saveReadme: (input: {
+    bookId: string
+    content: string
+  }): Promise<{ content: string; words: number }> => post('/book/readme', input),
   /** The layered documents of a v2 book; a v1 book answers with no layers. */
   listDocs: (bookId: string): Promise<BookDocsView> =>
     call(`/docs?bookId=${encodeURIComponent(bookId)}`),

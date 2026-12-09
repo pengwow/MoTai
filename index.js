@@ -3582,6 +3582,39 @@ var MotaiService = class {
     if (content === null) return null;
     return { ref: { ...ref, exists: true }, content, words: countWords(content) };
   }
+  /**
+   * The book's navigation page.
+   *
+   * `README.md` sits at the book root, and the layer paths all require two segments,
+   * so it cannot go through `readBookDoc`. It is still a document the author edits —
+   * the rail opens it from the title row — hence its own pair of methods.
+   */
+  async readReadme(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw notFound("this book has no README");
+    const content = await this.repo.readText(this.absolute(bookId, README_FILE));
+    if (content === null) return null;
+    return { content, words: countWords(content) };
+  }
+  /**
+   * Write it back, without touching `updatedAt`: the navigation page is not part of
+   * the manuscript, and editing it should not jump this book to the top of the shelf.
+   */
+  async writeReadme(bookId, content) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw notFound("this book has no README");
+    if (byteLength(content) > STATE_DOC_MAX_BYTES) {
+      throw limitExceeded(`${README_FILE} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+    }
+    const absolute = this.absolute(bookId, README_FILE);
+    return this.withLock(`${bookId}\0${README_FILE}`, async () => {
+      const next = content.replace(/\r\n/g, "\n");
+      await this.repo.writeText(absolute, next);
+      return { content: next, words: countWords(next) };
+    });
+  }
   /** Replace one v2 document; creating an arc sheet or a card is the same call. */
   async saveBookDoc(bookId, input) {
     await this.ready();
@@ -6857,9 +6890,13 @@ function apply(ctx) {
     const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const layeredLines = [];
     if (layered) {
-      const [readme, rules, castIndex, facts, castState, foreshadow, hooks, tropes] = await Promise.all([
+      const [readme, rules, craft, castIndex, facts, castState, foreshadow, hooks, tropes] = await Promise.all([
         readContext("README.md"),
         readContext("world.rules"),
+        // The style sheet is short and constrains the sentence itself; carrying it
+        // beats hoping the session remembers to open `craft/style.md` during its
+        // self-check.
+        readContext("style"),
         readContext("cast.index"),
         readContext("state.facts"),
         readContext("state.cast"),
@@ -6872,6 +6909,8 @@ function apply(ctx) {
 ${trimHead(readme, 1600)}` : "",
         rules.length > 0 ? `\u4E16\u754C\u89C2\u89C4\u5219\uFF08\u4E0D\u80FD\u8FDD\u53CD\uFF0C\u524D 2000 \u5B57\uFF09\uFF1A
 ${trimHead(rules, 2e3)}` : "",
+        craft.length > 0 ? `\u6587\u98CE\u7EAA\u5F8B\uFF08\u786C\u7EA6\u675F\uFF0C\u5199\u524D\u5BF9\u4E00\u904D\uFF0C\u524D 1200 \u5B57\uFF09\uFF1A
+${trimHead(craft, 1200)}` : "",
         castIndex.length > 0 ? `\u4EBA\u7269\u7D22\u5F15\uFF1A
 ${trimHead(castIndex, 1200)}` : "",
         facts.length > 0 ? `\u5DF2\u786E\u7ACB\u4E8B\u5B9E\uFF08\u9501\u6B7B\uFF0C\u6539\u8981\u5199\u201C\u6539\u4E8E ch-00xx\u201D\uFF09\uFF1A
@@ -7247,6 +7286,40 @@ ${lore}` : "",
       const body = await readJson(request);
       return service.adoptBook(requiredString(body, "dir", 120));
     }),
+    /**
+     * The navigation page (`README.md`): one document outside the five layers, at the
+     * book root, where `assertDocPath` refuses to go — so it has its own pair of
+     * verbs instead of `/doc?path=`.
+     *
+     * One route, two verbs: the Host's fetch registry refuses a second registration
+     * for the same path, and that refusal fails the whole plugin activation.
+     */
+    {
+      path: `${API_PREFIX}/book/readme`,
+      methods: ["GET", "POST"],
+      requestBody: "buffered",
+      async fetch(request) {
+        try {
+          if (request.method === "POST") {
+            const body = await readJson(request);
+            if (typeof body.content !== "string") throw invalid2("content must be a string");
+            const written = await service.writeReadme(
+              requiredString(body, "bookId", 80),
+              body.content
+            );
+            return json({ ok: true, data: written });
+          }
+          const bookId = new URL(request.url).searchParams.get("bookId") ?? "";
+          const found = await service.readReadme(bookId);
+          return json({
+            ok: true,
+            data: { content: found?.content ?? "", words: found?.words ?? 0, exists: found !== null }
+          });
+        } catch (cause) {
+          return failure(cause);
+        }
+      }
+    },
     route("POST", "/book/delete", async (request) => {
       const body = await readJson(request);
       await service.deleteBook(requiredString(body, "bookId", 80));

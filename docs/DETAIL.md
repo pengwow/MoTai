@@ -20,7 +20,7 @@ Audiobooks and comic adaptations come next.
   split preview before anything is written.
 - **Writing desk**: volume/chapter tree on the left, CodeMirror Markdown editor and live preview in the middle,
   a composer at the bottom, and a right rail (a layered book shows world / cast / plot / beats / state /
-  versions; an older book keeps lore / outline / progress / cast / versions). Autosave is guarded
+  style / versions; an older book keeps lore / outline / progress / cast / versions). Autosave is guarded
   by an `etag`, so an external change surfaces an inline conflict bar instead of losing words.
 - **Layer recognition**: every content tab (world / cast / plot / beats / state) has a "Recognize" button that
   reads the manuscript and fills that layer — the path for an imported book, or one whose layers stopped a
@@ -46,7 +46,9 @@ Audiobooks and comic adaptations come next.
   the syntax marks faded, `⌘S` saves, `Esc` returns to reading, and the file on disk is the same `.md` either
   way. "＋ New" creates the next numbered file in the layer (an arc sheet, a cast card, or a note — the title is
   its first heading), `⋯` deletes one, and a deleted seed document stays visible as "missing" with a "Restore"
-  button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`.
+  button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`. **Craft** has its own tab
+  (same list → document pane) but no "Recognize": style is the author's choice, not something read out of the
+  prose. The navigation page (`README.md`) is not a layer, so it opens from the title row's `⋯ → Project map…`.
 - **Book skeleton** (Settings → "Edit skeleton"): the fourteen documents a new layered book is created from are
   one **library-level** skeleton, and only books created from then on are affected. Rows are grouped by layer and
   carry a tier: **contract** documents (`README.md`, `world/rules.md`, `cast/index.md`, `plot/outline.md`, the five

@@ -100,6 +100,20 @@ if (host) {
     }, 600)
   }
 
+  // The book's navigation page: `⋯ →「工程导航…」`, the dialog that holds README.md.
+  if (params.get('readme') === '1') {
+    window.setTimeout(() => {
+      const trigger = document.querySelector('.motai-menu-trigger')
+      ;(trigger as HTMLElement | undefined)?.click()
+      window.setTimeout(() => {
+        const item = Array.from(document.querySelectorAll('.motai-menu button')).find((node) =>
+          (node.textContent ?? '').includes('工程导航'),
+        )
+        ;(item as HTMLElement | undefined)?.click()
+      }, 400)
+    }, 900)
+  }
+
   // Deep-link check: the hero button must land on that chapter, not chapter one.
   if (params.get('view') === 'shelf' && params.get('continue') === '1') {
     window.setTimeout(() => {
@@ -124,7 +138,14 @@ if (host) {
       // so the reading view can be shot with a narrow and with a wide table.
       if (params.get('doc')) {
         const which = params.get('doc')
-        const pattern = which === 'plot' ? /情节线状态机/ : which === 'cast' ? /人物索引/ : /世界观规则|人物索引/
+        const pattern =
+          which === 'plot'
+            ? /情节线状态机/
+            : which === 'cast'
+              ? /人物索引/
+              : which === 'craft'
+                ? /文风纪律/
+                : /世界观规则|人物索引/
         window.setTimeout(() => {
           const row = Array.from(document.querySelectorAll('.motai-rail button')).find((node) =>
             pattern.test(node.textContent ?? ''),
