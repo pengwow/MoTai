@@ -907,6 +907,7 @@ export function apply(ctx: HostContext) {
   }
 
   const modeOf = (body: Record<string, unknown>): WriteMode => {
+    if (body.mode === 'instruct') return 'instruct'
     if (body.mode === 'review') return 'review'
     if (body.mode === 'rewrite') return 'rewrite'
     if (body.mode === 'beats') return 'beats'
@@ -917,6 +918,7 @@ export function apply(ctx: HostContext) {
 
   const MODE_LABEL: Record<WriteMode, string> = {
     continue: '接着往下写这一章',
+    instruct: '按作者的要求处理这一章',
     review: '严格审这一章，只给问题清单',
     rewrite: '改写选中的片段',
     beats: '先把这一章的细纲写出来',
@@ -1109,7 +1111,7 @@ export function apply(ctx: HostContext) {
       progress?.content.trim() ? `最近进度：\n${trimTail(progress.content, 1200)}` : '',
       lore.trim().length > 0 ? `资料索引（按分组，显示级别决定详细度；需要细节请 motai_lore read）：\n${lore}` : '',
       '',
-      input.mode === 'continue'
+      input.mode === 'continue' || input.mode === 'instruct'
         ? '整章重写或大段改动时：先加载技能 motai-proposal，再调 propose_action（action 为 motai/write-proposal，details.proposed 放整章新正文），然后停手等作者点「应用」；小修小补直接用文件工具改。'
         : '',
       input.mode === 'rewrite'

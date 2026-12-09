@@ -560,8 +560,12 @@ export interface OpenSessionResult {
 /**
  * `cover` is the odd one out: it does not touch the manuscript, it asks the agent
  * to draw a book cover and leave it in `<book>/.motai/covers/`.
+ *
+ * `instruct` is the composer's plain "do what I typed" action: same context as
+ * `continue`, but nothing in the prompt says "carry on from the last sentence",
+ * so an instruction like 「优化」 is not read as 「接着往下写」.
  */
-export type WriteMode = 'continue' | 'review' | 'rewrite' | 'beats' | 'state' | 'cover'
+export type WriteMode = 'continue' | 'instruct' | 'review' | 'rewrite' | 'beats' | 'state' | 'cover'
 
 /**
  * One passage the author pulled into the composer as context.

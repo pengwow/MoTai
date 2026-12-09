@@ -18,7 +18,8 @@ The current release focuses on **story text**: novels and scripts share the same
 
 - **Shelf and import**: continue reading, recent changes and seven-day activity; covers uploaded or generated from the title; books whose folder broke or was renamed can be adopted back; `.txt` / `.md` import with a split preview, up to 64 MB per file.
 - **Writing desk**: volume / chapter tree, CodeMirror editor and typeset preview; resizable columns, drawers on narrow screens, autosave with conflict feedback.
-- **Agent writing**: continue, review, plan beats and rewrite selection; requests stay on the desk and answers appear in place.
+- **Agent writing**: continue (a settled chapter continues into the next one), send what you typed as the request
+  itself, review, plan beats and rewrite selection; requests stay on the desk and answers appear in place.
 - **Rewrite review**: select a passage, write the request in place; a before/after bar appears above the article, and only Accept writes.
 - **Six-layer lore**: world, cast, plot, beats and state; recognition stages its output first, applies only what you tick, and never touches text outside the auto block.
 - **Versions and export**: every book folder is a git repository with per-turn snapshots and restore; whole book / volume / chapter as Markdown, plain text or EPUB.

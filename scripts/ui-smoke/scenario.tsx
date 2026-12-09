@@ -591,6 +591,13 @@ const cases: Record<string, Case> = {
         (node.textContent ?? '').includes('导出')),
     )
 
+    // 定稿章的「续写」叫「写下一章」：这一版已经交付，再写就写下一章去。
+    expect('定稿章的按钮写着写下一章', byText('写下一章') !== undefined)
+    expect('定稿章不再叫续写', byText('续写') === undefined)
+    await press('改回草稿')
+    await until(() => byText('续写') !== undefined, '改回草稿后的续写按钮')
+    expect('草稿章的按钮还是续写', true)
+
     await press('续写')
     await until(() => calls.writeRequest.length === 1, '续写请求')
     const first = calls.writeRequest[0] as Record<string, unknown>
@@ -699,6 +706,9 @@ const cases: Record<string, Case> = {
    */
   quote: async () => {
     await openFirstBook()
+    // 引用进的是输入栏；这一章默认定稿态，先改回草稿，续写才写进本章。
+    await press('改回草稿')
+    await until(() => byText('续写') !== undefined, '草稿章的续写按钮')
     const editor = document.querySelector('.cm-content') as HTMLElement
     editor.focus()
     const key = (name: string, shift = false, meta = false): void => {
@@ -740,14 +750,101 @@ const cases: Record<string, Case> = {
     expect('引用的章节对得上', String(quoted?.[0]?.chapterId).includes('ch-0001'))
     expect('引用的原文就是选中的那段', String(quoted?.[0]?.text).includes('雨'))
 
-    // 换一段再引一条，然后 ✕ 掉第一条。
+    // 引用是给“这一次动作”的上下文：发出去了就清空，免得下一次点击悄悄带上旧引用。
+    await until(() => document.querySelectorAll('.motai-quotes-row').length === 0, '发送后引用条清空')
+    expect('发送后引用条清空', true)
+
+    // 换两段再各引一条，然后 ✕ 掉第一条。
     await selectRange(30, 6)
+    await press('引用')
+    await until(() => document.querySelectorAll('.motai-quotes-row').length === 1, '再引一段')
+    await selectRange(44, 6)
     await press('引用')
     await until(() => document.querySelectorAll('.motai-quotes-row').length === 2, '两条引用')
     expect('可以再引一段', true)
     ;(document.querySelector('.motai-quotes-x') as HTMLButtonElement).click()
     await until(() => document.querySelectorAll('.motai-quotes-row').length === 1, '删掉一条引用')
     expect('✕ 删掉那一条', true)
+  },
+
+  /**
+   * 发送：输入框里的字就是任务本身，而不是挂在「续写」后面的附注。
+   *
+   * 这一条盯着三件事：空输入不发送、回车等于发送、请求走 instruct 而不是 continue
+   * （提示词里不能再出现「接着这一章的结尾往下写」，否则「优化」会被读成「往下写」）。
+   */
+  send: async () => {
+    await openFirstBook()
+    await press('改回草稿')
+    await until(() => byText('续写') !== undefined, '草稿章的续写按钮')
+
+    const input = document.querySelector('.motai-composer input') as HTMLInputElement
+    const send = buttons().find((node) => (node.textContent ?? '').trim() === '发送')
+    expect('输入框旁边有发送按钮', send !== undefined)
+    expect('没打字时发送是灰的', send?.disabled === true, String(send?.disabled))
+
+    // 回车在空输入框里什么都不做。
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await sleep(60)
+    expect('空输入框回车不发送', calls.writeRequest.length === 0)
+
+    setInput('.motai-composer input', '优化')
+    await until(() => (buttons().find((node) => (node.textContent ?? '').trim() === '发送')?.disabled === false), '打了字之后发送可用')
+    expect('打了字，发送变亮', true)
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await until(() => calls.writeRequest.length === 1, '回车发出的请求')
+    const sent = calls.writeRequest[0] as Record<string, unknown>
+    expect('发送走 instruct，不是续写', sent.mode === 'instruct')
+    expect('作者的话就是任务', String(sent.instruction).includes('优化'))
+    expect(
+      '发送不夹带“接着往下写”',
+      !String(sent.instruction).includes('接着这一章的结尾往下写'),
+    )
+    await until(() => text().includes('已投递给写作会话 · 按我的要求'), '发送回执行')
+    expect('回执写明是按我的要求', true)
+    await until(() => (document.querySelector('.motai-composer input') as HTMLInputElement).value === '', '发完清空输入框')
+    expect('发完清空输入框', true)
+  },
+
+  /**
+   * 写下一章：定稿章不再被续写追加，而是切到（必要时新建）下一章再写。
+   *
+   * 原来的坑：定稿章点续写，正文被追加 → 自动退回草稿，等于「完成」被按钮自己推翻。
+   */
+  next: async () => {
+    await openFirstBook()
+    await until(() => byText('写下一章') !== undefined, '定稿章的写下一章')
+    expect('定稿章不给续写入口', byText('续写') === undefined)
+
+    // 后面已经有没写完的章：切过去接着写，不新建文件。
+    await press('写下一章')
+    await until(() => calls.writeRequest.length === 1, '写下一章的请求')
+    const asked = calls.writeRequest[0] as Record<string, unknown>
+    expect('请求是续写', asked.mode === 'continue')
+    expect('续写落到后面那一章，而不是刚才的定稿章', String(asked.chapterId).includes('ch-0002'))
+    expect('后面已有草稿章时不新建文件', calls.createChapter.length === 0)
+    await until(() => byText('续写') !== undefined, '切过去的那一章是草稿')
+    expect('切过去的那一章是草稿，按钮回到续写', true)
+
+    // 后面全定稿了：在卷末新建一章再写。
+    const rowOf = (title: string): HTMLElement | undefined =>
+      Array.from(document.querySelectorAll('.motai-row button')).find((node) =>
+        (node.textContent ?? '').includes(title)) as HTMLElement | undefined
+    rowOf('夜瘾')?.click()
+    await until(() => text().includes('夜瘾'), '切到最后一章')
+    await until(() => byText('标记完成') !== undefined, '最后一章是草稿')
+    await press('标记完成')
+    await until(() => byText('写下一章') !== undefined, '最后一章定稿')
+    await press('写下一章')
+    await until(() => calls.createChapter.length === 1, '新建一章')
+    const created = calls.createChapter[0] as Record<string, unknown>
+    expect('新建的章落在当前卷', String(created.volume).includes('vol-01'))
+    await until(() => calls.writeRequest.length === 2, '新章上的续写请求')
+    const second = calls.writeRequest[1] as Record<string, unknown>
+    expect('续写发到新建的那一章', String(second.chapterId).includes('ch-0004'))
+    await until(() => text().includes('已新建一章，正在写它'), '新建章的回执')
+    expect('回执说明新建了一章', true)
   },
 
   /**
@@ -776,7 +873,9 @@ const cases: Record<string, Case> = {
   sync: async () => {
     await openFirstBook()
     await until(() => byExact('改回草稿') !== undefined, '进来时这一章是完成态')
-    await press('续写')
+    // 定稿章不会被「续写」追加（那会写下一章），要改它得按作者的要求明说。
+    await setInput('.motai-composer input', '把结尾再压低一点')
+    await press('发送')
     await until(() => text().includes('正文被改过，这一章已退回草稿'), '退回草稿回执')
     expect('会话改了正文，回执说明这一章退回草稿', true)
     await until(() => byExact('标记完成') !== undefined, '徽章变回草稿')

@@ -72,6 +72,8 @@ const cases = [
   { id: 'sync', query: 'sync=1' },
   { id: 'rewrite', query: '' },
   { id: 'quote', query: '' },
+  { id: 'send', query: '' },
+  { id: 'next', query: '' },
   { id: 'publish', query: '' },
   { id: 'settings', query: '' },
   { id: 'library', query: '' },

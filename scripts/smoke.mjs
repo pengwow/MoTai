@@ -4436,6 +4436,25 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
     'write-request: 只留下一条合法的引用',
   )
 
+  /* ---- instruct: 输入框里的字就是任务，不掺「接着往下写」 ---- */
+  const instructRequest = await (
+    await post('/api/motai/write-request', {
+      bookId,
+      chapterId,
+      mode: 'instruct',
+      instruction: '按作者的要求处理这一章：他没说的地方不要动。\n优化',
+      quotes: [{ chapterId, text: '雨停了七天，江烬指甲缝里的黑泥洗不干净了。' }],
+    })
+  ).json()
+  assert.equal(instructRequest.data.mode, 'instruct', 'write-request: instruct 单独成一种动作')
+  const instructPrompt = prompts[prompts.length - 1].content[0].text
+  assert.ok(instructPrompt.includes('【写作任务】按作者的要求处理这一章'), 'write-request: instruct 的任务行说清楚是“按我的要求”')
+  assert.ok(!instructPrompt.includes('【写作任务】接着往下写这一章'), 'write-request: instruct 不冒充续写')
+  assert.ok(instructPrompt.includes('作者要求：'), 'write-request: instruct 把作者的话当成任务')
+  assert.ok(instructPrompt.includes('作者引用的片段'), 'write-request: instruct 也带着引用')
+  // 大改仍走提案：instruct 与 continue 共用那一条约定。
+  assert.ok(instructPrompt.includes('motai-proposal'), 'write-request: instruct 的大改同样先出提案')
+
   // 超预算时按预算截断，并且明确写出来，而不是悄悄少一段。
   const longQuote = '这是一段很长的引用。'.repeat(600)
   await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue', quotes: [{ chapterId, text: longQuote }] })

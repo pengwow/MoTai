@@ -9,6 +9,7 @@
 - 封面与表单：[编辑书籍](../assets/light-book.png)（AI 封面按钮当前置灰，见 README 说明）
 - 选中文字与浮条：[浅色](../assets/light-select.png) · [深色](../assets/dark-select.png)
 - 选区动作：[就地编辑](../assets/light-select-edit.png)（划选 → 编辑 → 指令框） · [引用](../assets/light-select-quote.png)（原文进输入栏当上下文）
+- 输入栏：[写了要求、发送按钮亮起](../assets/2026-12-09-composer-send.png) · [定稿章的按钮是「写下一章」](../assets/2026-12-09-composer-next.png)
 - 首次打开：[空书架](../assets/light-shelf-empty.png) · [深色空书架](../assets/dark-shelf-empty.png)
 - 目录修复：[打不开的书目录](../assets/light-shelf-broken.png)
 
@@ -143,6 +144,7 @@ Agent 这两轮在改的文件，我不想在它上面叠。**这一步是明确
 
 - 书架没有画稿里的「最近改动 / 本周字数」两块：那需要新的宿主端点（按章取最近改动、按天统计），
   属于功能不是样式，这一轮没做。
-- composer 没有「投递给墨台 ↑」按钮：现有四个动作（续写/审稿/拟细纲/改写选区）各自就是一个提交，
-  补一个笼统的投递按钮得先定义「投递到哪」，同样留到功能轮。
+- composer 的「发送」只负责**说清楚要做什么**，不选模型、不选语气：模型在书头那个胶囊里，
+  语气/长度这类要求本来就写在输入框里。发送走独立的 `instruct` 动作（提示词里不掺「接着往下写」），
+  所以它和续写不会互相冒充；发出去之后引用条清空，因为引用是给这一次动作的上下文。
 - 行号移除后，定位靠章节树；如果以后有人需要，`editor.tsx` 里加回 `lineNumbers()` 即可。

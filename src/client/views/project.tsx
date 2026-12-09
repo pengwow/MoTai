@@ -326,8 +326,34 @@ const composerInput: React.CSSProperties = {
   color: 'var(--mt-text)',
   fontSize: 12.5,
   font: 'inherit',
-  width: '100%',
+  flex: '1 1 auto',
+  minWidth: 0,
 }
+/** The typed line and the action that ships it: one row, the button at its end. */
+const composerEntry: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+}
+/** Send sits at the end of the input, not the pill row: that row already has the
+ *  shortcut hint and the model capsule pinned right. Disabled stays visible, so the
+ *  button does not appear only once there is something to send. */
+const sendButton = (enabled: boolean): React.CSSProperties => ({
+  height: 25,
+  padding: '0 10px',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  borderRadius: 6,
+  border: `1px solid ${enabled ? 'var(--mt-accent)' : 'var(--mt-line-2)'}`,
+  background: enabled ? 'var(--mt-accent)' : 'var(--mt-surface-2)',
+  color: enabled ? 'var(--mt-on-accent)' : 'var(--mt-text-3)',
+  fontSize: 11.5,
+  whiteSpace: 'nowrap',
+  flex: '0 0 auto',
+  cursor: enabled ? 'pointer' : 'default',
+  font: 'inherit',
+})
 const composerRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }
 /** The session's answer, docked at the top of the composer card. */
 const receiptBox: React.CSSProperties = {
@@ -347,6 +373,7 @@ const receiptHead: React.CSSProperties = {
 /** Composer label key per write mode, so the receipt can name what was sent. */
 const MODE_KEYS: Readonly<Record<WriteMode, string>> = {
   continue: 'aiContinue',
+  instruct: 'aiInstruct',
   review: 'aiReview',
   beats: 'aiBeats',
   rewrite: 'aiRewrite',
@@ -873,13 +900,16 @@ export function Project({
         const base =
           mode === 'continue'
             ? '接着这一章的结尾往下写，保持人称与视角。'
-            : mode === 'review'
-              ? '按 motai-workflow 第 4 步严格审这一章，只输出问题清单，不要改文件。'
-              : mode === 'beats'
-                ? '先给这一章拟细纲：5–8 个 beat，写进本章的细纲文件，不要动正文。'
-                : mode === 'state'
-                  ? '只整理状态，不改正文：按这一章核对 state/ 下的五份文件，缺的补上、错的改掉，拿不准标 TODO。'
-                  : '按审稿意见改写选中的片段，只改这一段。'
+            : mode === 'instruct'
+              // 不掺「往下写」：作者写的是要改什么，不是要接着写。
+              ? '按作者的要求处理这一章：他没说的地方不要动。'
+              : mode === 'review'
+                ? '按 motai-workflow 第 4 步严格审这一章，只输出问题清单，不要改文件。'
+                : mode === 'beats'
+                  ? '先给这一章拟细纲：5–8 个 beat，写进本章的细纲文件，不要动正文。'
+                  : mode === 'state'
+                    ? '只整理状态，不改正文：按这一章核对 state/ 下的五份文件，缺的补上、错的改掉，拿不准标 TODO。'
+                    : '按审稿意见改写选中的片段，只改这一段。'
         const extra = (fromCard ?? instruction).trim()
         const result = await api.writeRequest({
           bookId,
@@ -892,6 +922,9 @@ export function Project({
             : {}),
         })
         setInstruction('')
+        // 引用是给“这一次动作”的上下文：发出去了就用掉了，留着会让下一次点击
+        // 在作者不知情的情况下再带一遍旧引用。
+        setQuotes([])
         setHandoff({ sessionId: result.sessionId, mode, chapterId: target })
         if (mode === 'rewrite' && selection.trim().length > 0) {
           // The result comes back as a fragment, not as a file change: remember where
@@ -917,6 +950,102 @@ export function Project({
     },
     [bookId, instruction, onError, quotes, save, selection],
   )
+
+  /**
+   * Read one chapter's text into the editor without waiting for the next render.
+   *
+   * Switching chapters normally relies on the `chapterId` effect, but a hand-off
+   * needs the buffer *now*: `requestWriting` saves the buffer before it sends, and
+   * saving the previous chapter's text under the next chapter's etag would write
+   * one chapter into another.
+   */
+  const loadChapter = React.useCallback(
+    async (id: string): Promise<boolean> => {
+      try {
+        const data = await api.readChapter(bookId, id)
+        dirty.current = false
+        contentRef.current = data.content
+        etagRef.current = data.etag
+        setContent(data.content)
+        setEtag(data.etag)
+        setSaveState('idle')
+        setSelection('')
+        return true
+      } catch (cause) {
+        onError(messageOf(cause))
+        return false
+      }
+    },
+    [bookId, onError],
+  )
+
+  /**
+   * 「写下一章」: settled chapters are delivered versions, so continuing means moving on.
+   *
+   * The target is the first draft chapter after this one — the place where the work
+   * is unfinished — or a brand-new chapter at the end of the volume when everything
+   * behind it is settled. The settled chapter is never appended to.
+   */
+  const startNextChapter = React.useCallback(async (): Promise<void> => {
+    const treeNow = treeRef.current
+    const current = chapterRef.current
+    if (treeNow === null || !current) return
+    // Flush the chapter on screen first: switching away with unsaved text drops it.
+    await save()
+    if (saveStateRef.current === 'conflict') return
+    const order = treeNow.volumes.flatMap((volume) => volume.chapters.map((chapter) => chapter.id))
+    const at = order.indexOf(current)
+    const after = at < 0 ? [] : order.slice(at + 1)
+    let target = after.find((id) => findChapter(treeNow, id)?.status !== 'done')
+    let created = false
+    if (target === undefined) {
+      const volume = treeNow.volumes.find((item) =>
+        item.chapters.some((chapter) => chapter.id === current))?.id
+      try {
+        const chapter = await api.createChapter({ bookId, volume, locale })
+        await refreshTree()
+        target = chapter.id
+        created = true
+      } catch (cause) {
+        onError(messageOf(cause))
+        return
+      }
+    }
+    dirty.current = false
+    // Quotes belong to the chapter they came from; the new chapter starts clean.
+    setQuotes([])
+    setToolsMode(null)
+    setSelectionRect(null)
+    setChapterId(target)
+    chapterRef.current = target
+    if (!(await loadChapter(target))) return
+    await requestWriting('continue')
+    if (created) setNotice(t('nextCreated'))
+  }, [bookId, loadChapter, locale, onError, refreshTree, requestWriting, save, t])
+
+  /**
+   * 「续写」: one button, two meanings, decided by the chapter's own state.
+   *
+   * A draft gets more text in the same file; a settled chapter hands the writer the
+   * next one. Sending an instruction to a settled chapter stays a deliberate act
+   * (「发送」 or the floating card), and that one is what reopens it as a draft.
+   */
+  const continueWriting = React.useCallback(async (): Promise<void> => {
+    const treeNow = treeRef.current
+    const current = chapterRef.current
+    const chapter = treeNow !== null && current ? findChapter(treeNow, current) : undefined
+    if (chapter?.status === 'done') {
+      await startNextChapter()
+      return
+    }
+    await requestWriting('continue')
+  }, [requestWriting, startNextChapter])
+
+  /** 「发送」: the composer's words *are* the task, with whatever was quoted as context. */
+  const sendNow = React.useCallback(async (): Promise<void> => {
+    if (instruction.trim().length === 0) return
+    await requestWriting('instruct')
+  }, [instruction, requestWriting])
 
   /** The editor shell: the floating tools are clamped to its box. */
   const editorShell = React.useRef<HTMLDivElement | null>(null)
@@ -1236,7 +1365,7 @@ export function Project({
         // composer and close the panel — never do that while the caret is there.
         if (typing || previewRef.current) return
         event.preventDefault()
-        void requestWriting('continue')
+        void continueWriting()
       }
     }
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -1250,7 +1379,7 @@ export function Project({
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('beforeunload', onBeforeUnload)
     }
-  }, [requestWriting, save])
+  }, [continueWriting, save])
 
   const handleChange = (next: string): void => {
     // The editor echoes a `value` we pushed ourselves (accepting a rewrite, adopting
@@ -1875,6 +2004,11 @@ export function Project({
             />
   )
 
+  /** 这一章已经定稿：续写要落到下一章去，按钮自己也这么说。 */
+  const settled = tree !== null && chapterId !== null
+    && findChapter(tree, chapterId)?.status === 'done'
+  const canSend = instruction.trim().length > 0 && aiBusy === null
+
   return (
     <div ref={pageRef} style={page}>
       <style>{PREVIEW_CSS}</style>
@@ -2114,30 +2248,52 @@ export function Project({
             )}
             {/* 引用的位置在输入栏之上：它是给"下一次动作"的上下文，不是动作本身。 */}
             <QuoteList quotes={quotes} onRemove={removeQuote} t={t} />
-            <input
-              ref={composerInputRef}
-              style={composerInput}
-              value={instruction}
-              placeholder={t('composerPlaceholder')}
-              onChange={(event) => setInstruction(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                  void requestWriting('continue')
-                }
-                // 空输入框里退格 = 删掉最后一条引用（不用去瞄准那个 ✕）。
-                if (event.key === 'Backspace' && instruction.length === 0 && quotes.length > 0) {
-                  event.preventDefault()
-                  removeQuote(quotes[quotes.length - 1].id)
-                }
-              }}
-            />
+            {/* 输入行：文字在这一行，送出去的动作也在这一行。胶囊行右端已经有快捷键
+                提示和模型胶囊，再塞一个主按钮会三个右对齐控件挤在一起。 */}
+            <div style={composerEntry}>
+              <input
+                ref={composerInputRef}
+                style={composerInput}
+                value={instruction}
+                placeholder={t('composerPlaceholder')}
+                onChange={(event) => setInstruction(event.target.value)}
+                onKeyDown={(event) => {
+                  // 输入法组合中的回车是“确认候选词”，不是发送。
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
+                    event.preventDefault()
+                    void sendNow()
+                    return
+                  }
+                  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                    void continueWriting()
+                  }
+                  // 空输入框里退格 = 删掉最后一条引用（不用去瞄准那个 ✕）。
+                  if (event.key === 'Backspace' && instruction.length === 0 && quotes.length > 0) {
+                    event.preventDefault()
+                    removeQuote(quotes[quotes.length - 1].id)
+                  }
+                }}
+              />
+              <button
+                type="button"
+                style={sendButton(canSend)}
+                disabled={!canSend}
+                title={t('aiSend')}
+                aria-label={t('aiSend')}
+                onClick={() => void sendNow()}
+              >
+                {aiBusy === 'instruct' ? t('aiSending') : t('aiSend')}
+              </button>
+            </div>
             <div style={composerRow}>
               <button
                 style={pill}
                 disabled={aiBusy !== null}
-                onClick={() => void requestWriting('continue')}
+                onClick={() => void continueWriting()}
               >
-                ⏎ {aiBusy === 'continue' ? t('aiSending') : t('aiContinue')}
+                {settled ? '→' : '⏎'}{' '}
+                {aiBusy === 'continue' ? t('aiSending') : settled ? t('aiNext') : t('aiContinue')}
               </button>
               <button
                 style={pill}
@@ -2153,7 +2309,9 @@ export function Project({
               >
                 {aiBusy === 'beats' ? t('aiSending') : t('aiBeats')}
               </button>
-              <span style={{ ...hint, marginLeft: 'auto' }}>⌘J {t('aiContinue')} · ⌘S {t('save')}</span>
+              <span style={{ ...hint, marginLeft: 'auto' }}>
+                ⌘J {settled ? t('aiNext') : t('aiContinue')} · ⌘S {t('save')}
+              </span>
               {/* The model belongs to this book, not to the panel: switching it
                   here never moves the default (v0.3 §12.7). */}
               <ModelCapsule
