@@ -63,6 +63,8 @@ npm run check      # typecheck + build + smoke + check:artifacts（推荐提交�
 npm run build      # 只重建 index.js / preset.js / client.js
 npm run smoke      # 只跑自检（会临时用 .tmp/ 与系统临时目录，跑完清理）
 npm run ui-smoke   # 界面回归：15 个流程，需要本机有 Chrome
+npm run pack       # 打分发 zip 到 dist/（两次确认；只清理打包副本，仓库不动）
+node scripts/pack.mjs --dry-run   # 只看会删什么、包多大，不动手
 node scripts/bench-library.mjs 10 100   # 规模：1000 章时书架与保存的耗时
 
 # 改过工具定义后额外跑一次：用装着的 DSH 自己的 schema 校验器验证 parameters/output
@@ -88,3 +90,19 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
 
 `npm run ui-smoke` 不在 `npm run check` 里：它要本机 Chrome，而 `check` 必须在没有浏览器的机器上也能过。
 发布前两个都跑。真机（真模型）那一段见 [ACCEPTANCE.md](ACCEPTANCE.md)。
+
+## 分发包
+
+`npm run pack` 打 `dist/dsh-motai-<version>.zip`。源是 **`git archive HEAD`**：只打包已提交的内容，
+工作区里没提交的实验文件不会混进来。然后在**打包副本**里做三件事：
+
+1. 删掉 `docs/` 下不在 `docs/assets/` 的图片（旧截图、草稿图）；
+2. 删掉 `docs/` 下所有子目录（`specs/` `plans/` `styles-demo/` `superpowers/`）；
+3. 删掉 `docs/assets/` 里包内文档已经不再引用的图。
+
+两次确认：第一次看删除清单（哪些图、哪些目录、各多大），第二次看清理后的真实文件数与体积。
+`node scripts/pack.mjs --dry-run` 只打印计划。仓库完全不受影响——设计稿、计划、历史截图在 git 里都还在，
+被删的只是压缩包里的副本；唯一"真实"的改动是 `dist/` 下多一个 zip（已在 `.gitignore` 里）。
+
+文档引用的图统一放 `docs/assets/`，重新生成截图也写这里（`scripts/design-shots/build.mjs`、
+`build-publish.mjs` 的输出目录都指向它）。
