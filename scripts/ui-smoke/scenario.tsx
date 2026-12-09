@@ -493,6 +493,11 @@ const cases: Record<string, Case> = {
     await press('编辑')
     await until(() => document.querySelector('.motai-sel-tools.edit input') !== null, '就地编辑卡')
     expect('点编辑就地给出指令框', true)
+    // 焦点去了指令框，原生选区就没了：选中的那一段要靠编辑器自己的装饰继续亮着。
+    expect(
+      '指令框打开时选中的那一段还亮着',
+      document.querySelectorAll('.cm-content .motai-hold').length > 0,
+    )
     const cardInput = document.querySelector('.motai-sel-tools.edit input') as HTMLInputElement
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
     setValue?.call(cardInput, '让这段更冷一点，别点破')
