@@ -117,6 +117,11 @@ const expectedRoutes = [
   '/api/motai/doc/delete',
   '/api/motai/doc/restore',
   '/api/motai/doc/save',
+  '/api/motai/doc/generate',
+  '/api/motai/doc/generate/status',
+  '/api/motai/doc/generate/apply',
+  '/api/motai/doc/generate/discard',
+  '/api/motai/doc/generate/latest',
   '/api/motai/beats',
   '/api/motai/beats/overview',
   '/api/motai/beats/save',
@@ -193,6 +198,7 @@ const expectedRoutes = [
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
     '/book/layers',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
+    '/doc/generate/status', '/doc/generate/latest',
     '/book/cover-draft', '/book/readme', '/session/receipt', '/analysis/status', '/analysis/coverage',
     '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc']
   const seenPaths = new Set()
@@ -472,6 +478,7 @@ await build({
     docRender: join(repoRoot, 'src/client/doc-render.ts'),
     panes: join(repoRoot, 'src/client/panes.ts'),
     skeleton: join(repoRoot, 'src/core/skeleton.ts'),
+    docgen: join(repoRoot, 'src/core/docgen.ts'),
     layers: join(repoRoot, 'src/core/layers.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     state: join(repoRoot, 'src/host/state.ts'),
@@ -495,6 +502,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
 const paths = await import(pathToFileURL(join(bundleDir, 'paths.js')).href + stamp)
 const zip = await import(pathToFileURL(join(bundleDir, 'zip.js')).href + stamp)
 const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href + stamp)
+const docgen = await import(pathToFileURL(join(bundleDir, 'docgen.js')).href + stamp)
 
 /**
  * The root is user data outside the library. These assertions pin the precedence
@@ -3329,6 +3337,328 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
     () => service.readBookDoc(bookId, { slot: 'state.facts', path: 'state/facts.md' }),
     /not both/,
     'docs: slot and path together are refused',
+  )
+}
+
+/* ---------------------------- Document generation ------------------------ */
+
+{
+  // Pure half: ids, hashing, fence stripping, composition, the prompt.
+  const id = docgen.newRequestId()
+  assert.match(id, docgen.DOCGEN_REQUEST_PATTERN, 'docgen: request id shape')
+  assert.equal(docgen.assertRequestId(id), id, 'docgen: generated id accepted')
+  assert.throws(() => docgen.assertRequestId('docgen-UPPER'), 'docgen: bad id refused')
+  assert.throws(() => docgen.assertRequestId('../etc/passwd'), 'docgen: traversal refused')
+  assert.equal(
+    docgen.draftPath('docgen-abcdefgh', 'md'),
+    '.motai/docgen/docgen-abcdefgh.md',
+    'docgen: draft path',
+  )
+  assert.equal(docgen.isDocGenAction('append'), true, 'docgen: append is an action')
+  assert.equal(docgen.isDocGenAction('write'), false, 'docgen: write is not an action')
+  assert.equal(docgen.contentHash('甲'), docgen.contentHash('甲'), 'docgen: hash stable')
+  assert.notEqual(docgen.contentHash('甲'), docgen.contentHash('乙'), 'docgen: hash varies')
+  assert.equal(
+    docgen.unwrapFence('```markdown\n# 一\n\n正文\n```\n'),
+    '# 一\n\n正文',
+    'docgen: fence stripped',
+  )
+  assert.equal(docgen.unwrapFence('# 原样\n'), '# 原样', 'docgen: plain body kept')
+  assert.equal(docgen.unwrapFence('   \n'), '', 'docgen: blank draft is blank')
+  assert.equal(docgen.composeDraft('# 旧\n', '```\n# 新\n```', 'replace'), '# 新\n', 'docgen: replace')
+  assert.equal(docgen.composeDraft('# 旧', '# 新', 'append'), '# 旧\n\n# 新\n', 'docgen: append')
+  assert.equal(docgen.composeDraft('', '# 新', 'append'), '# 新\n', 'docgen: append to empty')
+  assert.equal(docgen.parseDraftMeta(null), null, 'docgen: missing meta is null')
+  assert.equal(docgen.parseDraftMeta('not json'), null, 'docgen: broken meta is null')
+  assert.equal(
+    docgen.parseDraftMeta(JSON.stringify({ requestId: 'docgen-abcdefgh', path: '' })),
+    null,
+    'docgen: incomplete meta is null',
+  )
+  assert.equal(docgen.isExpired(new Date().toISOString()), false, 'docgen: fresh draft')
+  assert.equal(
+    docgen.isExpired(new Date(Date.now() - docgen.DOCGEN_TTL_MS - 1000).toISOString()),
+    true,
+    'docgen: expired draft',
+  )
+  assert.equal(docgen.isExpired('not a date'), true, 'docgen: unreadable date expires')
+
+  const prompt = docgen.buildDocPromptText({
+    bookTitle: '测试书',
+    path: 'world/arcs/arc-09.md',
+    layerId: 'world',
+    layerTitle: null,
+    layerHint: '',
+    action: 'append',
+    instruction: '补一段地下车库的来历',
+    current: '# 地下车库\n\n旧段落。\n',
+    readme: '# README\n\n导航。',
+    outline: '总纲：三幕。',
+    cast: '',
+    facts: '事实：电梯停运。',
+    draftFile: '/tmp/library/测试书/.motai/docgen/docgen-abcdefgh.md',
+  })
+  assert.match(prompt, /^【文档生成】为《测试书》补一份文档/, 'docgen prompt: heading')
+  assert.match(prompt, /目标：world\/arcs\/arc-09\.md（world\/ · 设定/, 'docgen prompt: target + layer')
+  assert.match(prompt, /动作：续写/, 'docgen prompt: action')
+  assert.match(prompt, /需求：补一段地下车库的来历/, 'docgen prompt: requirement')
+  assert.match(prompt, /2\. README 工程导航/, 'docgen prompt: readme')
+  assert.match(prompt, /3\. 总纲/, 'docgen prompt: outline')
+  assert.match(prompt, /5\. 已确立事实/, 'docgen prompt: facts')
+  assert.ok(!prompt.includes('人物索引（前 800 字）'), 'docgen prompt: empty reference omitted')
+  assert.match(
+    prompt,
+    /【落盘】用 write 工具把正文写到：\/tmp\/library\/测试书\/\.motai\/docgen\/docgen-abcdefgh\.md\n写完只回一行：已生成。$/,
+    'docgen prompt: draft file + reply',
+  )
+  const noAsk = docgen.buildDocPromptText({
+    bookTitle: '测试书',
+    path: 'world/arcs/arc-10.md',
+    layerId: 'world',
+    layerTitle: '自定义考据层',
+    layerHint: '只记录出处',
+    action: 'replace',
+    instruction: '',
+    current: '',
+    readme: '',
+    outline: '',
+    cast: '',
+    facts: '',
+    draftFile: '/tmp/x.md',
+  })
+  assert.match(noAsk, /自定义考据层：只记录出处/, 'docgen prompt: custom layer title + hint')
+  assert.match(noAsk, /作者没有写具体要求/, 'docgen prompt: requirement fallback')
+  assert.match(noAsk, /动作：整篇替换/, 'docgen prompt: replace')
+  assert.match(noAsk, /（空）/, 'docgen prompt: empty document marked')
+
+  // Service half: a real book, a real draft file, and the apply gate.
+  const root = join(library, 'docgen-books')
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    root,
+  )
+  const created = await service.createBook({ title: '生成书', locale: 'zh' })
+  const bookId = created.book.id
+  const bookDir = join(root, bookId)
+  const draftFile = (requestId, kind) => join(bookDir, '.motai', 'docgen', `${requestId}.${kind}`)
+  assert.equal(await service.sessionFor(bookId, 'docgen'), null, 'docgen: no session yet')
+
+  const original = (await service.readBookDoc(bookId, { slot: 'state.facts' })).content
+  const started = await service.startDocGeneration({
+    bookId,
+    path: 'state/facts.md',
+    action: 'replace',
+    instruction: '  补一条凌晨停梯的设定  ',
+  })
+  assert.match(started.requestId, docgen.DOCGEN_REQUEST_PATTERN, 'docgen: started id')
+  assert.equal(started.path, 'state/facts.md', 'docgen: started path')
+  assert.equal(started.instruction, '补一条凌晨停梯的设定', 'docgen: instruction trimmed')
+  assert.equal(started.base, docgen.contentHash(original), 'docgen: base hash')
+  assert.ok(started.baseWords > 0, 'docgen: base words')
+  const meta = JSON.parse(await readFile(draftFile(started.requestId, 'json'), 'utf8'))
+  assert.equal(meta.action, 'replace', 'docgen: meta action')
+  assert.equal(meta.base, started.base, 'docgen: meta base')
+  assert.equal(meta.path, 'state/facts.md', 'docgen: meta path')
+
+  const pending = await service.docGenerationStatus({ bookId, requestId: started.requestId })
+  assert.equal(pending.state, 'running', 'docgen: running until the draft exists')
+  assert.equal(pending.content, '', 'docgen: no content while running')
+  assert.equal(pending.baseWords, started.baseWords, 'docgen: status carries base words')
+
+  await writeFile(
+    draftFile(started.requestId, 'md'),
+    '```markdown\n# 已确立事实\n\n- [ch-0002] 电梯凌晨停运\n```\n',
+  )
+  const ready = await service.docGenerationStatus({ bookId, requestId: started.requestId })
+  assert.equal(ready.state, 'ready', 'docgen: ready once written')
+  assert.equal(ready.content, '# 已确立事实\n\n- [ch-0002] 电梯凌晨停运', 'docgen: fence stripped on read')
+  assert.ok(ready.words > 0, 'docgen: draft words')
+
+  const latest = await service.latestDocGeneration(bookId, 'state/facts.md')
+  assert.equal(latest.requestId, started.requestId, 'docgen: latest draft found')
+  assert.equal(latest.action, 'replace', 'docgen: latest action')
+  assert.equal(await service.latestDocGeneration(bookId, 'cast/index.md'), null, 'docgen: no draft elsewhere')
+
+  const applied = await service.applyDocGeneration({ bookId, requestId: started.requestId })
+  assert.equal(applied.path, 'state/facts.md', 'docgen: applied path')
+  assert.equal(applied.content, `${ready.content}\n`, 'docgen: apply replaced the body')
+  assert.equal(
+    (await service.readBookDoc(bookId, { slot: 'state.facts' })).content,
+    applied.content,
+    'docgen: book holds the draft',
+  )
+  assert.equal(await service.latestDocGeneration(bookId, 'state/facts.md'), null, 'docgen: draft consumed')
+  await assert.rejects(readFile(draftFile(started.requestId, 'json')), 'docgen: meta removed after apply')
+  await assert.rejects(readFile(draftFile(started.requestId, 'md')), 'docgen: body removed after apply')
+  await assert.rejects(
+    service.docGenerationStatus({ bookId, requestId: started.requestId }),
+    (error) => error.status === 404,
+    'docgen: applied draft is gone',
+  )
+  await assert.rejects(
+    service.applyDocGeneration({ bookId, requestId: started.requestId }),
+    (error) => error.status === 404,
+    'docgen: applying twice is a 404',
+  )
+
+  // 续写: the author's words stay, the draft lands after them.
+  const base = '# 关系网\n\n陆沉认识老周。\n'
+  await service.saveBookDoc(bookId, { path: 'cast/relations.md', content: base })
+  const appended = await service.startDocGeneration({
+    bookId,
+    path: 'cast/relations.md',
+    action: 'append',
+  })
+  await writeFile(draftFile(appended.requestId, 'md'), '老周欠陆沉一次。')
+  const appendedResult = await service.applyDocGeneration({ bookId, requestId: appended.requestId })
+  assert.equal(appendedResult.content, `${base}\n老周欠陆沉一次。\n`, 'docgen: append keeps the base')
+
+  // 冲突: the author edited while the agent wrote; `force` is the only override.
+  const conflictBase = '# 笔记\n\n第一句。\n'
+  await service.saveBookDoc(bookId, { path: 'plot/notes/conflict.md', content: conflictBase })
+  const conflicting = await service.startDocGeneration({
+    bookId,
+    path: 'plot/notes/conflict.md',
+    action: 'append',
+  })
+  await writeFile(draftFile(conflicting.requestId, 'md'), '生成的第二句。')
+  await service.saveBookDoc(bookId, {
+    path: 'plot/notes/conflict.md',
+    content: `${conflictBase}\n作者插了一句。\n`,
+  })
+  await assert.rejects(
+    service.applyDocGeneration({ bookId, requestId: conflicting.requestId }),
+    (error) => error.status === 409 && error.code === 'conflict',
+    'docgen: changed document conflicts',
+  )
+  const forced = await service.applyDocGeneration({
+    bookId,
+    requestId: conflicting.requestId,
+    force: true,
+  })
+  assert.equal(
+    forced.content,
+    `${conflictBase}\n作者插了一句。\n\n生成的第二句。\n`,
+    'docgen: force keeps the author edit and appends',
+  )
+
+  // Refusals: empty draft, oversized draft, a forged meta pointing outside the layers,
+  // an unknown document, and an instruction that is too long.
+  const empty = await service.startDocGeneration({ bookId, path: 'cast/index.md', action: 'replace' })
+  await writeFile(draftFile(empty.requestId, 'md'), '  \n\n')
+  await assert.rejects(
+    service.applyDocGeneration({ bookId, requestId: empty.requestId }),
+    (error) => error.status === 400,
+    'docgen: empty draft refused',
+  )
+  assert.equal(await service.docGenerationStatus({ bookId, requestId: empty.requestId }).then((s) => s.state), 'running', 'docgen: whitespace draft still running')
+
+  const huge = await service.startDocGeneration({ bookId, path: 'cast/index.md', action: 'replace' })
+  await writeFile(draftFile(huge.requestId, 'md'), Buffer.alloc(docgen.DOCGEN_MAX_BYTES + 1, 0x61))
+  await assert.rejects(
+    service.applyDocGeneration({ bookId, requestId: huge.requestId }),
+    (error) => error.status === 413,
+    'docgen: oversized draft refused',
+  )
+
+  const forged = 'docgen-aaaaaaaaaa'
+  await writeFile(
+    draftFile(forged, 'json'),
+    JSON.stringify({
+      requestId: forged,
+      path: 'random/x.md',
+      action: 'replace',
+      base: docgen.contentHash(''),
+      baseWords: 0,
+      createdAt: new Date().toISOString(),
+    }),
+  )
+  await writeFile(draftFile(forged, 'md'), '# 越界\n')
+  await assert.rejects(
+    service.applyDocGeneration({ bookId, requestId: forged }),
+    (error) => error.status === 400,
+    'docgen: draft cannot escape the layers',
+  )
+  await service.discardDocGeneration({ bookId, requestId: forged })
+  await service.discardDocGeneration({ bookId, requestId: forged }) // idempotent
+
+  await assert.rejects(
+    service.startDocGeneration({ bookId, path: 'cast/missing.md', action: 'replace' }),
+    (error) => error.status === 404,
+    'docgen: unknown document refused',
+  )
+  await assert.rejects(
+    service.startDocGeneration({
+      bookId,
+      path: 'cast/index.md',
+      action: 'replace',
+      instruction: 'x'.repeat(docgen.DOCGEN_INSTRUCTION_MAX + 1),
+    }),
+    (error) => error.status === 400,
+    'docgen: long instruction refused',
+  )
+  await assert.rejects(
+    service.startDocGeneration({ bookId, path: 'cast/index.md', action: 'rewrite' }),
+    (error) => error.status === 400,
+    'docgen: unknown action refused',
+  )
+
+  // One draft per document: starting again replaces the previous one.
+  const first = await service.startDocGeneration({ bookId, path: 'state/facts.md', action: 'replace' })
+  await writeFile(draftFile(first.requestId, 'md'), '# 第一版\n')
+  const second = await service.startDocGeneration({ bookId, path: 'state/facts.md', action: 'append' })
+  await writeFile(draftFile(second.requestId, 'md'), '第二版续写')
+  await assert.rejects(
+    service.docGenerationStatus({ bookId, requestId: first.requestId }),
+    (error) => error.status === 404,
+    'docgen: new start prunes the previous draft',
+  )
+
+  // Expired drafts are swept by the listing the reading bar uses.
+  const expiredId = 'docgen-bbbbbbbbbb'
+  await writeFile(
+    draftFile(expiredId, 'json'),
+    JSON.stringify({
+      requestId: expiredId,
+      path: 'world/arcs/arc-01.md',
+      action: 'replace',
+      base: docgen.contentHash(''),
+      baseWords: 0,
+      createdAt: new Date(Date.now() - docgen.DOCGEN_TTL_MS - 60_000).toISOString(),
+    }),
+  )
+  await writeFile(draftFile(expiredId, 'md'), '# 过期\n')
+  assert.equal(await service.latestDocGeneration(bookId, 'world/arcs/arc-01.md'), null, 'docgen: expired draft hidden')
+  await assert.rejects(readFile(draftFile(expiredId, 'json')), 'docgen: expired draft swept')
+  await service.discardDocGeneration({ bookId, requestId: second.requestId })
+
+  // v1 books have no layers, so they have no generation either.
+  const legacyId = 'b_legacy000001'
+  await mkdir(join(root, legacyId, 'chapters/vol-01'), { recursive: true })
+  await writeFile(
+    join(root, legacyId, 'book.json'),
+    `${JSON.stringify({
+      schemaVersion: 1,
+      id: legacyId,
+      title: '旧版书',
+      author: '',
+      summary: '',
+      coverColor: '#3a4a5a',
+      order: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }, null, 2)}\n`,
+  )
+  await assert.rejects(
+    service.startDocGeneration({ bookId: legacyId, path: 'world/x.md', action: 'replace' }),
+    (error) => error.status === 400,
+    'docgen: v1 book refused',
   )
 }
 

@@ -21,6 +21,7 @@ The current release focuses on **story text**: novels and scripts share the same
 - **Agent writing**: continue (a settled chapter continues into the next one), send what you typed as the request
   itself, review, plan beats and rewrite selection; requests stay on the desk and answers appear in place.
 - **Rewrite review**: select a passage, write the request in place; a before/after bar appears above the article, and only Accept writes.
+- **Draft documents with the agent**: any document in any layer (built-in or custom) can be generated whole or continued; the draft is previewed and compared first, and nothing touches the document before Apply.
 - **Six-layer lore**: world, cast, plot, beats and state; recognition stages its output first, applies only what you tick, and never touches text outside the auto block.
 - **Versions and export**: every book folder is a git repository with per-turn snapshots and restore; whole book / volume / chapter as Markdown, plain text or EPUB.
 - **Fanqie publish desk**: queue, plan, ledger and setup, with buffer and deadline warnings.

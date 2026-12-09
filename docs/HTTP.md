@@ -30,6 +30,7 @@
 | GET · POST | `/api/motai/book/readme` | 分层书的工程导航（`README.md`）：读 / 写。它不在五层里，所以不走 `/doc` |
 | GET · POST | `/api/motai/skeleton` · `/skeleton/doc` · `/skeleton/doc/save` · `/create` · `/delete` · `/restore` · `/reset` · `/extract` · `/apply` | 书库级书骨架：列表 / 读 / 写 / 新建 / 删除或停用 / 恢复内置正文 / 恢复出厂 / 从书提取（只返回预览）/ 原子替换整份 |
 | POST | `/api/motai/skeleton/layer/create` · `/update` · `/delete` | 骨架里的自定义层：新建（目录 + `_layer.json` + 起始文档）/ 改名与用途 / 连文档删除 |
+| POST | `/api/motai/doc/generate` · GET `/doc/generate/status` · POST `/doc/generate/apply` · `/discard` · GET `/doc/generate/latest` | AI 生成文档草稿：开一次生成 / 轮询（`running`·`ready`·`stalled`，`ready` 带正文）/ 应用（`force` 只跳过基线检查）/ 丢弃 / 某文档最新的未应用草稿 |
 | GET | `/api/motai/book/layers?bookId=` | 一本书的层表（内置四层 + 自定义层，含标题与一句用途）：右栏页签用，不读正文 |
 | GET | `/api/motai/beats?bookId=&chapterId=` · POST `/beats/save` | 本章细纲读 / 写（空内容等于删掉） |
 | GET | `/api/motai/beats/overview?bookId=` | 全书细纲总览（每章是否有细纲 + 首行摘要） |

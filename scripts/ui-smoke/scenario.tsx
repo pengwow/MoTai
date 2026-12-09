@@ -1168,6 +1168,136 @@ const cases: Record<string, Case> = {
     expect('从书骨架能回到设置', true)
   },
 
+  /** AI 生成: draft → preview → apply, the custom layer, and the bar after leaving. */
+  docgen: async () => {
+    await openFirstBook()
+    await press('设定', true)
+    await until(() => text().includes('世界观规则'), '设定层的文档列表')
+    await press('世界观规则')
+    await until(() => document.querySelector('.motai-doc') !== null, '文档阅读页')
+    expect('阅读页没有生成入口', railExact('AI 生成') === undefined)
+
+    await pressRail('编辑')
+    await until(() => byExact('AI 生成') !== undefined, '编辑工具栏的生成入口')
+    await pressRail('AI 生成')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '生成对话框')
+    expect('对话框标出要生成哪份文档', text().includes('《世界观规则》') && text().includes('world/rules.md'))
+    expect('对话框说明会参考哪些材料', text().includes('会参考'))
+    setInput('[role="dialog"] textarea', '补三条代价规则，每条一句话')
+    await pressDialog('生成')
+    await until(() => calls.startDocGeneration.length === 1, '生成请求')
+    const first = calls.startDocGeneration[0] as Record<string, unknown>
+    expect('默认动作是续写', first.action === 'append')
+    expect('需求随请求带上', first.instruction === '补三条代价规则，每条一句话')
+    expect('目标就是打开的文档', first.path === 'world/rules.md')
+
+    await until(() => text().includes('正在生成草稿'), '运行中的面板')
+    expect('运行中说明应用前不改原文', text().includes('应用前不会改动'))
+    await until(() => text().includes('追加到末尾'), '草稿预览', 20000)
+    expect('预览标出草稿与来源', text().includes('草稿 · 世界观规则'))
+    expect('续写预览给出追加说明', text().includes('以下内容将追加到末尾'))
+    expect('预览渲染生成正文', text().includes('守灯人：少一段记忆'))
+
+    await pressRail('看对照')
+    await until(() => document.querySelector('.motai-rail pre') !== null, '行级对照')
+    expect(
+      '对照同时有原文与草稿的行',
+      (document.querySelectorAll('.motai-rail pre div').length ?? 0) > 3,
+    )
+    await pressRail('看预览')
+    await until(() => document.querySelector('.motai-rail pre') === null, '回到预览')
+    expect('预览能切回来', text().includes('以下内容将追加到末尾'))
+
+    await pressRail('追加到末尾')
+    await until(() => calls.applyDocGeneration.length === 1, '应用请求')
+    expect('应用不绕过冲突检查', (calls.applyDocGeneration[0] as Record<string, unknown>).force === undefined)
+    // Wait for the reading page itself: the preview pane also renders the draft body.
+    await until(() => text().includes('已应用生成草稿'), '应用完成')
+    expect('应用后回到阅读页', document.querySelector('.motai-doc') !== null)
+    expect(
+      '应用后正文带上生成内容',
+      (document.querySelector('.motai-doc')?.textContent ?? '').includes('守灯人：少一段记忆'),
+    )
+    expect('草稿条不再挂着', !text().includes('有一份未应用的生成草稿'))
+
+    // 自定义层不是特例：它的文档同样有入口，路径也带着自己的层。
+    await press('‹ 设定')
+    await until(() => byExact('研究') !== undefined, '回列表')
+    await press('研究', true)
+    await until(() => byExact('＋ 新建') !== undefined, '研究层的文档列表')
+    // The tab and the document share a name, so find the row by its path title.
+    ;(document.querySelector('button[title="research/index.md"]') as HTMLElement | null)?.click()
+    await until(() => document.querySelector('.motai-doc') !== null, '研究文档的阅读页')
+    await pressRail('编辑')
+    await until(() => byExact('AI 生成') !== undefined, '自定义层的生成入口')
+    await pressRail('AI 生成')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '自定义层的生成对话框')
+    expect('自定义层文档也能生成', text().includes('research/index.md'))
+    expect('自定义层的用途进参考说明', text().includes('会参考'))
+    await pressDialog('取消')
+    await until(() => document.querySelector('[role="dialog"]') === null, '关掉对话框')
+
+    // 离开页面草稿不丢：阅读页给出「未应用草稿」条，能从那里回到预览并放弃。
+    await press('‹ 研究')
+    await until(() => byExact('＋ 新建') !== undefined, '回到研究层列表')
+    await press('设定', true)
+    await until(() => text().includes('世界观规则'), '回到设定层')
+    await press('世界观规则')
+    await until(() => document.querySelector('.motai-doc') !== null, '再次打开文档')
+    await pressRail('编辑')
+    await until(() => byExact('AI 生成') !== undefined, '再次打开生成入口')
+    await pressRail('AI 生成')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '第二次生成对话框')
+    await pressDialog('生成')
+    await until(() => calls.startDocGeneration.length === 2, '第二次生成请求')
+    await until(() => text().includes('正在生成草稿') || text().includes('追加到末尾'), '生成开始')
+    await pressRail('‹ 设定')
+    await until(() => byExact('预览') !== undefined, '回到文档视图')
+    await pressRail('预览')
+    await until(() => text().includes('有一份未应用的生成草稿'), '阅读页的草稿条', 15000)
+    expect('草稿条给出「查看」与「放弃」', railExact('查看') !== undefined && railExact('放弃') !== undefined)
+    await pressRail('查看')
+    await until(() => text().includes('草稿 · 世界观规则'), '从草稿条回到预览')
+    expect('恢复的预览带生成正文', text().includes('守灯人：少一段记忆'))
+    await pressRail('放弃')
+    await until(() => calls.discardDocGeneration.length === 1, '放弃请求')
+    await until(() => text().includes('已丢弃这份生成草稿'), '放弃后的反馈')
+    expect('放弃后回到阅读页', document.querySelector('.motai-doc') !== null)
+    expect('草稿条消失', !text().includes('有一份未应用的生成草稿'))
+  },
+
+  /** 冲突：草稿生成期间原文被改，应用要先警告，`仍然应用` 才写盘。 */
+  docgenConflict: async () => {
+    await openFirstBook()
+    await press('设定', true)
+    await until(() => text().includes('世界观规则'), '设定层的文档列表')
+    await press('世界观规则')
+    await until(() => document.querySelector('.motai-doc') !== null, '文档阅读页')
+    await pressRail('编辑')
+    await until(() => byExact('AI 生成') !== undefined, '生成入口')
+    await pressRail('AI 生成')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '生成对话框')
+    await pressDialog('生成')
+    await until(() => calls.startDocGeneration.length === 1, '生成请求')
+    await until(() => text().includes('追加到末尾'), '草稿预览', 20000)
+
+    await pressRail('追加到末尾')
+    await until(() => text().includes('生成期间这份文档改过'), '冲突提示')
+    expect('冲突时先不写盘', calls.applyDocGeneration.length === 1)
+    expect('冲突提示带上字数变化', text().includes('→'))
+    expect('冲突时草稿预览还在', text().includes('草稿 · 世界观规则'))
+
+    await pressRail('仍然应用')
+    await until(() => calls.applyDocGeneration.length === 2, '强制应用请求')
+    expect('仍然应用带上 force', (calls.applyDocGeneration[1] as Record<string, unknown>).force === true)
+    await until(() => text().includes('已应用生成草稿'), '强制应用完成')
+    expect('强制应用后冲突条消失', !text().includes('生成期间这份文档改过'))
+    expect(
+      '强制应用后正文带上草稿',
+      (document.querySelector('.motai-doc')?.textContent ?? '').includes('守灯人：少一段记忆'),
+    )
+  },
+
   /** First run: an empty library explains itself instead of showing an empty grid. */
   empty: async () => {
     await until(() => document.querySelector('.motai-onboard') !== null, '首次上手卡片')

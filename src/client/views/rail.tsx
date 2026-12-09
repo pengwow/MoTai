@@ -12,27 +12,36 @@ import type {
   BeatsContent,
   BeatsOverview,
   BookDocRef,
+  DocGenAction,
+  DocGenLatest,
   LayerView,
   LoreContent,
   LoreEntry,
   LoreLevel,
   SnapshotEntry,
 } from '../../core/types'
-import { api, messageOf } from '../api'
+import { api, ApiError, messageOf } from '../api'
 import type { ClientContext, Translate } from '../ctx'
 import { AnalysisDialog, AnalysisPane, useAnalysisRun } from './analysis'
 import { isAnalysisLayer } from '../../core/analysis'
+import { countWords } from '../../core/words'
 import type { AnalysisLayer } from '../../core/types'
-import { DocEditor, DocReader, DocStyles } from './doc-view'
+import { DocEditor, DocReader, DocStyles, LineDiff } from './doc-view'
 import { LoreImportDialog } from './lore-import'
+import { useFocusTrap } from '../focus'
 import {
   button,
   column,
+  dialogCard,
+  dialogOverlay,
+  dialogTitle,
   hint,
   input,
+  label,
   linkButton,
   primary,
   row,
+  spacer,
   textarea,
 } from '../styles'
 
@@ -645,6 +654,29 @@ function DocsTab({
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [coverage, setCoverage] = React.useState<AnalysisCoverage | null>(null)
   const [analysisOpen, setAnalysisOpen] = React.useState(false)
+  // Document generation: a dialog, one running job, one draft, and the newest
+  // unapplied draft that may be waiting on disk for this document.
+  const [genDialog, setGenDialog] = React.useState(false)
+  const [genJob, setGenJob] = React.useState<{
+    requestId: string
+    action: DocGenAction
+    instruction: string
+    startedAt: number
+  } | null>(null)
+  const [genDraft, setGenDraft] = React.useState<{
+    requestId: string
+    action: DocGenAction
+    content: string
+    words: number
+    baseWords: number
+  } | null>(null)
+  const [genDiff, setGenDiff] = React.useState(false)
+  const [genConflict, setGenConflict] = React.useState<{ before: number; now: number } | null>(null)
+  const [genStalled, setGenStalled] = React.useState<string | null>(null)
+  const [genNotice, setGenNotice] = React.useState<string | null>(null)
+  const [genInstruction, setGenInstruction] = React.useState('')
+  const [elapsedSec, setElapsedSec] = React.useState(0)
+  const [pendingDraft, setPendingDraft] = React.useState<DocGenLatest | null>(null)
   // The hook polls the one run the Host has; for a custom layer its `layer` never
   // matches, so it reports no run and nothing below renders it.
   const analysis = useAnalysisRun(bookId, layer as AnalysisLayer, onError)
@@ -778,6 +810,193 @@ function DocsTab({
     }
   }
 
+  /* --------------------------- document generation -------------------------- */
+
+  const startGeneration = async (
+    action: DocGenAction,
+    instruction: string,
+    saveFirst: boolean,
+  ): Promise<void> => {
+    if (openDoc === null) return
+    setBusy(true)
+    try {
+      if (saveFirst) {
+        await api.saveBookDoc({
+          bookId,
+          content: draft,
+          ...(openDoc.slot !== undefined ? { slot: openDoc.slot } : { path: openDoc.path }),
+        })
+        setSaved(draft)
+        await loadList()
+        onChanged()
+      }
+      const started = await api.startDocGeneration({
+        bookId,
+        path: openDoc.path,
+        action,
+        ...(instruction.length > 0 ? { instruction } : {}),
+      })
+      setGenDialog(false)
+      setGenDraft(null)
+      setGenConflict(null)
+      setGenDiff(false)
+      setGenStalled(null)
+      setGenNotice(null)
+      setPendingDraft(null)
+      setGenInstruction(instruction)
+      setElapsedSec(0)
+      setGenJob({ requestId: started.requestId, action, instruction, startedAt: Date.now() })
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const discardGeneration = async (requestId: string): Promise<void> => {
+    setBusy(true)
+    try {
+      await api.discardDocGeneration({ bookId, requestId })
+      setGenDraft(null)
+      setGenConflict(null)
+      setGenDiff(false)
+      setPendingDraft(null)
+      setGenNotice(t('docGenDiscarded'))
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const applyGeneration = async (force = false): Promise<void> => {
+    if (genDraft === null) return
+    setBusy(true)
+    try {
+      const applied = await api.applyDocGeneration({
+        bookId,
+        requestId: genDraft.requestId,
+        ...(force ? { force: true } : {}),
+      })
+      setGenDraft(null)
+      setGenConflict(null)
+      setGenDiff(false)
+      setPendingDraft(null)
+      setEditing(false)
+      setDraft(applied.content)
+      setSaved(applied.content)
+      setGenNotice(t('docGenApplied'))
+      await loadList()
+      onChanged()
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.isConflict) {
+        const details = cause.details as { baseWords?: number; words?: number } | undefined
+        setGenConflict({
+          before: details?.baseWords ?? genDraft.baseWords,
+          now: details?.words ?? 0,
+        })
+      } else {
+        onError(messageOf(cause))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openPendingDraft = async (): Promise<void> => {
+    if (pendingDraft === null) return
+    setBusy(true)
+    try {
+      const status = await api.docGenerationStatus({
+        bookId,
+        requestId: pendingDraft.requestId,
+      })
+      if (status.state !== 'ready') {
+        onError(t('docGenPendingFailed'))
+        return
+      }
+      setGenDraft({
+        requestId: status.requestId,
+        action: status.action,
+        content: status.content,
+        words: status.words,
+        baseWords: status.baseWords,
+      })
+      setGenDiff(false)
+      setGenConflict(null)
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Poll the running draft. The session keeps working if the author leaves; the
+  // draft is on disk either way, so this only drives the pane in front of them.
+  React.useEffect(() => {
+    if (genJob === null) return
+    let alive = true
+    const poll = async (): Promise<void> => {
+      try {
+        const status = await api.docGenerationStatus({
+          bookId,
+          requestId: genJob.requestId,
+        })
+        if (!alive) return
+        if (status.state === 'ready') {
+          setGenDraft({
+            requestId: status.requestId,
+            action: status.action,
+            content: status.content,
+            words: status.words,
+            baseWords: status.baseWords,
+          })
+          setGenDiff(false)
+          setGenConflict(null)
+          setGenStalled(null)
+          setGenJob(null)
+        } else if (status.state === 'stalled') {
+          setGenStalled(status.answer.length > 0 ? status.answer : null)
+        }
+      } catch (cause) {
+        if (alive) {
+          setGenJob(null)
+          onError(messageOf(cause))
+        }
+      }
+    }
+    void poll()
+    const handle = window.setInterval(() => void poll(), 1500)
+    return () => {
+      alive = false
+      window.clearInterval(handle)
+    }
+  }, [bookId, genJob, onError])
+
+  React.useEffect(() => {
+    if (genJob === null) return
+    const handle = window.setInterval(
+      () => setElapsedSec(Math.floor((Date.now() - genJob.startedAt) / 1000)),
+      1000,
+    )
+    return () => window.clearInterval(handle)
+  }, [genJob])
+
+  // A draft that survived a reload or a tab switch: reading mode offers the bar.
+  React.useEffect(() => {
+    if (openDoc === null || editing || genJob !== null || genDraft !== null) return
+    let alive = true
+    void api
+      .latestDocGeneration(bookId, openDoc.path)
+      .then((found) => {
+        if (alive) setPendingDraft(found)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [bookId, openDoc, editing, genJob, genDraft])
+
   if (analysis.status !== null) {
     return (
       <AnalysisPane
@@ -804,6 +1023,229 @@ function DocsTab({
   if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void loadList()} />
   if (docs === null) return <div style={hint}>{t('loading')}</div>
 
+  /* --------------------------- generation panes --------------------------- */
+
+  const genActionLabel = (action: DocGenAction): string =>
+    action === 'append' ? t('docGenAppend') : t('docGenReplace')
+  const genElapsed = `${String(Math.floor(elapsedSec / 60)).padStart(2, '0')}:${String(
+    elapsedSec % 60,
+  ).padStart(2, '0')}`
+  const genComposed =
+    genDraft === null
+      ? ''
+      : genDraft.action === 'append'
+        ? `${saved.replace(/\s+$/u, '')}${saved.trim().length > 0 ? '\n\n' : ''}${genDraft.content}\n`
+        : `${genDraft.content}\n`
+  const genDialogNode =
+    genDialog && openDoc !== null ? (
+      <DocGenDialog
+        t={t}
+        docTitle={openDoc.title}
+        path={openDoc.path}
+        words={countWords(saved)}
+        defaultAction={saved.trim().length === 0 ? 'replace' : 'append'}
+        hasDraft={pendingDraft !== null || genDraft !== null}
+        instruction={genInstruction}
+        busy={busy}
+        dirty={dirty}
+        onClose={() => setGenDialog(false)}
+        onStart={(action, instruction, saveFirst) =>
+          void startGeneration(action, instruction, saveFirst)
+        }
+      />
+    ) : null
+
+  if (genJob !== null && openDoc !== null) {
+    return (
+      <>
+        <DocStyles />
+        <div style={{ ...row, alignItems: 'center' }}>
+          <button style={linkButton} onClick={() => setGenJob(null)}>
+            ‹ {layerTitle}
+          </button>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+            <span style={{ fontFamily: 'var(--mt-serif)', fontSize: 15, fontWeight: 600 }}>
+              {t('docGenRunning')}
+            </span>
+            <span style={hint}>{openDoc.title}</span>
+          </div>
+          <div style={{ height: 3, borderRadius: 2, background: 'var(--mt-line)', overflow: 'hidden' }}>
+            <i
+              style={{
+                display: 'block',
+                width: '38%',
+                height: '100%',
+                background: 'var(--mt-accent)',
+                opacity: 0.7,
+              }}
+            />
+          </div>
+          <span style={hint}>
+            {t('docGenElapsed')
+              .replace('{time}', genElapsed)
+              .replace('{action}', genActionLabel(genJob.action))}
+          </span>
+          <span style={label}>{t('docGenInstruction')}</span>
+          <div
+            style={{
+              border: '1px solid var(--mt-line)',
+              borderRadius: 9,
+              background: 'var(--mt-surface)',
+              padding: '8px 10px',
+              fontFamily: 'var(--mt-serif)',
+              fontSize: 12.5,
+              lineHeight: 1.8,
+              color: 'var(--mt-text-2)',
+            }}
+          >
+            {genJob.instruction.length > 0 ? genJob.instruction : t('docGenNoInstruction')}
+          </div>
+          {genStalled !== null ? (
+            <>
+              <span style={{ ...hint, color: 'var(--mt-warn)' }}>{t('docGenStalled')}</span>
+              {genStalled.length > 0 ? <span style={hint}>{genStalled}</span> : null}
+              <div style={row}>
+                <button
+                  style={button}
+                  disabled={busy}
+                  onClick={() => {
+                    setGenJob(null)
+                    setGenStalled(null)
+                    setGenDialog(true)
+                  }}
+                >
+                  {t('docGenRetry')}
+                </button>
+                <button
+                  style={linkButton}
+                  disabled={busy}
+                  onClick={() => {
+                    setGenJob(null)
+                    void discardGeneration(genJob.requestId)
+                  }}
+                >
+                  {t('docGenDiscard')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <span style={hint}>{t('docGenRunningHint').replace('{path}', openDoc.path)}</span>
+          )}
+        </div>
+        {genDialogNode}
+      </>
+    )
+  }
+
+  if (genDraft !== null && openDoc !== null) {
+    return (
+      <>
+        <DocStyles />
+        <div style={{ ...row, alignItems: 'center' }}>
+          <button
+            style={linkButton}
+            onClick={() => {
+              setGenDraft(null)
+              setGenDiff(false)
+              setGenConflict(null)
+            }}
+          >
+            ‹ {layerTitle}
+          </button>
+        </div>
+        {genConflict !== null ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              padding: '7px 9px',
+              border: '1px solid var(--mt-warn-line)',
+              background: 'var(--mt-warn-bg)',
+              borderRadius: 8,
+              fontSize: 11.5,
+              color: 'var(--mt-warn)',
+            }}
+          >
+            <span>
+              {t('docGenConflict')
+                .replace('{before}', String(genConflict.before))
+                .replace('{now}', String(genConflict.now))}
+            </span>
+            <span style={spacer} />
+            <button style={button} disabled={busy} onClick={() => void applyGeneration(true)}>
+              {t('docGenForce')}
+            </button>
+          </div>
+        ) : null}
+        <div style={{ ...row, alignItems: 'baseline' }}>
+          <b style={{ fontSize: 12.5 }}>
+            {t('docGenDraft').replace('{title}', openDoc.title)}
+          </b>
+          <span
+            style={{
+              fontSize: 10,
+              letterSpacing: '0.04em',
+              border: '1px solid var(--mt-accent-line)',
+              borderRadius: 999,
+              padding: '1px 6px',
+              color: 'var(--mt-accent)',
+            }}
+          >
+            {genActionLabel(genDraft.action)}
+          </span>
+        </div>
+        <div style={row}>
+          <span style={hint}>
+            {t('docGenBasedOn')
+              .replace('{words}', String(genDraft.words))
+              .replace('{base}', String(genDraft.baseWords))}
+          </span>
+          <span style={spacer} />
+          <button style={linkButton} disabled={busy} onClick={() => setGenDiff((value) => !value)}>
+            {genDiff ? t('docGenPreview') : t('docGenDiff')}
+          </button>
+        </div>
+        {genDiff ? (
+          <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}>
+            <LineDiff before={saved} after={genComposed} maxHeight={520} />
+          </div>
+        ) : (
+          <>
+            {genDraft.action === 'append' ? (
+              <span style={hint}>{t('docGenAppendNote')}</span>
+            ) : null}
+            <DocReader content={genDraft.content} autoLabel={t('docAutoLabel')} emptyText={t('docBlank')} />
+          </>
+        )}
+        <div style={row}>
+          <button
+            style={{ ...linkButton, color: 'var(--mt-error)' }}
+            disabled={busy}
+            onClick={() => void discardGeneration(genDraft.requestId)}
+          >
+            {t('docGenDiscard')}
+          </button>
+          <span style={spacer} />
+          <button style={button} disabled={busy} onClick={() => setGenDialog(true)}>
+            {t('docGenRegenerate')}
+          </button>
+          <button
+            style={primary}
+            disabled={busy || genConflict !== null}
+            onClick={() => void applyGeneration()}
+          >
+            {genDraft.action === 'append' ? t('docGenApplyAppend') : t('docGenApplyReplace')}
+          </button>
+        </div>
+        {genDialogNode}
+      </>
+    )
+  }
+
   /* ------------------------------ document ------------------------------- */
   if (openDoc !== null) {
     return (
@@ -823,6 +1265,7 @@ function DocsTab({
             ‹ {layerTitle}
           </button>
           <span style={{ flex: '1 1 auto' }} />
+          {genNotice !== null ? <span style={hint}>{genNotice}</span> : null}
           {dirty ? <span style={hint}>{t('docUnsaved')}</span> : null}
           {editing ? (
             <>
@@ -843,6 +1286,9 @@ function DocsTab({
               >
                 {t('save')}
               </button>
+              <button style={button} disabled={busy} onClick={() => setGenDialog(true)}>
+                {t('docGen')}
+              </button>
             </>
           ) : (
             <button style={button} disabled={busy} onClick={() => setEditing(true)}>
@@ -850,6 +1296,34 @@ function DocsTab({
             </button>
           )}
         </div>
+        {!editing && pendingDraft !== null ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 8px',
+              border: '1px solid var(--mt-line)',
+              borderRadius: 8,
+              background: 'var(--mt-surface-2)',
+              fontSize: 11.5,
+              color: 'var(--mt-text-2)',
+            }}
+          >
+            <span>{t('docGenPending')}</span>
+            <span style={spacer} />
+            <button style={linkButton} disabled={busy} onClick={() => void openPendingDraft()}>
+              {t('docGenView')}
+            </button>
+            <button
+              style={linkButton}
+              disabled={busy}
+              onClick={() => void discardGeneration(pendingDraft.requestId)}
+            >
+              {t('docGenDiscard')}
+            </button>
+          </div>
+        ) : null}
         {editing ? (
           <DocEditor
             value={draft}
@@ -865,6 +1339,7 @@ function DocsTab({
           />
         )}
         {editing ? <span style={hint}>{t('docLayerEditHint')}</span> : null}
+        {genDialogNode}
       </>
     )
   }
@@ -1002,6 +1477,8 @@ function DocsTab({
         </>
       )}
       <span style={hint}>{t('docLayerEditHint')}</span>
+
+      {genDialogNode}
 
       {canAnalyze && analysisOpen ? (
         <AnalysisDialog
@@ -1498,5 +1975,116 @@ function VersionsTab({
         ))
       )}
     </>
+  )
+}
+
+/* ---------------------------- generation dialog --------------------------- */
+
+/**
+ * The one place a generation starts.
+ *
+ * Action and requirement only; the reference list is fixed and shown so the author
+ * knows what the draft will be based on. "Save and generate" is the primary label
+ * while the editor has unsaved text: the draft's base has to be the saved document.
+ */
+function DocGenDialog({
+  t,
+  docTitle,
+  path,
+  words,
+  defaultAction,
+  hasDraft,
+  instruction,
+  busy,
+  dirty,
+  onClose,
+  onStart,
+}: {
+  t: Translate
+  docTitle: string
+  path: string
+  words: number
+  defaultAction: DocGenAction
+  hasDraft: boolean
+  instruction: string
+  busy: boolean
+  dirty: boolean
+  onClose: () => void
+  onStart: (action: DocGenAction, instruction: string, saveFirst: boolean) => void
+}) {
+  const [action, setAction] = React.useState<DocGenAction>(defaultAction)
+  const [requirement, setRequirement] = React.useState(instruction)
+  const trapped = useFocusTrap<HTMLDivElement>(true, () => {
+    if (!busy) onClose()
+  })
+  const segment = (value: DocGenAction, labelText: string): React.ReactElement => (
+    <button
+      style={
+        action === value
+          ? {
+              ...button,
+              background: 'var(--mt-surface-2)',
+              borderColor: 'var(--mt-line-3)',
+              color: 'var(--mt-text)',
+            }
+          : button
+      }
+      disabled={busy}
+      onClick={() => setAction(value)}
+    >
+      {labelText}
+    </button>
+  )
+  return (
+    <div
+      style={dialogOverlay}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose()
+      }}
+    >
+      <div
+        ref={trapped}
+        style={{ ...dialogCard, width: 'min(552px, 100%)' }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('docGenTitle')}
+      >
+        <h2 style={dialogTitle}>{t('docGenTitle')}</h2>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12.5, color: 'var(--mt-text-2)' }}>《{docTitle}》</span>
+          <span style={{ fontFamily: 'var(--mt-mono)', fontSize: 11, color: 'var(--mt-text-3)' }}>
+            {path}
+          </span>
+        </div>
+        <span style={label}>{t('docGenAction')}</span>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {segment('replace', t('docGenReplace'))}
+          {segment('append', t('docGenAppend'))}
+        </div>
+        <span style={label}>{t('docGenInstruction')}</span>
+        <textarea
+          style={{ ...textarea, minHeight: 92 }}
+          maxLength={500}
+          value={requirement}
+          placeholder={t('docGenPlaceholder')}
+          onChange={(event) => setRequirement(event.currentTarget.value)}
+        />
+        <span style={hint}>{t('docGenRefs').replace('{words}', String(words))}</span>
+        {hasDraft ? <span style={hint}>{t('docGenHasDraft')}</span> : null}
+        <div style={row}>
+          <span style={spacer} />
+          <button style={button} disabled={busy} onClick={onClose}>
+            {t('cancel')}
+          </button>
+          <button
+            style={primary}
+            disabled={busy}
+            onClick={() => onStart(action, requirement.trim(), dirty)}
+          >
+            {busy ? t('loading') : dirty ? t('docGenSaveFirst') : t('docGenStart')}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }

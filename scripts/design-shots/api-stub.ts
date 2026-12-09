@@ -43,8 +43,23 @@ const params = new URLSearchParams(
   (window as unknown as { __HARNESS_QUERY__?: string }).__HARNESS_QUERY__ ?? '',
 )
 
+/** Mirrors the real Client's ApiError, so `instanceof` and `isConflict` work. */
 export class ApiError extends Error {
-  status = 500
+  readonly code: string
+  readonly status: number
+  readonly details: unknown
+
+  constructor(code: string, message: string, status: number, details?: unknown) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+    this.status = status
+    this.details = details
+  }
+
+  get isConflict(): boolean {
+    return this.code === 'conflict'
+  }
 }
 
 export const settings: MotaiSettings = {
@@ -308,6 +323,9 @@ export const calls: {
   libraryExport: string[]
   libraryImport: Array<Record<string, unknown>>
   createChapter: Array<Record<string, unknown>>
+  startDocGeneration: Array<Record<string, unknown>>
+  applyDocGeneration: Array<Record<string, unknown>>
+  discardDocGeneration: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -326,6 +344,9 @@ export const calls: {
   libraryExport: [],
   libraryImport: [],
   createChapter: [],
+  startDocGeneration: [],
+  applyDocGeneration: [],
+  discardDocGeneration: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -1315,6 +1336,85 @@ const base = {
     skeletonSource = 'custom'
     return skeletonViewStub()
   },
+  startDocGeneration: async (input: {
+    bookId: string
+    path: string
+    action: 'replace' | 'append'
+    instruction?: string
+  }) => {
+    calls.startDocGeneration.push(input)
+    docGenSeq += 1
+    const requestId = `docgen-${String(docGenSeq).padStart(8, '0')}`
+    docDrafts.set(requestId, {
+      path: input.path,
+      action: input.action,
+      base: docContent[input.path] ?? '',
+      baseWords: 305,
+      content: draftContentFor(input.path, input.action),
+      createdAt: new Date().toISOString(),
+      polls: 0,
+      ready: false,
+    })
+    return { requestId, sessionId: 's_docgen', action: input.action, base: 'stub', baseWords: 305 }
+  },
+  docGenerationStatus: async (input: { bookId: string; requestId: string }) => {
+    const draft = docDrafts.get(input.requestId)
+    if (!draft) throw new ApiError('not_found', 'no draft', 404)
+    draft.polls += 1
+    const stalled = params.get('docgen') === 'stall'
+    const ready = !stalled && draft.polls >= 2
+    draft.ready = ready
+    return {
+      requestId: input.requestId,
+      state: ready ? ('ready' as const) : stalled ? ('stalled' as const) : ('running' as const),
+      action: draft.action,
+      path: draft.path,
+      words: ready ? draft.content.length : 0,
+      createdAt: draft.createdAt,
+      answer: stalled ? '会话没有写出草稿。' : '',
+      baseWords: draft.baseWords,
+      content: ready ? draft.content : '',
+    }
+  },
+  applyDocGeneration: async (input: { bookId: string; requestId: string; force?: boolean }) => {
+    calls.applyDocGeneration.push(input)
+    const draft = docDrafts.get(input.requestId)
+    if (!draft) throw new ApiError('not_found', 'no draft', 404)
+    if (params.get('docgen') === 'conflict' && input.force !== true) {
+      throw new ApiError('conflict', 'the document changed while the draft was generated', 409, {
+        baseWords: draft.baseWords,
+        words: 322,
+      })
+    }
+    const current = docContent[draft.path] ?? ''
+    const next =
+      draft.action === 'append'
+        ? `${current.replace(/\s+$/u, '')}\n\n${draft.content}\n`
+        : `${draft.content}\n`
+    docContent[draft.path] = next
+    docDrafts.delete(input.requestId)
+    return { path: draft.path, content: next, words: next.length }
+  },
+  discardDocGeneration: async (input: { bookId: string; requestId: string }) => {
+    calls.discardDocGeneration.push(input)
+    docDrafts.delete(input.requestId)
+    return { discarded: true as const }
+  },
+  latestDocGeneration: async (_bookId: string, path: string) => {
+    // A draft counts as soon as it has words: the real Host decides by the file on
+    // disk, not by whether this page happens to be polling.
+    const found = [...docDrafts.entries()].find(
+      ([, draft]) => draft.path === path && draft.content.trim().length > 0,
+    )
+    return found === undefined
+      ? null
+      : {
+          requestId: found[0],
+          action: found[1].action,
+          createdAt: found[1].createdAt,
+          words: found[1].content.length,
+        }
+  },
   pinModel: async () => catalog,
   createChapter: async (input: Record<string, unknown>) => {
     const made = chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft')
@@ -1322,6 +1422,53 @@ const base = {
     createdChapters.push(made)
     return made
   },
+}
+
+/* ---------------------------- document generation --------------------------- */
+
+/**
+ * One canned draft per request. `status` reports `running` for the first poll and
+ * `ready` afterwards, so progress → preview is exercised; `docgen=stall` and
+ * `docgen=conflict` drive the two failure branches.
+ */
+interface StubDraft {
+  path: string
+  action: 'replace' | 'append'
+  base: string
+  baseWords: number
+  content: string
+  createdAt: string
+  polls: number
+  ready: boolean
+}
+
+const docDrafts = new Map<string, StubDraft>()
+let docGenSeq = 0
+
+function draftContentFor(path: string, action: 'replace' | 'append'): string {
+  const title = /^#\s+(.+)$/m.exec(docContent[path] ?? '')?.[1] ?? '生成的内容'
+  if (action === 'append') {
+    return `## 附：代价速查
+
+- 守灯人：少一段记忆。
+- 改名者：旧名会回来。
+`
+  }
+  return `# ${title}
+
+> 由 AI 生成，等待应用。
+
+## 一、三条硬规则
+
+1. 同一条街的灯不能同时点着。
+2. 名字一旦写下就不能改。
+3. 灯油只能用无籍者的记忆换。
+
+## 二、各自的代价
+
+- 守灯人：每守一夜少一段记忆。
+- 改名者：旧名会以「另一个自己」的形式回来。
+`
 }
 
 /** Any api method the harness did not enumerate resolves to a benign success. */

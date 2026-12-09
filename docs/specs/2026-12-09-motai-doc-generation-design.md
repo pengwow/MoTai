@@ -56,7 +56,6 @@
   "action": "replace",
   "base": "<sha1 of the target document content when generation started>",
   "baseWords": 305,
-  "sessionId": "s_…",
   "createdAt": "2026-12-09T15:20:11.000Z"
 }
 ```
@@ -127,12 +126,15 @@ export const DOCGEN_MAX_BYTES = 256 * 1024
 export const DOCGEN_REQUEST_PATTERN = /^docgen-[a-z0-9]{8,12}$/
 
 export function newRequestId(random: () => string): string
+export function isDocGenAction(value: unknown): value is DocGenAction
 export function draftPath(requestId: string, kind: 'md' | 'json'): string
 export function assertRequestId(value: string): string
 export function parseDraftMeta(raw: string | null): DraftMeta | null
 export function unwrapFence(content: string): string      // 去掉整篇 ``` 围栏与首尾空行
 export function composeDraft(base: string, draft: string, action: DocGenAction): string
 export function contentHash(content: string): string       // sha1，和 base 比较
+export function isExpired(createdAt: string, now?: number): boolean
+export function buildDocPromptText(input: DocGenPromptInput): string  // 第 5 节提示词，纯函数
 
 export interface DraftMeta {
   requestId: string
@@ -140,7 +142,6 @@ export interface DraftMeta {
   action: DocGenAction
   base: string
   baseWords: number
-  sessionId: string
   createdAt: string
 }
 ```
@@ -152,6 +153,7 @@ export interface DocGenStart { requestId: string; sessionId: string; action: Doc
 export interface DocGenStatus {
   requestId: string; state: 'running' | 'ready' | 'stalled'; action: DocGenAction
   path: string; words: number; createdAt: string; answer: string; baseWords: number
+  content: string  // 只在 ready 时非空
 }
 export interface DocGenApplied { path: string; content: string; words: number }
 export interface DocGenLatest { requestId: string; action: DocGenAction; createdAt: string; words: number }
@@ -171,8 +173,10 @@ Host：
 
 - `sendToSession({ bookId, slot, content })`：把 `promptWriter` 里「取会话 → 发 → 归档重试」的那段提出来复用，
   行为不变。
-- `buildDocPrompt(input)`：第 5 节的提示词。
-- 五条路由 + `state.json` 的 `docgenSessions` 字段。
+- `buildDocPrompt(input)`：只负责取书、层表、目标正文与四份参考，拼装交给 `buildDocPromptText`（纯函数，
+  便于 smoke 断言）。
+- 五条路由 + `state.json` 的 `docgenSessions` 字段（`docgen` 会话按书记住，`sessionFor/bindSession/clearSession`
+  统一走 `sessionField()` 表）。
 
 ## 8. 面板
 

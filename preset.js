@@ -1,5 +1,5 @@
 // src/core/service.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { basename, dirname, extname, join } from "node:path";
 
 // src/core/types.ts
@@ -2168,6 +2168,9 @@ function seedDocContent(path, locale, title) {
   return entry === void 0 ? void 0 : entry[locale].replaceAll(TITLE_TOKEN, () => title);
 }
 
+// src/core/docgen.ts
+import { createHash as createHash2 } from "node:crypto";
+
 // src/core/layers.ts
 var LAYER_DECLARATION_FILE = "_layer.json";
 var LAYER_ID_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
@@ -2250,6 +2253,77 @@ function assertLayerDocPath(path, layerIds) {
   const id = clean.split("/")[0] ?? "";
   if (!layerIds.includes(id)) throw invalid(`no such layer in this book: ${id}`);
   return clean;
+}
+
+// src/core/docgen.ts
+var DOCGEN_DIR = ".motai/docgen";
+var DOCGEN_TTL_MS = 24 * 60 * 60 * 1e3;
+var DOCGEN_STALL_MS = 3 * 60 * 1e3;
+var DOCGEN_MAX_BYTES = 256 * 1024;
+var DOCGEN_INSTRUCTION_MAX = 500;
+var DOCGEN_REQUEST_PATTERN = /^docgen-[a-z0-9]{8,12}$/;
+function isDocGenAction(value) {
+  return value === "replace" || value === "append";
+}
+function newRequestId(random = () => Math.random().toString(36).slice(2)) {
+  const raw = `${random()}${random()}`.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return `docgen-${raw.slice(0, 10).padEnd(10, "0")}`;
+}
+function assertRequestId(value) {
+  if (!DOCGEN_REQUEST_PATTERN.test(value)) throw new Error(`invalid generation id: ${value}`);
+  return value;
+}
+function draftPath(requestId, kind) {
+  return `${DOCGEN_DIR}/${assertRequestId(requestId)}.${kind}`;
+}
+function contentHash(content) {
+  return createHash2("sha1").update(content, "utf8").digest("hex");
+}
+function parseDraftMeta(raw) {
+  if (raw === null) return null;
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const record = data;
+  const requestId = typeof record.requestId === "string" ? record.requestId : "";
+  const path = typeof record.path === "string" ? record.path : "";
+  const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
+  const base = typeof record.base === "string" ? record.base : "";
+  const baseWords = typeof record.baseWords === "number" ? record.baseWords : 0;
+  if (!DOCGEN_REQUEST_PATTERN.test(requestId)) return null;
+  if (path.length === 0 || createdAt.length === 0 || !isDocGenAction(record.action)) return null;
+  return {
+    requestId,
+    path,
+    action: record.action,
+    base,
+    baseWords,
+    createdAt
+  };
+}
+function unwrapFence(content) {
+  const clean = content.replace(/\r\n/g, "\n").trim();
+  const fenced = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(clean);
+  return (fenced?.[1] ?? clean).trim();
+}
+function composeDraft(base, draft, action) {
+  const body = unwrapFence(draft);
+  if (action === "replace") return `${body}
+`;
+  const head = base.replace(/\s+$/u, "");
+  return head.length === 0 ? `${body}
+` : `${head}
+
+${body}
+`;
+}
+function isExpired(createdAt, now = Date.now()) {
+  const created = Date.parse(createdAt);
+  return Number.isNaN(created) || now - created > DOCGEN_TTL_MS;
 }
 
 // src/core/skeleton.ts
@@ -2699,7 +2773,7 @@ var TEMPLATES = {
   }
 };
 function hash(content) {
-  return createHash2("sha1").update(content, "utf8").digest("hex").slice(0, 16);
+  return createHash3("sha1").update(content, "utf8").digest("hex").slice(0, 16);
 }
 function byteLength(content) {
   return new TextEncoder().encode(content).length;
@@ -3015,15 +3089,26 @@ var MotaiService = class {
       words: countWords(content)
     };
   }
-  /** The Session already bound to this book, for one of its two roles. */
+  /**
+   * Session map of one slot.
+   *
+   * A table instead of a ternary: the third slot made the old `slot === 'write' ? … : …`
+   * shape a place where a new role could silently land in the wrong map.
+   */
+  sessionField(slot) {
+    if (slot === "write") return "sessions";
+    if (slot === "analysis") return "analysisSessions";
+    return "docgenSessions";
+  }
+  /** The Session already bound to this book, for one of its roles. */
   async sessionFor(bookId, slot = "write") {
     const state = await this.readState();
-    return slot === "write" ? state.sessions?.[bookId] ?? null : state.analysisSessions?.[bookId] ?? null;
+    return state[this.sessionField(slot)]?.[bookId] ?? null;
   }
   /** Remember which session works in this book; the mapping is derived state. */
   async bindSession(bookId, sessionId, slot = "write") {
     await this.updateState((state) => {
-      const field = slot === "write" ? "sessions" : "analysisSessions";
+      const field = this.sessionField(slot);
       const current = state[field] ?? {};
       if (current[bookId] === sessionId) return state;
       return { ...state, [field]: { ...current, [bookId]: sessionId } };
@@ -3032,7 +3117,7 @@ var MotaiService = class {
   /** Drop a mapping whose Session no longer exists (archived or deleted). */
   async clearSession(bookId, slot = "write") {
     await this.updateState((state) => {
-      const field = slot === "write" ? "sessions" : "analysisSessions";
+      const field = this.sessionField(slot);
       const current = state[field];
       if (!current || current[bookId] === void 0) return state;
       const next = { ...current };
@@ -3862,6 +3947,190 @@ var MotaiService = class {
       const title = ref.slot === void 0 ? titleFromContent(ref.path, next) : ref.title;
       return { ref: { ...ref, title, exists: true }, content: next, words: countWords(next) };
     });
+  }
+  /* ---------------------------- document generation --------------------------- */
+  /**
+   * Start a generation: validate the target, remember the version it is based on.
+   *
+   * Nothing is sent here (the Host owns the session); this only writes the metadata the
+   * draft will be checked against. Starting a second generation for the same document
+   * drops the previous draft, which is what the dialog warns about.
+   */
+  async startDocGeneration(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    if (input.action !== "replace" && input.action !== "append") {
+      throw invalid(`unknown generation action: ${String(input.action)}`);
+    }
+    const instruction = (input.instruction ?? "").trim();
+    if (instruction.length > DOCGEN_INSTRUCTION_MAX) {
+      throw invalid(`instruction exceeds ${DOCGEN_INSTRUCTION_MAX} characters`);
+    }
+    const ids = await this.layerIds(input.bookId);
+    const path = assertLayerDocPath(input.path, ids);
+    const content = await this.repo.readText(this.absolute(input.bookId, path));
+    if (content === null) throw notFound(`document not found: ${path}`);
+    const requestId = newRequestId();
+    await this.pruneDocgen(input.bookId, { path });
+    const draftMeta = {
+      requestId,
+      path,
+      action: input.action,
+      base: contentHash(content),
+      baseWords: countWords(content),
+      createdAt: iso()
+    };
+    await this.repo.ensureDir(this.absolute(input.bookId, DOCGEN_DIR));
+    await this.repo.writeText(
+      this.absolute(input.bookId, draftPath(requestId, "json")),
+      `${JSON.stringify(draftMeta, null, 2)}
+`
+    );
+    return {
+      requestId,
+      path,
+      action: input.action,
+      base: draftMeta.base,
+      baseWords: draftMeta.baseWords,
+      instruction
+    };
+  }
+  /** Where one generation's draft lives (relative to the book). */
+  docgenRead(bookId, requestId) {
+    return this.repo.readText(this.absolute(bookId, draftPath(requestId, "json")));
+  }
+  async readDocgenMeta(bookId, requestId) {
+    return parseDraftMeta(await this.docgenRead(bookId, requestId));
+  }
+  /**
+   * Remove drafts: everything expired, plus (optionally) the one for a document.
+   *
+   * A draft is only a draft while its metadata exists; an orphan `.md` is swept too.
+   */
+  async pruneDocgen(bookId, options) {
+    const root = this.absolute(bookId, DOCGEN_DIR);
+    const entries = await this.repo.listDir(root).catch(() => []);
+    for (const entry of entries) {
+      const match = /^([a-z0-9-]+)\.(md|json)$/i.exec(entry.name);
+      if (match?.[1] === void 0) continue;
+      const requestId = match[1];
+      if (!/^docgen-[a-z0-9]{8,12}$/.test(requestId)) continue;
+      const meta = await this.readDocgenMeta(bookId, requestId);
+      const sweep = meta === null || isExpired(meta.createdAt) || options?.path !== void 0 && meta.path === options.path;
+      if (sweep) await this.removeDocgenFiles(bookId, requestId);
+    }
+  }
+  async removeDocgenFiles(bookId, requestId) {
+    await this.repo.remove(this.absolute(bookId, draftPath(requestId, "md")));
+    await this.repo.remove(this.absolute(bookId, draftPath(requestId, "json")));
+  }
+  /** Poll one draft: running / ready / stalled. The content is only read when ready. */
+  async docGenerationStatus(input) {
+    await this.ready();
+    await this.requireMeta(input.bookId);
+    const requestId = assertRequestId(input.requestId);
+    const meta = await this.readDocgenMeta(input.bookId, requestId);
+    if (meta === null) throw notFound(`no generation draft: ${requestId}`);
+    const raw = await this.repo.readText(this.absolute(input.bookId, draftPath(requestId, "md")));
+    const content = raw === null ? "" : unwrapFence(raw);
+    const ready = raw !== null && content.trim().length > 0;
+    const stalled = !ready && Date.now() - Date.parse(meta.createdAt) > DOCGEN_STALL_MS;
+    return {
+      requestId,
+      state: ready ? "ready" : stalled ? "stalled" : "running",
+      action: meta.action,
+      path: meta.path,
+      words: countWords(content),
+      createdAt: meta.createdAt,
+      answer: "",
+      baseWords: meta.baseWords,
+      content: ready ? content : ""
+    };
+  }
+  /**
+   * Apply a draft: the only place a generated word lands in the book.
+   *
+   * `force` covers exactly one thing — the document changed since generation started.
+   * A removed document, an empty draft or an oversized one stays refused.
+   */
+  async applyDocGeneration(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const requestId = assertRequestId(input.requestId);
+    const draftMeta = await this.readDocgenMeta(input.bookId, requestId);
+    if (draftMeta === null) throw notFound(`no generation draft: ${requestId}`);
+    const raw = await this.repo.readText(this.absolute(input.bookId, draftPath(requestId, "md")));
+    if (raw === null) throw notFound("the draft has not been written yet");
+    const draft = unwrapFence(raw);
+    if (draft.trim().length === 0) throw invalid("the generation draft is empty");
+    if (byteLength(draft) > DOCGEN_MAX_BYTES) {
+      throw limitExceeded(`the generation draft exceeds ${DOCGEN_MAX_BYTES} bytes`);
+    }
+    const ids = await this.layerIds(input.bookId);
+    const path = assertLayerDocPath(draftMeta.path, ids);
+    const absolute2 = this.absolute(input.bookId, path);
+    return this.withLock(`${input.bookId}\0${path}`, async () => {
+      const current = await this.repo.readText(absolute2);
+      if (current === null) throw notFound(`document not found: ${path}`);
+      if (!input.force && contentHash(current) !== draftMeta.base) {
+        throw conflict("the document changed while the draft was generated", {
+          path,
+          baseWords: draftMeta.baseWords,
+          words: countWords(current)
+        });
+      }
+      const next = composeDraft(current, draft, draftMeta.action);
+      if (byteLength(next) > STATE_DOC_MAX_BYTES) {
+        throw limitExceeded(`${path} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+      }
+      const parent = path.split("/").slice(0, -1).join("/");
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(input.bookId), parent));
+      await this.repo.writeText(absolute2, next);
+      await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
+      await this.removeDocgenFiles(input.bookId, requestId);
+      return { path, content: next, words: countWords(next) };
+    });
+  }
+  /** Throw a draft away. Idempotent: the panel may call it after the draft is gone. */
+  async discardDocGeneration(input) {
+    await this.ready();
+    await this.requireMeta(input.bookId);
+    const requestId = assertRequestId(input.requestId);
+    await this.removeDocgenFiles(input.bookId, requestId);
+  }
+  /** Newest unapplied draft for one document, for the bar in reading mode. */
+  async latestDocGeneration(bookId, path) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) return null;
+    const ids = await this.layerIds(bookId);
+    const clean = assertLayerDocPath(path, ids);
+    await this.pruneDocgen(bookId);
+    const entries = await this.repo.listDir(this.absolute(bookId, DOCGEN_DIR)).catch(() => []);
+    let newest = null;
+    for (const entry of entries) {
+      const match = /^([a-z0-9-]+)\.json$/i.exec(entry.name);
+      if (match?.[1] === void 0) continue;
+      const draftMeta = await this.readDocgenMeta(bookId, match[1]);
+      if (draftMeta === null || draftMeta.path !== clean) continue;
+      const raw = await this.repo.readText(
+        this.absolute(bookId, draftPath(draftMeta.requestId, "md"))
+      );
+      const words = raw === null ? 0 : countWords(unwrapFence(raw));
+      if (words === 0) continue;
+      if (newest === null || draftMeta.createdAt > newest.meta.createdAt) {
+        newest = { meta: draftMeta, words };
+      }
+    }
+    if (newest === null) return null;
+    return {
+      requestId: newest.meta.requestId,
+      action: newest.meta.action,
+      createdAt: newest.meta.createdAt,
+      words: newest.words
+    };
   }
   /* ---------------------------------- lore --------------------------------- */
   /** Every lore entry in the book, grouped by directory in path order. */
@@ -5512,7 +5781,7 @@ ${content.content.trim()}`);
         const content = await this.repo.readText(this.absolute(bookId, chapter.id)) ?? "";
         chapters.push({
           id: chapter.id,
-          hash: createHash2("sha256").update(content).digest("hex"),
+          hash: createHash3("sha256").update(content).digest("hex"),
           words: chapter.words,
           volume: volume.id,
           title: chapter.title,

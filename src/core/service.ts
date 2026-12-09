@@ -49,6 +49,10 @@ import type {
   ChapterNode,
   ChapterStatus,
   CoverDraft,
+  DocGenAction,
+  DocGenApplied,
+  DocGenLatest,
+  DocGenStatus,
   MotaiState,
   PublishChapterRecord,
   PublishDoc,
@@ -116,6 +120,21 @@ import {
   type SkeletonFile,
   type SkeletonLocale,
 } from './templates'
+import {
+  DOCGEN_DIR,
+  DOCGEN_INSTRUCTION_MAX,
+  DOCGEN_MAX_BYTES,
+  DOCGEN_STALL_MS,
+  assertRequestId,
+  composeDraft,
+  contentHash,
+  draftPath,
+  isExpired,
+  newRequestId,
+  parseDraftMeta,
+  unwrapFence,
+  type DocGenMeta,
+} from './docgen'
 import {
   LAYER_DECLARATION_FILE,
   MAX_CUSTOM_LAYERS,
@@ -201,8 +220,12 @@ import {
   spliceAutoRegion,
 } from './analysis'
 
-/** A book keeps two conversations: the one that writes, and the one that reads it back. */
-export type SessionSlot = 'write' | 'analysis'
+/**
+ * A book keeps three conversations: the one that writes, the one that reads it back,
+ * and the one that fills documents. They are separate so a long read-back or a document
+ * generation never queues behind the author's next chapter.
+ */
+export type SessionSlot = 'write' | 'analysis' | 'docgen'
 
 export interface PluginState {
   lastBookId: string | null
@@ -215,6 +238,8 @@ export interface PluginState {
    * and the writing conversation must stay usable while it does.
    */
   analysisSessions?: Record<string, string>
+  /** bookId → the Session that writes document drafts for the AI 生成 pane. */
+  docgenSessions?: Record<string, string>
   /** Library-wide preferences; absent in state files written before M4. */
   settings?: MotaiSettings
 }
@@ -896,19 +921,29 @@ export class MotaiService {
     }
   }
 
-  /** The Session already bound to this book, for one of its two roles. */
+  /**
+   * Session map of one slot.
+   *
+   * A table instead of a ternary: the third slot made the old `slot === 'write' ? … : …`
+   * shape a place where a new role could silently land in the wrong map.
+   */
+  private sessionField(slot: SessionSlot): keyof PluginState {
+    if (slot === 'write') return 'sessions'
+    if (slot === 'analysis') return 'analysisSessions'
+    return 'docgenSessions'
+  }
+
+  /** The Session already bound to this book, for one of its roles. */
   async sessionFor(bookId: string, slot: SessionSlot = 'write'): Promise<string | null> {
     const state = await this.readState()
-    return slot === 'write'
-      ? (state.sessions?.[bookId] ?? null)
-      : (state.analysisSessions?.[bookId] ?? null)
+    return (state[this.sessionField(slot)] as Record<string, string> | undefined)?.[bookId] ?? null
   }
 
   /** Remember which session works in this book; the mapping is derived state. */
   async bindSession(bookId: string, sessionId: string, slot: SessionSlot = 'write'): Promise<void> {
     await this.updateState((state) => {
-      const field = slot === 'write' ? 'sessions' : 'analysisSessions'
-      const current = state[field] ?? {}
+      const field = this.sessionField(slot)
+      const current = (state[field] as Record<string, string> | undefined) ?? {}
       if (current[bookId] === sessionId) return state
       return { ...state, [field]: { ...current, [bookId]: sessionId } }
     })
@@ -917,8 +952,8 @@ export class MotaiService {
   /** Drop a mapping whose Session no longer exists (archived or deleted). */
   async clearSession(bookId: string, slot: SessionSlot = 'write'): Promise<void> {
     await this.updateState((state) => {
-      const field = slot === 'write' ? 'sessions' : 'analysisSessions'
-      const current = state[field]
+      const field = this.sessionField(slot)
+      const current = state[field] as Record<string, string> | undefined
       if (!current || current[bookId] === undefined) return state
       const next = { ...current }
       delete next[bookId]
@@ -1873,6 +1908,221 @@ export class MotaiService {
       const title = ref.slot === undefined ? titleFromContent(ref.path, next) : ref.title
       return { ref: { ...ref, title, exists: true }, content: next, words: countWords(next) }
     })
+  }
+
+  /* ---------------------------- document generation --------------------------- */
+
+  /**
+   * Start a generation: validate the target, remember the version it is based on.
+   *
+   * Nothing is sent here (the Host owns the session); this only writes the metadata the
+   * draft will be checked against. Starting a second generation for the same document
+   * drops the previous draft, which is what the dialog warns about.
+   */
+  async startDocGeneration(input: {
+    bookId: string
+    path: string
+    action: DocGenAction
+    instruction?: string
+  }): Promise<{
+    requestId: string
+    path: string
+    action: DocGenAction
+    base: string
+    baseWords: number
+    instruction: string
+  }> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    if (input.action !== 'replace' && input.action !== 'append') {
+      throw invalid(`unknown generation action: ${String(input.action)}`)
+    }
+    const instruction = (input.instruction ?? '').trim()
+    if (instruction.length > DOCGEN_INSTRUCTION_MAX) {
+      throw invalid(`instruction exceeds ${DOCGEN_INSTRUCTION_MAX} characters`)
+    }
+    const ids = await this.layerIds(input.bookId)
+    const path = assertLayerDocPath(input.path, ids)
+    const content = await this.repo.readText(this.absolute(input.bookId, path))
+    if (content === null) throw notFound(`document not found: ${path}`)
+    const requestId = newRequestId()
+    await this.pruneDocgen(input.bookId, { path })
+    const draftMeta: DocGenMeta = {
+      requestId,
+      path,
+      action: input.action,
+      base: contentHash(content),
+      baseWords: countWords(content),
+      createdAt: iso(),
+    }
+    await this.repo.ensureDir(this.absolute(input.bookId, DOCGEN_DIR))
+    await this.repo.writeText(
+      this.absolute(input.bookId, draftPath(requestId, 'json')),
+      `${JSON.stringify(draftMeta, null, 2)}\n`,
+    )
+    return {
+      requestId,
+      path,
+      action: input.action,
+      base: draftMeta.base,
+      baseWords: draftMeta.baseWords,
+      instruction,
+    }
+  }
+
+  /** Where one generation's draft lives (relative to the book). */
+  private docgenRead(bookId: string, requestId: string): Promise<string | null> {
+    return this.repo.readText(this.absolute(bookId, draftPath(requestId, 'json')))
+  }
+
+  private async readDocgenMeta(bookId: string, requestId: string): Promise<DocGenMeta | null> {
+    return parseDraftMeta(await this.docgenRead(bookId, requestId))
+  }
+
+  /**
+   * Remove drafts: everything expired, plus (optionally) the one for a document.
+   *
+   * A draft is only a draft while its metadata exists; an orphan `.md` is swept too.
+   */
+  private async pruneDocgen(bookId: string, options?: { path?: string }): Promise<void> {
+    const root = this.absolute(bookId, DOCGEN_DIR)
+    const entries = await this.repo.listDir(root).catch(() => [])
+    for (const entry of entries) {
+      const match = /^([a-z0-9-]+)\.(md|json)$/i.exec(entry.name)
+      if (match?.[1] === undefined) continue
+      const requestId = match[1]
+      if (!/^docgen-[a-z0-9]{8,12}$/.test(requestId)) continue
+      const meta = await this.readDocgenMeta(bookId, requestId)
+      const sweep =
+        meta === null ||
+        isExpired(meta.createdAt) ||
+        (options?.path !== undefined && meta.path === options.path)
+      if (sweep) await this.removeDocgenFiles(bookId, requestId)
+    }
+  }
+
+  private async removeDocgenFiles(bookId: string, requestId: string): Promise<void> {
+    await this.repo.remove(this.absolute(bookId, draftPath(requestId, 'md')))
+    await this.repo.remove(this.absolute(bookId, draftPath(requestId, 'json')))
+  }
+
+  /** Poll one draft: running / ready / stalled. The content is only read when ready. */
+  async docGenerationStatus(input: {
+    bookId: string
+    requestId: string
+  }): Promise<DocGenStatus> {
+    await this.ready()
+    await this.requireMeta(input.bookId)
+    const requestId = assertRequestId(input.requestId)
+    const meta = await this.readDocgenMeta(input.bookId, requestId)
+    if (meta === null) throw notFound(`no generation draft: ${requestId}`)
+    const raw = await this.repo.readText(this.absolute(input.bookId, draftPath(requestId, 'md')))
+    const content = raw === null ? '' : unwrapFence(raw)
+    const ready = raw !== null && content.trim().length > 0
+    const stalled = !ready && Date.now() - Date.parse(meta.createdAt) > DOCGEN_STALL_MS
+    return {
+      requestId,
+      state: ready ? 'ready' : stalled ? 'stalled' : 'running',
+      action: meta.action,
+      path: meta.path,
+      words: countWords(content),
+      createdAt: meta.createdAt,
+      answer: '',
+      baseWords: meta.baseWords,
+      content: ready ? content : '',
+    }
+  }
+
+  /**
+   * Apply a draft: the only place a generated word lands in the book.
+   *
+   * `force` covers exactly one thing — the document changed since generation started.
+   * A removed document, an empty draft or an oversized one stays refused.
+   */
+  async applyDocGeneration(input: {
+    bookId: string
+    requestId: string
+    force?: boolean
+  }): Promise<DocGenApplied> {
+    await this.ready()
+    const meta = await this.requireMeta(input.bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid('this book uses the v1 layout')
+    const requestId = assertRequestId(input.requestId)
+    const draftMeta = await this.readDocgenMeta(input.bookId, requestId)
+    if (draftMeta === null) throw notFound(`no generation draft: ${requestId}`)
+    const raw = await this.repo.readText(this.absolute(input.bookId, draftPath(requestId, 'md')))
+    if (raw === null) throw notFound('the draft has not been written yet')
+    const draft = unwrapFence(raw)
+    if (draft.trim().length === 0) throw invalid('the generation draft is empty')
+    if (byteLength(draft) > DOCGEN_MAX_BYTES) {
+      throw limitExceeded(`the generation draft exceeds ${DOCGEN_MAX_BYTES} bytes`)
+    }
+    const ids = await this.layerIds(input.bookId)
+    const path = assertLayerDocPath(draftMeta.path, ids)
+    const absolute = this.absolute(input.bookId, path)
+    return this.withLock(`${input.bookId}\u0000${path}`, async () => {
+      const current = await this.repo.readText(absolute)
+      if (current === null) throw notFound(`document not found: ${path}`)
+      if (!input.force && contentHash(current) !== draftMeta.base) {
+        throw conflict('the document changed while the draft was generated', {
+          path,
+          baseWords: draftMeta.baseWords,
+          words: countWords(current),
+        })
+      }
+      const next = composeDraft(current, draft, draftMeta.action)
+      if (byteLength(next) > STATE_DOC_MAX_BYTES) {
+        throw limitExceeded(`${path} exceeds ${STATE_DOC_MAX_BYTES} bytes`)
+      }
+      const parent = path.split('/').slice(0, -1).join('/')
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(input.bookId), parent))
+      await this.repo.writeText(absolute, next)
+      await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
+      await this.removeDocgenFiles(input.bookId, requestId)
+      return { path, content: next, words: countWords(next) }
+    })
+  }
+
+  /** Throw a draft away. Idempotent: the panel may call it after the draft is gone. */
+  async discardDocGeneration(input: { bookId: string; requestId: string }): Promise<void> {
+    await this.ready()
+    await this.requireMeta(input.bookId)
+    const requestId = assertRequestId(input.requestId)
+    await this.removeDocgenFiles(input.bookId, requestId)
+  }
+
+  /** Newest unapplied draft for one document, for the bar in reading mode. */
+  async latestDocGeneration(bookId: string, path: string): Promise<DocGenLatest | null> {
+    await this.ready()
+    const meta = await this.requireMeta(bookId)
+    if (bookLayout(meta) !== LAYOUT_V2) return null
+    const ids = await this.layerIds(bookId)
+    const clean = assertLayerDocPath(path, ids)
+    await this.pruneDocgen(bookId)
+    const entries = await this.repo.listDir(this.absolute(bookId, DOCGEN_DIR)).catch(() => [])
+    let newest: { meta: DocGenMeta; words: number } | null = null
+    for (const entry of entries) {
+      const match = /^([a-z0-9-]+)\.json$/i.exec(entry.name)
+      if (match?.[1] === undefined) continue
+      const draftMeta = await this.readDocgenMeta(bookId, match[1])
+      if (draftMeta === null || draftMeta.path !== clean) continue
+      const raw = await this.repo.readText(
+        this.absolute(bookId, draftPath(draftMeta.requestId, 'md')),
+      )
+      const words = raw === null ? 0 : countWords(unwrapFence(raw))
+      if (words === 0) continue
+      if (newest === null || draftMeta.createdAt > newest.meta.createdAt) {
+        newest = { meta: draftMeta, words }
+      }
+    }
+    if (newest === null) return null
+    return {
+      requestId: newest.meta.requestId,
+      action: newest.meta.action,
+      createdAt: newest.meta.createdAt,
+      words: newest.words,
+    }
   }
 
   /* ---------------------------------- lore --------------------------------- */

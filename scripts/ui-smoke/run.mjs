@@ -90,6 +90,9 @@ const cases = [
   { id: 'resize', query: 'layout=2' },
   { id: 'analysis', query: 'layout=2' },
   { id: 'analysisResult', query: 'layout=2&analysisReady=1' },
+  // AI 生成: dialog, running pane, preview/compare, apply, and the survived-draft bar.
+  { id: 'docgen', query: 'layout=2' },
+  { id: 'docgenConflict', query: 'layout=2&docgen=conflict' },
 ]
 
 for (const item of cases) {

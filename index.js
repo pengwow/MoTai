@@ -703,12 +703,134 @@ function assertLayerDocPath(path, layerIds) {
   return clean;
 }
 
+// src/core/docgen.ts
+import { createHash } from "node:crypto";
+var DOCGEN_DIR = ".motai/docgen";
+var DOCGEN_TTL_MS = 24 * 60 * 60 * 1e3;
+var DOCGEN_STALL_MS = 3 * 60 * 1e3;
+var DOCGEN_MAX_BYTES = 256 * 1024;
+var DOCGEN_INSTRUCTION_MAX = 500;
+var DOCGEN_REQUEST_PATTERN = /^docgen-[a-z0-9]{8,12}$/;
+function isDocGenAction(value) {
+  return value === "replace" || value === "append";
+}
+function newRequestId(random = () => Math.random().toString(36).slice(2)) {
+  const raw = `${random()}${random()}`.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return `docgen-${raw.slice(0, 10).padEnd(10, "0")}`;
+}
+function assertRequestId(value) {
+  if (!DOCGEN_REQUEST_PATTERN.test(value)) throw new Error(`invalid generation id: ${value}`);
+  return value;
+}
+function draftPath(requestId, kind) {
+  return `${DOCGEN_DIR}/${assertRequestId(requestId)}.${kind}`;
+}
+function contentHash(content) {
+  return createHash("sha1").update(content, "utf8").digest("hex");
+}
+function parseDraftMeta(raw) {
+  if (raw === null) return null;
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const record = data;
+  const requestId = typeof record.requestId === "string" ? record.requestId : "";
+  const path = typeof record.path === "string" ? record.path : "";
+  const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
+  const base = typeof record.base === "string" ? record.base : "";
+  const baseWords = typeof record.baseWords === "number" ? record.baseWords : 0;
+  if (!DOCGEN_REQUEST_PATTERN.test(requestId)) return null;
+  if (path.length === 0 || createdAt.length === 0 || !isDocGenAction(record.action)) return null;
+  return {
+    requestId,
+    path,
+    action: record.action,
+    base,
+    baseWords,
+    createdAt
+  };
+}
+function unwrapFence(content) {
+  const clean = content.replace(/\r\n/g, "\n").trim();
+  const fenced = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(clean);
+  return (fenced?.[1] ?? clean).trim();
+}
+function composeDraft(base, draft, action) {
+  const body = unwrapFence(draft);
+  if (action === "replace") return `${body}
+`;
+  const head = base.replace(/\s+$/u, "");
+  return head.length === 0 ? `${body}
+` : `${head}
+
+${body}
+`;
+}
+function isExpired(createdAt, now = Date.now()) {
+  const created = Date.parse(createdAt);
+  return Number.isNaN(created) || now - created > DOCGEN_TTL_MS;
+}
+var trimHead = (text2, max) => text2.length > max ? `${text2.slice(0, max)}\u2026` : text2;
+var trimTail = (text2, max) => text2.length > max ? `\u2026${text2.slice(-max)}` : text2;
+function buildDocPromptText(input) {
+  const titles = BUILTIN_LAYER_TITLES;
+  const hints = BUILTIN_LAYER_HINTS;
+  const layerTitle = input.layerTitle ?? titles[input.layerId] ?? input.layerId;
+  const layerHint = input.layerHint || hints[input.layerId] || "";
+  const body = input.current;
+  const excerpt = input.action === "append" && body.length > 7e3 ? `${body.slice(0, 2e3)}
+\u2026\uFF08\u4E2D\u95F4\u7565\uFF09\u2026
+${body.slice(-4e3)}` : body.slice(0, 6e3);
+  const lines = [
+    `\u3010\u6587\u6863\u751F\u6210\u3011\u4E3A\u300A${input.bookTitle}\u300B\u8865\u4E00\u4EFD\u6587\u6863`,
+    "",
+    `\u76EE\u6807\uFF1A${input.path}\uFF08${input.layerId}/ \xB7 ${layerTitle}${layerHint.length > 0 ? `\uFF1A${layerHint}` : ""}\uFF09`,
+    `\u52A8\u4F5C\uFF1A${input.action === "replace" ? "\u6574\u7BC7\u66FF\u6362\uFF1A\u7528\u4F60\u5199\u7684\u5185\u5BB9\u66FF\u6362\u73B0\u6709\u6B63\u6587" : "\u7EED\u5199\uFF1A\u628A\u65B0\u5185\u5BB9\u8FFD\u52A0\u5230\u73B0\u6709\u6B63\u6587\u672B\u5C3E\uFF0C\u4E0D\u6539\u5DF2\u6709\u6BB5\u843D"}`,
+    `\u5F53\u524D\u5B57\u6570\uFF1A${countWords(body)}`,
+    input.instruction.length > 0 ? `\u9700\u6C42\uFF1A${input.instruction}` : "\u9700\u6C42\uFF1A\u4F5C\u8005\u6CA1\u6709\u5199\u5177\u4F53\u8981\u6C42\uFF0C\u8BF7\u6309\u8FD9\u4E00\u5C42\u7684\u7528\u9014\u548C\u8FD9\u4EFD\u6587\u6863\u73B0\u6709\u7684\u4F53\u4F8B\uFF0C\u628A\u5B83\u8865\u5B8C\u6574\u3002",
+    "",
+    "\u3010\u53C2\u8003\u6750\u6599\u3011",
+    "1. \u8FD9\u4EFD\u6587\u6863\u73B0\u5728\u7684\u6B63\u6587\uFF1A",
+    "<<<",
+    excerpt.length > 0 ? excerpt : "\uFF08\u7A7A\uFF09",
+    ">>>"
+  ];
+  if (input.readme.length > 0) {
+    lines.push("2. README \u5DE5\u7A0B\u5BFC\u822A\uFF08\u524D 1600 \u5B57\uFF09\uFF1A", trimHead(input.readme, 1600));
+  }
+  if (input.outline.length > 0) {
+    lines.push("3. \u603B\u7EB2\uFF08\u524D 1200 \u5B57\uFF09\uFF1A", trimHead(input.outline, 1200));
+  }
+  if (input.cast.length > 0) {
+    lines.push("4. \u4EBA\u7269\u7D22\u5F15\uFF08\u524D 800 \u5B57\uFF09\uFF1A", trimHead(input.cast, 800));
+  }
+  if (input.facts.length > 0) {
+    lines.push("5. \u5DF2\u786E\u7ACB\u4E8B\u5B9E\uFF08\u672B\u5C3E 800 \u5B57\uFF0C\u6700\u65B0\u5728\u540E\uFF09\uFF1A", trimTail(input.facts, 800));
+  }
+  lines.push(
+    "",
+    "\u3010\u8F93\u51FA\u8981\u6C42\u3011",
+    "- \u53EA\u5199\u8FD9\u4EFD\u6587\u6863\u7684 Markdown \u6B63\u6587\uFF1A\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981\u603B\u7ED3\u3001\u4E0D\u8981\u7528 ``` \u5305\u4F4F\u6574\u7BC7\u3002",
+    "- \u6CBF\u7528\u73B0\u6709\u6807\u9898\u5C42\u7EA7\u3001\u5F15\u7528\u5757\u3001\u8868\u683C\u4E0E\u5217\u8868\u4F53\u4F8B\uFF1B\u7EED\u5199\u4ECE\u672B\u5C3E\u63A5\u7740\u5199\uFF0C\u4E0D\u91CD\u590D\u5DF2\u6709\u6BB5\u843D\u3002",
+    "- \u4E0D\u7F16\u9020\u4E0E README\u3001\u603B\u7EB2\u3001\u4EBA\u7269\u7D22\u5F15\u3001\u72B6\u6001\u51B2\u7A81\u7684\u8BBE\u5B9A\uFF1B\u62FF\u4E0D\u51C6\u7684\u5199 TODO\u3002",
+    "- \u4E0D\u8981\u4FEE\u6539\u76EE\u6807\u6587\u6863\u672C\u8EAB\uFF0C\u4E5F\u4E0D\u8981\u52A8\u5176\u5B83\u6587\u4EF6\u3002",
+    "",
+    `\u3010\u843D\u76D8\u3011\u7528 write \u5DE5\u5177\u628A\u6B63\u6587\u5199\u5230\uFF1A${input.draftFile}`,
+    "\u5199\u5B8C\u53EA\u56DE\u4E00\u884C\uFF1A\u5DF2\u751F\u6210\u3002"
+  );
+  return lines.join("\n");
+}
+
 // src/core/service.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { basename, dirname, extname, join } from "node:path";
 
 // src/core/publish.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 var PUBLISH_FILE = "publish.json";
 var PUBLISH_SCHEMA = 1;
 var PUBLISH_DEFAULT_TIMEZONE = "Asia/Shanghai";
@@ -1165,7 +1287,7 @@ function publishText(markdown) {
   return { body: text2, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
 }
 function hashPublishText(title, body) {
-  return `sha256:${createHash("sha256").update(`${title}
+  return `sha256:${createHash2("sha256").update(`${title}
 ${body}`).digest("hex")}`;
 }
 function publishBuffer(doc, now) {
@@ -2897,7 +3019,7 @@ var TEMPLATES = {
   }
 };
 function hash(content) {
-  return createHash2("sha1").update(content, "utf8").digest("hex").slice(0, 16);
+  return createHash3("sha1").update(content, "utf8").digest("hex").slice(0, 16);
 }
 function byteLength(content) {
   return new TextEncoder().encode(content).length;
@@ -3213,15 +3335,26 @@ var MotaiService = class {
       words: countWords(content)
     };
   }
-  /** The Session already bound to this book, for one of its two roles. */
+  /**
+   * Session map of one slot.
+   *
+   * A table instead of a ternary: the third slot made the old `slot === 'write' ? … : …`
+   * shape a place where a new role could silently land in the wrong map.
+   */
+  sessionField(slot) {
+    if (slot === "write") return "sessions";
+    if (slot === "analysis") return "analysisSessions";
+    return "docgenSessions";
+  }
+  /** The Session already bound to this book, for one of its roles. */
   async sessionFor(bookId, slot = "write") {
     const state = await this.readState();
-    return slot === "write" ? state.sessions?.[bookId] ?? null : state.analysisSessions?.[bookId] ?? null;
+    return state[this.sessionField(slot)]?.[bookId] ?? null;
   }
   /** Remember which session works in this book; the mapping is derived state. */
   async bindSession(bookId, sessionId, slot = "write") {
     await this.updateState((state) => {
-      const field = slot === "write" ? "sessions" : "analysisSessions";
+      const field = this.sessionField(slot);
       const current = state[field] ?? {};
       if (current[bookId] === sessionId) return state;
       return { ...state, [field]: { ...current, [bookId]: sessionId } };
@@ -3230,7 +3363,7 @@ var MotaiService = class {
   /** Drop a mapping whose Session no longer exists (archived or deleted). */
   async clearSession(bookId, slot = "write") {
     await this.updateState((state) => {
-      const field = slot === "write" ? "sessions" : "analysisSessions";
+      const field = this.sessionField(slot);
       const current = state[field];
       if (!current || current[bookId] === void 0) return state;
       const next = { ...current };
@@ -4060,6 +4193,190 @@ var MotaiService = class {
       const title = ref.slot === void 0 ? titleFromContent(ref.path, next) : ref.title;
       return { ref: { ...ref, title, exists: true }, content: next, words: countWords(next) };
     });
+  }
+  /* ---------------------------- document generation --------------------------- */
+  /**
+   * Start a generation: validate the target, remember the version it is based on.
+   *
+   * Nothing is sent here (the Host owns the session); this only writes the metadata the
+   * draft will be checked against. Starting a second generation for the same document
+   * drops the previous draft, which is what the dialog warns about.
+   */
+  async startDocGeneration(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    if (input.action !== "replace" && input.action !== "append") {
+      throw invalid(`unknown generation action: ${String(input.action)}`);
+    }
+    const instruction = (input.instruction ?? "").trim();
+    if (instruction.length > DOCGEN_INSTRUCTION_MAX) {
+      throw invalid(`instruction exceeds ${DOCGEN_INSTRUCTION_MAX} characters`);
+    }
+    const ids = await this.layerIds(input.bookId);
+    const path = assertLayerDocPath(input.path, ids);
+    const content = await this.repo.readText(this.absolute(input.bookId, path));
+    if (content === null) throw notFound(`document not found: ${path}`);
+    const requestId = newRequestId();
+    await this.pruneDocgen(input.bookId, { path });
+    const draftMeta = {
+      requestId,
+      path,
+      action: input.action,
+      base: contentHash(content),
+      baseWords: countWords(content),
+      createdAt: iso()
+    };
+    await this.repo.ensureDir(this.absolute(input.bookId, DOCGEN_DIR));
+    await this.repo.writeText(
+      this.absolute(input.bookId, draftPath(requestId, "json")),
+      `${JSON.stringify(draftMeta, null, 2)}
+`
+    );
+    return {
+      requestId,
+      path,
+      action: input.action,
+      base: draftMeta.base,
+      baseWords: draftMeta.baseWords,
+      instruction
+    };
+  }
+  /** Where one generation's draft lives (relative to the book). */
+  docgenRead(bookId, requestId) {
+    return this.repo.readText(this.absolute(bookId, draftPath(requestId, "json")));
+  }
+  async readDocgenMeta(bookId, requestId) {
+    return parseDraftMeta(await this.docgenRead(bookId, requestId));
+  }
+  /**
+   * Remove drafts: everything expired, plus (optionally) the one for a document.
+   *
+   * A draft is only a draft while its metadata exists; an orphan `.md` is swept too.
+   */
+  async pruneDocgen(bookId, options) {
+    const root = this.absolute(bookId, DOCGEN_DIR);
+    const entries = await this.repo.listDir(root).catch(() => []);
+    for (const entry of entries) {
+      const match = /^([a-z0-9-]+)\.(md|json)$/i.exec(entry.name);
+      if (match?.[1] === void 0) continue;
+      const requestId = match[1];
+      if (!/^docgen-[a-z0-9]{8,12}$/.test(requestId)) continue;
+      const meta = await this.readDocgenMeta(bookId, requestId);
+      const sweep = meta === null || isExpired(meta.createdAt) || options?.path !== void 0 && meta.path === options.path;
+      if (sweep) await this.removeDocgenFiles(bookId, requestId);
+    }
+  }
+  async removeDocgenFiles(bookId, requestId) {
+    await this.repo.remove(this.absolute(bookId, draftPath(requestId, "md")));
+    await this.repo.remove(this.absolute(bookId, draftPath(requestId, "json")));
+  }
+  /** Poll one draft: running / ready / stalled. The content is only read when ready. */
+  async docGenerationStatus(input) {
+    await this.ready();
+    await this.requireMeta(input.bookId);
+    const requestId = assertRequestId(input.requestId);
+    const meta = await this.readDocgenMeta(input.bookId, requestId);
+    if (meta === null) throw notFound(`no generation draft: ${requestId}`);
+    const raw = await this.repo.readText(this.absolute(input.bookId, draftPath(requestId, "md")));
+    const content = raw === null ? "" : unwrapFence(raw);
+    const ready = raw !== null && content.trim().length > 0;
+    const stalled = !ready && Date.now() - Date.parse(meta.createdAt) > DOCGEN_STALL_MS;
+    return {
+      requestId,
+      state: ready ? "ready" : stalled ? "stalled" : "running",
+      action: meta.action,
+      path: meta.path,
+      words: countWords(content),
+      createdAt: meta.createdAt,
+      answer: "",
+      baseWords: meta.baseWords,
+      content: ready ? content : ""
+    };
+  }
+  /**
+   * Apply a draft: the only place a generated word lands in the book.
+   *
+   * `force` covers exactly one thing — the document changed since generation started.
+   * A removed document, an empty draft or an oversized one stays refused.
+   */
+  async applyDocGeneration(input) {
+    await this.ready();
+    const meta = await this.requireMeta(input.bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) throw invalid("this book uses the v1 layout");
+    const requestId = assertRequestId(input.requestId);
+    const draftMeta = await this.readDocgenMeta(input.bookId, requestId);
+    if (draftMeta === null) throw notFound(`no generation draft: ${requestId}`);
+    const raw = await this.repo.readText(this.absolute(input.bookId, draftPath(requestId, "md")));
+    if (raw === null) throw notFound("the draft has not been written yet");
+    const draft = unwrapFence(raw);
+    if (draft.trim().length === 0) throw invalid("the generation draft is empty");
+    if (byteLength(draft) > DOCGEN_MAX_BYTES) {
+      throw limitExceeded(`the generation draft exceeds ${DOCGEN_MAX_BYTES} bytes`);
+    }
+    const ids = await this.layerIds(input.bookId);
+    const path = assertLayerDocPath(draftMeta.path, ids);
+    const absolute2 = this.absolute(input.bookId, path);
+    return this.withLock(`${input.bookId}\0${path}`, async () => {
+      const current = await this.repo.readText(absolute2);
+      if (current === null) throw notFound(`document not found: ${path}`);
+      if (!input.force && contentHash(current) !== draftMeta.base) {
+        throw conflict("the document changed while the draft was generated", {
+          path,
+          baseWords: draftMeta.baseWords,
+          words: countWords(current)
+        });
+      }
+      const next = composeDraft(current, draft, draftMeta.action);
+      if (byteLength(next) > STATE_DOC_MAX_BYTES) {
+        throw limitExceeded(`${path} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
+      }
+      const parent = path.split("/").slice(0, -1).join("/");
+      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(input.bookId), parent));
+      await this.repo.writeText(absolute2, next);
+      await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
+      await this.removeDocgenFiles(input.bookId, requestId);
+      return { path, content: next, words: countWords(next) };
+    });
+  }
+  /** Throw a draft away. Idempotent: the panel may call it after the draft is gone. */
+  async discardDocGeneration(input) {
+    await this.ready();
+    await this.requireMeta(input.bookId);
+    const requestId = assertRequestId(input.requestId);
+    await this.removeDocgenFiles(input.bookId, requestId);
+  }
+  /** Newest unapplied draft for one document, for the bar in reading mode. */
+  async latestDocGeneration(bookId, path) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) return null;
+    const ids = await this.layerIds(bookId);
+    const clean = assertLayerDocPath(path, ids);
+    await this.pruneDocgen(bookId);
+    const entries = await this.repo.listDir(this.absolute(bookId, DOCGEN_DIR)).catch(() => []);
+    let newest = null;
+    for (const entry of entries) {
+      const match = /^([a-z0-9-]+)\.json$/i.exec(entry.name);
+      if (match?.[1] === void 0) continue;
+      const draftMeta = await this.readDocgenMeta(bookId, match[1]);
+      if (draftMeta === null || draftMeta.path !== clean) continue;
+      const raw = await this.repo.readText(
+        this.absolute(bookId, draftPath(draftMeta.requestId, "md"))
+      );
+      const words = raw === null ? 0 : countWords(unwrapFence(raw));
+      if (words === 0) continue;
+      if (newest === null || draftMeta.createdAt > newest.meta.createdAt) {
+        newest = { meta: draftMeta, words };
+      }
+    }
+    if (newest === null) return null;
+    return {
+      requestId: newest.meta.requestId,
+      action: newest.meta.action,
+      createdAt: newest.meta.createdAt,
+      words: newest.words
+    };
   }
   /* ---------------------------------- lore --------------------------------- */
   /** Every lore entry in the book, grouped by directory in path order. */
@@ -5710,7 +6027,7 @@ ${content.content.trim()}`);
         const content = await this.repo.readText(this.absolute(bookId, chapter.id)) ?? "";
         chapters.push({
           id: chapter.id,
-          hash: createHash2("sha256").update(content).digest("hex"),
+          hash: createHash3("sha256").update(content).digest("hex"),
           words: chapter.words,
           volume: volume.id,
           title: chapter.title,
@@ -7747,12 +8064,12 @@ function apply(ctx) {
     const layout = bookLayout(meta);
     const layered = layout === LAYOUT_V2;
     const readContext = async (name) => ((await service.readContextDoc(input.bookId, name))?.content ?? "").trim();
-    const trimTail = (text2, maxChars) => {
+    const trimTail2 = (text2, maxChars) => {
       if (!text2) return "";
       const body = text2.trim();
       return body.length > maxChars ? `\u2026${body.slice(-maxChars)}` : body;
     };
-    const trimHead = (text2, maxChars) => text2.length > maxChars ? `${text2.slice(0, maxChars)}\u2026` : text2;
+    const trimHead2 = (text2, maxChars) => text2.length > maxChars ? `${text2.slice(0, maxChars)}\u2026` : text2;
     const outlineText = await readContext("outline");
     const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const layeredLines = [];
@@ -7774,24 +8091,24 @@ function apply(ctx) {
       ]);
       layeredLines.push(
         readme.length > 0 ? `\u8FD9\u672C\u4E66\u7684\u5DE5\u7A0B\u5BFC\u822A\uFF08\u5404\u5C42\u600E\u4E48\u5206\u5DE5\u3001\u5148\u8BFB\u54EA\u4E9B\u3001\u6BCF\u7AE0\u8981\u66F4\u65B0\u54EA\u4E9B\uFF09\uFF1A
-${trimHead(readme, 1600)}` : "",
+${trimHead2(readme, 1600)}` : "",
         layerTable,
         rules.length > 0 ? `\u4E16\u754C\u89C2\u89C4\u5219\uFF08\u4E0D\u80FD\u8FDD\u53CD\uFF0C\u524D 2000 \u5B57\uFF09\uFF1A
-${trimHead(rules, 2e3)}` : "",
+${trimHead2(rules, 2e3)}` : "",
         style.length > 0 ? `\u6587\u98CE\u7EAA\u5F8B\uFF08\u786C\u7EA6\u675F\uFF0C\u5199\u524D\u5BF9\u4E00\u904D\uFF0C\u524D 1200 \u5B57\uFF09\uFF1A
-${trimHead(style, 1200)}` : "",
+${trimHead2(style, 1200)}` : "",
         castIndex.length > 0 ? `\u4EBA\u7269\u7D22\u5F15\uFF1A
-${trimHead(castIndex, 1200)}` : "",
+${trimHead2(castIndex, 1200)}` : "",
         facts.length > 0 ? `\u5DF2\u786E\u7ACB\u4E8B\u5B9E\uFF08\u9501\u6B7B\uFF0C\u6539\u8981\u5199\u201C\u6539\u4E8E ch-00xx\u201D\uFF09\uFF1A
-${trimTail(facts, 1500)}` : "",
+${trimTail2(facts, 1500)}` : "",
         castState.length > 0 ? `\u4EBA\u7269\u5F53\u524D\u72B6\u6001\uFF1A
-${trimTail(castState, 1200)}` : "",
+${trimTail2(castState, 1200)}` : "",
         foreshadow.length > 0 ? `\u672A\u7ED3\u7B97\u4F0F\u7B14\uFF1A
-${trimTail(foreshadow, 900)}` : "",
+${trimTail2(foreshadow, 900)}` : "",
         hooks.length > 0 ? `\u672A\u63A5\u4F4F\u7684\u94A9\u5B50\uFF1A
-${trimTail(hooks, 700)}` : "",
+${trimTail2(hooks, 700)}` : "",
         tropes.length > 0 ? `\u6865\u6BB5\u8BB0\u5F55\uFF08\u907F\u514D\u91CD\u590D\u7528\u540C\u4E00\u6761\uFF09\uFF1A
-${trimTail(tropes, 700)}` : "",
+${trimTail2(tropes, 700)}` : "",
         "\u771F\u76F8\u5C42\u5728 world/\uFF08\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5355\u5143 A/B \u9762\uFF09\uFF1A\u5199\u5230\u67D0\u4E2A\u5355\u5143\u65F6\u518D\u7528 motai_context read \u90A3\u4E2A arc\uFF0C\u4E0D\u8981\u4E00\u6B21\u5168\u8BFB\u3002",
         "\u6807\u4E86\u300C\u81EA\u5B9A\u4E49\u5C42\u300D\u7684\u76EE\u5F55\u662F\u4F5C\u8005\u81EA\u5DF1\u7684\u5206\u7C7B\uFF08\u8003\u636E\u3001\u672F\u8BED\u3001\u573A\u6B21\u8868\u7B49\uFF09\uFF1A\u5B83\u4EEC\u4E0D\u5728\u8BC6\u522B\u8303\u56F4\uFF0C\u4E5F\u4E0D\u8FDB\u6BCF\u7AE0\u4E0A\u4E0B\u6587\uFF1B\u8981\u7528\u91CC\u9762\u7684\u8D44\u6599\u5C31\u7528 motai_context read \u5BF9\u5E94\u6587\u4EF6\uFF0C\u4E0D\u8981\u5F80\u4E0D\u5B58\u5728\u7684\u76EE\u5F55\u91CC\u5199\u3002"
       );
@@ -7840,12 +8157,12 @@ ${input.selection.trim()}
 >>>` : "",
       quoteLines.length > 0 ? ["\u4F5C\u8005\u5F15\u7528\u7684\u7247\u6BB5\uFF08\u53EA\u4F5C\u53C2\u7167\uFF0C\u4E0D\u8981\u6539\u5199\u5B83\u4EEC\uFF1B\u8981\u6539\u54EA\u6BB5\u7531\u4F5C\u8005\u53E6\u884C\u6307\u793A\uFF09\uFF1A", ...quoteLines].join("\n") : "",
       outlineText.length > 0 ? `\u5927\u7EB2\uFF08\u524D 4000 \u5B57\uFF09\uFF1A
-${trimHead(outlineText, 4e3)}` : "",
+${trimHead2(outlineText, 4e3)}` : "",
       beats?.exists ? `\u672C\u7AE0\u7EC6\u7EB2\uFF08${beats.path}\uFF0C\u5148\u6309\u5B83\u5199\uFF09\uFF1A
 ${beats.content.trim().slice(0, 4e3)}` : beats ? `\u672C\u7AE0\u7EC6\u7EB2\uFF1A\u8FD8\u6CA1\u6709\uFF0C\u9700\u8981\u65F6\u5199\u5230 ${beats.path}\uFF085\u20138 \u4E2A beat\uFF0C\u4E00\u4E2A beat \u4E00\u884C\uFF09` : "",
       ...layeredLines.filter((line) => line.length > 0),
       progress?.content.trim() ? `\u6700\u8FD1\u8FDB\u5EA6\uFF1A
-${trimTail(progress.content, 1200)}` : "",
+${trimTail2(progress.content, 1200)}` : "",
       lore.trim().length > 0 ? `\u8D44\u6599\u7D22\u5F15\uFF08\u6309\u5206\u7EC4\uFF0C\u663E\u793A\u7EA7\u522B\u51B3\u5B9A\u8BE6\u7EC6\u5EA6\uFF1B\u9700\u8981\u7EC6\u8282\u8BF7 motai_lore read\uFF09\uFF1A
 ${lore}` : "",
       "",
@@ -7861,15 +8178,14 @@ ${lore}` : "",
     ];
     return lines.filter((line) => line !== "").join("\n");
   };
-  const promptWriter = async (input) => {
+  const sendToSession = async (input) => {
     const controller = serviceOf("sessionController");
     if (!controller) {
       throw new MotaiError("unavailable", "sessionController is unavailable in this profile", 503);
     }
-    const content = await buildWritePrompt(input);
     const explicit = input.sessionId?.trim();
-    let sessionId = explicit ?? (await ensureSession(input.bookId)).sessionId;
-    const requestId = `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    let sessionId = explicit ?? (await ensureSession(input.bookId, void 0, input.slot)).sessionId;
+    const requestId = input.requestId ?? `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const send = async (target) => {
       try {
         await assertSessionModel(input.bookId, target);
@@ -7884,7 +8200,7 @@ ${lore}` : "",
           requestId,
           sessionId: target,
           mode: "queue",
-          content: [{ type: "text", text: content }]
+          content: [{ type: "text", text: input.content }]
         },
         AbortSignal.timeout(15e3)
       );
@@ -7894,13 +8210,53 @@ ${lore}` : "",
     } catch (cause) {
       if (codeOf(cause) !== "session/not-found") {
         const reason = cause instanceof Error ? cause.message : String(cause);
-        throw new MotaiError("unavailable", `writing session refused the request: ${reason}`, 503);
+        throw new MotaiError("unavailable", `${input.label} session refused the request: ${reason}`, 503);
       }
-      await service.clearSession(input.bookId);
-      sessionId = (await ensureSession(input.bookId)).sessionId;
+      await service.clearSession(input.bookId, input.slot);
+      sessionId = (await ensureSession(input.bookId, void 0, input.slot)).sessionId;
       await send(sessionId);
     }
-    return { sessionId, requestId, mode: input.mode };
+    return { sessionId, requestId };
+  };
+  const promptWriter = async (input) => {
+    const content = await buildWritePrompt(input);
+    const sent = await sendToSession({
+      bookId: input.bookId,
+      slot: "write",
+      content,
+      label: "writing",
+      ...input.sessionId === void 0 ? {} : { sessionId: input.sessionId }
+    });
+    return { sessionId: sent.sessionId, requestId: sent.requestId, mode: input.mode };
+  };
+  const buildDocPrompt = async (input) => {
+    const [meta, layers, current, readme, outline, cast, facts] = await Promise.all([
+      service.readBook(input.bookId),
+      service.bookLayers(input.bookId),
+      service.readBookDoc(input.bookId, { path: input.path }),
+      service.readContextDoc(input.bookId, "README.md"),
+      service.readContextDoc(input.bookId, "plot.outline"),
+      service.readContextDoc(input.bookId, "cast.index"),
+      service.readContextDoc(input.bookId, "state.facts")
+    ]);
+    if (current === null) throw notFound(`document not found: ${input.path}`);
+    const layerId = input.path.split("/")[0] ?? "";
+    const layer = layers.find((entry) => entry.id === layerId);
+    return buildDocPromptText({
+      bookTitle: meta.title,
+      path: input.path,
+      layerId,
+      layerTitle: layer?.title ?? null,
+      layerHint: layer?.hint ?? "",
+      action: input.action,
+      instruction: input.instruction,
+      current: current.content,
+      readme: readme?.content ?? "",
+      outline: outline?.content ?? "",
+      cast: cast?.content ?? "",
+      facts: facts?.content ?? "",
+      draftFile: join7(library, input.bookId, draftPath(input.requestId, "md"))
+    });
   };
   const ANALYSIS_LAYER_LABEL = {
     world: "\u8BBE\u5B9A",
@@ -8975,6 +9331,75 @@ ${lore}` : "",
       );
       return { ref: written.ref, content: written.content, words: written.words };
     }),
+    // Document generation: the agent writes a draft under `.motai/docgen/`, the panel
+    // previews it, and only `apply` touches the document.
+    route("POST", "/doc/generate", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      const action = body.action === "append" ? "append" : body.action === "replace" ? "replace" : null;
+      if (action === null) throw invalid2('action must be "replace" or "append"');
+      const started = await service.startDocGeneration({
+        bookId,
+        path: requiredString(body, "path", 400),
+        action,
+        ...typeof body.instruction === "string" ? { instruction: body.instruction } : {}
+      });
+      const content = await buildDocPrompt({
+        bookId,
+        requestId: started.requestId,
+        path: started.path,
+        action: started.action,
+        instruction: started.instruction
+      });
+      try {
+        const sent = await sendToSession({
+          bookId,
+          slot: "docgen",
+          content,
+          requestId: started.requestId,
+          label: "document"
+        });
+        return {
+          requestId: started.requestId,
+          sessionId: sent.sessionId,
+          action: started.action,
+          base: started.base,
+          baseWords: started.baseWords
+        };
+      } catch (cause) {
+        await service.discardDocGeneration({ bookId, requestId: started.requestId }).catch(() => void 0);
+        throw cause;
+      }
+    }),
+    route("GET", "/doc/generate/status", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      const requestId = query(url, "requestId");
+      const generation = await service.docGenerationStatus({ bookId, requestId });
+      const sessionId = await service.sessionFor(bookId, "docgen");
+      const answer = sessionId === null ? "" : answerOf(sessionId, requestId).text;
+      return { ...generation, answer };
+    }),
+    route("POST", "/doc/generate/apply", async (request) => {
+      const body = await readJson(request);
+      return service.applyDocGeneration({
+        bookId: requiredString(body, "bookId", 80),
+        requestId: requiredString(body, "requestId", 80),
+        ...body.force === true ? { force: true } : {}
+      });
+    }),
+    route("POST", "/doc/generate/discard", async (request) => {
+      const body = await readJson(request);
+      await service.discardDocGeneration({
+        bookId: requiredString(body, "bookId", 80),
+        requestId: requiredString(body, "requestId", 80)
+      });
+      return { discarded: true };
+    }),
+    route(
+      "GET",
+      "/doc/generate/latest",
+      async (_request, url) => service.latestDocGeneration(query(url, "bookId"), query(url, "path"))
+    ),
     route("POST", "/doc/save", async (request) => {
       const body = await readJson(request);
       const content = body.content;

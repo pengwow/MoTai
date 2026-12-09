@@ -19,6 +19,11 @@ import type {
   BookDocContent,
   BookDocsView,
   ChapterContent,
+  DocGenAction,
+  DocGenApplied,
+  DocGenLatest,
+  DocGenStart,
+  DocGenStatus,
   ChapterNode,
   ChapterStatus,
   HealthReport,
@@ -262,6 +267,33 @@ export const api = {
   deleteBookDoc: (
     input: { bookId: string; slot?: string; path?: string },
   ): Promise<{ deleted: true; path: string }> => post('/doc/delete', input),
+  /** Start a document generation: agent writes a draft under `.motai/docgen/`. */
+  startDocGeneration: (input: {
+    bookId: string
+    path: string
+    action: DocGenAction
+    instruction?: string
+  }): Promise<DocGenStart> => post('/doc/generate', input),
+  /** Poll one draft. `ready` carries the content; `stalled` carries the session answer. */
+  docGenerationStatus: (input: { bookId: string; requestId: string }): Promise<DocGenStatus> =>
+    call(
+      `/doc/generate/status?bookId=${encodeURIComponent(input.bookId)}&requestId=${encodeURIComponent(input.requestId)}`,
+    ),
+  /** Write the draft into the document: `force` overrides only the changed-since guard. */
+  applyDocGeneration: (input: {
+    bookId: string
+    requestId: string
+    force?: boolean
+  }): Promise<DocGenApplied> => post('/doc/generate/apply', input),
+  discardDocGeneration: (input: {
+    bookId: string
+    requestId: string
+  }): Promise<{ discarded: true }> => post('/doc/generate/discard', input),
+  /** Newest unapplied draft of one document (the bar in reading mode), or null. */
+  latestDocGeneration: (bookId: string, path: string): Promise<DocGenLatest | null> =>
+    call(
+      `/doc/generate/latest?bookId=${encodeURIComponent(bookId)}&path=${encodeURIComponent(path)}`,
+    ),
   /** Put a deleted seed document back, exactly as a new book would have written it. */
   restoreBookDoc: (
     input: { bookId: string; slot: string },
