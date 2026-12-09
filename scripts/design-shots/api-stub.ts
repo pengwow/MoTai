@@ -771,7 +771,7 @@ let libraryRoot = '/Users/liupeng/Documents/MoTai'
 
 const base = {
   health: async () => ({
-    version: '0.1.0-rc.1',
+    version: '0.2.0',
     libraryRoot,
     libraryRootSource: 'config',
     libraryRootEditable: true,
@@ -821,7 +821,7 @@ const base = {
   libraryImportPreview: async () => ({
     formatVersion: 1,
     createdAt: '2026-12-09T10:00:00.000Z',
-    appVersion: '0.1.0-rc.1',
+    appVersion: '0.2.0',
     libraryName: 'MoTai',
     totalBytes: 40960,
     totalBooks: 3,
