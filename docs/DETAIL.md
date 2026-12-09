@@ -8,11 +8,11 @@ The current release focuses on **story text**: novels and scripts share the same
 
 | Shelf: continue reading, recent changes and seven-day activity | Writing desk: volume/chapter tree, editor and chapter state |
 |:---:|:---:|
-| ![The MoTai shelf with a continue-reading card, recent changes and seven-day activity](styles-demo/png/light-shelf.png) | ![The MoTai writing desk: volume/chapter tree, editor and right rail](styles-demo/png/light-project.png) |
+| ![The MoTai shelf with a continue-reading card, recent changes and seven-day activity](assets/light-shelf.png) | ![The MoTai writing desk: volume/chapter tree, editor and right rail](assets/light-project.png) |
 
 | Inline selection editing: select a passage and write the request in place | Dark: warm ink background, same typography |
 |:---:|:---:|
-| ![A selected passage with an inline rewrite request](specs/images/2026-12-09-selection-2.png) | ![The writing desk in dark theme](styles-demo/png/dark-project.png) |
+| ![A selected passage with an inline rewrite request](assets/2026-12-09-selection-2.png) | ![The writing desk in dark theme](assets/dark-project.png) |
 
 ## What it does
 

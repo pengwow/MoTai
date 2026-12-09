@@ -2,15 +2,15 @@
 
 一套设计语言，两套色板。**已落地到 `src/client`**——下面的图不是画稿，是真实组件渲染出来的。
 
-- 对比总览：[`overview.png`](./overview.png)
+- 对比总览：[`overview.png`](../assets/overview.png)
 - 单图（1440×900 @2x）：
-  [浅色书架](./png/light-shelf.png) · [浅色编辑](./png/light-project.png) · [浅色预览](./png/light-preview.png)
-  · [深色书架](./png/dark-shelf.png) · [深色编辑](./png/dark-project.png) · [深色预览](./png/dark-preview.png)
-- 封面与表单：[编辑书籍](./png/light-book.png)（AI 封面按钮当前置灰，见 README 说明）
-- 选中文字与浮条：[浅色](./png/light-select.png) · [深色](./png/dark-select.png)
-- 选区动作：[就地编辑](./png/light-select-edit.png)（划选 → 编辑 → 指令框） · [引用](./png/light-select-quote.png)（原文进输入栏当上下文）
-- 首次打开：[空书架](./png/light-shelf-empty.png) · [深色空书架](./png/dark-shelf-empty.png)
-- 目录修复：[打不开的书目录](./png/light-shelf-broken.png)
+  [浅色书架](../assets/light-shelf.png) · [浅色编辑](../assets/light-project.png) · [浅色预览](../assets/light-preview.png)
+  · [深色书架](../assets/dark-shelf.png) · [深色编辑](../assets/dark-project.png) · [深色预览](../assets/dark-preview.png)
+- 封面与表单：[编辑书籍](../assets/light-book.png)（AI 封面按钮当前置灰，见 README 说明）
+- 选中文字与浮条：[浅色](../assets/light-select.png) · [深色](../assets/dark-select.png)
+- 选区动作：[就地编辑](../assets/light-select-edit.png)（划选 → 编辑 → 指令框） · [引用](../assets/light-select-quote.png)（原文进输入栏当上下文）
+- 首次打开：[空书架](../assets/light-shelf-empty.png) · [深色空书架](../assets/dark-shelf-empty.png)
+- 目录修复：[打不开的书目录](../assets/light-shelf-broken.png)
 
 ## 两套色板，同一套排版
 
@@ -81,7 +81,7 @@ preview）× 明暗两态，就是上表那六张图。设计改动跑一遍这�
 ## 书籍表单：新建与编辑是同一张
 
 `重命名` 改成了 `编辑`，但它开的不再是一个输入框，而是完整的书籍表单（新建书也走同一张）。
-浅色 / 深色两版见 [`png/book-editor.png`](./png/book-editor.png)。
+浅色 / 深色两版见 [`png/book-editor.png`](../assets/book-editor.png)。
 
 | 字段 | 说明 |
 |---|---|
@@ -122,7 +122,7 @@ Agent 这两轮在改的文件，我不想在它上面叠。**这一步是明确
 
 ## 上一轮 UI 修复（交互与排版，不是风格）
 
-用户实际使用里报的四个问题，图和修复都在 [`png/ui-fixes.png`](./png/ui-fixes.png)：
+用户实际使用里报的四个问题，图和修复都在 [`png/ui-fixes.png`](../assets/ui-fixes.png)：
 
 | 问题 | 原因 | 修复 |
 |---|---|---|

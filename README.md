@@ -24,11 +24,11 @@
 
 | 书架：继续写 / 最近改动 / 近七日写作活跃度 | 写作台：卷·章树 + 编辑器 + 章节状态与导出 |
 |:---:|:---:|
-| ![书架](docs/styles-demo/png/light-shelf.png) | ![写作台](docs/styles-demo/png/light-project.png) |
+| ![书架](docs/assets/light-shelf.png) | ![写作台](docs/assets/light-project.png) |
 
 | 写作 · 划线就地编辑（选中正文，就地写要求；改写先看对照再采纳） | 深色（暖墨底，同一套排版与度量） |
 |:---:|:---:|
-| ![划线就地编辑](docs/specs/images/2026-12-09-selection-2.png) | ![深色写作台](docs/styles-demo/png/dark-project.png) |
+| ![划线就地编辑](docs/assets/2026-12-09-selection-2.png) | ![深色写作台](docs/assets/dark-project.png) |
 
 这些图不是画稿，是真实组件渲染的；浅色与深色是同一套排版的两套色板。
 更多截图见 [docs/styles-demo](docs/styles-demo/README.md)。
@@ -55,7 +55,7 @@
 
 发布台 v1.1「队列的日常操作」：批量标记、行内菜单、异常处置、台账筛选、`⌘S`、窄屏条目卡。
 
-![发布台 · 队列（v1.1 目标原型）](docs/specs/images/2026-12-09-publish-queue.png)
+![发布台 · 队列（v1.1 目标原型）](docs/assets/2026-12-09-publish-queue.png)
 
 [迭代清单、进度与验收](docs/ROADMAP.md)
 
