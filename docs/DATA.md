@@ -15,7 +15,7 @@
 ├── state/             # ④ 活文件：facts、cast-state、foreshadowing、hooks、tropes
 ├── research/          # ⑤ 作者自建的层（可有 0–N 个）：_layer.json + index.md + note-01.md …
 ├── chapters/          # ⑥ 正文：_template.md + vol-01/ch-0001-第一章.md
-└── .motai/            # 派生数据：stats.json / state.json / covers / analysis（可随时删）
+└── .motai/            # 派生数据：stats.json / state.json / covers / analysis / docgen（可随时删）
 ```
 
 一个顶层目录就是一层，当且仅当它含 `.md` 或 `_layer.json`。自定义层的元数据只有一个文件：
@@ -41,6 +41,17 @@
     ├── files/                     # 暂存文档，路径与书内一致
     └── report.md                  # 本次结论 / 待确认 / 没做
 ```
+
+`.motai/docgen/` 是 AI 生成文档的草稿区，一个请求一对文件，可随时删：
+
+```
+.motai/docgen/
+├── <requestId>.md     # 草稿正文（剥掉整篇代码围栏）；应用后删除
+└── <requestId>.json   # 路径、动作、基线 sha1、基线与草稿字数、创建时间
+```
+
+只有 `.json` 与 `.md` 都在、且草稿非空时才算「可应用」；应用前按 `base`（生成开始时的正文 sha1）比对，
+原文改过就要求 `force`。元数据 24 小时过期，新建任务与「最新草稿」查询时会顺手清掉过期项和同文档旧草稿。
 
 - 新建书按上面这套骨架落盘（`schemaVersion: 2`，14 份模板 + 第一章）；`_` 开头的文件不当章节扫。
 - 书库的 `<书库>/.motai/skeleton/` 是「书骨架」：目录镜像一本书的层，**没有清单文件**——文件在就写进新书，

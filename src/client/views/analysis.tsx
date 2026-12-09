@@ -15,10 +15,11 @@ import type {
   AnalysisStatus,
   BookTree,
 } from '../../core/types'
-import { lineDiff, scanAutoRegion } from '../../core/analysis'
+import { scanAutoRegion } from '../../core/analysis'
 import { api, messageOf } from '../api'
 import type { Translate } from '../ctx'
 import { useFocusTrap } from '../focus'
+import { LineDiff } from './doc-view'
 import {
   button,
   dialogCard,
@@ -629,29 +630,17 @@ export function AnalysisPane({
                   </button>
                 </div>
                 {open ? (
-                  <pre style={{ ...mono, maxHeight: 220, overflow: 'auto', padding: 8, border: '1px solid var(--mt-line)', borderRadius: 6 }}>
-                    {staged === null || staged.path !== file.path ? (
-                      t('loading')
-                    ) : (
-                      lineDiff(regionOf(staged.target), regionOf(staged.staged)).map((line, index) => (
-                        <div
-                          key={index}
-                          style={{
-                            background:
-                              line.kind === 'add'
-                                ? 'rgba(64, 160, 110, 0.18)'
-                                : line.kind === 'del'
-                                  ? 'rgba(200, 80, 80, 0.16)'
-                                  : undefined,
-                            textDecoration: line.kind === 'del' ? 'line-through' : undefined,
-                            opacity: line.kind === 'same' ? 0.72 : 1,
-                          }}
-                        >
-                          {line.text.length > 0 ? line.text : ' '}
-                        </div>
-                      ))
-                    )}
-                  </pre>
+                  staged === null || staged.path !== file.path ? (
+                    <pre style={{ ...mono, maxHeight: 220, overflow: 'auto', padding: 8, border: '1px solid var(--mt-line)', borderRadius: 6 }}>
+                      {t('loading')}
+                    </pre>
+                  ) : (
+                    <LineDiff
+                      before={regionOf(staged.target)}
+                      after={regionOf(staged.staged)}
+                      maxHeight={220}
+                    />
+                  )
                 ) : null}
               </div>
             )

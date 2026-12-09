@@ -16,6 +16,7 @@ import type {
   ApiVerb,
   BeatsContent,
   ChapterStatus,
+  DocGenAction,
   ExportScope,
   HealthReport,
   ImportPreview,
@@ -49,7 +50,8 @@ import { paletteHints } from '../core/palette'
 import { isAnalysisLayer } from '../core/analysis'
 import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
 import { describeLayers } from '../core/layers'
-import { MotaiError } from '../core/errors'
+import { buildDocPromptText, draftPath } from '../core/docgen'
+import { MotaiError, notFound } from '../core/errors'
 import {
   MotaiService,
   STATE_DOC_FILES,
@@ -1156,25 +1158,29 @@ export function apply(ctx: HostContext) {
     return lines.filter((line) => line !== '').join('\n')
   }
 
-  const promptWriter = async (
-    input: {
-      bookId: string
-      chapterId?: string
-      mode: WriteMode
-      instruction?: string
-      selection?: string
-      quotes?: WriteQuote[]
-      sessionId?: string
-    },
-  ): Promise<WriteRequestResult> => {
+  /**
+   * Send one prompt to a book's session for a role.
+   *
+   * Shared by the writing actions and document generation: both need the same
+   * "settle the model, queue it, and reopen a session the Host has archived" dance.
+   */
+  const sendToSession = async (input: {
+    bookId: string
+    slot: SessionSlot
+    content: string
+    /** Reuse the draft id as the request id, so its receipt can be looked up later. */
+    requestId?: string
+    sessionId?: string
+    label: string
+  }): Promise<{ sessionId: string; requestId: string }> => {
     const controller = serviceOf<SessionControllerLike>('sessionController')
     if (!controller) {
       throw new MotaiError('unavailable', 'sessionController is unavailable in this profile', 503)
     }
-    const content = await buildWritePrompt(input)
     const explicit = input.sessionId?.trim()
-    let sessionId = explicit ?? (await ensureSession(input.bookId)).sessionId
-    const requestId = `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    let sessionId = explicit ?? (await ensureSession(input.bookId, undefined, input.slot)).sessionId
+    const requestId =
+      input.requestId ?? `motai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     const send = async (target: string): Promise<void> => {
       // The model is part of the request, so it is settled right before it is sent:
       // a retry after `session/not-found` gets a fresh Session and needs it again.
@@ -1191,7 +1197,7 @@ export function apply(ctx: HostContext) {
           requestId,
           sessionId: target,
           mode: 'queue',
-          content: [{ type: 'text', text: content }],
+          content: [{ type: 'text', text: input.content }],
         },
         AbortSignal.timeout(15_000),
       )
@@ -1201,14 +1207,80 @@ export function apply(ctx: HostContext) {
     } catch (cause) {
       if (codeOf(cause) !== 'session/not-found') {
         const reason = cause instanceof Error ? cause.message : String(cause)
-        throw new MotaiError('unavailable', `writing session refused the request: ${reason}`, 503)
+        throw new MotaiError('unavailable', `${input.label} session refused the request: ${reason}`, 503)
       }
       // The bound Session was archived or deleted: forget it and open a fresh one.
-      await service.clearSession(input.bookId)
-      sessionId = (await ensureSession(input.bookId)).sessionId
+      await service.clearSession(input.bookId, input.slot)
+      sessionId = (await ensureSession(input.bookId, undefined, input.slot)).sessionId
       await send(sessionId)
     }
-    return { sessionId, requestId, mode: input.mode }
+    return { sessionId, requestId }
+  }
+
+  const promptWriter = async (
+    input: {
+      bookId: string
+      chapterId?: string
+      mode: WriteMode
+      instruction?: string
+      selection?: string
+      quotes?: WriteQuote[]
+      sessionId?: string
+    },
+  ): Promise<WriteRequestResult> => {
+    const content = await buildWritePrompt(input)
+    const sent = await sendToSession({
+      bookId: input.bookId,
+      slot: 'write',
+      content,
+      label: 'writing',
+      ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+    })
+    return { sessionId: sent.sessionId, requestId: sent.requestId, mode: input.mode }
+  }
+
+  /**
+   * The instruction for a document draft.
+   *
+   * Five sections, in this order: what to write, the author's requirement, the material
+   * it may consult, the output discipline, and where to leave the draft. The draft path
+   * is absolute on purpose — the session's cwd is the book, but an absolute path cannot
+   * be misread.
+   */
+  const buildDocPrompt = async (input: {
+    bookId: string
+    requestId: string
+    path: string
+    action: DocGenAction
+    instruction: string
+  }): Promise<string> => {
+    const [meta, layers, current, readme, outline, cast, facts] = await Promise.all([
+      service.readBook(input.bookId),
+      service.bookLayers(input.bookId),
+      service.readBookDoc(input.bookId, { path: input.path }),
+      service.readContextDoc(input.bookId, 'README.md'),
+      service.readContextDoc(input.bookId, 'plot.outline'),
+      service.readContextDoc(input.bookId, 'cast.index'),
+      service.readContextDoc(input.bookId, 'state.facts'),
+    ])
+    if (current === null) throw notFound(`document not found: ${input.path}`)
+    const layerId = input.path.split('/')[0] ?? ''
+    const layer = layers.find((entry) => entry.id === layerId)
+    return buildDocPromptText({
+      bookTitle: meta.title,
+      path: input.path,
+      layerId,
+      layerTitle: layer?.title ?? null,
+      layerHint: layer?.hint ?? '',
+      action: input.action,
+      instruction: input.instruction,
+      current: current.content,
+      readme: readme?.content ?? '',
+      outline: outline?.content ?? '',
+      cast: cast?.content ?? '',
+      facts: facts?.content ?? '',
+      draftFile: join(library, input.bookId, draftPath(input.requestId, 'md')),
+    })
   }
 
   /* ------------------------------ analysis pass ----------------------------- */
@@ -2511,6 +2583,82 @@ export function apply(ctx: HostContext) {
       )
       return { ref: written.ref, content: written.content, words: written.words }
     }),
+
+    // Document generation: the agent writes a draft under `.motai/docgen/`, the panel
+    // previews it, and only `apply` touches the document.
+    route('POST', '/doc/generate', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      const action =
+        body.action === 'append' ? 'append' : body.action === 'replace' ? 'replace' : null
+      if (action === null) throw invalid('action must be "replace" or "append"')
+      const started = await service.startDocGeneration({
+        bookId,
+        path: requiredString(body, 'path', 400),
+        action,
+        ...(typeof body.instruction === 'string' ? { instruction: body.instruction } : {}),
+      })
+      const content = await buildDocPrompt({
+        bookId,
+        requestId: started.requestId,
+        path: started.path,
+        action: started.action,
+        instruction: started.instruction,
+      })
+      try {
+        const sent = await sendToSession({
+          bookId,
+          slot: 'docgen',
+          content,
+          requestId: started.requestId,
+          label: 'document',
+        })
+        return {
+          requestId: started.requestId,
+          sessionId: sent.sessionId,
+          action: started.action,
+          base: started.base,
+          baseWords: started.baseWords,
+        }
+      } catch (cause) {
+        // A session that refuses the prompt must not leave a draft nobody can apply.
+        await service
+          .discardDocGeneration({ bookId, requestId: started.requestId })
+          .catch(() => undefined)
+        throw cause
+      }
+    }),
+
+    route('GET', '/doc/generate/status', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      const requestId = query(url, 'requestId')
+      const generation = await service.docGenerationStatus({ bookId, requestId })
+      const sessionId = await service.sessionFor(bookId, 'docgen')
+      const answer = sessionId === null ? '' : answerOf(sessionId, requestId).text
+      return { ...generation, answer }
+    }),
+
+    route('POST', '/doc/generate/apply', async (request) => {
+      const body = await readJson(request)
+      return service.applyDocGeneration({
+        bookId: requiredString(body, 'bookId', 80),
+        requestId: requiredString(body, 'requestId', 80),
+        ...(body.force === true ? { force: true } : {}),
+      })
+    }),
+
+    route('POST', '/doc/generate/discard', async (request) => {
+      const body = await readJson(request)
+      await service.discardDocGeneration({
+        bookId: requiredString(body, 'bookId', 80),
+        requestId: requiredString(body, 'requestId', 80),
+      })
+      return { discarded: true as const }
+    }),
+
+    route('GET', '/doc/generate/latest', async (_request, url) =>
+      service.latestDocGeneration(query(url, 'bookId'), query(url, 'path')),
+    ),
 
     route('POST', '/doc/save', async (request) => {
       const body = await readJson(request)

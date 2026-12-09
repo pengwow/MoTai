@@ -26,6 +26,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { syntaxTree } from '@codemirror/language'
 import { renderDocMarkdown } from '../doc-render'
+import { lineDiff } from '../../core/analysis'
 
 /* ------------------------------- reading -------------------------------- */
 
@@ -293,6 +294,57 @@ export function DocEditor({ value, onChange, onSave, onEscape }: DocEditorProps)
 }
 
 const editorHost: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }
+
+/**
+ * A line diff of two document bodies.
+ *
+ * Extracted from the analysis pane so the draft preview and the recognition result
+ * speak the same visual language: additions green, deletions struck, context quiet.
+ */
+export function LineDiff({
+  before,
+  after,
+  maxHeight = 260,
+}: {
+  before: string
+  after: string
+  maxHeight?: number
+}): React.ReactElement {
+  return (
+    <pre style={{ ...diffHost, maxHeight }}>
+      {lineDiff(before, after).map((line, index) => (
+        <div
+          key={index}
+          style={{
+            background:
+              line.kind === 'add'
+                ? 'rgba(64, 160, 110, 0.18)'
+                : line.kind === 'del'
+                  ? 'rgba(200, 80, 80, 0.16)'
+                  : undefined,
+            textDecoration: line.kind === 'del' ? 'line-through' : undefined,
+            opacity: line.kind === 'same' ? 0.72 : 1,
+          }}
+        >
+          {line.text.length > 0 ? line.text : ' '}
+        </div>
+      ))}
+    </pre>
+  )
+}
+
+const diffHost: React.CSSProperties = {
+  fontFamily: 'ui-monospace, SFMono-Regular, monospace',
+  fontSize: 11,
+  lineHeight: 1.7,
+  overflow: 'auto',
+  margin: 0,
+  padding: 8,
+  border: '1px solid var(--mt-line)',
+  borderRadius: 6,
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+}
 
 /* --------------------------------- styles -------------------------------- */
 

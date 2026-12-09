@@ -402,6 +402,53 @@ export interface BookDocContent {
   words: number
 }
 
+/* ---------------------------- document generation --------------------------- */
+
+/**
+ * How a generated draft lands: `replace` swaps the document, `append` adds it after
+ * the existing text. The author picks it in the dialog; the agent only writes a draft.
+ */
+export type DocGenAction = 'replace' | 'append'
+
+export type DocGenState = 'running' | 'ready' | 'stalled'
+
+export interface DocGenStart {
+  requestId: string
+  sessionId: string
+  action: DocGenAction
+  /** Hash of the document when generation started, so a later edit is detectable. */
+  base: string
+  baseWords: number
+}
+
+export interface DocGenStatus {
+  requestId: string
+  state: DocGenState
+  action: DocGenAction
+  path: string
+  words: number
+  createdAt: string
+  /** The generation session's answer for this request; empty while it has not replied. */
+  answer: string
+  baseWords: number
+  /** Draft Markdown; only filled once the draft is ready. */
+  content: string
+}
+
+export interface DocGenApplied {
+  path: string
+  content: string
+  words: number
+}
+
+/** Newest unapplied draft of one document, for the bar in reading mode. */
+export interface DocGenLatest {
+  requestId: string
+  action: DocGenAction
+  createdAt: string
+  words: number
+}
+
 /* -------------------------------- analysis -------------------------------- */
 
 /**
