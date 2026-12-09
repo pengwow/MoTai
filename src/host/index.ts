@@ -22,6 +22,7 @@ import type {
   MotaiModelGroup,
   MotaiModelSelection,
   OpenSessionResult,
+  PublishView,
   SnapshotListResult,
   WriteMode,
   WriteQuote,
@@ -180,6 +181,13 @@ interface SessionsLike {
   get?(id: string): SessionLike | undefined
 }
 
+interface ScheduleLike {
+  create(input: Record<string, unknown>, actorSessionId?: string): Promise<{ id?: string }>
+  /** A miss is a value (`code: 'schedule_not_found'`), not a throw. */
+  view(input: { id: string }): Promise<{ code?: string }>
+  edit(input: Record<string, unknown>): Promise<{ code?: string }>
+}
+
 /** How much of an answer the panel receives; a review is long but bounded. */
 const RECEIPT_MAX_BYTES = 24 * 1024
 
@@ -288,6 +296,13 @@ function optionalString(
   if (typeof value !== 'string') throw invalid(`${key} must be a string`)
   if (value.length > max) throw invalid(`${key} is too long`)
   return value
+}
+
+function revisionOf(body: Record<string, unknown>): { expectedRevision?: number } {
+  const value = body.expectedRevision
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+    ? { expectedRevision: value }
+    : {}
 }
 
 function query(url: URL, key: string): string {
@@ -427,6 +442,23 @@ export function apply(ctx: HostContext) {
 
   const serviceOf = <T>(name: string): T | undefined =>
     (typeof ctx.get === 'function' ? ctx.get(name) : undefined) as T | undefined
+
+  const scheduleReady = (): boolean => Boolean(serviceOf<ScheduleLike>('schedule'))
+
+  /**
+   * Every publish write returns the same view the GET does.
+   *
+   * The service does not know whether this profile mounts a schedule service; the
+   * Host does. Without this, toggling any state would make the reminder switch
+   * claim "unavailable" until the next reload.
+   */
+  const publishViewNow = (view: PublishView): PublishView => ({
+    ...view,
+    reminder: { ...view.reminder, available: scheduleReady() },
+  })
+
+  const publishReply = async (pending: Promise<PublishView>): Promise<PublishView> =>
+    publishViewNow(await pending)
 
   const bookDirOf = (bookId: string): string => join(library, bookId)
 
@@ -1632,6 +1664,197 @@ export function apply(ctx: HostContext) {
             ? body.format
             : settings.defaultExportFormat,
       })
+    }),
+
+    /* ------------------------------- publish -------------------------------- */
+
+    route('GET', '/publish', async (_request, url) =>
+      service.publishView(query(url, 'bookId'), {
+        scheduleAvailable: scheduleReady(),
+      }),
+    ),
+
+    route('POST', '/publish/plan/save', async (request) => {
+      const body = await readJson(request)
+      return publishReply(service.savePublishPlan({
+        bookId: requiredString(body, 'bookId', 80),
+        plan: body.plan,
+        ...revisionOf(body),
+      }))
+    }),
+
+    route('POST', '/publish/platform/save', async (request) => {
+      const body = await readJson(request)
+      return publishReply(service.savePublishPlatform({
+        bookId: requiredString(body, 'bookId', 80),
+        platformBook: body.platformBook,
+        rules: body.rules,
+        ...revisionOf(body),
+      }))
+    }),
+
+    route('POST', '/publish/chapter/state', async (request) => {
+      const body = await readJson(request)
+      const to = requiredString(body, 'to', 20)
+      if (
+        to !== 'ready' &&
+        to !== 'uploaded' &&
+        to !== 'scheduled' &&
+        to !== 'published' &&
+        to !== 'blocked' &&
+        to !== 'skipped'
+      ) {
+        throw invalid('unknown publish state')
+      }
+      return publishReply(service.setPublishState({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterId: requiredString(body, 'chapterId', 400),
+        to,
+        ...revisionOf(body),
+        ...(typeof body.reason === 'string' ? { reason: body.reason } : {}),
+        ...(body.reset === true ? { reset: true } : {}),
+        ...(typeof body.platformChapterId === 'string' || body.platformChapterId === null
+          ? { platformChapterId: body.platformChapterId }
+          : {}),
+        ...(typeof body.platformUrl === 'string' || body.platformUrl === null
+          ? { platformUrl: body.platformUrl }
+          : {}),
+        ...(typeof body.scheduledAt === 'string' || body.scheduledAt === null
+          ? { scheduledAt: body.scheduledAt }
+          : {}),
+        ...(typeof body.publishedAt === 'string' || body.publishedAt === null
+          ? { publishedAt: body.publishedAt }
+          : {}),
+      }))
+    }),
+
+    route('POST', '/publish/chapter/plan', async (request) => {
+      const body = await readJson(request)
+      return publishReply(service.setPublishChapterPlan({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterId: requiredString(body, 'chapterId', 400),
+        ...revisionOf(body),
+        ...('plannedAt' in body
+          ? { plannedAt: body.plannedAt === null ? null : String(body.plannedAt) }
+          : {}),
+        ...('titleOverride' in body
+          ? { titleOverride: body.titleOverride === null ? null : String(body.titleOverride) }
+          : {}),
+        ...(typeof body.note === 'string' ? { note: body.note } : {}),
+      }))
+    }),
+
+    route('POST', '/publish/queue/add', async (request) => {
+      const body = await readJson(request)
+      const chapterIds = Array.isArray(body.chapterIds)
+        ? body.chapterIds.filter((value): value is string => typeof value === 'string').slice(0, 500)
+        : []
+      if (chapterIds.length === 0) throw invalid('chapterIds is required')
+      return publishReply(service.addPublishQueue({
+        bookId: requiredString(body, 'bookId', 80),
+        chapterIds,
+        ...revisionOf(body),
+      }))
+    }),
+
+    route('POST', '/publish/reflow', async (request) => {
+      const body = await readJson(request)
+      const result = await service.reflowPublish({
+        bookId: requiredString(body, 'bookId', 80),
+        ...revisionOf(body),
+      })
+      return { ...result, view: publishViewNow(result.view) }
+    }),
+
+    route('POST', '/publish/pack', async (request) => {
+      const body = await readJson(request)
+      const chapterIds = Array.isArray(body.chapterIds)
+        ? body.chapterIds.filter((value): value is string => typeof value === 'string').slice(0, 500)
+        : undefined
+      return service.buildPublishPack({
+        bookId: requiredString(body, 'bookId', 80),
+        ...(chapterIds === undefined ? {} : { chapterIds }),
+      })
+    }),
+
+    route('POST', '/publish/reminder', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      const enabled = body.enabled === true
+      const schedule = serviceOf<ScheduleLike>('schedule')
+      if (!schedule) {
+        throw new MotaiError('unavailable', '当前 profile 没有自动化任务服务', 503)
+      }
+      const current = await service.publishView(bookId, { scheduleAvailable: true })
+      const time = typeof body.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)
+        ? body.time
+        : current.reminder.time
+      if (!enabled) {
+        if (current.reminder.scheduleId) {
+          try {
+            await schedule.edit({ id: current.reminder.scheduleId, action: 'delete' })
+          } catch {
+            // The task may already be gone; the ledger should still reflect "off".
+          }
+        }
+        return publishReply(service.savePublishReminder({ bookId, enabled: false, time, scheduleId: null }))
+      }
+      const meta = await service.readBook(bookId)
+      const sessionId = await service.sessionFor(bookId)
+      const target = sessionId
+        ? { kind: 'session', sessionId }
+        : {
+            kind: 'new_once',
+            create: { cwd: bookDirOf(bookId), agentPreset: WRITER_PRESET },
+          }
+      const timing = { kind: 'daily', daily: { time, time_zone: 'Asia/Shanghai' } }
+      const title = `墨台发布提醒 · ${meta.title}`.slice(0, 120)
+      const prompt = [
+        '[墨台发布提醒] 这是发布台生成的提醒，不是写作指令。',
+        '读取当前书目录的 publish.json，按 plan 计算今天需要放进番茄存稿箱的章节、上传截止时间与当前存稿缓冲。',
+        '用三行以内告诉作者：章节、截止、缓冲。',
+        '不要修改任何文件，不要续写或改写正文。',
+        '没有到期章节时只回：“今天没有要传的章节。”',
+      ].join('\n')
+      let scheduleId = current.reminder.scheduleId
+      if (scheduleId) {
+        try {
+          const viewed = await schedule.view({ id: scheduleId })
+          if (viewed.code !== undefined) {
+            scheduleId = null
+          } else {
+            const edited = await schedule.edit({
+              id: scheduleId,
+              action: 'update',
+              patch: { title, prompt, timing, target },
+            })
+            // Update conflicts / misses are values too; recreate rather than keep a
+            // ledger pointing at a task that is not there.
+            if (edited.code !== undefined) scheduleId = null
+          }
+        } catch {
+          scheduleId = null
+        }
+      }
+      if (!scheduleId) {
+        let created: { id?: string }
+        try {
+          created = await schedule.create({ title, prompt, timing, target })
+        } catch (cause) {
+          // The bound writing session may have gone away since it was recorded; a
+          // reminder still needs a home, so fall back to a fresh one-shot session.
+          if (target.kind !== 'session') throw cause
+          created = await schedule.create({
+            title,
+            prompt,
+            timing,
+            target: { kind: 'new_once', create: { cwd: bookDirOf(bookId), agentPreset: WRITER_PRESET } },
+          })
+        }
+        scheduleId = created.id ?? null
+      }
+      if (!scheduleId) throw new MotaiError('unavailable', '自动化任务没有返回 id', 503)
+      return publishReply(service.savePublishReminder({ bookId, enabled: true, time, scheduleId }))
     }),
 
     route('POST', '/chapter/move', async (request) => {

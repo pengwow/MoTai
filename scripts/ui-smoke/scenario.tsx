@@ -151,6 +151,48 @@ const cases: Record<string, Case> = {
     expect('从项目页返回书架', true)
   },
 
+  /** The publish desk: the header pill, the modal, and every tab's fixture data. */
+  publish: async () => {
+    await openFirstBook()
+
+    // The pill only appears once the desk has a queue, so this also proves the
+    // project view fetched the view without blocking the editor.
+    await until(() => byExact('存稿 1/6') !== undefined, '书头存稿 pill')
+    expect('书头显示存稿缓冲', true)
+
+    ;(document.querySelector('.motai-menu-trigger') as HTMLElement).click()
+    await until(() => byExact('发布台…') !== undefined, '发布台菜单项')
+    await press('发布台…', true)
+    await until(() => document.querySelector('.pub-card') !== null, '发布台')
+    expect('⋯ 菜单能打开发布台', true)
+
+    await until(() => document.querySelectorAll('.pub-row').length === 3, '三行存稿队列')
+    expect('队列列出待发章节', text().includes('无籍') && text().includes('第一盏灯'))
+    expect('异常行带导出提示', text().includes('已过计划时间') && text().includes('本地稿已改'))
+    expect('统计条显示存稿缓冲', text().includes('存稿 1 / 6'))
+
+    await press('计划', true)
+    await until(() => text().includes('每周需要'), '计划页')
+    expect('计划页按节奏算出每周章数', text().includes('每周需要') && text().includes('28 章'))
+
+    await press('台账')
+    await until(() => text().includes('操作日志'), '台账页')
+    expect('台账保留已删除记录', text().includes('序章') && text().includes('已删除'))
+
+    await press('设置', true)
+    await until(() => text().includes('平台档案'), '设置页')
+    const category = Array.from(document.querySelectorAll<HTMLInputElement>('.pub-rule-input')).some(
+      (node) => node.value === '悬疑 · 古代',
+    )
+    expect('设置页列出平台档案', text().includes('番茄小说') && category)
+    expect('里程碑显示 4/5', text().includes('4 / 5'))
+    expect('提醒开关可用', document.querySelector('.pub-switch')?.hasAttribute('disabled') === false)
+
+    ;(document.querySelector('.pub-close') as HTMLButtonElement).click()
+    await until(() => document.querySelector('.pub-card') === null, '发布台关闭')
+    expect('关闭发布台回到项目页', byExact('存稿 1/6') !== undefined)
+  },
+
   /** A layered (v2) book: the six layers, the docs pane and the state refresh. */
   layers: async () => {
     await openFirstBook()

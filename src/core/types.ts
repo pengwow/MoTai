@@ -737,3 +737,203 @@ export const CHAPTER_MAX_BYTES = 2 * 1024 * 1024
 
 /** Upper bound for any JSON request body this bundle accepts. */
 export const REQUEST_MAX_BYTES = 4 * 1024 * 1024
+
+/* --------------------------------- publish -------------------------------- */
+
+/** Where one chapter stands in the publishing queue. Absence of a record = not queued. */
+export type PublishState = 'ready' | 'uploaded' | 'scheduled' | 'published' | 'blocked' | 'skipped'
+
+/** Derived warnings shown next to a queued chapter; none of them changes the state. */
+export type PublishFlag =
+  | 'late'
+  | 'awaiting-confirm'
+  | 'stale'
+  | 'short'
+  | 'draft-again'
+  | 'long-title'
+  | 'has-images'
+  | 'orphan'
+
+export interface PublishCadence {
+  /** Local `HH:mm`, sorted and unique. */
+  times: string[]
+  /** Chapters per slot, 1–10. */
+  chaptersPerSlot: number
+  /** ISO weekdays (Mon 1 … Sun 7); empty means every day. */
+  weekdays: number[]
+}
+
+export interface PublishPlan {
+  enabled: boolean
+  timezone: string
+  /** RFC 3339 instant of the first slot. */
+  startAt: string
+  cadence: PublishCadence
+  /** Upload lead in hours: `uploadBy = plannedAt - leadHours`. */
+  leadHours: number
+  buffer: { target: number; warnBelow: number }
+  /** Local dates `YYYY-MM-DD` without slots. */
+  exceptions: string[]
+}
+
+export interface PublishRules {
+  minWords: number
+  titleMax: number
+  summaryMax: number
+  tagsMax: number
+  allowImages: boolean
+}
+
+export interface PublishMilestones {
+  account: boolean
+  verified: boolean
+  contracted: boolean
+  bookCreated: boolean
+  listed: boolean
+}
+
+export interface PublishPlatformBook {
+  category: string
+  platformTags: string[]
+  /** `null` means "use `book.json`"; a string overrides it for the platform only. */
+  overrides: { title: string | null; summary: string | null }
+  url: string | null
+  milestones: PublishMilestones
+}
+
+export interface PublishChapterRecord {
+  state: PublishState
+  /** The writer hand-edited `plannedAt`; replanning skips it but it still takes a slot. */
+  pinned: boolean
+  plannedAt: string | null
+  uploadBy: string | null
+  uploadedAt: string | null
+  scheduledAt: string | null
+  publishedAt: string | null
+  platformChapterId: string | null
+  platformUrl: string | null
+  reason: string | null
+  /** SHA-256 of the publish text at the moment it entered uploaded/scheduled/published. */
+  contentHash: string | null
+  titleOverride: string | null
+  note: string
+  updatedAt: string
+}
+
+export interface PublishRetiredRecord extends PublishChapterRecord {
+  retiredAt: string
+  retiredReason: string
+}
+
+export interface PublishLogEntry {
+  at: string
+  chapterId: string
+  action: string
+  detail: string
+}
+
+export interface PublishReminder {
+  enabled: boolean
+  /** Local `HH:mm`. */
+  time: string
+  /** Host schedule id, when one was created. */
+  scheduleId: string | null
+}
+
+/** `<book>/publish.json`: the plan, the platform profile and the per-chapter ledger. */
+export interface PublishDoc {
+  schemaVersion: 1
+  revision: number
+  platform: 'fanqie'
+  plan: PublishPlan
+  platformBook: PublishPlatformBook
+  rules: PublishRules
+  chapters: Record<string, PublishChapterRecord>
+  retired: Record<string, PublishRetiredRecord>
+  reminder: PublishReminder
+  log: PublishLogEntry[]
+}
+
+export interface PublishQueueItem {
+  chapterId: string
+  title: string
+  words: number
+  state: PublishState
+  plannedAt: string | null
+  uploadBy: string | null
+  note: string
+  reason: string | null
+  flags: PublishFlag[]
+}
+
+export interface PublishLedgerItem {
+  chapterId: string
+  title: string
+  state: PublishState
+  plannedAt: string | null
+  uploadedAt: string | null
+  scheduledAt: string | null
+  publishedAt: string | null
+  platformUrl: string | null
+  retired: boolean
+  flags: PublishFlag[]
+}
+
+export interface PublishView {
+  revision: number
+  plan: PublishPlan
+  platformBook: PublishPlatformBook
+  rules: PublishRules
+  queue: PublishQueueItem[]
+  ledger: PublishLedgerItem[]
+  log: PublishLogEntry[]
+  buffer: { count: number; target: number; warnBelow: number; days: number }
+  attention: {
+    due: string[]
+    today: string[]
+    late: string[]
+    awaiting: string[]
+    stale: string[]
+    blocked: string[]
+    orphan: string[]
+  }
+  readiness: { score: number; total: number; missing: string[] }
+  reminder: {
+    available: boolean
+    enabled: boolean
+    time: string
+    scheduleId: string | null
+  }
+}
+
+export interface PublishPackFile {
+  chapterId: string
+  title: string
+  body: string
+  words: number
+  warnings: string[]
+}
+
+export interface PublishPack {
+  book: {
+    title: string
+    author: string
+    summary: string
+    category: string
+    tags: string[]
+  }
+  files: PublishPackFile[]
+  warnings: string[]
+  generatedAt: string
+}
+
+/** Upper bound for one publish plan's exception dates. */
+export const PUBLISH_MAX_EXCEPTIONS = 120
+/** Upper bound for one platform tag list. */
+export const PUBLISH_MAX_TAGS = 20
+/** Upper bound for one publish pack request. */
+export const PUBLISH_PACK_MAX_CHAPTERS = 100
+/** Upper bound for the merged publish pack text. */
+export const PUBLISH_PACK_MAX_BYTES = 8 * 1024 * 1024
+/** Log entries kept in `publish.json`; older entries fall off. */
+export const PUBLISH_LOG_MAX = 200

@@ -126,6 +126,15 @@ const expectedRoutes = [
   '/api/motai/analysis/staged',
   '/api/motai/analysis/apply',
   '/api/motai/analysis/discard',
+  '/api/motai/publish',
+  '/api/motai/publish/plan/save',
+  '/api/motai/publish/platform/save',
+  '/api/motai/publish/chapter/state',
+  '/api/motai/publish/chapter/plan',
+  '/api/motai/publish/queue/add',
+  '/api/motai/publish/reflow',
+  '/api/motai/publish/pack',
+  '/api/motai/publish/reminder',
 ]
 
 {
@@ -169,7 +178,11 @@ const expectedRoutes = [
     seenPaths.add(route.path)
     const methods = [...route.methods]
     const expected = MULTI_VERB[route.path]
-      ?? [GET_PATHS.some((suffix) => route.path.endsWith(suffix)) ? 'GET' : 'POST']
+      ?? [route.path === '/api/motai/publish' ||
+      (!route.path.startsWith('/api/motai/publish/') &&
+        GET_PATHS.some((suffix) => route.path.endsWith(suffix)))
+        ? 'GET'
+        : 'POST']
     assert.deepEqual(methods, expected, `host: ${route.path} verbs`)
     assert.equal(route.requestBody, 'buffered', 'host: requestBody')
   }
@@ -263,6 +276,67 @@ const expectedRoutes = [
     ['vol-01'],
     'host: import wrote the volume directory',
   )
+  // Publish routes, over the Host boundary: the view is shaped for the desk, a
+  // write response re-publishes the reminder availability, and a missing
+  // schedule service is a 503 rather than a broken toggle.
+  const publishBookId = commitBody.data.book.id
+  const publishTree = await (
+    await byPath
+      .get('/api/motai/book/tree')
+      .fetch(new Request(`http://local/api/motai/book/tree?bookId=${publishBookId}`))
+  ).json()
+  const publishChapterId = publishTree.data.volumes[0].chapters[0].id
+  await post('/api/motai/chapter/status', {
+    bookId: publishBookId,
+    chapterId: publishChapterId,
+    status: 'done',
+  })
+  const publishView = await (
+    await byPath
+      .get('/api/motai/publish')
+      .fetch(new Request(`http://local/api/motai/publish?bookId=${publishBookId}`))
+  ).json()
+  assert.equal(publishView.ok, true, 'host: publish view ok')
+  assert.equal(publishView.data.queue.length, 0, 'host: publish view starts empty')
+  assert.equal(publishView.data.reminder.available, false, 'host: no schedule service')
+  const planReply = await post('/api/motai/publish/plan/save', {
+    bookId: publishBookId,
+    plan: { enabled: true, startAt: new Date(Date.now() + 3_600_000).toISOString() },
+    expectedRevision: publishView.data.revision,
+  })
+  const plannedBody = await planReply.json()
+  assert.equal(plannedBody.ok, true, 'host: publish plan saved')
+  assert.equal(plannedBody.data.reminder.available, false, 'host: write reply keeps reminder shape')
+  const queueReply = await post('/api/motai/publish/queue/add', {
+    bookId: publishBookId,
+    chapterIds: [publishChapterId],
+    expectedRevision: plannedBody.data.revision,
+  })
+  const queuedBody = await queueReply.json()
+  assert.equal(queuedBody.ok, true, 'host: publish queue add ok')
+  assert.equal(queuedBody.data.queue.length, 1, 'host: publish queue has the chapter')
+  const uploadedReply = await post('/api/motai/publish/chapter/state', {
+    bookId: publishBookId,
+    chapterId: publishChapterId,
+    to: 'uploaded',
+    expectedRevision: queuedBody.data.revision,
+  })
+  const uploadedBody = await uploadedReply.json()
+  assert.equal(uploadedBody.ok, true, 'host: publish state ok')
+  assert.equal(uploadedBody.data.queue[0].state, 'uploaded', 'host: publish state persisted')
+  const packReply = await post('/api/motai/publish/pack', {
+    bookId: publishBookId,
+    chapterIds: [publishChapterId],
+  })
+  const packBody = await packReply.json()
+  assert.equal(packBody.ok, true, 'host: publish pack ok')
+  assert.equal(packBody.data.files.length, 1, 'host: pack can copy an uploaded chapter')
+  const reminderReply = await post('/api/motai/publish/reminder', {
+    bookId: publishBookId,
+    enabled: true,
+  })
+  assert.equal(reminderReply.status, 503, 'host: reminder without schedule is 503')
+
   // Later blocks count books in this library, so the imported one is cleaned up
   // through the same route a user would hit.
   const cleanup = await post('/api/motai/book/delete', { bookId: commitBody.data.book.id })
@@ -370,6 +444,7 @@ await build({
     loreImport: join(repoRoot, 'src/core/lore-import.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     analysis: join(repoRoot, 'src/core/analysis.ts'),
+    publish: join(repoRoot, 'src/core/publish.ts'),
     docRender: join(repoRoot, 'src/client/doc-render.ts'),
     panes: join(repoRoot, 'src/client/panes.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
@@ -439,6 +514,128 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     1200,
     'state: a concurrent mutation does not drop the settings',
   )
+}
+
+
+/* ------------------------- Publish desk (service) ------------------------ */
+
+/**
+ * The ledger is bookkeeping beside the manuscript: queuing, plan assignment, the
+ * stale check, rename/delete sync and the explicit "copy this chapter" pack.
+ */
+{
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  const root = join(library, 'publish-tests')
+  await mkdir(root, { recursive: true })
+  const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+  const created = await service.createBook({ title: '发布测试书', author: '墨客', locale: 'zh' })
+  const bookId = created.book.id
+  let tree = await service.readTree(bookId)
+  const first = tree.volumes[0].chapters[0]
+  const prose = `# ${first.title}\n\n${'雨落在青石板上。'.repeat(220)}`
+  await service.saveChapter({ bookId, chapterId: first.id, content: prose, force: true })
+  await service.setChapterStatus({ bookId, chapterId: first.id, status: 'done' })
+
+  const blank = await service.publishView(bookId)
+  assert.equal(blank.queue.length, 0, 'publish: a new book has an empty queue')
+  assert.equal(blank.revision, 0, 'publish: publish.json starts at revision 0')
+  assert.equal(blank.reminder.available, false, 'publish: no schedule service, no reminder')
+
+  const started = new Date(Date.now() + 3_600_000).toISOString()
+  const planned = await service.savePublishPlan({
+    bookId,
+    plan: { enabled: true, startAt: started, leadHours: 24 },
+    expectedRevision: blank.revision,
+  })
+  assert.equal(planned.revision, 1, 'publish: saving a plan bumps revision')
+  assert.equal(planned.plan.leadHours, 24, 'publish: plan is normalized')
+
+  const queued = await service.addPublishQueue({
+    bookId,
+    chapterIds: [first.id],
+    expectedRevision: planned.revision,
+  })
+  assert.equal(queued.queue.length, 1, 'publish: queue has the chapter')
+  assert.equal(queued.queue[0].state, 'ready', 'publish: queued chapter starts ready')
+  assert.ok(queued.queue[0].plannedAt, 'publish: an enabled plan gives it a slot')
+  assert.equal(
+    new Date(queued.queue[0].plannedAt).getTime() - new Date(queued.queue[0].uploadBy).getTime(),
+    24 * 3_600_000,
+    'publish: upload deadline is the lead time before the slot',
+  )
+
+  await assert.rejects(
+    service.addPublishQueue({ bookId, chapterIds: [first.id], expectedRevision: blank.revision }),
+    (cause) => cause.code === 'conflict' && cause.details?.revision === queued.revision,
+    'publish: a stale revision conflicts and reports the current one',
+  )
+
+  const uploadedView = await service.setPublishState({
+    bookId,
+    chapterId: first.id,
+    to: 'uploaded',
+    expectedRevision: queued.revision,
+  })
+  assert.equal(uploadedView.queue[0].state, 'uploaded', 'publish: state moves to uploaded')
+  assert.equal(uploadedView.buffer.count, 1, 'publish: uploaded future chapter is buffer')
+  const record = JSON.parse(await readFile(join(root, bookId, 'publish.json'), 'utf8')).chapters[first.id]
+  assert.match(record.contentHash, /^sha256:[0-9a-f]{64}$/, 'publish: uploading records a hash')
+  assert.equal(record.uploadedAt !== null, true, 'publish: uploading records the time')
+
+  // Editing the chapter after upload must surface as 版本旧, not silently pass.
+  await service.saveChapter({ bookId, chapterId: first.id, content: `${prose}\n补一段。`, force: true })
+  const stale = await service.publishView(bookId)
+  assert.ok(stale.queue[0].flags.includes('stale'), 'publish: changed text marks the upload stale')
+  assert.ok(stale.attention.stale.includes(first.id), 'publish: stale is in attention')
+
+  // An explicit pack works in any state (that is what “复制正文” needs); the default
+  // pack only picks chapters that still need uploading.
+  const explicit = await service.buildPublishPack({ bookId, chapterIds: [first.id] })
+  assert.equal(explicit.files.length, 1, 'publish: explicit pack includes an uploaded chapter')
+  assert.equal(explicit.files[0].chapterId, first.id, 'publish: explicit pack keeps the chapter')
+  await assert.rejects(
+    service.buildPublishPack({ bookId }),
+    (cause) => cause.code === 'invalid_argument',
+    'publish: default pack has no ready chapter to take',
+  )
+  await assert.rejects(
+    service.buildPublishPack({ bookId, chapterIds: ['chapters/vol-01/missing.md'] }),
+    (cause) => cause.code === 'invalid_argument',
+    'publish: an explicit pack with no live chapter is refused',
+  )
+
+  const renamed = await service.renameChapter({ bookId, chapterId: first.id, title: '改名后第一章' })
+  const afterRename = await service.publishView(bookId)
+  assert.equal(afterRename.queue[0].chapterId, renamed.id, 'publish: rename moves the ledger record')
+  assert.deepEqual(
+    afterRename.ledger.filter((item) => item.chapterId === first.id),
+    [],
+    'publish: the old chapter id leaves the ledger',
+  )
+
+  const live = await service.setPublishState({
+    bookId,
+    chapterId: renamed.id,
+    to: 'published',
+    expectedRevision: afterRename.revision,
+  })
+  assert.equal(live.ledger.find((item) => item.chapterId === renamed.id)?.state, 'published', 'publish: ledger records the live chapter')
+  assert.equal(live.queue.length, 0, 'publish: published chapters leave the queue')
+
+  // A published chapter is only re-hashed when its file changed after publish time;
+  // an edit must still surface as 版本旧.
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  await service.saveChapter({ bookId, chapterId: renamed.id, content: `${prose}\n再改一段。`, force: true })
+  const editedLive = await service.publishView(bookId)
+  assert.ok(
+    editedLive.ledger.find((item) => item.chapterId === renamed.id)?.flags.includes('stale'),
+    'publish: editing a published chapter flags the ledger stale',
+  )
+
+  await service.deleteChapter({ bookId, chapterId: renamed.id })
+  const retired = await service.publishView(bookId)
+  assert.equal(retired.ledger.some((item) => item.retired && item.state === 'published'), true, 'publish: deleting a chapter retires its history')
+  assert.equal(retired.attention.orphan.length, 0, 'publish: a retired record is not an orphan')
 }
 
 /* ---------------------------- Analysis (pure) ---------------------------- */
@@ -579,6 +776,170 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const manifest = { version: 1, chapters: {}, coverage: { cast: { chapters: allCovered, updatedAt: 'now' } } }
   assert.deepEqual(coverageOf(chapters, manifest, 'cast'), { covered: 25, pending: 0, total: 25 }, 'analysis: coverage counts applied chapters')
   assert.deepEqual(coverageOf(chapters, { version: 1, chapters: {}, coverage: {} }, 'cast'), { covered: 0, pending: 25, total: 25 }, 'analysis: an empty manifest has everything pending')
+}
+
+
+/* ----------------------------- Publish (pure) ---------------------------- */
+
+/**
+ * The publish desk's arithmetic, without a book on disk: slots respect the plan
+ * window and exceptions, the state machine refuses skips, and the text a platform
+ * receives is plain prose.
+ */
+{
+  const {
+    defaultPublishDoc,
+    defaultPublishPlan,
+    publishSlots,
+    applyPublishPlan,
+    canTransition,
+    applyPublishTransition,
+    publishText,
+    hashPublishText,
+    publishBuffer,
+    flagsOf,
+  } = await import(pathToFileURL(join(bundleDir, 'publish.js')).href + stamp)
+
+  const now = new Date('2026-12-01T00:00:00.000Z') // 08:00 in Shanghai
+  const plan = {
+    ...defaultPublishPlan(now),
+    startAt: '2026-12-02T04:00:00.000Z',
+    cadence: { times: ['12:00', '20:00'], chaptersPerSlot: 2, weekdays: [] },
+    leadHours: 24,
+    exceptions: ['2026-12-03'],
+  }
+  const slots = publishSlots(plan, now, 6)
+  assert.deepEqual(
+    slots.map((slot) => slot.at),
+    [
+      '2026-12-02T04:00:00.000Z',
+      '2026-12-02T12:00:00.000Z',
+      '2026-12-04T04:00:00.000Z',
+      '2026-12-04T12:00:00.000Z',
+    ],
+    'publish: slots skip an exception day and carry slot capacity',
+  )
+  assert.deepEqual(slots.map((slot) => slot.capacity), [2, 2, 2, 2], 'publish: per-slot capacity')
+  assert.deepEqual(publishSlots({ ...plan, enabled: false }, now, 3), [], 'publish: a disabled plan has no slots')
+  assert.equal(
+    publishSlots({ ...plan, startAt: '2026-12-05T04:00:00.000Z' }, now, 1)[0]?.at,
+    '2026-12-05T04:00:00.000Z',
+    'publish: slots never start before startAt',
+  )
+
+  const doc = defaultPublishDoc(now)
+  const queued = {
+    ...doc,
+    plan,
+    chapters: {
+      a: { ...doc.chapters.a, state: 'ready', plannedAt: null },
+    },
+  }
+  // Build records by hand: the pure module has no constructor for queue rows.
+  const record = {
+    state: 'ready',
+    pinned: false,
+    plannedAt: null,
+    uploadBy: null,
+    uploadedAt: null,
+    scheduledAt: null,
+    publishedAt: null,
+    platformChapterId: null,
+    platformUrl: null,
+    reason: null,
+    contentHash: null,
+    titleOverride: null,
+    note: '',
+    updatedAt: now.toISOString(),
+  }
+  const filled = applyPublishPlan(
+    { ...doc, plan, chapters: { a: { ...record }, b: { ...record }, c: { ...record } } },
+    [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    now,
+  )
+  assert.equal(filled.moved, 3, 'publish: applying a plan fills ready chapters')
+  assert.equal(filled.doc.chapters.a.plannedAt, '2026-12-02T04:00:00.000Z', 'publish: first slot')
+  assert.equal(filled.doc.chapters.c.plannedAt, '2026-12-02T12:00:00.000Z', 'publish: overflow to the next slot')
+  assert.equal(filled.doc.chapters.a.uploadBy, '2026-12-01T04:00:00.000Z', 'publish: upload deadline is lead hours earlier')
+
+  const frozen = applyPublishPlan(
+    {
+      ...doc,
+      plan,
+      chapters: {
+        a: { ...record, state: 'uploaded', plannedAt: '2026-12-02T04:00:00.000Z', uploadBy: '2026-12-01T04:00:00.000Z' },
+        b: { ...record, state: 'uploaded', plannedAt: '2026-12-02T04:00:00.000Z', uploadBy: '2026-12-01T04:00:00.000Z' },
+        c: { ...record },
+        d: { ...record },
+      },
+    },
+    [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }],
+    now,
+  )
+  assert.equal(frozen.doc.chapters.a.plannedAt, '2026-12-02T04:00:00.000Z', 'publish: an uploaded chapter never moves')
+  assert.equal(frozen.doc.chapters.b.plannedAt, '2026-12-02T04:00:00.000Z', 'publish: a frozen chapter keeps its time')
+  assert.equal(frozen.doc.chapters.c.plannedAt, '2026-12-02T12:00:00.000Z', 'publish: frozen chapters consume slot capacity')
+  assert.equal(frozen.moved, 2, 'publish: only ready chapters count as moved')
+
+  assert.equal(canTransition('ready', 'uploaded'), true, 'publish: ready -> uploaded')
+  assert.equal(canTransition('uploaded', 'scheduled'), true, 'publish: uploaded -> scheduled')
+  assert.equal(canTransition('scheduled', 'published'), true, 'publish: scheduled -> published')
+  assert.equal(canTransition('published', 'ready'), false, 'publish: a live chapter resists going back')
+  assert.equal(canTransition('published', 'ready', true), true, 'publish: reset unlocks a live chapter')
+  assert.equal(canTransition('blocked', 'uploaded'), false, 'publish: rejected must be fixed first')
+  assert.throws(
+    () => applyPublishTransition({ record: { ...record, state: 'blocked' }, to: 'blocked', now, hash: null }),
+    (cause) => cause.code === 'invalid_argument',
+    'publish: a rejected chapter needs a reason',
+  )
+  const uploaded = applyPublishTransition({ record, to: 'uploaded', now, hash: 'sha256:x' })
+  assert.equal(uploaded.uploadedAt, now.toISOString(), 'publish: uploading stamps the time')
+  assert.equal(uploaded.contentHash, 'sha256:x', 'publish: uploading records the text hash')
+
+  const text = publishText(
+    '---\ntitle: x\n---\n\n# 第一章\n\n**雨**落下来。[链接](https://example.com)\n\n- 一\n- 二\n\n![图](x.png)\n\n```js\ncode\n```\n',
+  )
+  assert.equal(/^#/m.test(text.body), false, 'publish: headings are stripped')
+  assert.equal(text.body.includes('**'), false, 'publish: emphasis is stripped')
+  assert.equal(text.body.includes('https://example.com'), false, 'publish: links keep their text, not the URL')
+  assert.equal(text.body.includes('code'), true, 'publish: fenced code keeps its text')
+  assert.ok(text.warnings.some((warning) => warning.includes('代码')), 'publish: a fence warns')
+  assert.equal(text.body.includes('x.png'), false, 'publish: images are dropped')
+  assert.ok(text.warnings.some((warning) => warning.includes('图片')), 'publish: a dropped image warns')
+
+  assert.equal(hashPublishText('一', '雨'), hashPublishText('一', '雨'), 'publish: hashes are stable')
+  assert.notEqual(hashPublishText('一', '雨'), hashPublishText('一', '雪'), 'publish: the hash covers the body')
+  assert.notEqual(hashPublishText('一', '雨'), hashPublishText('二', '雨'), 'publish: the hash covers the title')
+
+  const buffered = publishBuffer(
+    {
+      ...doc,
+      plan,
+      chapters: {
+        a: { ...record, state: 'uploaded', plannedAt: '2026-12-02T04:00:00.000Z' },
+        b: { ...record, state: 'scheduled', plannedAt: '2026-12-02T12:00:00.000Z' },
+        c: { ...record, state: 'uploaded', plannedAt: '2026-11-30T04:00:00.000Z' },
+      },
+    },
+    now,
+  )
+  assert.equal(buffered.count, 2, 'publish: buffer counts future uploaded/scheduled chapters only')
+  assert.equal(buffered.days, 0.5, 'publish: four chapters a day makes two chapters half a day')
+
+  assert.deepEqual(
+    flagsOf({
+      record: { ...record, state: 'ready', plannedAt: '2026-11-30T04:00:00.000Z' },
+      chapterStatus: 'draft',
+      words: 100,
+      title: 'x'.repeat(40),
+      stale: false,
+      hasImages: true,
+      now,
+      rules: doc.rules,
+    }),
+    ['late', 'draft-again', 'short', 'long-title', 'has-images'],
+    'publish: flags describe every soft problem at once',
+  )
 }
 
 /* --------------------------- Document rendering -------------------------- */

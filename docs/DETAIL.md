@@ -63,6 +63,16 @@ version guards all apply.
 - **Versions**: every book directory is a git repository; the agent's turn commits automatically, and any version
   can be restored (with an automatic snapshot first).
 - **Export**: whole book / one volume / one chapter, as Markdown or plain text, plus EPUB for the whole book.
+- **Publish desk (Fanqie serial)**: `⋯ → Publish desk…` on the book title row, next to Export. The queue sorts
+  chapters by upload deadline and flags overdue ones, local text that changed after upload, scheduled chapters that
+  should be confirmed live, and rejections; Plan sets release times, chapters per slot, weekdays, upload lead,
+  buffer target and exception dates, with the next six slots previewed on the right; Ledger keeps the history of
+  deleted chapters too; Setup records the platform category, tags, title/blurb overrides, URL, five milestones and
+  soft thresholds. The plan and per-chapter state live in `publish.json` at the book root, so they travel with the
+  book's git history; the header shows a 「存稿 N/M」 buffer pill. A publish pack exports ready chapters as plain
+  text, and "Copy text" works in any state. Uploading stays manual in Fanqie's writer backend — MoTai stores no
+  platform login, scrapes no pages and never clicks publish. The optional daily reminder is off by default and,
+  when on, a DSH automation task posts a read-only nudge at 09:00.
 - **AI cover** (paused in this version — the button is greyed out until the author releases it): "Draw cover with AI" in the book form hands the job to that book's writing agent. It reads the
   title, author and blurb (plus an optional one-line note), draws `<book>/.motai/covers/cover.svg`, and the panel
   picks the file up within 1.5s, showing it in the preview; nothing is written into `book.json` until you press
@@ -115,6 +125,7 @@ Default library root is `~/Documents/MoTai` (`MOTAI_LIBRARY` overrides it; resta
 ```
 <library>/b_xxxxxxxx/
 ├── book.json            # title / author / cover colour / schemaVersion
+├── publish.json         # release plan / platform profile / per-chapter state / log (publish desk, in git)
 ├── README.md            # project map: what each of the six layers holds
 ├── world/               # ① truth: rules.md, timeline.md, clues.md, arcs/*.md (side A / side B)
 ├── cast/                # ② people: index.md by tier + one card per character
@@ -139,6 +150,9 @@ are read, and nothing is migrated behind your back.
 - Settings are library-wide; the library root is only changeable through the environment variable.
 - Import only creates a new book (it never merges into an existing volume); lore has no separate group manager; the
   blurb has no AI polish yet (the cover does).
+- The publish desk is bookkeeping only: no Fanqie login or cookies, no writer-backend scraping, no automatic
+  publishing. You mark what actually went live; if the local text changed after upload the row says so. Signing,
+  listing rules and revenue share stay with Fanqie.
 - The client is one ~748 KB bundle (766 KB on disk, gzip 257 KB; CodeMirror 6 + markdown-it, minified),
   cached after the first load.
 

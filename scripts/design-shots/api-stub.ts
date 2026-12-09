@@ -17,6 +17,8 @@ import type {
   LoreEntry,
   MotaiState,
   MotaiSettings,
+  PublishPlan,
+  PublishView,
   SnapshotEntry,
 } from '../../src/core/types'
 
@@ -491,6 +493,142 @@ if (analysisReady) {
   }
 }
 
+/**
+ * The publish desk's fixture.
+ *
+ * Kept beside the tree so the queue refers to real chapter paths: the desk reads
+ * `tree.book` for the cover/title and marks missing chapter paths as orphans.
+ */
+const publishClock = Date.now()
+const publishAt = (hours: number): string => new Date(publishClock + hours * 3_600_000).toISOString()
+const publishDay = (days: number, hour: number): string => {
+  const date = new Date(publishClock + days * 86_400_000)
+  date.setHours(hour, 0, 0, 0)
+  return date.toISOString()
+}
+const publishPlan: PublishPlan = {
+  enabled: true,
+  timezone: 'Asia/Shanghai',
+  startAt: publishDay(1, 12),
+  cadence: { times: ['12:00', '20:00'], chaptersPerSlot: 2, weekdays: [] },
+  leadHours: 24,
+  buffer: { target: 6, warnBelow: 3 },
+  exceptions: [],
+}
+const publishViewData: PublishView = {
+  revision: 7,
+  plan: publishPlan,
+  platformBook: {
+    category: '悬疑 · 古代',
+    platformTags: ['守灯人', '群像', '慢热'],
+    overrides: { title: null, summary: null },
+    url: 'https://fanqienovel.com/page/000000',
+    milestones: { account: true, verified: true, contracted: true, bookCreated: true, listed: false },
+  },
+  rules: { minWords: 2000, titleMax: 30, summaryMax: 500, tagsMax: 5, allowImages: false },
+  queue: [
+    {
+      chapterId: 'chapters/vol-01/ch-0001-无籍.md',
+      title: '无籍',
+      words: 3388,
+      state: 'ready',
+      plannedAt: publishAt(2),
+      uploadBy: publishAt(-22),
+      note: '',
+      reason: null,
+      flags: ['late'],
+    },
+    {
+      chapterId: 'chapters/vol-01/ch-0002-第一盏灯.md',
+      title: '第一盏灯',
+      words: 4012,
+      state: 'uploaded',
+      plannedAt: publishDay(1, 12),
+      uploadBy: publishDay(0, 12),
+      note: '',
+      reason: null,
+      flags: ['stale'],
+    },
+    {
+      chapterId: 'chapters/vol-01/ch-0003-夜瘾.md',
+      title: '夜瘾',
+      words: 2890,
+      state: 'scheduled',
+      plannedAt: publishAt(-3),
+      uploadBy: publishAt(-27),
+      note: '',
+      reason: null,
+      flags: ['awaiting-confirm'],
+    },
+  ],
+  ledger: [
+    {
+      chapterId: 'chapters/vol-01/ch-0001-无籍.md',
+      title: '无籍',
+      state: 'ready',
+      plannedAt: publishAt(2),
+      uploadedAt: null,
+      scheduledAt: null,
+      publishedAt: null,
+      platformUrl: null,
+      retired: false,
+      flags: ['late'],
+    },
+    {
+      chapterId: 'chapters/vol-01/ch-0002-第一盏灯.md',
+      title: '第一盏灯',
+      state: 'uploaded',
+      plannedAt: publishDay(1, 12),
+      uploadedAt: publishDay(0, 12),
+      scheduledAt: null,
+      publishedAt: null,
+      platformUrl: null,
+      retired: false,
+      flags: ['stale'],
+    },
+    {
+      chapterId: 'chapters/vol-01/ch-0003-夜瘾.md',
+      title: '夜瘾',
+      state: 'scheduled',
+      plannedAt: publishAt(-3),
+      uploadedAt: publishAt(-27),
+      scheduledAt: publishAt(-26),
+      publishedAt: null,
+      platformUrl: null,
+      retired: false,
+      flags: ['awaiting-confirm'],
+    },
+    {
+      chapterId: 'chapters/vol-02/ch-0001-序章.md',
+      title: '序章',
+      state: 'published',
+      plannedAt: publishDay(-4, 12),
+      uploadedAt: publishDay(-5, 12),
+      scheduledAt: publishDay(-4, 20),
+      publishedAt: publishDay(-4, 12),
+      platformUrl: 'https://fanqienovel.com/page/000000/1',
+      retired: true,
+      flags: ['orphan'],
+    },
+  ],
+  log: [
+    { at: publishAt(-1), chapterId: 'chapters/vol-01/ch-0002-第一盏灯.md', action: 'uploaded', detail: '' },
+    { at: publishAt(-2), chapterId: 'chapters/vol-01/ch-0001-无籍.md', action: 'planned', detail: '' },
+  ],
+  buffer: { count: 1, target: 6, warnBelow: 3, days: 0.5 },
+  attention: {
+    due: ['chapters/vol-01/ch-0001-无籍.md'],
+    today: [],
+    late: ['chapters/vol-01/ch-0001-无籍.md'],
+    awaiting: ['chapters/vol-01/ch-0003-夜瘾.md'],
+    stale: ['chapters/vol-01/ch-0002-第一盏灯.md'],
+    blocked: [],
+    orphan: [],
+  },
+  readiness: { score: 5, total: 7, missing: ['summary', 'cover'] },
+  reminder: { available: true, enabled: false, time: '09:00', scheduleId: null },
+}
+
 const base = {
   health: async () => ({ version: '0.1.0-rc.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
   // `empty=1`: a library nobody has written in yet — the first screen a new user
@@ -511,6 +649,55 @@ const base = {
             broken: [...broken],
           }
         : state,
+  publish: async () => publishViewData,
+  savePublishPlan: async (input: { plan: PublishPlan }) => ({
+    ...publishViewData,
+    revision: publishViewData.revision + 1,
+    plan: input.plan,
+  }),
+  savePublishPlatform: async () => ({ ...publishViewData, revision: publishViewData.revision + 1 }),
+  setPublishState: async (input: { chapterId: string; to: PublishView['queue'][number]['state'] }) => ({
+    ...publishViewData,
+    revision: publishViewData.revision + 1,
+    queue: publishViewData.queue.map((item) =>
+      item.chapterId === input.chapterId ? { ...item, state: input.to } : item,
+    ),
+  }),
+  setPublishChapterPlan: async () => ({ ...publishViewData, revision: publishViewData.revision + 1 }),
+  addPublishQueue: async () => ({ ...publishViewData, revision: publishViewData.revision + 1 }),
+  reflowPublish: async () => ({
+    view: { ...publishViewData, revision: publishViewData.revision + 1 },
+    previous: {},
+    moved: 0,
+  }),
+  buildPublishPack: async (input?: { chapterIds?: string[] }) => {
+    const chosen = input?.chapterIds?.length
+      ? publishViewData.queue.filter((item) => input.chapterIds?.includes(item.chapterId))
+      : publishViewData.queue.filter((item) => item.state === 'ready')
+    return {
+      book: {
+        title: tree.book.title,
+        author: tree.book.author,
+        summary: '守灯人替这座城看住最后一盏灯。',
+        category: publishViewData.platformBook.category,
+        tags: publishViewData.platformBook.platformTags,
+      },
+      files: chosen.map((item) => ({
+        chapterId: item.chapterId,
+        title: item.title,
+        body: `${item.title}\n\n雨停的时候，江烬正蹲在灯柱底下数铜板。`,
+        words: item.words,
+        warnings: [],
+      })),
+      warnings: [],
+      generatedAt: new Date().toISOString(),
+    }
+  },
+  setPublishReminder: async (input: { enabled: boolean }) => ({
+    ...publishViewData,
+    revision: publishViewData.revision + 1,
+    reminder: { ...publishViewData.reminder, enabled: input.enabled },
+  }),
   tree: async () => liveTree(),
   openBook: async () => liveTree(),
   readChapter: async (): Promise<ChapterContent> => ({ ...content, content: liveText, etag: liveEtag }),
