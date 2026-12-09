@@ -388,6 +388,8 @@ export const zh: Dict = {
   settingsLibraryBusy: '另一项书库操作正在进行',
   settingsLibraryEnvLocked: '移除环境变量 MOTAI_LIBRARY 并重启 DSH 后才能在这里修改。',
   settingsLibraryRootMissingHint: '导出与导入暂时不可用；先重新选择或创建一个书库。',
+  settingsLibraryRestart: 'DSH 还在运行旧版宿主；重启 DSH 后这里的书库操作才可用。',
+  settingsLibraryActions: '书库操作',
   settingsLibrarySaveFirst: '设置有未保存的修改；先保存，再切换书库。',
   settingsLibrarySaveNow: '保存设置',
 
@@ -968,6 +970,8 @@ export const en: Dict = {
   settingsLibraryBusy: 'Another library operation is running',
   settingsLibraryEnvLocked: 'Remove MOTAI_LIBRARY and restart DSH to change this here.',
   settingsLibraryRootMissingHint: 'Export and import are unavailable until the library is back.',
+  settingsLibraryRestart: 'DSH is still running the previous Host half; restart DSH to enable these library actions.',
+  settingsLibraryActions: 'Library actions',
   settingsLibrarySaveFirst: 'Settings have unsaved changes; save before switching libraries.',
   settingsLibrarySaveNow: 'Save settings',
 
