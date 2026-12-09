@@ -39,11 +39,14 @@ export interface PaneBounds {
  *   is where a chapter title stops needing more width and the manuscript starts
  *   wanting it back.
  * - `rail` 260: the document pane's cards and its button row still breathe (300 was
- *   already tight). 440 is the point past which the manuscript is worth more.
+ *   already tight). 640 is where a reference document gets as wide as the manuscript
+ *   measure (604px): the rail can afford it because it collapses to a 48px strip, and
+ *   the markdown it now renders — cards, tables, quotes — reads better wide. Past 640
+ *   the manuscript is the thing being written, so it gets the room back.
  */
 export const PANE_BOUNDS: Readonly<Record<PaneId, PaneBounds>> = {
   tree: { min: 180, max: 420, default: 234 },
-  rail: { min: 260, max: 440, default: 300 },
+  rail: { min: 260, max: 640, default: 300 },
 }
 
 /**

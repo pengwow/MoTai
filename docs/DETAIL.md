@@ -44,7 +44,8 @@ version guards all apply.
   way. "＋ New" creates the next numbered file in the layer (an arc sheet, a cast card, or a note — the title is
   its first heading), `⋯` deletes one, and a deleted seed document stays visible as "missing" with a "Restore"
   button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`.
-- **Resizable columns**: the tree keeps 180–420px and the rail 260–440px. Drag the hairline between them
+- **Resizable columns**: the tree keeps 180–420px and the rail 260–640px — wide enough for a reference
+  document, which the rail can afford because it collapses to a 48px strip. Drag the hairline between them
   (double-click resets to 234 / 300, `←/→` nudges 16px, `Shift` 64px). The manuscript always keeps 420px, so a
   narrow window shrinks the rail to 260 first and the tree to 180 after that. Widths are remembered in
   `motai.memory.v1` and survive a reload or restart; drawers on narrow screens do not resize.

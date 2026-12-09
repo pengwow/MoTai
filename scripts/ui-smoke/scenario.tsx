@@ -319,9 +319,9 @@ const cases: Record<string, Case> = {
 
     // Both at their maximums: the manuscript keeps its floor.
     await drag(handles()[1]!, -5000)
-    await until(() => paneWidth('.motai-pane-rail') === 440, '右栏停在最大 440')
+    await until(() => paneWidth('.motai-pane-rail') === 640, '右栏停在最大 640')
     expect(
-      '两栏拉满后正文仍有 420',
+      '右栏拉满后正文仍有 420',
       paneWidth('.motai-pane-tree') + paneWidth('.motai-pane-rail') <= row() - 420 + 1,
     )
     await drag(handles()[0]!, 5000)
