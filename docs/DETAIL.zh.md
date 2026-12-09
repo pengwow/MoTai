@@ -8,11 +8,11 @@
 
 | 书架：继续写、最近改动与近七日活跃度 | 写作台：卷·章树、编辑器与章节状态 |
 |:---:|:---:|
-| ![墨台书架：继续写卡片、最近改动与近七日活跃度](styles-demo/png/light-shelf.png) | ![墨台写作台：左侧卷章树、中间编辑器与右侧资料栏](styles-demo/png/light-project.png) |
+| ![墨台书架：继续写卡片、最近改动与近七日活跃度](assets/light-shelf.png) | ![墨台写作台：左侧卷章树、中间编辑器与右侧资料栏](assets/light-project.png) |
 
 | 划线就地编辑：选中正文后就地写要求 | 深色：暖墨底，同一套排版 |
 |:---:|:---:|
-| ![在正文里选中一段，浮层里写改写要求](specs/images/2026-12-09-selection-2.png) | ![深色主题的写作台](styles-demo/png/dark-project.png) |
+| ![在正文里选中一段，浮层里写改写要求](assets/2026-12-09-selection-2.png) | ![深色主题的写作台](assets/dark-project.png) |
 
 ## 能做什么
 

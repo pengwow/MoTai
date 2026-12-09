@@ -9,7 +9,7 @@
  * React from the host's module table, so it is not a runtime dependency).
  *
  * Usage: node scripts/design-shots/build.mjs
- * Output: docs/styles-demo/png/*.png
+ * Output: docs/assets/*.png（文档里引用的图都落在这里）
  */
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from '../../node_modules/esbuild/lib/main.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const out = join(here, '..', '..', 'docs', 'styles-demo', 'png')
+const out = join(here, '..', '..', 'docs', 'assets')
 const work = join(here, '..', '..', '.tmp', 'design-shots')
 mkdirSync(work, { recursive: true })
 mkdirSync(out, { recursive: true })
@@ -54,7 +54,7 @@ await build({
 })
 
 const variants = [
-  // Documented shots (docs/styles-demo).
+  // Documented shots (docs/assets).
   { id: 'light-shelf', query: 'view=shelf' },
   // v2 layered layout: the same book rendered as a six-layer one, one shot per
   // tab that changed (设置 / 人物 / 情节 / 状态).

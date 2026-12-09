@@ -3,7 +3,7 @@
  *
  * Builds `publish-harness.tsx` (real `MotaiPanel` + prototype overlay) against the
  * fake transport, then screenshots it in headless Chrome. The images land in
- * `docs/specs/images/`, next to the publish design doc.
+ * `docs/assets/`, where the publish design doc points.
  *
  * Usage: node scripts/design-shots/build-publish.mjs
  * Requires: scripts/design-shots/node_modules/react + react-dom (already used by
@@ -19,7 +19,7 @@ import { build } from '../../node_modules/esbuild/lib/main.js'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 const work = join(root, '.tmp', 'design-shots')
-const out = join(root, 'docs', 'specs', 'images')
+const out = join(root, 'docs', 'assets')
 mkdirSync(work, { recursive: true })
 mkdirSync(out, { recursive: true })
 
