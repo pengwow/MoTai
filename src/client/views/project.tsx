@@ -29,6 +29,7 @@ import { useDismissOnOutside } from '../dismiss'
 import { PromptDialog } from '../dialog'
 import { useFocusTrap } from '../focus'
 import { readMemory, remember, tabOr } from '../memo'
+import { MANUSCRIPT_MIN, PANE_BOUNDS, fitPanes, storedWidth } from '../panes'
 import {
   button,
   dashedButton,
@@ -43,6 +44,7 @@ import {
 import { MarkdownEditor } from '../editor'
 import { RewriteReview } from '../rewrite'
 import { ModelCapsule } from '../model'
+import { PaneResizer } from './resizer'
 import { MotaiRail, railTabsFor, type RailTab } from './rail'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
@@ -98,8 +100,11 @@ const drawerRail: React.CSSProperties = {
   boxShadow: '0 0 24px rgba(0,0,0,0.2)',
 }
 const treePane: React.CSSProperties = {
-  width: 'var(--mt-tree-w)',
-  flex: '0 0 auto',
+  // The slot owns the width; `border-box` keeps the 1px divider inside it instead of
+  // making the pane one pixel wider than the number the layout maths uses.
+  boxSizing: 'border-box',
+  width: '100%',
+  flex: '1 1 auto',
   display: 'flex',
   flexDirection: 'column',
   gap: 2,
@@ -107,6 +112,22 @@ const treePane: React.CSSProperties = {
   borderRight: '1px solid var(--mt-line)',
   overflowY: 'auto',
   background: 'var(--mt-tree-bg)',
+}
+
+/**
+ * A pane plus its divider.
+ *
+ * The divider is positioned against this slot, not against the scrolling pane
+ * inside it: an absolutely positioned child of an `overflow: auto` box scrolls away
+ * with the content, and a divider that disappears when a long chapter list scrolls
+ * is worse than no divider.
+ */
+const paneSlot: React.CSSProperties = {
+  position: 'relative',
+  flex: '0 0 auto',
+  display: 'flex',
+  minWidth: 0,
+  minHeight: 0,
 }
 
 const mainPane: React.CSSProperties = {
@@ -214,14 +235,17 @@ const rowMenu: React.CSSProperties = {
   width: 'fit-content',
 }
 const railPane: React.CSSProperties = {
-  width: 300,
-  flex: '0 0 auto',
+  boxSizing: 'border-box',
+  width: '100%',
+  flex: '1 1 auto',
   borderLeft: '1px solid var(--mt-line)',
   minHeight: 0,
   background: 'var(--mt-bg)',
 }
+/** The collapsed rail: tabs as a bookmark strip. Its width is also a layout input. */
+const RAIL_STRIP_W = 48
 const railStrip: React.CSSProperties = {
-  width: 48,
+  width: RAIL_STRIP_W,
   flex: '0 0 auto',
   borderLeft: '1px solid var(--mt-line)',
   background: 'var(--mt-tree-bg)',
@@ -497,11 +521,57 @@ export function Project({
       ? tabOr(memory.railTab, railTabsFor(tree?.book.schemaVersion === 2 ? 2 : 1).map((i) => i.id))
       : 'lore',
   )
+  /**
+   * Pane widths, remembered panel-wide rather than per book: a desk keeps its
+   * proportions when you switch manuscript. `panes.ts` owns the bounds, so a number
+   * saved by an older build cannot leave a pane unusable.
+   */
+  const [treeWidth, setTreeWidth] = React.useState(() => storedWidth('tree', memory.treeWidth))
+  const [railWidth, setRailWidth] = React.useState(() => storedWidth('rail', memory.railWidth))
+  /** Width of the row itself, so the panes can be squeezed against it. 0 until measured. */
+  const [rowWidth, setRowWidth] = React.useState(0)
+  const pageRef = React.useRef<HTMLDivElement | null>(null)
+  React.useEffect(() => {
+    const node = pageRef.current
+    if (node === null) return
+    const observer = new ResizeObserver((entries) => {
+      const measured = entries[0]?.contentRect.width
+      if (measured !== undefined) setRowWidth(measured)
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
   const narrow = useMedia('(max-width: 900px)')
   const narrowRail = useMedia('(max-width: 1080px)')
   const [treeOpen, setTreeOpen] = React.useState(false)
   const treeDrawer = useFocusTrap<HTMLElement>(narrow && treeOpen, () => setTreeOpen(false))
   const railDrawer = useFocusTrap<HTMLElement>(railOpen && narrowRail, () => setRailOpen(false))
+
+  /**
+   * The three panes and their arithmetic.
+   *
+   * `railInline` decides whether the rail is part of the row at all: a strip is 48px
+   * of buttons, and a drawer (or nothing) takes no row space. Before the first
+   * measurement the row width is unknown, so only the static bounds apply — one
+   * frame later the real width arrives and clamps whatever does not fit.
+   */
+  const railInline = railOpen && !narrowRail
+  const rightSpace = railInline ? railWidth : railOpen ? 0 : RAIL_STRIP_W
+  const rowRoom = rowWidth > 0 ? rowWidth : Number.POSITIVE_INFINITY
+  const fit = fitPanes({ tree: treeWidth, rail: railWidth, total: rowRoom, right: rightSpace, railInline })
+  /**
+   * How far each divider may travel *right now*: the neighbour keeps its width, so
+   * the only thing a drag may eat is the manuscript, down to its floor.
+   */
+  const treeMax = Math.max(
+    PANE_BOUNDS.tree.min,
+    Math.min(PANE_BOUNDS.tree.max, rowRoom - rightSpace - MANUSCRIPT_MIN),
+  )
+  const railMax = Math.max(
+    PANE_BOUNDS.rail.min,
+    Math.min(PANE_BOUNDS.rail.max, rowRoom - fit.tree - MANUSCRIPT_MIN),
+  )
   /** The tree route failed: show a retry instead of a permanent "loading" line. */
   const [loadFailed, setLoadFailed] = React.useState(false)
   /** `window.prompt` does not exist in the Electron renderer, so ask in-panel. */
@@ -1586,9 +1656,29 @@ export function Project({
   )
 
   return (
-    <div style={page}>
+    <div ref={pageRef} style={page}>
       <style>{PREVIEW_CSS}</style>
-      {narrow ? null : <aside style={treePane}>{treeBody}</aside>}
+      {narrow ? null : (
+        <div className="motai-pane-tree" style={{ ...paneSlot, width: fit.tree }}>
+          <aside style={treePane}>{treeBody}</aside>
+          <PaneResizer
+            side="left"
+            width={fit.tree}
+            min={PANE_BOUNDS.tree.min}
+            max={treeMax}
+            label={t('paneTreeWidth')}
+            onChange={setTreeWidth}
+            onCommit={(value) => {
+              setTreeWidth(value)
+              remember({ treeWidth: value })
+            }}
+            onReset={() => {
+              setTreeWidth(PANE_BOUNDS.tree.default)
+              remember({ treeWidth: PANE_BOUNDS.tree.default })
+            }}
+          />
+        </div>
+      )}
       {narrow && treeOpen ? (
         <>
           <div style={backdrop} onClick={() => setTreeOpen(false)} />
@@ -1842,9 +1932,27 @@ export function Project({
       </div>
 
       {railOpen && !narrowRail ? (
-        <aside style={railPane}>
+        <div className="motai-pane-rail" style={{ ...paneSlot, width: fit.rail }}>
+          <aside style={railPane}>
 {railBody}
-        </aside>
+          </aside>
+          <PaneResizer
+            side="right"
+            width={fit.rail}
+            min={PANE_BOUNDS.rail.min}
+            max={railMax}
+            label={t('paneRailWidth')}
+            onChange={setRailWidth}
+            onCommit={(value) => {
+              setRailWidth(value)
+              remember({ railWidth: value })
+            }}
+            onReset={() => {
+              setRailWidth(PANE_BOUNDS.rail.default)
+              remember({ railWidth: PANE_BOUNDS.rail.default })
+            }}
+          />
+        </div>
       ) : railOpen ? null : (
         <aside style={railStrip}>
           {railTabsFor(layout).map((item) => (

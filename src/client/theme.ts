@@ -28,7 +28,6 @@ const SHARED = `
   --mt-lh: 2.05;
   --mt-measure: 604px;
   --mt-indent: 2em;
-  --mt-tree-w: 234px;
 `
 
 const LIGHT = `
@@ -330,6 +329,30 @@ ${DARK}
 }
 .motai-prose h2 { font-size: 21px; }
 .motai-prose h3 { font-size: 18px; }
+
+/*
+ * The divider between two panes. A 7px hit area with a hairline down the middle; the
+ * line thickens and warms to the seal colour while hovered, focused or dragged, so
+ * the control that is about to move says so before it moves.
+ */
+.motai-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--mt-line);
+}
+.motai-resizer:hover::before,
+.motai-resizer:focus-visible::before,
+.motai-resizer[data-dragging="true"]::before {
+  left: 2px;
+  width: 2px;
+  background: var(--mt-accent);
+  opacity: 0.55;
+}
+.motai-resizer:focus-visible { outline: none; }
 
 @media (max-width: 900px) {
   .motai-bar { padding: 0 20px; }

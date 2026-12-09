@@ -246,6 +246,95 @@ const cases: Record<string, Case> = {
     expect('刷新状态投递为 state 模式', calls.writeRequest[0]?.mode === 'state')
   },
 
+  /**
+   * Pane widths: drag, clamp, reset, keyboard, and the squeeze order.
+   *
+   * The drag is driven with real `PointerEvent`s on the handle plus `window`, which is
+   * exactly how the component listens — no synthetic shortcut, so a broken listener
+   * fails here instead of in the app.
+   */
+  resize: async () => {
+    await openFirstBook()
+
+    const paneWidth = (selector: string): number =>
+      Math.round(document.querySelector(selector)?.getBoundingClientRect().width ?? 0)
+    const stored = (): Record<string, unknown> => {
+      try {
+        return JSON.parse(localStorage.getItem('motai.memory.v1') ?? '{}') as Record<string, unknown>
+      } catch {
+        return {}
+      }
+    }
+    const handles = (): HTMLElement[] =>
+      Array.from(document.querySelectorAll<HTMLElement>('.motai-resizer'))
+    const drag = async (handle: HTMLElement, dx: number): Promise<void> => {
+      handle.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, clientX: 700, clientY: 400, button: 0 }),
+      )
+      await sleep(30)
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 700 + dx }))
+      await sleep(30)
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 700 + dx }))
+      await sleep(30)
+    }
+    const row = (): number => Math.round((document.querySelector('.motai-root') as HTMLElement).getBoundingClientRect().width)
+
+    expect('目录默认 234px', paneWidth('.motai-pane-tree') === 234)
+    expect('右栏收起时只有一条拖拽条', handles().length === 1)
+
+    // Drag right: the tree widens and the width is remembered.
+    await drag(handles()[0]!, 100)
+    await until(() => paneWidth('.motai-pane-tree') === 334, '目录拖到 334')
+    expect('拖动后目录变宽', true)
+    expect('松手后记住宽度', stored().treeWidth === 334)
+
+    // Drag far past the maximum: it stops at 420, and the stored value stops there too.
+    await drag(handles()[0]!, 5000)
+    await until(() => paneWidth('.motai-pane-tree') === 420, '目录停在最大 420')
+    expect('目录不会超过 420', stored().treeWidth === 420)
+
+    // Double-click: back to the default.
+    handles()[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await until(() => paneWidth('.motai-pane-tree') === 234, '双击复位 234')
+    expect('双击复位并落盘', stored().treeWidth === 234)
+
+    // Keyboard: Shift+ArrowRight is one large step.
+    handles()[0]!.focus()
+    handles()[0]!.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight', shiftKey: true }),
+    )
+    await until(() => paneWidth('.motai-pane-tree') === 298, '键盘 +64')
+    expect('键盘调宽 64px 并落盘', stored().treeWidth === 298)
+
+    // The rail: open it, then drag its divider left (the rail grows).
+    await press('设定', true)
+    await until(() => document.querySelector('.motai-pane-rail') !== null, '右栏内联')
+    await until(() => handles().length === 2, '右栏的拖拽条')
+    expect('右栏默认 300px', paneWidth('.motai-pane-rail') === 300)
+
+    await drag(handles()[1]!, -60)
+    await until(() => paneWidth('.motai-pane-rail') === 360, '右栏拖到 360')
+    expect('右栏拖动后变宽', stored().railWidth === 360)
+    expect('拖右栏不动目录', paneWidth('.motai-pane-tree') === 298)
+
+    // Both at their maximums: the manuscript keeps its floor.
+    await drag(handles()[1]!, -5000)
+    await until(() => paneWidth('.motai-pane-rail') === 440, '右栏停在最大 440')
+    expect(
+      '两栏拉满后正文仍有 420',
+      paneWidth('.motai-pane-tree') + paneWidth('.motai-pane-rail') <= row() - 420 + 1,
+    )
+    await drag(handles()[0]!, 5000)
+    expect(
+      '目录拉满后正文仍有 420',
+      paneWidth('.motai-pane-tree') + paneWidth('.motai-pane-rail') <= row() - 420 + 1,
+    )
+
+    handles()[1]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await until(() => paneWidth('.motai-pane-rail') === 300, '右栏双击复位')
+    expect('右栏复位落盘', stored().railWidth === 300)
+  },
+
   /** The recognition pass: dialog → running pane, on the cast tab. */
   analysis: async () => {
     await openFirstBook()
