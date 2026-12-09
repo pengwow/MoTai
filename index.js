@@ -7,6 +7,7 @@ import { basename as basename3, dirname as dirname5, join as join7, resolve as r
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
+var LIBRARY_PACKAGE_MAX_BYTES = 256 * 1024 * 1024;
 var IMPORT_CHUNK_BYTES = 2 * 1024 * 1024;
 var IMPORT_MAX_CHAPTERS = 5e3;
 var IMPORT_PREVIEW_CHAPTERS = 12;
@@ -6947,7 +6948,6 @@ function actionCardsOf(get) {
 import { basename as basename2, dirname as dirname4, extname as extname2, join as join6, sep } from "node:path";
 var FORMAT = "motai-library";
 var FORMAT_VERSION = 1;
-var LIBRARY_PACKAGE_MAX_BYTES = 256 * 1024 * 1024;
 var LIBRARY_CONTENT_MAX_BYTES = 512 * 1024 * 1024;
 var LIBRARY_ENTRY_MAX_BYTES = 64 * 1024 * 1024;
 var LIBRARY_ENTRY_MAX_COUNT = 1e5;

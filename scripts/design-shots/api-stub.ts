@@ -303,6 +303,9 @@ export const calls: {
   saveSkeletonDoc: Array<Record<string, unknown>>
   createSkeletonDoc: Array<Record<string, unknown>>
   applySkeleton: Array<Record<string, unknown>>
+  librarySwitch: Array<Record<string, unknown>>
+  libraryExport: string[]
+  libraryImport: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -317,6 +320,9 @@ export const calls: {
   saveSkeletonDoc: [],
   createSkeletonDoc: [],
   applySkeleton: [],
+  librarySwitch: [],
+  libraryExport: [],
+  libraryImport: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -761,8 +767,121 @@ const publishViewData: PublishView = {
   reminder: { available: true, enabled: false, time: '09:00', scheduleId: null },
 }
 
+let libraryRoot = '/Users/liupeng/Documents/MoTai'
+
 const base = {
-  health: async () => ({ version: '0.1.0-rc.1', libraryRoot: '~/Documents/MoTai', capabilities: {} }),
+  health: async () => ({
+    version: '0.1.0-rc.1',
+    libraryRoot,
+    libraryRootSource: 'config',
+    libraryRootEditable: true,
+    libraryRootDefault: '/Users/liupeng/Documents/MoTai',
+    libraryExists: true,
+    capabilities: {},
+  }),
+  libraryCheck: async (path: string) => ({
+    path,
+    editable: true,
+    absolute: path.startsWith('/'),
+    unsafe: false,
+    insideCurrent: false,
+    containsCurrent: false,
+    sameRoot: path === libraryRoot,
+    exists: true,
+    isDirectory: true,
+    isEmpty: true,
+    isLibrary: false,
+    parentExists: true,
+    writable: true,
+    bookCount: 0,
+    entryCount: 0,
+    needsConfirm: false,
+    canUse: true,
+  }),
+  switchLibrary: async (input: { path: string; confirm?: boolean; create?: boolean }) => {
+    calls.librarySwitch.push(input)
+    libraryRoot = input.path
+    return {
+      health: await base.health(),
+      state,
+      seeded: { settings: true, skeleton: true },
+      warnings: [],
+    }
+  },
+  exportLibrary: async (destDir: string) => {
+    calls.libraryExport.push(destDir)
+    return {
+      path: `${destDir}/MoTai-2026-12-09.zip`,
+      bytes: 20480,
+      books: 3,
+      warnings: [],
+      activeSessions: 0,
+    }
+  },
+  libraryImportPreview: async () => ({
+    formatVersion: 1,
+    createdAt: '2026-12-09T10:00:00.000Z',
+    appVersion: '0.1.0-rc.1',
+    libraryName: 'MoTai',
+    totalBytes: 40960,
+    totalBooks: 3,
+    skeleton: 'install' as const,
+    warnings: [],
+    books: [
+      {
+        id: 'b_new',
+        title: '导入的新书',
+        author: '墨客',
+        chapters: 3,
+        words: 1200,
+        bytes: 9000,
+        conflict: false,
+        busy: false,
+      },
+      {
+        id: 'b_old',
+        title: '已有的书',
+        author: '',
+        chapters: 2,
+        words: 800,
+        bytes: 7000,
+        conflict: true,
+        busy: false,
+        existingTitle: '已有的书',
+      },
+      {
+        id: 'b_busy',
+        title: '正在写的书',
+        author: '',
+        chapters: 1,
+        words: 300,
+        bytes: 3000,
+        conflict: true,
+        busy: true,
+        existingTitle: '正在写的书',
+      },
+    ],
+  }),
+  libraryImportCommit: async (input: {
+    uploadId: string
+    import: string[]
+    replace?: string[]
+  }) => {
+    calls.libraryImport.push(input)
+    const replace = input.replace ?? []
+    const failed = input.import
+      .filter((id) => id === 'b_old' && !replace.includes(id))
+      .map((id) => ({ id, code: 'book_conflict' as const, message: 'a book with this id already exists' }))
+    const imported = input.import.filter((id) => id === 'b_new' || !failed.some((f) => f.id === id))
+    return {
+      imported,
+      replaced: replace.filter((id) => id === 'b_old'),
+      skipped: [],
+      failed,
+      skeleton: 'installed' as const,
+      ...(replace.includes('b_old') ? { trashDir: '/tmp/MoTai-trash/20261209-100000-abcd' } : {}),
+    }
+  },
   // `empty=1`: a library nobody has written in yet — the first screen a new user
   // sees, which the shelf's layout has to survive without any content at all.
   state: async () =>

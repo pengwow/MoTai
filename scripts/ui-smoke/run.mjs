@@ -74,6 +74,7 @@ const cases = [
   { id: 'quote', query: '' },
   { id: 'publish', query: '' },
   { id: 'settings', query: '' },
+  { id: 'library', query: '' },
   // Settings → 书骨架: the list, one edited template, and the bulk actions.
   { id: 'skeleton', query: 'layout=2' },
   { id: 'cover', query: '' },

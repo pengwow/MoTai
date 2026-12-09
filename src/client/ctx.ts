@@ -54,6 +54,8 @@ export interface UiWorkspaceService {
   connectWorkspace(workspaceId: string, options?: { agentPreset?: string }): Promise<string>
   /** Select an existing session and show its conversation. */
   openSession(target: string): void
+  /** Host-native folder picker; absent in profiles without the workspace UI. */
+  pickDirectory?(): Promise<string | null>
 }
 
 export interface ClientContext {

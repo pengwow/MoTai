@@ -4,6 +4,7 @@ import { basename, dirname, extname, join } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
+var LIBRARY_PACKAGE_MAX_BYTES = 256 * 1024 * 1024;
 var IMPORT_CHUNK_BYTES = 2 * 1024 * 1024;
 var IMPORT_MAX_CHAPTERS = 5e3;
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;

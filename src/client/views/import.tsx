@@ -5,11 +5,12 @@
  */
 import * as React from 'react'
 import type { ImportPatternId, ImportPreview } from '../../core/types'
-import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES } from '../../core/types'
+import { IMPORT_MAX_BYTES } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
 import { useFocusTrap } from '../focus'
+import { formatBytes, uploadBlob } from '../upload'
 import {
   button,
   dialogCard,
@@ -94,32 +95,6 @@ function titleFromFileName(name: string): string {
   return stripped.length > 0 ? stripped.slice(0, 60) : ''
 }
 
-function readBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('read failed'))
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : ''
-      const comma = result.indexOf(',')
-      resolve(comma >= 0 ? result.slice(comma + 1) : result)
-    }
-    reader.readAsDataURL(blob)
-  })
-}
-
-/** Lower-case alphanumeric, 8–40 chars: the id the Host validates. */
-function newUploadId(): string {
-  const rand = (): string => Math.random().toString(36).slice(2, 10)
-  return `${Date.now().toString(36)}${rand()}${rand()}`.replace(/[^a-z0-9]/g, '').slice(0, 40)
-}
-
-function sizeLabel(bytes: number, locale: 'zh' | 'en'): string {
-  const mb = bytes / (1024 * 1024)
-  if (mb >= 1) return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`
-  const kb = Math.max(1, Math.round(bytes / 1024))
-  return locale === 'en' ? `${kb} KB` : `${kb} KB`
-}
-
 export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
@@ -185,27 +160,23 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
     setError(null)
     // Re-picking strands the previous staged bytes; drop them rather than wait for the sweep.
     if (uploadId) void api.discardUpload(uploadId).catch(() => undefined)
-    const id = newUploadId()
-    const total = Math.ceil(picked.size / IMPORT_CHUNK_BYTES)
     setFile({ name: picked.name, size: picked.size })
     setUploadId(null)
     setPreview(null)
     setBookTitle(titleFromFileName(picked.name))
     setPatternId('cn')
     setVolumes(true)
-    setProgress({ done: 0, total })
+    setProgress({ done: 0, total: Math.ceil(picked.size / (2 * 1024 * 1024)) })
+    let id: string | null = null
     try {
-      for (let index = 0; index < total; index += 1) {
-        const slice = picked.slice(index * IMPORT_CHUNK_BYTES, (index + 1) * IMPORT_CHUNK_BYTES)
-        const base64 = await readBase64(slice)
-        await api.uploadChunk({ uploadId: id, index, contentBase64: base64 })
-        setProgress({ done: index + 1, total })
-      }
+      id = await uploadBlob(picked, {
+        onProgress: (next) => setProgress(next),
+      })
       setUploadId(id)
     } catch (cause) {
       setProgress(null)
       setFile(null)
-      void api.discardUpload(id).catch(() => undefined)
+      if (id) void api.discardUpload(id).catch(() => undefined)
       setError(messageOf(cause))
     }
   }
@@ -303,7 +274,7 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
         ) : (
           <div style={wrapRow}>
             <span style={{ fontSize: 12.5 }}>{file.name}</span>
-            <span style={metaText}>{sizeLabel(file.size, locale)}</span>
+            <span style={metaText}>{formatBytes(file.size)}</span>
             {progress ? (
               <span style={metaText}>
                 {t('importUploading')} {progress.done}/{progress.total}

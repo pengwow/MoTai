@@ -7,7 +7,13 @@
  * value that came back, so a rejected value visibly snaps to the legal range.
  */
 import * as React from 'react'
-import type { HealthReport, ModelCatalogView, MotaiModelSelection, MotaiSettings } from '../../core/types'
+import type {
+  HealthReport,
+  ModelCatalogView,
+  MotaiModelSelection,
+  MotaiSettings,
+  MotaiState,
+} from '../../core/types'
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
 import { ModelField } from '../model'
@@ -23,13 +29,16 @@ import {
   select,
   spacer,
 } from '../styles'
+import { LibrarySection } from './library'
 import { SkeletonPage } from './skeleton'
 
 export interface SettingsViewProps {
   ctx: ClientContext
   settings: MotaiSettings | null
   health: HealthReport | null
+  state: MotaiState | null
   onSaved: (settings: MotaiSettings) => void
+  onLibraryChanged: (health: HealthReport, state: MotaiState) => void
   onError: (message: string) => void
   /** Back to the shelf. Settings used to be a dead end (no way out but the top bar). */
   onBack: () => void
@@ -66,7 +75,9 @@ export function SettingsView({
   ctx,
   settings,
   health,
+  state,
   onSaved,
+  onLibraryChanged,
   onError,
   onBack,
 }: SettingsViewProps) {
@@ -115,7 +126,8 @@ export function SettingsView({
     // appeared. Every editable field clears it on change instead.
   }, [settings])
 
-  const save = async (): Promise<void> => {
+  /** Throws on failure so the library dialog can show it beside its own action. */
+  const persist = async (): Promise<void> => {
     setBusy(true)
     try {
       const next = await api.saveSettings({
@@ -129,12 +141,30 @@ export function SettingsView({
       })
       onSaved(next)
       setSaved(true)
-    } catch (cause) {
-      onError(messageOf(cause))
     } finally {
       setBusy(false)
     }
   }
+
+  const save = async (): Promise<void> => {
+    try {
+      await persist()
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  const savedModel = settings?.defaultModel ?? null
+  const dirty =
+    settings !== null &&
+    (Number(autosave) !== settings.autosaveMs ||
+      Math.round(Number(budgetKb) * 1024) !== settings.contextBudgetBytes ||
+      format !== settings.defaultExportFormat ||
+      perTurn !== settings.snapshotPerTurn ||
+      (catalog !== null &&
+        (defaultModel?.provider !== savedModel?.provider ||
+          defaultModel?.model !== savedModel?.model ||
+          (defaultModel?.reasoningEffort ?? null) !== (savedModel?.reasoningEffort ?? null))))
 
   if (!settings) return <div className="motai-page" style={hint}>{t('loading')}</div>
 
@@ -264,14 +294,17 @@ export function SettingsView({
         </div>
       </div>
 
+      <LibrarySection
+        ctx={ctx}
+        health={health}
+        state={state}
+        dirty={dirty}
+        onSave={persist}
+        onChanged={onLibraryChanged}
+        onError={onError}
+      />
+
       <div style={section}>
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsLibraryRoot')}</span>
-          <div style={control}>
-            <span style={mono}>{health?.libraryRoot ?? '—'}</span>
-            <span style={hint}>{t('settingsLibraryHint')}</span>
-          </div>
-        </div>
         <div className="motai-set-field">
           <span style={label}>{t('settingsVersion')}</span>
           <div style={control}>

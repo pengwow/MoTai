@@ -22,6 +22,10 @@ import type {
   ChapterNode,
   ChapterStatus,
   HealthReport,
+  LibraryCheck,
+  LibraryExportResult,
+  LibraryImportPreview,
+  LibraryImportResult,
   MotaiState,
   OpenSessionResult,
   ExportResult,
@@ -104,6 +108,29 @@ function post<T>(path: string, body: unknown): Promise<T> {
 export const api = {
   health: (): Promise<HealthReport> => call('/health'),
   state: (): Promise<MotaiState> => call('/state'),
+
+  /* -------------------------------- library -------------------------------- */
+
+  libraryCheck: (path: string): Promise<LibraryCheck> => post('/library/check', { path }),
+  switchLibrary: (input: {
+    path: string
+    confirm?: boolean
+    create?: boolean
+  }): Promise<{
+    health: HealthReport
+    state: MotaiState
+    seeded: { settings: boolean; skeleton: boolean }
+    warnings: string[]
+  }> => post('/library/switch', input),
+  exportLibrary: (destDir: string): Promise<LibraryExportResult> =>
+    post('/library/export', { destDir }),
+  libraryImportPreview: (uploadId: string): Promise<LibraryImportPreview> =>
+    post('/library/import/preview', { uploadId }),
+  libraryImportCommit: (input: {
+    uploadId: string
+    import: string[]
+    replace?: string[]
+  }): Promise<LibraryImportResult> => post('/library/import/commit', input),
 
   tree: (bookId: string): Promise<BookTree> =>
     call(`/book/tree?bookId=${encodeURIComponent(bookId)}`),
@@ -377,6 +404,8 @@ export const api = {
     uploadId: string
     index: number
     contentBase64: string
+    /** A library package uses its own 256 MiB staging cap. */
+    kind?: 'library'
   }): Promise<ImportUploadResult> => post('/import/upload', input),
   /** Drop staged bytes the user walked away from. */
   discardUpload: (uploadId: string): Promise<{ discarded: boolean }> =>
