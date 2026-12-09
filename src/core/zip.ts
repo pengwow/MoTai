@@ -253,7 +253,19 @@ export function readZip(bytes: Uint8Array, limits: ZipLimits): ReadZipEntry[] {
     if (localName !== name) throw corrupt(`zip: local name does not match the central directory: ${name}`)
 
     const payload = bytes.subarray(dataStart, dataStart + compressed)
-    const data = method === 8 ? new Uint8Array(inflateRawSync(payload)) : payload
+    let data = payload
+    if (method === 8) {
+      try {
+        // `maxOutputLength` bounds a crafted header that understates its size; the
+        // central-directory check above is not enough against a malicious archive.
+        data = new Uint8Array(inflateRawSync(payload, { maxOutputLength: limits.maxEntryBytes }))
+      } catch (cause) {
+        if ((cause as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE') {
+          throw tooLarge(`zip: entry inflates past ${limits.maxEntryBytes} bytes: ${name}`)
+        }
+        throw corrupt(`zip: data could not be decompressed: ${name}`)
+      }
+    }
     if (data.length !== uncompressed) throw corrupt(`zip: size mismatch: ${name}`)
     if (crc32(data) !== crc) throw corrupt(`zip: checksum mismatch: ${name}`)
     out.push({ name, bytes: data, method })

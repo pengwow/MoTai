@@ -29,7 +29,7 @@ function stagingDir(libraryRoot: string): string {
   return join(libraryRoot, PRIVATE_DIR, 'uploads')
 }
 
-function stagingPath(libraryRoot: string, uploadId: string): string {
+export function stagingPath(libraryRoot: string, uploadId: string): string {
   const id = uploadId.trim().toLowerCase()
   if (!UPLOAD_ID.test(id)) throw invalid(`invalid uploadId: ${uploadId}`)
   return join(stagingDir(libraryRoot), `${id}.bin`)
@@ -45,12 +45,14 @@ export async function appendChunk(
   uploadId: string,
   index: number,
   bytes: Uint8Array,
+  /** Manuscripts stay at `IMPORT_MAX_BYTES`; a library package uses its own cap. */
+  maxBytes: number = IMPORT_MAX_BYTES,
 ): Promise<StagedUpload> {
   const path = stagingPath(libraryRoot, uploadId)
   await mkdir(stagingDir(libraryRoot), { recursive: true })
   const current = await sizeOf(path)
-  if (current + bytes.length > IMPORT_MAX_BYTES) {
-    throw limitExceeded(`import is larger than ${IMPORT_MAX_BYTES} bytes`)
+  if (current + bytes.length > maxBytes) {
+    throw limitExceeded(`upload is larger than ${maxBytes} bytes`)
   }
   // Chunks are fixed size but for the last one, so the offset is derivable: this
   // rejects a retried or reordered chunk instead of silently interleaving bytes.
