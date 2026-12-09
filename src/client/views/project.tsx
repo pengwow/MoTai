@@ -1918,6 +1918,9 @@ export function Project({
                 onCompositionChange={(composingNow) => {
                   composing.current = composingNow
                 }}
+                // 浮条一拿到焦点，原生选区就没了；这个装饰让选中的那一段继续亮着，
+                // 作者才看得见自己正在改的是哪句。
+                hold={toolsMode === null ? null : selectionRange.current}
               />
             ) : (
               <div

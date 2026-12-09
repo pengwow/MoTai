@@ -7,13 +7,15 @@
  * Chinese IME input.
  */
 import * as React from 'react'
-import { EditorState } from '@codemirror/state'
+import { EditorState, StateEffect, StateField } from '@codemirror/state'
 import {
+  Decoration,
   EditorView,
   drawSelection,
   highlightActiveLine,
   keymap,
   placeholder,
+  type DecorationSet,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
@@ -58,6 +60,36 @@ const theme = EditorView.theme({
   '&.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--mt-sel)' },
   '.cm-selectionBackground': { backgroundColor: 'var(--mt-sel)' },
   '.cm-placeholder': { color: 'var(--mt-text-3)' },
+  // The held range: same wash as a native selection, drawn by the decoration above.
+  '.motai-hold': { backgroundColor: 'var(--mt-sel)', borderRadius: '2px' },
+})
+
+/**
+ * A range kept visually selected while the floating tools own the focus.
+ *
+ * The panel paints selection with the browser's native `::selection` (the drawn
+ * layer is deliberately switched off in `theme.ts`), and native selection vanishes
+ * the moment focus moves into the instruction box — so the author would be editing
+ * a passage they can no longer see. A mark decoration keeps the wash on screen
+ * without touching the global selection styling.
+ */
+const holdSelection = StateEffect.define<{ from: number; to: number } | null>()
+
+const holdField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    let next = marks.map(transaction.changes)
+    for (const effect of transaction.effects) {
+      if (!effect.is(holdSelection)) continue
+      next = effect.value === null
+        ? Decoration.none
+        : Decoration.set([
+            Decoration.mark({ class: 'motai-hold' }).range(effect.value.from, effect.value.to),
+          ])
+    }
+    return next
+  },
+  provide: (field) => EditorView.decorations.from(field),
 })
 
 const container: React.CSSProperties = { height: '100%', minHeight: 0 }
@@ -104,6 +136,8 @@ export interface MarkdownEditorProps {
    * in a chapter, and text alone would then land in the wrong place.
    */
   onSelectionChange?: (selection: EditorSelection) => void
+  /** Range to keep painted while the floating tools are open; null clears it. */
+  hold?: { from: number; to: number } | null
 }
 
 export function MarkdownEditor({
@@ -112,6 +146,7 @@ export function MarkdownEditor({
   onChange,
   onCompositionChange,
   onSelectionChange,
+  hold,
 }: MarkdownEditorProps) {
   const host = React.useRef<HTMLDivElement | null>(null)
   const view = React.useRef<EditorView | null>(null)
@@ -130,6 +165,7 @@ export function MarkdownEditor({
       keymap.of([...defaultKeymap, ...historyKeymap]),
       markdown(),
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+      holdField,
       theme,
     ]
     if (placeholderText) extensions.push(placeholder(placeholderText))
@@ -209,6 +245,12 @@ export function MarkdownEditor({
     // Mount once: later `value` changes are applied by the sync effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  React.useEffect(() => {
+    const instance = view.current
+    if (!instance) return
+    instance.dispatch({ effects: holdSelection.of(hold ?? null) })
+  }, [hold])
 
   React.useEffect(() => {
     const instance = view.current
