@@ -679,8 +679,8 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   )
   assert.deepEqual(
     { ...PANE_BOUNDS.rail },
-    { min: 260, max: 440, default: 300 },
-    'panes: the right rail keeps 260–440px',
+    { min: 260, max: 640, default: 300 },
+    'panes: the right rail keeps 260–640px',
   )
   assert.equal(MANUSCRIPT_MIN, 420, 'panes: the manuscript floor is 420px')
   assert.equal(NUDGE, 16, 'panes: one arrow press is 16px')
@@ -691,17 +691,18 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(storedWidth('tree', 9999), 420, 'panes: a stored width is capped at the maximum')
   assert.equal(storedWidth('rail', 10), 260, 'panes: a stored width is lifted to the minimum')
   assert.equal(clampPane('tree', 1000, 5000), 420, 'panes: a drag stops at the static maximum')
+  assert.equal(clampPane('rail', 1000, 5000), 640, 'panes: the rail may run to 640px')
 
   // Room to spare: whatever was dragged is what is shown.
   assert.deepEqual(
-    fitPanes({ tree: 420, rail: 440, total: 1600, right: 440, railInline: true }),
-    { tree: 420, rail: 440 },
+    fitPanes({ tree: 420, rail: 640, total: 1600, right: 640, railInline: true }),
+    { tree: 420, rail: 640 },
     'panes: a wide window honours both widths',
   )
 
   // 1200px: the rail gives up 80 before the tree gives up anything.
   assert.deepEqual(
-    fitPanes({ tree: 420, rail: 440, total: 1200, right: 440, railInline: true }),
+    fitPanes({ tree: 420, rail: 640, total: 1200, right: 640, railInline: true }),
     { tree: 420, rail: 360 },
     'panes: the rail yields first',
   )
@@ -709,16 +710,23 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   // 1081px (the narrowest window with an inline rail): the rail is at its floor, so
   // the tree gives up the last 19, never the manuscript.
   assert.deepEqual(
-    fitPanes({ tree: 420, rail: 440, total: 1081, right: 440, railInline: true }),
+    fitPanes({ tree: 420, rail: 640, total: 1081, right: 640, railInline: true }),
     { tree: 401, rail: 260 },
     'panes: the tree yields only once the rail is at its floor',
   )
 
   // Dragging one pane never moves the other.
   assert.deepEqual(
-    fitPanes({ tree: 234, rail: 440, total: 1200, right: 440, railInline: true }),
-    { tree: 234, rail: 440 },
+    fitPanes({ tree: 234, rail: 640, total: 1600, right: 640, railInline: true }),
+    { tree: 234, rail: 640 },
     'panes: widening the rail leaves the tree alone',
+  )
+  // The static maximum is not a promise on a small window: the manuscript floor
+  // caps the rail at 1200 − 234 − 420, and the tree still does not move.
+  assert.deepEqual(
+    fitPanes({ tree: 234, rail: 640, total: 1200, right: 640, railInline: true }),
+    { tree: 234, rail: 546 },
+    'panes: a wide rail is capped by the manuscript floor, not by the tree',
   )
   assert.deepEqual(
     fitPanes({ tree: 420, rail: 300, total: 1200, right: 300, railInline: true }),
@@ -735,7 +743,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
 
   // The invariant, over the whole plausible range: the manuscript floor holds.
   for (let total = 1081; total <= 1800; total += 37) {
-    const fit = fitPanes({ tree: 420, rail: 440, total, right: 440, railInline: true })
+    const fit = fitPanes({ tree: 420, rail: 640, total, right: 640, railInline: true })
     assert.ok(
       fit.tree + fit.rail <= total - MANUSCRIPT_MIN,
       `panes: tree + rail leaves the manuscript 420px at ${total}`,
@@ -745,7 +753,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   }
 
   // A panel narrower than the three minimums must still produce usable widths.
-  const tiny = fitPanes({ tree: 420, rail: 440, total: 700, right: 440, railInline: true })
+  const tiny = fitPanes({ tree: 420, rail: 640, total: 700, right: 640, railInline: true })
   assert.ok(tiny.tree >= 180 && tiny.rail >= 260, 'panes: minimums win over a too-small window')
 }
 

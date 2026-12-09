@@ -66,7 +66,7 @@ const variants = [
   { id: 'light-doc-cards', query: 'view=project&layout=2&rail=plot&doc=plot', width: 1180, height: 860 },
   { id: 'light-doc-edit', query: 'view=project&layout=2&rail=world&doc=1&edit=1', width: 1180, height: 860 },
   // Pane proportions dragged out to the maximums (inspection shot, not a doc image).
-  { id: 'light-pane-wide', query: 'view=project&layout=2&rail=world&tree=380&railWidth=420', width: 1180, height: 860 },
+  { id: 'light-pane-wide', query: 'view=project&layout=2&rail=plot&doc=plot&tree=300&railWidth=640', width: 1180, height: 900 },
   // First run: nothing written yet.
   { id: 'light-shelf-empty', query: 'view=shelf&empty=1', width: 1180, height: 720 },
   { id: 'dark-shelf-empty', query: 'view=shelf&empty=1&dark=1', width: 1180, height: 720 },
