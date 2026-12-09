@@ -671,8 +671,8 @@ export function bookSkeleton(locale: SkeletonLocale, title: string): SkeletonFil
   }))
 }
 
-/** v2 layer a document the writer creates belongs to. */
-export type NewDocLayer = 'world' | 'cast' | 'plot' | 'state'
+/** Layer a document the writer creates belongs to: a built-in id or a custom one. */
+export type NewDocLayer = string
 
 /**
  * Blank skeleton for a document the writer creates by hand.
@@ -681,7 +681,7 @@ export type NewDocLayer = 'world' | 'cast' | 'plot' | 'state'
  * content. `world` gets an arc sheet (the layer's unit), `cast` gets a card with
  * the frontmatter the cast view sorts by, everything else a plain note.
  */
-const NEW_DOCS: Record<NewDocLayer, Record<SkeletonLocale, string>> = {
+const NEW_DOCS: Record<string, Record<SkeletonLocale, string>> = {
   world: {
     zh: `# 新单元
 
@@ -788,9 +788,34 @@ aliases: []
   },
 }
 
-/** Blank skeleton for a new document in `layer`. */
+/**
+ * Blank skeleton for a new document in `layer`.
+ *
+ * A custom layer has no unit of its own, so it gets the plain note every built-in
+ * layer falls back to as well.
+ */
+const CUSTOM_DOC: Record<SkeletonLocale, string> = {
+  zh: `# 新文档
+
+> 这一层是你自己的分类；文件名保持 ASCII，标题写在第一行。
+
+## 用途
+
+- （这份文档管什么）
+`,
+  en: `# New document
+
+> This layer is your own category. Keep the file name ASCII and put the title on the first line.
+
+## Purpose
+
+- (what this document governs)
+`,
+}
+
 export function newDocSkeleton(layer: NewDocLayer, locale: SkeletonLocale): string {
-  return NEW_DOCS[layer][locale]
+  const docs = NEW_DOCS[layer]
+  return docs ? docs[locale] : CUSTOM_DOC[locale]
 }
 
 /** Content of one seed document, for restoring a slot the writer deleted. */
