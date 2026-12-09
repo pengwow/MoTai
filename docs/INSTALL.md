@@ -36,11 +36,11 @@ plugin_manager install_bundle { "target": "github:pengwow/MoTai#<commit>" }
 不想连 GitHub 时，本地打包再装（等价，只是不走网络）：
 
 ```bash
-npm pack    # 产出 dsh-motai-0.1.0-rc.1.tgz，只含 files 里列的运行时产物
+npm pack    # 产出 dsh-motai-0.2.0.tgz，只含 files 里列的运行时产物
 ```
 
 ```text
-plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.1.0-rc.1.tgz" }
+plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.2.0.tgz" }
 ```
 
 从 GitHub / tarball 装的是**拷贝**，不是目录链接：之后改这份源码不会影响已装的那份，要更新就按同一条

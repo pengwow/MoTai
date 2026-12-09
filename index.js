@@ -7214,7 +7214,7 @@ async function extractSkeleton(input) {
 var QUOTE_MAX_COUNT = 6;
 var QUOTE_BUDGET_CHARS = 4e3;
 var inject = ["connection"];
-var VERSION = "0.1.0-rc.1";
+var VERSION = "0.2.0";
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
