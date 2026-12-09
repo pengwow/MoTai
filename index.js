@@ -439,16 +439,14 @@ var CAST_DIR = "cast";
 var PLOT_DIR = "plot";
 var PLOT_BEATS_DIR = `${PLOT_DIR}/beats`;
 var STATE_DIR = "state";
-var CRAFT_DIR = "craft";
 var README_FILE = "README.md";
 var CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`;
-var DOC_LAYERS = ["world", "cast", "plot", "state", "craft"];
+var DOC_LAYERS = ["world", "cast", "plot", "state"];
 var DOC_LAYER_DIR = {
   world: WORLD_DIR,
   cast: CAST_DIR,
   plot: PLOT_DIR,
-  state: STATE_DIR,
-  craft: CRAFT_DIR
+  state: STATE_DIR
 };
 function bookLayout(meta) {
   return meta.schemaVersion === LAYOUT_V2 ? LAYOUT_V2 : 1;
@@ -1392,9 +1390,9 @@ var DOC_SLOTS = {
     path: "state/tropes.md",
     title: { zh: "\u6865\u6BB5\u8BB0\u5F55", en: "Trope log" }
   },
-  "craft.style": {
-    layer: "craft",
-    path: "craft/style.md",
+  "world.style": {
+    layer: "world",
+    path: "world/style.md",
     title: { zh: "\u6587\u98CE\u7EAA\u5F8B", en: "Style discipline" }
   }
 };
@@ -1410,9 +1408,9 @@ var DOC_SLOT_ORDER = [
   "state.foreshadowing",
   "state.hooks",
   "state.tropes",
-  "craft.style"
+  "world.style"
 ];
-var DOC_LAYER_ORDER = ["world", "cast", "plot", "state", "craft"];
+var DOC_LAYER_ORDER = ["world", "cast", "plot", "state"];
 function isDocSlot(value) {
   return typeof value === "string" && value in DOC_SLOTS;
 }
@@ -1439,8 +1437,7 @@ var SKELETON_DIRS = [
   CAST_DIR,
   "plot",
   "plot/beats",
-  "state",
-  "craft"
+  "state"
 ];
 function tierOfContent(content) {
   const match = /^tier:\s*([SABC])\s*$/im.exec(content);
@@ -1470,27 +1467,27 @@ var DOCS = {
   "README.md": {
     zh: `# {title} \xB7 \u5DE5\u7A0B\u5BFC\u822A
 
-> \u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u5C31\u662F\u5DE5\u4F5C\u53F0\uFF1A\u516D\u5C42\u5404\u7BA1\u4E00\u7C7B\u4E1C\u897F\u3002\u65B0\u5EFA\u4E66\u65F6\u7531\u63D2\u4EF6\u751F\u6210\uFF0C\u4E4B\u540E\u7531\u4F5C\u8005\u4E0E\u5199\u4F5C Agent \u4E00\u8D77\u7EF4\u62A4\u3002
+> \u8FD9\u672C\u4E66\u7684\u76EE\u5F55\u5C31\u662F\u5DE5\u4F5C\u53F0\uFF1A\u4E94\u5C42\u5404\u7BA1\u4E00\u7C7B\u4E1C\u897F\u3002\u65B0\u5EFA\u4E66\u65F6\u7531\u63D2\u4EF6\u751F\u6210\uFF0C\u4E4B\u540E\u7531\u4F5C\u8005\u4E0E\u5199\u4F5C Agent \u4E00\u8D77\u7EF4\u62A4\u3002
 > \u8BFB\u54EA\u4E2A\u3001\u5199\u54EA\u4E2A\u3001\u6BCF\u7AE0\u8981\u6539\u54EA\u4E9B\uFF0C\u90FD\u5728\u8FD9\u9875\u3002
 
-## \u516D\u5C42
+## \u4E94\u5C42
 
 | \u8DEF\u5F84 | \u653E\u4EC0\u4E48 | \u9759\u6001\u8FD8\u662F\u6D3B |
 | --- | --- | --- |
-| world/ | \u4E16\u754C\u89C2\u89C4\u5219\u3001\u771F\u76F8\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5355\u5143 A/B \u9762 | \u9759\u6001\uFF08\u771F\u76F8\u5C42\uFF09 |
+| world/ | \u4E16\u754C\u89C2\u89C4\u5219\u3001\u6587\u98CE\u7EAA\u5F8B\u3001\u771F\u76F8\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5355\u5143 A/B \u9762 | \u9759\u6001\uFF08\u771F\u76F8\u4E0E\u89C4\u8303\uFF09 |
 | cast/ | \u4EBA\u7269\u7D22\u5F15\u4E0E\u4E00\u4EBA\u4E00\u5361 | \u534A\u9759\u6001\uFF0C\u6309\u9700\u589E\u8865 |
 | plot/ | \u4E09\u5377\u603B\u7EB2\u3001\u591A\u7EBF\u72B6\u6001\u673A\u3001\u6BCF\u7AE0\u7EC6\u7EB2 | \u9AA8\u67B6\uFF0C\u5199\u524D\u5B9A |
 | state/ | \u4E8B\u5B9E\u3001\u4EBA\u7269\u72B6\u6001\u3001\u4F0F\u7B14\u3001\u94A9\u5B50\u3001\u6865\u6BB5 | \u6D3B\u6587\u4EF6\uFF0C\u6BCF\u7AE0\u6539 |
 | chapters/ | \u6B63\u6587 | \u53EA\u5199\u6B63\u6587 |
-| craft/ | \u6587\u98CE\u7EAA\u5F8B | \u89C4\u8303\uFF0C\u5199\u524D\u5BF9\u4E00\u904D |
 
 world/arcs/ \u662F\u76EE\u5F55\uFF0C\u4E0D\u662F\u79CD\u5B50\u6587\u4EF6\uFF1A\u4E00\u4E2A\u5355\u5143\uFF08\u526F\u672C\u3001\u95E8\u6D3E\u3001\u6848\u4EF6\uFF09\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6B63\u6587\u53EA\u6709\u4E24\u8282\u2014\u2014## A \u9762 \xB7 \u8BFB\u8005\u89C6\u89D2 \u4E0E ## B \u9762 \xB7 \u8BBE\u5B9A\u771F\u76F8\u3002
 
-## \u5199\u4F5C\u65F6\u5148\u8BFB\u8FD9\u4E09\u4E2A
+## \u5199\u4F5C\u65F6\u5148\u8BFB\u8FD9\u51E0\u4EFD
 
 - plot/outline.md\uFF1A\u8FD9\u4E00\u7AE0\u5728\u5168\u4E66\u91CC\u7684\u4F4D\u7F6E\u3002
 - state/facts.md \u4E0E state/cast-state.md\uFF1A\u5DF2\u9501\u6B7B\u7684\u4E8B\u5B9E\u3001\u4EBA\u7269\u6B64\u523B\u7684\u5904\u5883\u3002
 - world/rules.md\uFF1A\u4E0D\u80FD\u8FDD\u53CD\u7684\u89C4\u5219\u3002
+- world/style.md\uFF1A\u8FD9\u672C\u4E66\u600E\u4E48\u5199\u2014\u2014\u7981\u7528\u8BCD\u3001\u89C6\u89D2\u7EAA\u5F8B\u3001\u63CF\u5199\u5C3A\u5EA6\u3002
 
 ## \u6BCF\u7AE0\u843D\u5B9A\u8981\u66F4\u65B0\u8FD9\u4E94\u4E2A
 
@@ -1504,27 +1501,27 @@ chapters/ \u91CC\u662F\u6B63\u6587\uFF1B.motai/ \u662F\u63D2\u4EF6\u79C1\u6709\u
 `,
     en: `# {title} \xB7 project map
 
-> This folder is the workbench: six layers, one job each. The plugin writes the skeleton when the book is created, and the writer and the agent keep it current from then on.
+> This folder is the workbench: five layers, one job each. The plugin writes the skeleton when the book is created, and the writer and the agent keep it current from then on.
 > This page says what to open, what to write, and what to update after each chapter.
 
-## The six layers
+## The five layers
 
 | Path | Holds | Static or live |
 | --- | --- | --- |
-| world/ | World rules, true timeline, clue ledger, arc A/B sheets | Static (truth) |
+| world/ | World rules, style discipline, true timeline, clue ledger, arc A/B sheets | Static (truth and rules) |
 | cast/ | Cast index and one card per character | Mostly static, grows as needed |
 | plot/ | Three-volume outline, multi-line state machine, per-chapter beats | Skeleton, settled before writing |
 | state/ | Facts, cast state, foreshadowing, hooks, trope log | Live, updated every chapter |
 | chapters/ | The prose | Prose only |
-| craft/ | Style discipline | Rules, check before writing |
 
 world/arcs/ is a directory, not a seeded file: one file per arc (a dungeon, a sect, a case), with exactly two sections \u2014 ## Side A \xB7 reader view and ## Side B \xB7 author truth.
 
-## Read these three first
+## Read these first
 
 - plot/outline.md: where this chapter sits in the book.
 - state/facts.md and state/cast-state.md: what is locked, and where everyone stands right now.
 - world/rules.md: the rules the prose cannot break.
+- world/style.md: how this book is written \u2014 banned words, viewpoint discipline, description limits.
 
 ## Update these five after every chapter
 
@@ -1992,7 +1989,7 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 - Use the common name (mistaken identity, hidden strength, locked-room standoff) so it is easy to search.
 `
   },
-  "craft/style.md": {
+  "world/style.md": {
     zh: `# \u6587\u98CE\u7EAA\u5F8B
 
 > \u8FD9\u91CC\u7531\u4F5C\u8005\u5B9A\uFF0CAgent \u4E0D\u81EA\u884C\u6539\uFF1A\u5199\u6B63\u6587\u524D\u5BF9\u4E00\u904D\uFF0C\u6539\u7A3F\u4E5F\u6309\u8FD9\u4EFD\u6765\uFF1B\u5B9A\u4E86\u5C31\u7167\u7740\u5199\u3002
@@ -2189,20 +2186,6 @@ aliases: []
 
 - (to fill in)
 `
-  },
-  craft: {
-    zh: `# \u65B0\u89C4\u8303\u6587\u6863
-
-> \u89C4\u8303\u5C42\u653E\u786C\u7EA6\u675F\uFF1A\u7981\u7528\u8BCD\u3001\u89C6\u89D2\u7EAA\u5F8B\u3001\u63CF\u5199\u5C3A\u5EA6\u3001\u6BCF\u7AE0\u5B57\u6570\u3002\u5199\u4E4B\u524D\u5BF9\u4E00\u904D\u3002
-
-- \uFF08\u7EA6\u675F\u4E00\u6761\u4E00\u884C\uFF09
-`,
-    en: `# New discipline document
-
-> The craft layer holds hard rules: banned words, viewpoint discipline, description limits, chapter length.
-
-- (one rule per line)
-`
   }
 };
 function newDocSkeleton(layer, locale) {
@@ -2231,7 +2214,7 @@ var SKELETON_OPTIONAL_PATHS = [
   "world/timeline.md",
   "world/clues.md",
   "plot/state-machine.md",
-  "craft/style.md"
+  "world/style.md"
 ];
 function skeletonTier(path) {
   if (SKELETON_CONTRACT_PATHS.includes(path)) return "contract";
@@ -2530,7 +2513,7 @@ var CONTEXT_DOC_ALIASES = {
   outline: "plot.outline",
   progress: "state.facts",
   characterStates: "state.cast",
-  style: "craft.style"
+  style: "world.style"
 };
 var BEATS_MAX_BYTES = 32 * 1024;
 var LORE_MAX_BYTES = 128 * 1024;
@@ -3095,7 +3078,7 @@ var MotaiService = class {
    * The documents the author creates, as opposed to the seeded slots.
    *
    * Every layer is walked, not just `world/arcs/` and `cast/`: a custom skeleton can
-   * put documents in `plot/`, `state/` or `craft/`, and a 「新建」 note in those layers
+   * put documents in `plot/` or `state/`, and a 「新建」 note in those layers
    * used to vanish from the list on the next load. `plot/beats/` is skipped — those are
    * per-chapter beat sheets, not layer documents.
    */
@@ -6890,11 +6873,11 @@ function apply(ctx) {
     const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const layeredLines = [];
     if (layered) {
-      const [readme, rules, craft, castIndex, facts, castState, foreshadow, hooks, tropes] = await Promise.all([
+      const [readme, rules, style, castIndex, facts, castState, foreshadow, hooks, tropes] = await Promise.all([
         readContext("README.md"),
         readContext("world.rules"),
         // The style sheet is short and constrains the sentence itself; carrying it
-        // beats hoping the session remembers to open `craft/style.md` during its
+        // beats hoping the session remembers to open `world/style.md` during its
         // self-check.
         readContext("style"),
         readContext("cast.index"),
@@ -6905,12 +6888,12 @@ function apply(ctx) {
         readContext("state.tropes")
       ]);
       layeredLines.push(
-        readme.length > 0 ? `\u8FD9\u672C\u4E66\u7684\u5DE5\u7A0B\u5BFC\u822A\uFF08\u516D\u5C42\u600E\u4E48\u5206\u5DE5\u3001\u5148\u8BFB\u54EA\u4E9B\u3001\u6BCF\u7AE0\u8981\u66F4\u65B0\u54EA\u4E9B\uFF09\uFF1A
+        readme.length > 0 ? `\u8FD9\u672C\u4E66\u7684\u5DE5\u7A0B\u5BFC\u822A\uFF08\u4E94\u5C42\u600E\u4E48\u5206\u5DE5\u3001\u5148\u8BFB\u54EA\u4E9B\u3001\u6BCF\u7AE0\u8981\u66F4\u65B0\u54EA\u4E9B\uFF09\uFF1A
 ${trimHead(readme, 1600)}` : "",
         rules.length > 0 ? `\u4E16\u754C\u89C2\u89C4\u5219\uFF08\u4E0D\u80FD\u8FDD\u53CD\uFF0C\u524D 2000 \u5B57\uFF09\uFF1A
 ${trimHead(rules, 2e3)}` : "",
-        craft.length > 0 ? `\u6587\u98CE\u7EAA\u5F8B\uFF08\u786C\u7EA6\u675F\uFF0C\u5199\u524D\u5BF9\u4E00\u904D\uFF0C\u524D 1200 \u5B57\uFF09\uFF1A
-${trimHead(craft, 1200)}` : "",
+        style.length > 0 ? `\u6587\u98CE\u7EAA\u5F8B\uFF08\u786C\u7EA6\u675F\uFF0C\u5199\u524D\u5BF9\u4E00\u904D\uFF0C\u524D 1200 \u5B57\uFF09\uFF1A
+${trimHead(style, 1200)}` : "",
         castIndex.length > 0 ? `\u4EBA\u7269\u7D22\u5F15\uFF1A
 ${trimHead(castIndex, 1200)}` : "",
         facts.length > 0 ? `\u5DF2\u786E\u7ACB\u4E8B\u5B9E\uFF08\u9501\u6B7B\uFF0C\u6539\u8981\u5199\u201C\u6539\u4E8E ch-00xx\u201D\uFF09\uFF1A

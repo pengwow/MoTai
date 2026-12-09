@@ -31,13 +31,12 @@ export const CAST_DIR = 'cast'
 export const PLOT_DIR = 'plot'
 export const PLOT_BEATS_DIR = `${PLOT_DIR}/beats`
 export const STATE_DIR = 'state'
-export const CRAFT_DIR = 'craft'
 /** Navigation page the writing agent reads first. */
 export const README_FILE = 'README.md'
 /** Shape of one chapter; a seed file, never a chapter itself. */
 export const CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`
 
-export const DOC_LAYERS = ['world', 'cast', 'plot', 'state', 'craft'] as const
+export const DOC_LAYERS = ['world', 'cast', 'plot', 'state'] as const
 export type DocLayer = (typeof DOC_LAYERS)[number]
 
 /** Root directory of a v2 layer. */
@@ -46,7 +45,6 @@ export const DOC_LAYER_DIR: Record<DocLayer, string> = {
   cast: CAST_DIR,
   plot: PLOT_DIR,
   state: STATE_DIR,
-  craft: CRAFT_DIR,
 }
 
 /** Which layout a book meta describes; missing means the pre-v2 tree. */

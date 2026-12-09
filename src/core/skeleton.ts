@@ -62,7 +62,7 @@ export const SKELETON_OPTIONAL_PATHS: readonly string[] = [
   'world/timeline.md',
   'world/clues.md',
   'plot/state-machine.md',
-  'craft/style.md',
+  'world/style.md',
 ]
 
 /** Which rules apply to a skeleton path. Anything unrecognised is the author's own. */

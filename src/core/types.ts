@@ -169,11 +169,11 @@ export type BookDocSlot =
   | 'state.foreshadowing'
   | 'state.hooks'
   | 'state.tropes'
-  | 'craft.style'
+  | 'world.style'
 
 /** One document (fixed slot or a discovered card/arc file). */
 export interface BookDocRef {
-  layer: 'world' | 'cast' | 'plot' | 'state' | 'craft'
+  layer: 'world' | 'cast' | 'plot' | 'state'
   /** Path relative to the book directory, e.g. `world/arcs/arc-01.md`. */
   path: string
   /** Present for the seeded documents; absent for `world/arcs/*` and cast cards. */
@@ -186,7 +186,7 @@ export interface BookDocRef {
 }
 
 export interface BookDocLayer {
-  layer: 'world' | 'cast' | 'plot' | 'state' | 'craft'
+  layer: 'world' | 'cast' | 'plot' | 'state'
   docs: BookDocRef[]
 }
 
@@ -201,7 +201,7 @@ export type SkeletonSource = 'builtin' | 'custom'
 /** `contract` paths cannot be removed, `optional` ones can be turned off, the rest are the author's. */
 export type SkeletonTier = 'contract' | 'optional' | 'custom'
 
-export type SkeletonLayer = 'readme' | 'world' | 'cast' | 'plot' | 'state' | 'craft' | 'chapters'
+export type SkeletonLayer = 'readme' | 'world' | 'cast' | 'plot' | 'state' | 'chapters'
 
 /** One document in the skeleton list. */
 export interface SkeletonDocRef {

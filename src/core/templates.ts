@@ -1,8 +1,8 @@
 /**
  * Seed documents for a new v2 book (design §3–§4).
  *
- * The layout separates six layers: world (truth, static), cast, plot (skeleton),
- * state (live, rewritten every chapter), chapters (prose), and craft (discipline).
+ * The layout separates five layers: world (truth and discipline, static), cast, plot
+ * (skeleton), state (live, rewritten every chapter), and chapters (prose).
  * A new book starts from empty skeletons plus guidance — never example content:
  * the writing agent fills them from the writer's own story.
  *
@@ -39,27 +39,27 @@ const DOCS: Record<string, Record<SkeletonLocale, string>> = {
   'README.md': {
     zh: `# {title} · 工程导航
 
-> 这本书的目录就是工作台：六层各管一类东西。新建书时由插件生成，之后由作者与写作 Agent 一起维护。
+> 这本书的目录就是工作台：五层各管一类东西。新建书时由插件生成，之后由作者与写作 Agent 一起维护。
 > 读哪个、写哪个、每章要改哪些，都在这页。
 
-## 六层
+## 五层
 
 | 路径 | 放什么 | 静态还是活 |
 | --- | --- | --- |
-| world/ | 世界观规则、真相时间线、线索账本、单元 A/B 面 | 静态（真相层） |
+| world/ | 世界观规则、文风纪律、真相时间线、线索账本、单元 A/B 面 | 静态（真相与规范） |
 | cast/ | 人物索引与一人一卡 | 半静态，按需增补 |
 | plot/ | 三卷总纲、多线状态机、每章细纲 | 骨架，写前定 |
 | state/ | 事实、人物状态、伏笔、钩子、桥段 | 活文件，每章改 |
 | chapters/ | 正文 | 只写正文 |
-| craft/ | 文风纪律 | 规范，写前对一遍 |
 
 world/arcs/ 是目录，不是种子文件：一个单元（副本、门派、案件）一个文件，正文只有两节——## A 面 · 读者视角 与 ## B 面 · 设定真相。
 
-## 写作时先读这三个
+## 写作时先读这几份
 
 - plot/outline.md：这一章在全书里的位置。
 - state/facts.md 与 state/cast-state.md：已锁死的事实、人物此刻的处境。
 - world/rules.md：不能违反的规则。
+- world/style.md：这本书怎么写——禁用词、视角纪律、描写尺度。
 
 ## 每章落定要更新这五个
 
@@ -73,27 +73,27 @@ chapters/ 里是正文；.motai/ 是插件私有的派生数据（字数、状�
 `,
     en: `# {title} · project map
 
-> This folder is the workbench: six layers, one job each. The plugin writes the skeleton when the book is created, and the writer and the agent keep it current from then on.
+> This folder is the workbench: five layers, one job each. The plugin writes the skeleton when the book is created, and the writer and the agent keep it current from then on.
 > This page says what to open, what to write, and what to update after each chapter.
 
-## The six layers
+## The five layers
 
 | Path | Holds | Static or live |
 | --- | --- | --- |
-| world/ | World rules, true timeline, clue ledger, arc A/B sheets | Static (truth) |
+| world/ | World rules, style discipline, true timeline, clue ledger, arc A/B sheets | Static (truth and rules) |
 | cast/ | Cast index and one card per character | Mostly static, grows as needed |
 | plot/ | Three-volume outline, multi-line state machine, per-chapter beats | Skeleton, settled before writing |
 | state/ | Facts, cast state, foreshadowing, hooks, trope log | Live, updated every chapter |
 | chapters/ | The prose | Prose only |
-| craft/ | Style discipline | Rules, check before writing |
 
 world/arcs/ is a directory, not a seeded file: one file per arc (a dungeon, a sect, a case), with exactly two sections — ## Side A · reader view and ## Side B · author truth.
 
-## Read these three first
+## Read these first
 
 - plot/outline.md: where this chapter sits in the book.
 - state/facts.md and state/cast-state.md: what is locked, and where everyone stands right now.
 - world/rules.md: the rules the prose cannot break.
+- world/style.md: how this book is written — banned words, viewpoint discipline, description limits.
 
 ## Update these five after every chapter
 
@@ -561,7 +561,7 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 - Use the common name (mistaken identity, hidden strength, locked-room standoff) so it is easy to search.
 `,
   },
-  'craft/style.md': {
+  'world/style.md': {
     zh: `# 文风纪律
 
 > 这里由作者定，Agent 不自行改：写正文前对一遍，改稿也按这份来；定了就照着写。
@@ -672,7 +672,7 @@ export function bookSkeleton(locale: SkeletonLocale, title: string): SkeletonFil
 }
 
 /** v2 layer a document the writer creates belongs to. */
-export type NewDocLayer = 'world' | 'cast' | 'plot' | 'state' | 'craft'
+export type NewDocLayer = 'world' | 'cast' | 'plot' | 'state'
 
 /**
  * Blank skeleton for a document the writer creates by hand.
@@ -784,20 +784,6 @@ aliases: []
 > The state layer is live: check it after every chapter. Mark TODO instead of inventing.
 
 - (to fill in)
-`,
-  },
-  craft: {
-    zh: `# 新规范文档
-
-> 规范层放硬约束：禁用词、视角纪律、描写尺度、每章字数。写之前对一遍。
-
-- （约束一条一行）
-`,
-    en: `# New discipline document
-
-> The craft layer holds hard rules: banned words, viewpoint discipline, description limits, chapter length.
-
-- (one rule per line)
 `,
   },
 }

@@ -1175,7 +1175,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     'state/foreshadowing.md',
     'state/hooks.md',
     'state/tropes.md',
-    'craft/style.md',
+    'world/style.md',
     'chapters/_template.md',
   ]
   for (const path of skeleton) {
@@ -2117,8 +2117,8 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.equal(docs.layout, 2, 'docs: v2 layout reported')
   assert.deepEqual(
     docs.layers.map((layer) => layer.layer),
-    ['world', 'cast', 'plot', 'state', 'craft'],
-    'docs: five layers in order',
+    ['world', 'cast', 'plot', 'state'],
+    'docs: four layers in order',
   )
   const bySlot = new Map(
     docs.layers.flatMap((layer) => layer.docs).filter((doc) => doc.slot).map((doc) => [doc.slot, doc]),
@@ -2179,8 +2179,8 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     .docs.find((doc) => doc.path === 'cast/char-0001.md')
   assert.equal(listedCard.tier, 'B', 'docs: the list carries the tier without reading bodies')
 
-  const note = await service.createBookDoc(bookId, 'craft')
-  assert.equal(note.ref.path, 'craft/note-01.md', 'docs: other layers get plain notes')
+  const note = await service.createBookDoc(bookId, 'state')
+  assert.equal(note.ref.path, 'state/note-01.md', 'docs: other layers get plain notes')
   await assert.rejects(
     () => service.createBookDoc(bookId, 'chapters'),
     /unknown layer/,
@@ -2201,13 +2201,13 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
     .docs.find((doc) => doc.slot === 'state.hooks')
   assert.equal(afterRestore.exists, true, 'docs: restored slot is back')
 
-  // Discovery covers every layer now: a note created in `plot/` or `craft/` used to
+  // Discovery covers every layer now: a note created in `plot/` or `state/` used to
   // vanish from the list on the next load, because only world/arcs and cast/ were walked.
   const notes = (await service.listDocs(bookId)).layers
-  const craftDocs = notes.find((layer) => layer.layer === 'craft').docs
+  const stateDocs = notes.find((layer) => layer.layer === 'state').docs
   assert.ok(
-    craftDocs.some((doc) => doc.path === 'craft/note-01.md'),
-    'docs: a note created in craft/ is discovered',
+    stateDocs.some((doc) => doc.path === 'state/note-01.md'),
+    'docs: a note created in state/ is discovered',
   )
   const firstChapter = (await service.readTree(bookId)).volumes[0].chapters[0].id
   await service.saveBeats({ bookId, chapterId: firstChapter, content: '- beat：一个\n' })
@@ -2711,7 +2711,7 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
 
   // The pre-v2 name still works on a layered book: it lands on the nearest slot.
   const style = await tool('motai_context').execute({ action: 'read', bookId, doc: 'style' }, owner)
-  assert.equal(style.found, true, 'preset: style maps onto craft/style.md')
+  assert.equal(style.found, true, 'preset: style maps onto world/style.md')
   assert.ok(style.content.includes('# 文风纪律'), 'preset: style template content')
 
   const facts = await tool('motai_context').execute({ action: 'read', bookId, doc: 'state.facts' }, owner)

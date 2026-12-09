@@ -84,12 +84,7 @@ const barTrack: React.CSSProperties = {
  */
 export function useAnalysisRun(
   bookId: string,
-  /**
-   * The layer this pane watches, or `null` for a layer the pass cannot produce
-   * (`craft`): then no status is ever read, so no run — not even another layer's —
-   * can switch this pane into the progress view.
-   */
-  layer: AnalysisLayer | null,
+  layer: AnalysisLayer,
   onError: (message: string) => void,
 ): {
   /** The run opened for this layer, if any. */
@@ -106,11 +101,6 @@ export function useAnalysisRun(
   const alive = React.useRef(true)
 
   const refresh = React.useCallback(async (): Promise<void> => {
-    if (layer === null) {
-      setAny(null)
-      setStatus(null)
-      return
-    }
     try {
       const next = await api.analysisStatus(bookId)
       if (!alive.current) return

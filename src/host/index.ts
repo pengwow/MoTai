@@ -921,12 +921,12 @@ export function apply(ctx: HostContext) {
     // every chapter, and the truth layer is read on demand through motai_context.
     const layeredLines: string[] = []
     if (layered) {
-      const [readme, rules, craft, castIndex, facts, castState, foreshadow, hooks, tropes] =
+      const [readme, rules, style, castIndex, facts, castState, foreshadow, hooks, tropes] =
         await Promise.all([
           readContext('README.md'),
           readContext('world.rules'),
           // The style sheet is short and constrains the sentence itself; carrying it
-          // beats hoping the session remembers to open `craft/style.md` during its
+          // beats hoping the session remembers to open `world/style.md` during its
           // self-check.
           readContext('style'),
           readContext('cast.index'),
@@ -938,11 +938,11 @@ export function apply(ctx: HostContext) {
         ])
       layeredLines.push(
         readme.length > 0
-          ? `这本书的工程导航（六层怎么分工、先读哪些、每章要更新哪些）：\n${trimHead(readme, 1600)}`
+          ? `这本书的工程导航（五层怎么分工、先读哪些、每章要更新哪些）：\n${trimHead(readme, 1600)}`
           : '',
         rules.length > 0 ? `世界观规则（不能违反，前 2000 字）：\n${trimHead(rules, 2000)}` : '',
-        craft.length > 0
-          ? `文风纪律（硬约束，写前对一遍，前 1200 字）：\n${trimHead(craft, 1200)}`
+        style.length > 0
+          ? `文风纪律（硬约束，写前对一遍，前 1200 字）：\n${trimHead(style, 1200)}`
           : '',
         castIndex.length > 0 ? `人物索引：\n${trimHead(castIndex, 1200)}` : '',
         facts.length > 0 ? `已确立事实（锁死，改要写“改于 ch-00xx”）：\n${trimTail(facts, 1500)}` : '',

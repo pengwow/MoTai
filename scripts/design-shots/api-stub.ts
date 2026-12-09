@@ -391,7 +391,7 @@ const aiCover = generatedCover('长夜灯行', '沈砚', 2).url
 
 /** One document row of the layered view; `slot` is absent for arcs and cards. */
 type StubDoc = {
-  layer: 'world' | 'cast' | 'plot' | 'state' | 'craft'
+  layer: 'world' | 'cast' | 'plot' | 'state'
   path: string
   title: string
   slot?: string
@@ -421,6 +421,7 @@ const layeredDocs: StubDoc[] = [
   doc('world', 'world.rules', 'world/rules.md', '世界观规则'),
   doc('world', 'world.timeline', 'world/timeline.md', '真相时间线'),
   doc('world', 'world.clues', 'world/clues.md', '线索账本'),
+  doc('world', 'world.style', 'world/style.md', '文风纪律'),
   doc('world', undefined, 'world/arcs/arc-01.md', '永安公寓'),
   doc('world', undefined, 'world/arcs/arc-02.md', '第十三中学'),
   doc('cast', 'cast.index', 'cast/index.md', '人物索引'),
@@ -434,7 +435,6 @@ const layeredDocs: StubDoc[] = [
   doc('state', 'state.foreshadowing', 'state/foreshadowing.md', '伏笔清单'),
   doc('state', 'state.hooks', 'state/hooks.md', '钩子清单'),
   doc('state', 'state.tropes', 'state/tropes.md', '桥段记录'),
-  doc('craft', 'craft.style', 'craft/style.md', '文风纪律'),
 ]
 
 const DOC_SLOT_PATHS: Record<string, string> = {
@@ -449,7 +449,7 @@ const DOC_SLOT_PATHS: Record<string, string> = {
   'state.foreshadowing': 'state/foreshadowing.md',
   'state.hooks': 'state/hooks.md',
   'state.tropes': 'state/tropes.md',
-  'craft.style': 'craft/style.md',
+  'world.style': 'world/style.md',
 }
 
 function docPathOf(slot: string): string {
@@ -459,16 +459,16 @@ function docPathOf(slot: string): string {
 /** The book's navigation page; mutable so the dialog's edit round-trip is visible. */
 let readmeText = `# 长夜灯行 · 工程导航
 
-> 这本书的目录就是工作台：六层各管一类东西。
+> 这本书的目录就是工作台：五层各管一类东西。
 
-## 六层
+## 五层
 
 - world/ 真相层
 - cast/ 人物
 - plot/ 情节
 - state/ 活文件
 - chapters/ 正文
-- craft/ 文风纪律
+- world/style.md 文风纪律
 `
 
 /** Canned document bodies, so the editor shows real text instead of a blank box. */
@@ -508,7 +508,7 @@ const docContent: Record<string, string> = {
 - [ch-0001] 只有前言，没有一条线换过阶段。
 <!-- motai:auto:end -->
 `,
-  'craft/style.md': `# 文风纪律
+  'world/style.md': `# 文风纪律
 
 > 硬约束：这一页写的是这本书"怎么写"，不是"写什么"。
 
@@ -877,7 +877,7 @@ const base = {
   listDocs: async () => ({
     layout: layered ? 2 : 1,
     layers: layered
-      ? (['world', 'cast', 'plot', 'state', 'craft'] as const).map((layer) => ({
+      ? (['world', 'cast', 'plot', 'state'] as const).map((layer) => ({
           layer,
           docs: layeredDocs.filter((doc) => doc.layer === layer),
         }))
@@ -896,7 +896,7 @@ const base = {
   },
   createBookDoc: async (input: { layer: string }) => {
     calls.createBookDoc.push(input)
-    const layer = input.layer as 'world' | 'cast' | 'plot' | 'state' | 'craft'
+    const layer = input.layer as 'world' | 'cast' | 'plot' | 'state'
     const prefix = layer === 'world' ? 'arc' : layer === 'cast' ? 'char' : 'note'
     const folder = layer === 'world' ? 'world/arcs' : layer
     const taken = layeredDocs.filter((doc) => doc.path.startsWith(`${folder}/${prefix}-`)).length
@@ -998,7 +998,7 @@ const base = {
   },
   createSkeletonDoc: async (input: { layer: string }) => {
     calls.createSkeletonDoc.push(input)
-    const layer = input.layer as 'world' | 'cast' | 'plot' | 'state' | 'craft'
+    const layer = input.layer as 'world' | 'cast' | 'plot' | 'state'
     const path = nextSkeletonPath(layer, [...skeletonFiles.keys()])
     skeletonSource = 'custom'
     skeletonFiles.set(path, newDocSkeleton(layer, 'zh'))
