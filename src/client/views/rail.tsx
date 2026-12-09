@@ -21,6 +21,7 @@ import type {
 import { api, messageOf } from '../api'
 import type { ClientContext, Translate } from '../ctx'
 import { AnalysisDialog, AnalysisPane, useAnalysisRun } from './analysis'
+import { DocEditor, DocReader, DocStyles } from './doc-view'
 import { LoreImportDialog } from './lore-import'
 import {
   button,
@@ -190,7 +191,7 @@ export function MotaiRail({
   onRefreshState,
 }: RailProps) {
   return (
-    <div style={panel}>
+    <div className="motai-rail" style={panel}>
       <div style={tabs}>
         {railTabsFor(layout).map((item) => (
           <button key={item.id} style={tabStyle(tab === item.id)} onClick={() => onTab(item.id)}>
@@ -545,6 +546,8 @@ function DocsTab({
   const [saved, setSaved] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [pendingDelete, setPendingDelete] = React.useState<BookDocRef | null>(null)
+  // Read first: the source is one click away, but it is not the default view.
+  const [editing, setEditing] = React.useState(false)
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [coverage, setCoverage] = React.useState<AnalysisCoverage | null>(null)
   const [analysisOpen, setAnalysisOpen] = React.useState(false)
@@ -600,6 +603,7 @@ function DocsTab({
         setOpenDoc(doc)
         setDraft(result.content)
         setSaved(result.content)
+        setEditing(false)
       } catch (cause) {
         onError(messageOf(cause))
       } finally {
@@ -636,6 +640,7 @@ function DocsTab({
       setOpenDoc(made.ref)
       setDraft(made.content)
       setSaved(made.content)
+      setEditing(true)
       onChanged()
     } catch (cause) {
       onError(messageOf(cause))
@@ -702,45 +707,67 @@ function DocsTab({
   if (loadError) return <LoadError t={t} message={loadError} onRetry={() => void loadList()} />
   if (docs === null) return <div style={hint}>{t('loading')}</div>
 
-  /* -------------------------------- editor -------------------------------- */
+  /* ------------------------------ document ------------------------------- */
   if (openDoc !== null) {
     return (
       <>
+        <DocStyles />
         <div style={{ ...row, alignItems: 'center' }}>
-          <button style={linkButton} onClick={() => setOpenDoc(null)}>
+          <button
+            style={linkButton}
+            // The heading below already names the document, so the header carries no
+            // second title; the name and the path are one hover away.
+            title={`${openDoc.title} · ${openDoc.path}`}
+            onClick={() => {
+              setEditing(false)
+              setOpenDoc(null)
+            }}
+          >
             ‹ {t(`rail_${layer}`)}
           </button>
-          <span
-            style={{
-              flex: '1 1 auto',
-              minWidth: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              fontSize: 12,
-              color: 'var(--mt-text-2)',
-            }}
-            title={openDoc.path}
-          >
-            {openDoc.title}
-          </span>
+          <span style={{ flex: '1 1 auto' }} />
           {dirty ? <span style={hint}>{t('docUnsaved')}</span> : null}
-          <button style={primary} disabled={busy || !dirty} onClick={() => void save()}>
-            {t('save')}
-          </button>
+          {editing ? (
+            <>
+              <button
+                style={linkButton}
+                disabled={busy}
+                title={t('docPreviewHint')}
+                onClick={() => setEditing(false)}
+              >
+                {t('docPreview')}
+              </button>
+              <button
+                // A dead button that still looks pressed-red invites the click; the
+                // rest of the app has no disabled style, so this pane carries its own.
+                style={busy || !dirty ? { ...primary, opacity: 0.45 } : primary}
+                disabled={busy || !dirty}
+                onClick={() => void save()}
+              >
+                {t('save')}
+              </button>
+            </>
+          ) : (
+            <button style={button} disabled={busy} onClick={() => setEditing(true)}>
+              {t('docEdit')}
+            </button>
+          )}
         </div>
-        <textarea
-          style={{ ...textarea, flex: '1 1 auto', minHeight: 220 }}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-              event.preventDefault()
-              void save()
-            }
-          }}
-        />
-        <span style={hint}>{t('docLayerEditHint')}</span>
+        {editing ? (
+          <DocEditor
+            value={draft}
+            onChange={setDraft}
+            onSave={() => void save()}
+            onEscape={() => setEditing(false)}
+          />
+        ) : (
+          <DocReader
+            content={draft}
+            autoLabel={t('docAutoLabel')}
+            emptyText={t('docBlank')}
+          />
+        )}
+        {editing ? <span style={hint}>{t('docLayerEditHint')}</span> : null}
       </>
     )
   }

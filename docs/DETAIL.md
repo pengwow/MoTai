@@ -36,10 +36,14 @@ version guards all apply.
   the session's answer is shown in place — so a review is readable without changing panels — and a chapter the
   agent actually rewrote is synced into the editor unless there are unsaved edits. Leaving MoTai (conversation,
   reload, app restart) and coming back restores the same book, chapter, preview and rail tab.
-- **One directory per rail tab**: the pane lists that layer's files; a row opens a full-pane editor (`⌘S`
-  saves). "＋ New" creates the next numbered file in the layer (an arc sheet, a cast card, or a note — the
-  title is its first heading), `⋯` deletes one, and a deleted seed document stays visible as "missing" with
-  a "Restore" button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`.
+- **One directory per rail tab**: the pane lists that layer's files; a row opens the document pane, rendered
+  rather than raw — one heading, quotes as callouts, cinnabar list numbers — because an index you cannot read
+  at 300px is not an index. A table wider than three columns becomes one card per row (first cell is the name,
+  the rest are labelled lines), so 人物索引 needs no sideways scrolling. 「编辑」 shows the Markdown itself with
+  the syntax marks faded, `⌘S` saves, `Esc` returns to reading, and the file on disk is the same `.md` either
+  way. "＋ New" creates the next numbered file in the layer (an arc sheet, a cast card, or a note — the title is
+  its first heading), `⋯` deletes one, and a deleted seed document stays visible as "missing" with a "Restore"
+  button that rewrites the template. Cast cards are grouped by `tier: S/A/B/C`.
 - **Beats**: each chapter has a beat sheet under `setting/beats/`, mirrored by path so renaming or moving the
   chapter moves it too; continuation prompts read it when present.
 - **Lore**: grouped entries with aliases and a display level (`name` / `brief` / `full`), injected on a byte budget.

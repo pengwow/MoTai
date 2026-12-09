@@ -370,6 +370,7 @@ await build({
     loreImport: join(repoRoot, 'src/core/lore-import.ts'),
     layout: join(repoRoot, 'src/core/layout.ts'),
     analysis: join(repoRoot, 'src/core/analysis.ts'),
+    docRender: join(repoRoot, 'src/client/doc-render.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     state: join(repoRoot, 'src/host/state.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -577,6 +578,86 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   const manifest = { version: 1, chapters: {}, coverage: { cast: { chapters: allCovered, updatedAt: 'now' } } }
   assert.deepEqual(coverageOf(chapters, manifest, 'cast'), { covered: 25, pending: 0, total: 25 }, 'analysis: coverage counts applied chapters')
   assert.deepEqual(coverageOf(chapters, { version: 1, chapters: {}, coverage: {} }, 'cast'), { covered: 0, pending: 25, total: 25 }, 'analysis: an empty manifest has everything pending')
+}
+
+/* --------------------------- Document rendering -------------------------- */
+
+/**
+ * The rail's reference-document view, pure half: which tables stay tables, how the
+ * Agent's block is spliced out, and that raw HTML in a document cannot execute.
+ */
+{
+  const { renderDocMarkdown, splitAutoSegments, DOC_TABLE_MAX_COLUMNS } = await import(
+    pathToFileURL(join(bundleDir, 'docRender.js')).href + stamp
+  )
+  const label = '墨台维护'
+  const narrow = [
+    '# 人物索引',
+    '',
+    '| 层级 | 人物 | 一句话 |',
+    '| --- | --- | --- |',
+    '| S | 陆沉 | 主角 |',
+    '',
+  ].join('\n')
+  const wide = [
+    '# 情节线状态机',
+    '',
+    '| 线 | 阶段 | 下一步 | 收束条件 |',
+    '| --- | --- | --- | --- |',
+    '| 主线 | 蓄势 | 触发事件 | 幕后揭晓 |',
+    '',
+  ].join('\n')
+
+  assert.equal(DOC_TABLE_MAX_COLUMNS, 3, 'doc: three columns is the widest a rail table may keep')
+
+  const narrowHtml = renderDocMarkdown(narrow, { autoLabel: label })
+  assert.ok(narrowHtml.includes('<table>'), 'doc: a three-column table stays a table')
+  assert.ok(narrowHtml.includes('<th>层级</th>'), 'doc: the header row survives')
+  assert.ok(!narrowHtml.includes('motai-doc-cards'), 'doc: a narrow table is not turned into cards')
+
+  const wideHtml = renderDocMarkdown(wide, { autoLabel: label })
+  assert.ok(!wideHtml.includes('<table'), 'doc: a four-column table is not rendered as a table')
+  assert.ok(wideHtml.includes('class="motai-doc-cards"'), 'doc: a wide table becomes row cards')
+  assert.ok(wideHtml.includes('class="motai-doc-card-title">主线<'), 'doc: the first cell names the card')
+  assert.ok(
+    wideHtml.includes('<span class="motai-doc-k">收束条件</span>') &&
+      wideHtml.includes('<span class="motai-doc-v">幕后揭晓</span>'),
+    'doc: every other cell is labelled by its column header',
+  )
+  assert.ok(wideHtml.includes('hidden'), 'doc: the header row is kept out of sight')
+
+  const auto = [
+    '# 人物索引',
+    '',
+    '作者的话。',
+    '',
+    '<!-- motai:auto:begin -->',
+    '- [ch-0001] 江烬',
+    '<!-- motai:auto:end -->',
+    '',
+  ].join('\n')
+  const segments = splitAutoSegments(auto)
+  assert.deepEqual(
+    segments.map((segment) => segment.kind),
+    ['text', 'auto'],
+    'doc: one author segment and one Agent segment',
+  )
+  assert.ok(!segments[1].text.includes('motai:auto'), 'doc: the markers are not part of the text')
+  const autoHtml = renderDocMarkdown(auto, { autoLabel: label })
+  assert.ok(!autoHtml.includes('motai:auto:begin'), 'doc: the markers never reach the page')
+  assert.ok(autoHtml.includes('class="motai-doc-auto"'), 'doc: the Agent block gets its own box')
+  assert.ok(autoHtml.includes(label), 'doc: the Agent box is labelled')
+
+  // Unbalanced markers must not swallow the rest of the document.
+  const stray = splitAutoSegments('正文\n<!-- motai:auto:begin -->\n尾巴\n')
+  assert.deepEqual(
+    stray.map((segment) => segment.kind),
+    ['text', 'auto'],
+    'doc: an unclosed block keeps its text in the box',
+  )
+
+  const raw = renderDocMarkdown('# T\n\n<script>alert(1)</script>\n', { autoLabel: label })
+  assert.ok(raw.includes('&lt;script&gt;'), 'doc: raw HTML is escaped, not executed')
 }
 
 {
