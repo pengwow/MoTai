@@ -36,6 +36,11 @@ import type {
   ModelCatalogView,
   MotaiModelSelection,
   MotaiSettings,
+  PublishPack,
+  PublishPlatformBook,
+  PublishRules,
+  PublishState,
+  PublishView,
   SaveChapterResult,
   SessionReceipt,
   ImportPatternId,
@@ -338,6 +343,69 @@ export const api = {
     post('/version/create', input),
   restoreVersion: (input: { bookId: string; ref: string }): Promise<{ version: SnapshotEntry | null }> =>
     post('/version/restore', input),
+
+  /* --------------------------------- publish -------------------------------- */
+
+  publish: (bookId: string): Promise<PublishView> =>
+    call(`/publish?bookId=${encodeURIComponent(bookId)}`),
+
+  savePublishPlan: (input: {
+    bookId: string
+    plan: unknown
+    expectedRevision?: number
+  }): Promise<PublishView> => post('/publish/plan/save', input),
+
+  savePublishPlatform: (input: {
+    bookId: string
+    platformBook: PublishPlatformBook
+    rules: PublishRules
+    expectedRevision?: number
+  }): Promise<PublishView> => post('/publish/platform/save', input),
+
+  setPublishState: (input: {
+    bookId: string
+    chapterId: string
+    to: PublishState
+    expectedRevision?: number
+    reason?: string
+    reset?: boolean
+    platformChapterId?: string | null
+    platformUrl?: string | null
+    scheduledAt?: string | null
+    publishedAt?: string | null
+  }): Promise<PublishView> => post('/publish/chapter/state', input),
+
+  setPublishChapterPlan: (input: {
+    bookId: string
+    chapterId: string
+    plannedAt?: string | null
+    titleOverride?: string | null
+    note?: string
+    expectedRevision?: number
+  }): Promise<PublishView> => post('/publish/chapter/plan', input),
+
+  addPublishQueue: (input: {
+    bookId: string
+    chapterIds: string[]
+    expectedRevision?: number
+  }): Promise<PublishView> => post('/publish/queue/add', input),
+
+  reflowPublish: (input: {
+    bookId: string
+    expectedRevision?: number
+  }): Promise<{ view: PublishView; previous: Record<string, string | null>; moved: number }> =>
+    post('/publish/reflow', input),
+
+  buildPublishPack: (input: {
+    bookId: string
+    chapterIds?: string[]
+  }): Promise<PublishPack> => post('/publish/pack', input),
+
+  setPublishReminder: (input: {
+    bookId: string
+    enabled: boolean
+    time?: string
+  }): Promise<PublishView> => post('/publish/reminder', input),
 
   /* ------------------------------ analysis pass ----------------------------- */
 

@@ -50,13 +50,42 @@ import type {
   ChapterStatus,
   CoverDraft,
   MotaiState,
+  PublishChapterRecord,
+  PublishDoc,
+  PublishLedgerItem,
+  PublishPack,
+  PublishPackFile,
+  PublishQueueItem,
+  PublishState,
+  PublishView,
   RecentChapter,
   SaveChapterResult,
   ShelfActivity,
   VolumeNode,
 } from './types'
-import { CHAPTER_MAX_BYTES, IMPORT_MAX_CHAPTERS } from './types'
+import {
+  CHAPTER_MAX_BYTES,
+  IMPORT_MAX_CHAPTERS,
+  PUBLISH_PACK_MAX_BYTES,
+  PUBLISH_PACK_MAX_CHAPTERS,
+} from './types'
 import { conflict, invalid, limitExceeded, notFound } from './errors'
+import {
+  PUBLISH_FILE,
+  applyPublishPlan,
+  applyPublishTransition,
+  defaultPublishDoc,
+  flagsOf,
+  hashPublishText,
+  normalizePlatformBook,
+  normalizePlan,
+  normalizePublishDoc,
+  normalizeRules,
+  publishBuffer,
+  publishText,
+  pushPublishLog,
+  readinessOf,
+} from './publish'
 import { countWords } from './words'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
 import { buildEpub, type EpubChapter, type EpubImage } from './epub'
@@ -2156,6 +2185,7 @@ export class MotaiService {
       await this.repo.rename(absolute, target)
       await this.moveBeats(input.bookId, rel, nextRel)
       await this.moveStats(input.bookId, rel, nextRel)
+      await this.movePublishRecord(input.bookId, rel, nextRel)
     }
     const meta = await this.requireMeta(input.bookId)
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
@@ -2199,6 +2229,7 @@ export class MotaiService {
     await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel))
     await this.moveBeats(input.bookId, rel, nextRel)
     await this.moveStats(input.bookId, rel, nextRel)
+    await this.movePublishRecord(input.bookId, rel, nextRel)
     await this.renumberVolume(input.bookId, target)
     if (source.volumeId.length > 0) await this.renumberVolume(input.bookId, source.volumeId)
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
@@ -2276,6 +2307,7 @@ export class MotaiService {
         await this.repo.rename(this.absolute(input.bookId, chapter.id), this.absolute(input.bookId, rel))
         await this.moveBeats(input.bookId, chapter.id, rel)
         await this.moveStats(input.bookId, chapter.id, rel)
+        await this.movePublishRecord(input.bookId, chapter.id, rel)
       }
       await this.renumberVolume(input.bookId, target)
     }
@@ -2316,6 +2348,7 @@ export class MotaiService {
       await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, movedId))
       await this.moveBeats(input.bookId, rel, movedId)
       await this.moveStats(input.bookId, rel, movedId)
+      await this.movePublishRecord(input.bookId, rel, movedId)
     }
     const order = inTarget.map((chapter) => chapter.id).filter((id) => id !== rel)
     const at = Number.isInteger(input.index)
@@ -2413,11 +2446,13 @@ export class MotaiService {
       await this.repo.rename(this.absolute(bookId, plan.from), this.absolute(bookId, plan.temp))
       await this.moveBeats(bookId, plan.from, plan.temp)
       await this.moveStats(bookId, plan.from, plan.temp)
+      await this.movePublishRecord(bookId, plan.from, plan.temp)
     }
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.temp), this.absolute(bookId, plan.to))
       await this.moveBeats(bookId, plan.temp, plan.to)
       await this.moveStats(bookId, plan.temp, plan.to)
+      await this.movePublishRecord(bookId, plan.temp, plan.to)
     }
     return plans.length
   }
@@ -2435,6 +2470,7 @@ export class MotaiService {
     const stats = await this.readStats(input.bookId)
     delete stats[rel]
     await this.writeStats(input.bookId, stats)
+    await this.retirePublishRecord(input.bookId, rel)
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() })
   }
 
@@ -2452,6 +2488,593 @@ export class MotaiService {
     stats[rel] = next
     await this.writeStats(input.bookId, stats)
     return next
+  }
+
+  /* -------------------------------- publish -------------------------------- */
+
+  private publishPath(bookId: string): string {
+    return join(this.bookDir(bookId), PUBLISH_FILE)
+  }
+
+  private async readPublish(bookId: string): Promise<PublishDoc> {
+    await this.requireMeta(bookId)
+    const raw = await this.repo.readText(this.publishPath(bookId))
+    if (raw === null) return defaultPublishDoc(new Date())
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw invalid('publish.json 不是有效的 JSON')
+    }
+    return normalizePublishDoc(parsed, new Date())
+  }
+
+  private async writePublish(bookId: string, doc: PublishDoc): Promise<void> {
+    await this.repo.writeText(this.publishPath(bookId), `${JSON.stringify(doc, null, 2)}\n`)
+  }
+
+  private publishChapters(
+    tree: BookTree,
+  ): Array<{ id: string; title: string; words: number; status: ChapterStatus }> {
+    return tree.volumes.flatMap((volume) =>
+      volume.chapters.map((chapter) => ({
+        id: chapter.id,
+        title: chapter.title,
+        words: chapter.words,
+        status: chapter.status,
+      })),
+    )
+  }
+
+  private newPublishRecord(now: Date): PublishChapterRecord {
+    return {
+      state: 'ready',
+      pinned: false,
+      plannedAt: null,
+      uploadBy: null,
+      uploadedAt: null,
+      scheduledAt: null,
+      publishedAt: null,
+      platformChapterId: null,
+      platformUrl: null,
+      reason: null,
+      contentHash: null,
+      titleOverride: null,
+      note: '',
+      updatedAt: now.toISOString(),
+    }
+  }
+
+  private async publishTextOf(
+    bookId: string,
+    chapterId: string,
+    title: string,
+  ): Promise<{ body: string; warnings: string[]; hash: string }> {
+    const content = (await this.repo.readText(this.absolute(bookId, chapterId))) ?? ''
+    const parsed = publishText(content)
+    return {
+      body: parsed.body,
+      warnings: parsed.warnings,
+      hash: hashPublishText(title, parsed.body),
+    }
+  }
+
+  private async publishViewLocked(
+    bookId: string,
+    options: { scheduleAvailable?: boolean },
+  ): Promise<PublishView> {
+    const doc = await this.readPublish(bookId)
+    const tree = await this.readTree(bookId)
+    const stats = await this.readStats(bookId)
+    const chapters = this.publishChapters(tree)
+    const byId = new Map(chapters.map((chapter) => [chapter.id, chapter]))
+    const now = new Date()
+    const queue: PublishQueueItem[] = []
+    const ledger: PublishLedgerItem[] = []
+    const attention = {
+      due: [] as string[],
+      today: [] as string[],
+      late: [] as string[],
+      awaiting: [] as string[],
+      stale: [] as string[],
+      blocked: [] as string[],
+      orphan: [] as string[],
+    }
+    const pushUnique = (target: string[], value: string): void => {
+      if (!target.includes(value)) target.push(value)
+    }
+
+    for (const [chapterId, record] of Object.entries(doc.chapters)) {
+      const chapter = byId.get(chapterId)
+      if (!chapter) {
+        attention.orphan.push(chapterId)
+        ledger.push({
+          chapterId,
+          title: parseChapterFileName(chapterId.split('/').pop() ?? '')?.title ?? chapterId,
+          state: record.state,
+          plannedAt: record.plannedAt,
+          uploadedAt: record.uploadedAt,
+          scheduledAt: record.scheduledAt,
+          publishedAt: record.publishedAt,
+          platformUrl: record.platformUrl,
+          retired: false,
+          flags: ['orphan'],
+        })
+        continue
+      }
+      const title = record.titleOverride ?? chapter.title
+      // Only live queue states need their prose read: `stale` matters before the
+      // next upload, and `has-images` matters for the pack. Published history can
+      // be thousands of chapters, so it is only re-read when its file changed after
+      // the recorded publish time (then it may be `stale`).
+      const publishedAt = record.publishedAt ? new Date(record.publishedAt).getTime() : Number.NaN
+      const changedAfterPublish =
+        record.state === 'published' &&
+        Number.isFinite(publishedAt) &&
+        (stats[chapterId]?.mtimeMs ?? 0) > publishedAt - 60_000
+      const inspectText =
+        record.state === 'ready' ||
+        record.state === 'uploaded' ||
+        record.state === 'scheduled' ||
+        changedAfterPublish
+      const text = inspectText ? await this.publishTextOf(bookId, chapterId, title) : null
+      const stale =
+        text !== null &&
+        (record.state === 'uploaded' ||
+          record.state === 'scheduled' ||
+          record.state === 'published') &&
+        record.contentHash !== null &&
+        record.contentHash !== text.hash
+      const flags = flagsOf({
+        record,
+        chapterStatus: chapter.status,
+        words: chapter.words,
+        title,
+        stale,
+        hasImages: text?.warnings.some((warning) => warning.startsWith('图片')) ?? false,
+        now,
+        rules: doc.rules,
+      })
+      const item: PublishQueueItem = {
+        chapterId,
+        title,
+        words: chapter.words,
+        state: record.state,
+        plannedAt: record.plannedAt,
+        uploadBy: record.uploadBy,
+        note: record.note,
+        reason: record.reason,
+        flags,
+      }
+      if (record.state !== 'published' && record.state !== 'skipped') queue.push(item)
+      ledger.push({
+        chapterId,
+        title,
+        state: record.state,
+        plannedAt: record.plannedAt,
+        uploadedAt: record.uploadedAt,
+        scheduledAt: record.scheduledAt,
+        publishedAt: record.publishedAt,
+        platformUrl: record.platformUrl,
+        retired: false,
+        flags,
+      })
+      if (flags.includes('late')) pushUnique(attention.late, chapterId)
+      if (flags.includes('awaiting-confirm')) pushUnique(attention.awaiting, chapterId)
+      if (flags.includes('stale')) pushUnique(attention.stale, chapterId)
+      if (record.state === 'blocked') pushUnique(attention.blocked, chapterId)
+      if (record.state === 'ready') {
+        const uploadBy = record.uploadBy ? new Date(record.uploadBy).getTime() : Number.NaN
+        if (Number.isFinite(uploadBy) && uploadBy <= now.getTime()) pushUnique(attention.due, chapterId)
+        else if (Number.isFinite(uploadBy) && uploadBy <= now.getTime() + 86_400_000) {
+          pushUnique(attention.today, chapterId)
+        }
+      }
+    }
+
+    for (const [chapterId, record] of Object.entries(doc.retired)) {
+      ledger.push({
+        chapterId,
+        title: parseChapterFileName(chapterId.split('/').pop() ?? '')?.title ?? chapterId,
+        state: record.state,
+        plannedAt: record.plannedAt,
+        uploadedAt: record.uploadedAt,
+        scheduledAt: record.scheduledAt,
+        publishedAt: record.publishedAt,
+        platformUrl: record.platformUrl,
+        retired: true,
+        flags: ['orphan'],
+      })
+    }
+
+    const attentionRank = (item: PublishQueueItem): number =>
+      item.state === 'blocked' ||
+      item.flags.some((flag) => flag === 'late' || flag === 'awaiting-confirm' || flag === 'stale' || flag === 'draft-again')
+        ? 0
+        : 1
+    queue.sort((left, right) => {
+      const rank = attentionRank(left) - attentionRank(right)
+      if (rank !== 0) return rank
+      return (left.plannedAt ?? '9999').localeCompare(right.plannedAt ?? '9999')
+    })
+    ledger.sort((left, right) =>
+      (right.publishedAt ?? right.plannedAt ?? '').localeCompare(left.publishedAt ?? left.plannedAt ?? ''),
+    )
+
+    return {
+      revision: doc.revision,
+      plan: doc.plan,
+      platformBook: doc.platformBook,
+      rules: doc.rules,
+      queue: queue.slice(0, 100),
+      ledger: ledger.slice(0, 200),
+      log: doc.log.slice(-50),
+      buffer: publishBuffer(doc, now),
+      attention,
+      readiness: readinessOf(tree.book, doc.platformBook),
+      reminder: {
+        available: options.scheduleAvailable === true,
+        enabled: doc.reminder.enabled,
+        time: doc.reminder.time,
+        scheduleId: doc.reminder.scheduleId,
+      },
+    }
+  }
+
+  /** The publish desk's read: plan, queue, ledger, warnings and readiness. */
+  async publishView(
+    bookId: string,
+    options: { scheduleAvailable?: boolean } = {},
+  ): Promise<PublishView> {
+    await this.ready()
+    return this.publishViewLocked(bookId, options)
+  }
+
+  private async publishLock<T>(bookId: string, run: () => Promise<T>): Promise<T> {
+    return this.withLock(`publish\u0000${bookId}`, run)
+  }
+
+  async savePublishPlan(input: {
+    bookId: string
+    plan: unknown
+    expectedRevision?: number
+  }): Promise<PublishView> {
+    await this.ready()
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== doc.revision) {
+        throw conflict('发布计划在别处改过了', { revision: doc.revision })
+      }
+      const plan = normalizePlan(input.plan, doc.plan)
+      let next: PublishDoc = { ...doc, plan, revision: doc.revision + 1 }
+      if (plan.enabled) {
+        const tree = await this.readTree(input.bookId)
+        next = applyPublishPlan(next, this.publishChapters(tree), new Date()).doc
+      }
+      await this.writePublish(input.bookId, next)
+      return this.publishViewLocked(input.bookId, {})
+    })
+  }
+
+  async savePublishPlatform(input: {
+    bookId: string
+    platformBook: unknown
+    rules: unknown
+    expectedRevision?: number
+  }): Promise<PublishView> {
+    await this.ready()
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== doc.revision) {
+        throw conflict('平台信息在别处改过了', { revision: doc.revision })
+      }
+      const next: PublishDoc = {
+        ...doc,
+        platformBook: normalizePlatformBook(input.platformBook, doc.platformBook),
+        rules: normalizeRules(input.rules, doc.rules),
+        revision: doc.revision + 1,
+      }
+      await this.writePublish(input.bookId, next)
+      return this.publishViewLocked(input.bookId, {})
+    })
+  }
+
+  async setPublishState(input: {
+    bookId: string
+    chapterId: string
+    to: PublishState
+    expectedRevision?: number
+    platformChapterId?: string | null
+    platformUrl?: string | null
+    scheduledAt?: string | null
+    publishedAt?: string | null
+    reason?: string
+    reset?: boolean
+  }): Promise<PublishView> {
+    await this.ready()
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== doc.revision) {
+        throw conflict('发布台账在别处改过了', { revision: doc.revision })
+      }
+      const tree = await this.readTree(input.bookId)
+      const chapter = this.publishChapters(tree).find((item) => item.id === input.chapterId)
+      if (!chapter) throw notFound(`chapter not found: ${input.chapterId}`)
+      const record = doc.chapters[input.chapterId]
+      if (!record) throw notFound('chapter is not in the publish queue')
+      const title = record.titleOverride ?? chapter.title
+      const text = await this.publishTextOf(input.bookId, input.chapterId, title)
+      const nextRecord = applyPublishTransition({
+        record,
+        to: input.to,
+        now: new Date(),
+        hash: text.hash,
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+        ...(input.reset === undefined ? {} : { reset: input.reset }),
+        ...(input.platformChapterId === undefined ? {} : { platformChapterId: input.platformChapterId }),
+        ...(input.platformUrl === undefined ? {} : { platformUrl: input.platformUrl }),
+        ...(input.scheduledAt === undefined ? {} : { scheduledAt: input.scheduledAt }),
+        ...(input.publishedAt === undefined ? {} : { publishedAt: input.publishedAt }),
+      })
+      const next = pushPublishLog(
+        { ...doc, chapters: { ...doc.chapters, [input.chapterId]: nextRecord }, revision: doc.revision + 1 },
+        {
+          at: iso(),
+          chapterId: input.chapterId,
+          action: input.to,
+          detail: input.reason ?? '',
+        },
+      )
+      await this.writePublish(input.bookId, next)
+      return this.publishViewLocked(input.bookId, {})
+    })
+  }
+
+  async setPublishChapterPlan(input: {
+    bookId: string
+    chapterId: string
+    plannedAt?: string | null
+    titleOverride?: string | null
+    note?: string
+    expectedRevision?: number
+  }): Promise<PublishView> {
+    await this.ready()
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== doc.revision) {
+        throw conflict('发布台账在别处改过了', { revision: doc.revision })
+      }
+      const record = doc.chapters[input.chapterId]
+      if (!record) throw notFound('chapter is not in the publish queue')
+      const next: PublishChapterRecord = { ...record, updatedAt: iso() }
+      if (input.plannedAt !== undefined) {
+        if (input.plannedAt === null) {
+          next.pinned = false
+          next.plannedAt = null
+          next.uploadBy = null
+        } else {
+          const at = new Date(input.plannedAt)
+          if (!Number.isFinite(at.getTime())) throw invalid('plannedAt must be a valid time')
+          next.pinned = true
+          next.plannedAt = at.toISOString()
+          next.uploadBy = new Date(at.getTime() - doc.plan.leadHours * 3_600_000).toISOString()
+        }
+      }
+      if (input.titleOverride !== undefined) {
+        next.titleOverride =
+          input.titleOverride === null ? null : input.titleOverride.trim().slice(0, 200) || null
+      }
+      if (input.note !== undefined) next.note = input.note.slice(0, 2_000)
+      const updated = pushPublishLog(
+        { ...doc, chapters: { ...doc.chapters, [input.chapterId]: next }, revision: doc.revision + 1 },
+        { at: iso(), chapterId: input.chapterId, action: 'planned', detail: '' },
+      )
+      await this.writePublish(input.bookId, updated)
+      return this.publishViewLocked(input.bookId, {})
+    })
+  }
+
+  async addPublishQueue(input: {
+    bookId: string
+    chapterIds: string[]
+    expectedRevision?: number
+  }): Promise<PublishView> {
+    await this.ready()
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== doc.revision) {
+        throw conflict('发布台账在别处改过了', { revision: doc.revision })
+      }
+      const tree = await this.readTree(input.bookId)
+      const byId = new Map(this.publishChapters(tree).map((chapter) => [chapter.id, chapter]))
+      const chapters = { ...doc.chapters }
+      for (const chapterId of input.chapterIds) {
+        const chapter = byId.get(chapterId)
+        if (!chapter) throw notFound(`chapter not found: ${chapterId}`)
+        if (chapter.status !== 'done') throw invalid(`chapter is not done: ${chapterId}`)
+        const existing = chapters[chapterId]
+        if (existing?.state === 'published') throw conflict('chapter is already published')
+        if (existing && existing.state !== 'blocked' && existing.state !== 'skipped') continue
+        chapters[chapterId] = this.newPublishRecord(new Date())
+      }
+      let next: PublishDoc = { ...doc, chapters, revision: doc.revision + 1 }
+      if (next.plan.enabled) {
+        next = applyPublishPlan(next, this.publishChapters(tree), new Date()).doc
+      }
+      await this.writePublish(input.bookId, next)
+      return this.publishViewLocked(input.bookId, {})
+    })
+  }
+
+  async reflowPublish(input: { bookId: string; expectedRevision?: number }): Promise<{
+    view: PublishView
+    previous: Record<string, string | null>
+    moved: number
+  }> {
+    await this.ready()
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== doc.revision) {
+        throw conflict('发布计划在别处改过了', { revision: doc.revision })
+      }
+      const tree = await this.readTree(input.bookId)
+      const result = applyPublishPlan(doc, this.publishChapters(tree), new Date())
+      const next = pushPublishLog(
+        { ...result.doc, revision: doc.revision + 1 },
+        { at: iso(), chapterId: '', action: 'reflow', detail: `${result.moved} chapters` },
+      )
+      await this.writePublish(input.bookId, next)
+      return {
+        view: await this.publishViewLocked(input.bookId, {}),
+        previous: result.previous,
+        moved: result.moved,
+      }
+    })
+  }
+
+  async buildPublishPack(input: {
+    bookId: string
+    chapterIds?: string[]
+  }): Promise<PublishPack> {
+    await this.ready()
+    const doc = await this.readPublish(input.bookId)
+    const tree = await this.readTree(input.bookId)
+    const byId = new Map(this.publishChapters(tree).map((chapter) => [chapter.id, chapter]))
+    const now = new Date()
+    // An explicit selection is "these chapters", whatever their state: copying the
+    // text of an already-uploaded chapter is a normal thing to do.
+    const explicit = (input.chapterIds ?? []).filter(
+      (chapterId) => doc.chapters[chapterId] !== undefined && byId.has(chapterId),
+    )
+    let ids = explicit
+    if (explicit.length === 0 && (input.chapterIds?.length ?? 0) > 0) {
+      throw invalid('所选章节已不在书中')
+    }
+    if (ids.length === 0) {
+      ids = Object.entries(doc.chapters)
+        .filter(([, record]) => record.state === 'ready')
+        .filter(([, record]) => {
+          const uploadBy = record.uploadBy ? new Date(record.uploadBy).getTime() : Number.NaN
+          return Number.isFinite(uploadBy) && uploadBy <= now.getTime() + 86_400_000
+        })
+        .sort(([, left], [, right]) =>
+          (left.plannedAt ?? '').localeCompare(right.plannedAt ?? ''),
+        )
+        .map(([chapterId]) => chapterId)
+    }
+    if (ids.length === 0) {
+      ids = Object.entries(doc.chapters)
+        .filter(([, record]) => record.state === 'ready')
+        .sort(([, left], [, right]) =>
+          (left.plannedAt ?? '').localeCompare(right.plannedAt ?? ''),
+        )
+        .slice(0, 3)
+        .map(([chapterId]) => chapterId)
+    }
+    if (ids.length === 0) throw invalid('没有可发布的章节')
+    if (ids.length > PUBLISH_PACK_MAX_CHAPTERS) {
+      throw limitExceeded(`一次最多生成 ${PUBLISH_PACK_MAX_CHAPTERS} 章`)
+    }
+    const files: PublishPackFile[] = []
+    const warnings: string[] = []
+    let bytes = 0
+    for (const chapterId of ids) {
+      const chapter = byId.get(chapterId)
+      const record = doc.chapters[chapterId]
+      if (!chapter || !record) continue
+      const title = record.titleOverride ?? chapter.title
+      const text = await this.publishTextOf(input.bookId, chapterId, title)
+      const chapterWarnings = [...text.warnings]
+      if (chapter.words < doc.rules.minWords) chapterWarnings.push(`字数低于 ${doc.rules.minWords}`)
+      if (title.length > doc.rules.titleMax) chapterWarnings.push(`标题超过 ${doc.rules.titleMax} 字`)
+      if (chapter.status === 'draft') chapterWarnings.push('章节还是草稿')
+      bytes += new TextEncoder().encode(text.body).length
+      if (bytes > PUBLISH_PACK_MAX_BYTES) throw limitExceeded('发布包超过 8 MiB，请分批')
+      files.push({ chapterId, title, body: text.body, words: chapter.words, warnings: chapterWarnings })
+      warnings.push(...chapterWarnings)
+    }
+    return {
+      book: {
+        title: doc.platformBook.overrides.title ?? tree.book.title,
+        author: tree.book.author,
+        summary: doc.platformBook.overrides.summary ?? tree.book.summary,
+        category: doc.platformBook.category,
+        tags: doc.platformBook.platformTags,
+      },
+      files,
+      warnings: [...new Set(warnings)],
+      generatedAt: now.toISOString(),
+    }
+  }
+
+  async savePublishReminder(input: {
+    bookId: string
+    enabled: boolean
+    time?: string
+    scheduleId?: string | null
+  }): Promise<PublishView> {
+    await this.ready()
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId)
+      const next: PublishDoc = {
+        ...doc,
+        reminder: {
+          enabled: input.enabled,
+          time: input.time && /^([01]\d|2[0-3]):[0-5]\d$/.test(input.time) ? input.time : doc.reminder.time,
+          scheduleId:
+            input.scheduleId === undefined ? doc.reminder.scheduleId : input.scheduleId || null,
+        },
+        revision: doc.revision + 1,
+      }
+      await this.writePublish(input.bookId, next)
+      return this.publishViewLocked(input.bookId, {})
+    })
+  }
+
+  /** Keep the ledger with the chapter when the file moves; best-effort by design. */
+  private async movePublishRecord(bookId: string, from: string, to: string): Promise<void> {
+    if (from === to) return
+    await this.publishLock(bookId, async () => {
+      try {
+        const raw = await this.repo.readText(this.publishPath(bookId))
+        if (raw === null) return
+        const doc = normalizePublishDoc(JSON.parse(raw), new Date())
+        const record = doc.chapters[from]
+        if (!record) return
+        const chapters = { ...doc.chapters }
+        delete chapters[from]
+        chapters[to] = { ...record, updatedAt: iso() }
+        await this.writePublish(bookId, { ...doc, chapters, revision: doc.revision + 1 })
+      } catch {
+        // The ledger is bookkeeping; a chapter move must never fail because of it.
+      }
+    })
+  }
+
+  /** Retire a deleted chapter's record instead of erasing its platform history. */
+  private async retirePublishRecord(bookId: string, chapterId: string): Promise<void> {
+    await this.publishLock(bookId, async () => {
+      try {
+        const raw = await this.repo.readText(this.publishPath(bookId))
+        if (raw === null) return
+        const doc = normalizePublishDoc(JSON.parse(raw), new Date())
+        const record = doc.chapters[chapterId]
+        if (!record) return
+        const chapters = { ...doc.chapters }
+        delete chapters[chapterId]
+        await this.writePublish(bookId, {
+          ...doc,
+          chapters,
+          retired: {
+            ...doc.retired,
+            [chapterId]: { ...record, retiredAt: iso(), retiredReason: 'chapter-deleted' },
+          },
+          revision: doc.revision + 1,
+        })
+      } catch {
+        // Same as above: never fail the manuscript operation for the ledger's sake.
+      }
+    })
   }
 
   /* ------------------------------- analysis -------------------------------- */

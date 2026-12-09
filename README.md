@@ -4,7 +4,7 @@ DeepSeek Harness 插件形态的小说写作工作台：一本书 = 一个目录
 Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs/specs/2026-12-08-motai-design-v0.3.md)。
 
 当前版本 **0.1.0-rc.1**（书架首屏、写作台、AI 写作、导入、细纲、资料库、版本、导出、EPUB、
-选区改写评审、AI 封面、模型选择、目录接回、六层书目录）。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+选区改写评审、AI 封面、模型选择、目录接回、六层书目录、番茄发布台）。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 界面
 
@@ -92,6 +92,13 @@ Markdown 文件。设计稿见 [docs/specs/2026-12-08-motai-design-v0.3.md](docs
   或**整书 EPUB**）；书名行连同「← 书架」钉在左侧栏顶部，目录再长也不会跟着滚走。
   章节行 hover 出 `⋯`：改名、上移/下移、
   换卷、删除都在那里；树底部可新建章、新建卷。资料条目可指定分组（下拉里是已有分组，也能直接输入新分组）。
+- **发布台（番茄连载）**：书名行 `⋯ → 发布台…`，同一个菜单里，和导出挨着。四页：**队列**（待发 / 已上传 /
+  已定时 / 已发 / 审核未过，按上传截止排序，逾期、版本不一致、需确认已发各自标出来）、**计划**（每天几点发、
+  每槽几章、每周几、上传提前多久、存稿缓冲目标 / 警戒、例外日期，右侧列出接下来 6 个槽）、**台账**
+  （含已删除章节的历史）、**设置**（平台分类 / 标签 / 标题与简介覆盖 / 链接、五个上架里程碑、字数与标题阈值、
+  可选每日提醒）。计划与每章状态存在书根的 `publish.json`（跟着书 git 走），书头常驻「存稿 N/M」。
+  发布包可一次导出待发章节的纯文本，也可在任意状态「复制正文」；上传仍由你在番茄作家后台的存稿箱完成——
+  墨台不保存平台登录态、不抓页面、不自动点发布，也不碰合同与分成。
 - **六层识别（AI 补课）**：设定 / 人物 / 情节 / 细纲 / 状态每个页签都有「识别」。导入的书、或者写了一段时间、
   六层停在某一章的书，点一下就让墨台读正文、把这一层补起来。一次只处理 20 章，跑完停下，顶部写着
   「已识别 13/25 章」，想接着补就再点一次。
@@ -292,6 +299,12 @@ plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.1.0-rc
 | POST | `/api/motai/volume/rename` · `/volume/delete` | 卷显示名 / 删除卷（非空卷必须给 `mergeInto`） |
 | POST | `/api/motai/chapter/move` · `/chapter/renumber` · `/chapter/reorder` | 换卷 / 重排章号 / 卷内重排 |
 | POST | `/api/motai/export` | 导出整书（或单卷 / 单章）Markdown / 纯文本 / EPUB（EPUB 以 base64 返回，`encoding: base64`） |
+| GET | `/api/motai/publish?bookId=` | 发布台视图：计划、队列、台账、缓冲、提醒可用性、平台准备度 |
+| POST | `/api/motai/publish/plan/save` · `/publish/platform/save` | 保存发布节奏 / 平台档案（带 `expectedRevision`） |
+| POST | `/api/motai/publish/chapter/state` · `/publish/chapter/plan` | 标记章节状态（已传 / 已定时 / 已发 / 未过 / 跳过）/ 手改计划时间或标题覆盖 |
+| POST | `/api/motai/publish/queue/add` · `/publish/reflow` | 把已完成章节加入队列 / 按计划重排未发布章节 |
+| POST | `/api/motai/publish/pack` | 生成发布包（默认待发，显式 `chapterIds` 可取任意状态正文） |
+| POST | `/api/motai/publish/reminder` | 开关每日提醒（落到 `ctx.schedule`；没有该服务时返回 503） |
 | POST | `/api/motai/import/upload` · `/import/discard` | 分片暂存原文（2 MiB/片）/ 丢弃暂存（关掉弹窗时调用） |
 | POST | `/api/motai/import/preview` · `/import/commit` | 导入既有书稿：用 `uploadId`（或小文件的内联 base64）→ 编码探测 + 分章预览 / 一次写入并快照 |
 | GET | `/api/motai/analysis/status` · `/analysis/coverage` | 当前识别 run 的状态/进度/暂存清单 / 各层已覆盖多少章 |
@@ -315,6 +328,7 @@ src/core/errors.ts     # MotaiError + 稳定错误码
 src/core/layout.ts     # 书目录布局、标题清洗、章节文件名解析、路径校验
 src/core/repo.ts       # BookRepo 接口（core 里唯一的 I/O 端口）
 src/core/service.ts    # MotaiService：书 / 结构 / 正文，全部业务规则
+src/core/publish.ts    # 发布：时区槽位、计划分配、状态机、Markdown→纯文本、内容哈希（纯函数）
 src/host/index.ts      # 宿主适配：/api/motai/* 路由、能力探测、错误映射
 src/host/repo.ts       # BookRepo 的 node:fs 实现
 src/host/state.ts      # StatePort 的 .motai/state.json 实现
@@ -331,6 +345,8 @@ src/client/ctx.ts      # client ctx 的窄接口与 useTranslate
 src/client/editor.tsx  # CodeMirror 6 编辑器（受控、IME 安全）
 src/client/views/shelf.tsx    # 书架
 src/client/views/project.tsx  # 卷章树 + 编辑/预览 + composer + 右栏
+src/client/views/publish-desk.tsx # 发布台弹层：队列 / 计划 / 台账 / 设置
+src/client/publish-css.ts     # 发布台的 `.pub-*` 样式（走 --mt-* 变量）
 src/client/views/rail.tsx     # 右栏：分层页（设定 / 人物 / 情节 / 状态）与老页（资料 / 大纲 / 进度 / 角色 / 版本）
 src/client/views/doc-view.tsx # 文档页：阅读视图 + 淡化标记的编辑器（样式也在这里）
 src/client/doc-render.ts      # 文档渲染：宽表格压条目、自动区拆块（纯函数，smoke 里有断言）
@@ -406,6 +422,10 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
   存在 `book.json` 的 `volumeTitles`。删除卷必须指定合并目标，空卷才允许直接删。
 - 设置是**书库级**的（所有书共用），没有按书覆盖；书库根目录只能通过 `MOTAI_LIBRARY` 改（设置页显示的是只读值）。
 - 抽屉与弹窗共用一套焦点陷阱（Tab 循环、Esc 关闭、关闭后焦点回到原处）；两个抽屉互斥，开一个会自动关另一个。
+- 发布台只做**账**，不做上传：不保存番茄登录态 / cookie、不抓作家后台、不自动点发布；哪一章进了存稿箱、哪一章
+  已定时、哪一章已发出，都由你在发布台里标记（状态与正文哈希对不上会提示「本地稿已改」）。上架规则、签约与
+  分成以番茄作家专区为准。每日提醒默认关闭，开启后由 DSH 自动化任务在 09:00 投递到写作会话，只提示不改稿；
+  profile 没有 `ctx.schedule` 时开关置灰。
 - 导出选 `.txt` 只是去掉标题井号与强调符号，不做更聪明的转换（不再改写你的句子）。
 - EPUB 是**未压缩**的 ZIP（不引第三方压缩库，体积略大但完全合规，`unzip -t` 无错误）；转换覆盖段落、标题、
   粗体/斜体、行内代码、无序列表与**本地图片**（相对章节目录，png/jpg/gif/webp/svg/avif，单张 ≤8 MB、整本 ≤64 MB、
@@ -430,6 +450,8 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
 - 资料的**分组管理视图**（现在只能在条目表单里用 datalist 选或新建分组）。
 - `motai_snapshot` 工具（版本只从面板走，或让 Agent 自己用 `git`）。
 - `.docx` / PDF 导出（只有 Markdown / 纯文本 / EPUB）。
+- 自动上传 / 浏览器自动化 / 平台登录态 / 抓取平台已发状态；发布台只记你确认的事实。
+- 多平台（起点 / 晋江 / 七猫）、平台数据看板、合同与分成建议。
 - 跨章节**全文搜索**（书架搜索只匹配书名与作者）。
 - 多个书库根、按书覆盖设置（设置是书库级的，根目录只能改 `MOTAI_LIBRARY`）。
 - 手机专用布局（窄屏会切成抽屉，但不是给手机用的）。

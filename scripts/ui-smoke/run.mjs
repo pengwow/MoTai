@@ -60,6 +60,7 @@ const cases = [
   { id: 'sync', query: 'sync=1' },
   { id: 'rewrite', query: '' },
   { id: 'quote', query: '' },
+  { id: 'publish', query: '' },
   { id: 'settings', query: '' },
   { id: 'cover', query: '' },
   { id: 'empty', query: 'empty=1' },

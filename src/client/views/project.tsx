@@ -12,6 +12,7 @@ import type {
   BookTree,
   ChapterNode,
   ChapterStatus,
+  PublishView,
   MotaiSettings,
   VolumeNode,
   WriteMode,
@@ -48,6 +49,7 @@ import { RewriteReview } from '../rewrite'
 import { ModelCapsule } from '../model'
 import { PaneResizer } from './resizer'
 import { MotaiRail, railTabsFor, type RailTab } from './rail'
+import { PublishDesk } from './publish-desk'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
@@ -615,6 +617,9 @@ export function Project({
   const [menuChapter, setMenuChapter] = React.useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [exportMenu, setExportMenu] = React.useState(false)
+  /** The publish desk is a modal; its state also feeds the 存稿 pill in the header. */
+  const [publishOpen, setPublishOpen] = React.useState(false)
+  const [publishView, setPublishView] = React.useState<PublishView | null>(null)
 
   // Menus used to close only on Escape: a mis-click left them covering the tree.
   useDismissOnOutside(
@@ -634,6 +639,18 @@ export function Project({
     '.motai-menu, .motai-menu-trigger',
   )
   useDismissOnOutside(exportMenu, () => setExportMenu(false), '.motai-menu, .motai-menu-trigger')
+
+  const refreshPublish = React.useCallback(async (): Promise<void> => {
+    try {
+      setPublishView(await api.publish(bookId))
+    } catch {
+      // The desk owns its own error surface; the pill simply stays absent.
+    }
+  }, [bookId])
+
+  React.useEffect(() => {
+    void refreshPublish()
+  }, [refreshPublish])
 
   const dirty = React.useRef(false)
   const composing = React.useRef(false)
@@ -1556,6 +1573,15 @@ export function Project({
               >
                 {tree.book.title}
               </div>
+              {publishView && Array.isArray(publishView.queue) && publishView.queue.length > 0 ? (
+                <button
+                  style={{ ...linkButton, padding: '0 5px', flex: '0 0 auto', fontSize: 11 }}
+                  title={t('publishDesk')}
+                  onClick={() => setPublishOpen(true)}
+                >
+                  {t('publishBuffer')} {publishView.buffer.count}/{publishView.buffer.target}
+                </button>
+              ) : null}
               <span style={{ position: 'relative', flex: '0 0 auto' }}>
                 <button
                   className="motai-menu-trigger"
@@ -1570,6 +1596,15 @@ export function Project({
                 </button>
                 {exportMenu ? (
                   <div className="motai-menu" style={{ right: 0, top: 22 }}>
+                    <button
+                      style={menuItem}
+                      onClick={() => {
+                        setExportMenu(false)
+                        setPublishOpen(true)
+                      }}
+                    >
+                      {t('publishDesk')}
+                    </button>
                     <button style={menuItem} onClick={() => void exportBook('book')}>
                       {t('exportWhole')}
                     </button>
@@ -2131,6 +2166,16 @@ export function Project({
             {railBody}
           </aside>
         </>
+      ) : null}
+
+      {publishOpen && tree ? (
+        <PublishDesk
+          ctx={ctx}
+          bookId={bookId}
+          tree={tree}
+          onClose={() => setPublishOpen(false)}
+          onChanged={() => void refreshPublish()}
+        />
       ) : null}
 
       {asking ? (

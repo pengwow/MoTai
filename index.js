@@ -9,15 +9,20 @@ var IMPORT_MAX_CHAPTERS = 5e3;
 var IMPORT_PREVIEW_CHAPTERS = 12;
 var CHAPTER_MAX_BYTES = 2 * 1024 * 1024;
 var REQUEST_MAX_BYTES = 4 * 1024 * 1024;
+var PUBLISH_MAX_EXCEPTIONS = 120;
+var PUBLISH_MAX_TAGS = 20;
+var PUBLISH_PACK_MAX_CHAPTERS = 100;
+var PUBLISH_PACK_MAX_BYTES = 8 * 1024 * 1024;
+var PUBLISH_LOG_MAX = 200;
 
 // src/core/words.ts
 var CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
 var CJK_GLOBAL = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
 var LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
-function countWords(text) {
-  if (!text) return 0;
-  const cjk = text.match(CJK)?.length ?? 0;
-  const latin = text.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
+function countWords(text2) {
+  if (!text2) return 0;
+  const cjk = text2.match(CJK)?.length ?? 0;
+  const latin = text2.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
   return cjk + latin;
 }
 
@@ -77,18 +82,18 @@ function decodeManuscript(bytes) {
     return { text: new TextDecoder("utf-8").decode(bytes.subarray(3)), encoding: "utf-8", warnings };
   }
   if (at(0) === 255 && at(1) === 254) {
-    const text = tryDecode(bytes.subarray(2), "utf-16le");
-    if (text != null) return { text, encoding: "utf-16le", warnings };
+    const text2 = tryDecode(bytes.subarray(2), "utf-16le");
+    if (text2 != null) return { text: text2, encoding: "utf-16le", warnings };
     warnings.push("utf-16le BOM could not be decoded; fell back to utf-8");
   }
   if (at(0) === 254 && at(1) === 255) {
-    const text = tryDecode(bytes.subarray(2), "utf-16be");
-    if (text != null) return { text, encoding: "utf-16be", warnings };
+    const text2 = tryDecode(bytes.subarray(2), "utf-16be");
+    if (text2 != null) return { text: text2, encoding: "utf-16be", warnings };
     warnings.push("utf-16be BOM could not be decoded; fell back to utf-8");
   }
   if (bytes.length >= 4 && at(1) === 0 && at(3) === 0) {
-    const text = tryDecode(bytes, "utf-16le");
-    if (text != null) return { text, encoding: "utf-16le", warnings };
+    const text2 = tryDecode(bytes, "utf-16le");
+    if (text2 != null) return { text: text2, encoding: "utf-16le", warnings };
   }
   const utf82 = tryDecode(bytes, "utf-8");
   if (utf82 != null) return { text: utf82, encoding: "utf-8", warnings };
@@ -104,10 +109,10 @@ function excerptOf(body) {
   const flat = body.replace(/\s+/g, " ").trim();
   return flat.length > 80 ? `${flat.slice(0, 80)}\u2026` : flat;
 }
-function splitManuscript(text, patternId, volumes, fallbackTitle) {
+function splitManuscript(text2, patternId, volumes, fallbackTitle) {
   const spec = IMPORT_PATTERNS.find((pattern) => pattern.id === patternId) ?? IMPORT_PATTERNS[0];
   const warnings = [];
-  const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const normalized = text2.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const chapters = [];
   const volumesSeen = [];
   let currentVolume = "";
@@ -157,9 +162,9 @@ function splitManuscript(text, patternId, volumes, fallbackTitle) {
     for (const chapter of chapters) chapter.volume = "";
   }
   const words = chapters.reduce((sum, chapter) => sum + chapter.words, 0);
-  const volumeList = chapters.reduce((list, chapter) => {
-    if (chapter.volume.length > 0 && !list.includes(chapter.volume)) list.push(chapter.volume);
-    return list;
+  const volumeList = chapters.reduce((list2, chapter) => {
+    if (chapter.volume.length > 0 && !list2.includes(chapter.volume)) list2.push(chapter.volume);
+    return list2;
   }, []);
   return { chapters, volumes: volumeList, words, warnings };
 }
@@ -574,8 +579,516 @@ function volumeDisplayNumber(volumeId) {
 }
 
 // src/core/service.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { basename, extname, join } from "node:path";
+
+// src/core/publish.ts
+import { createHash } from "node:crypto";
+var PUBLISH_FILE = "publish.json";
+var PUBLISH_SCHEMA = 1;
+var PUBLISH_DEFAULT_TIMEZONE = "Asia/Shanghai";
+var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+var HASH_RE = /^sha256:[0-9a-f]{64}$/;
+var DEFAULT_PUBLISH_RULES = {
+  minWords: 2e3,
+  titleMax: 30,
+  summaryMax: 500,
+  tagsMax: 5,
+  allowImages: false
+};
+var DEFAULT_PUBLISH_MILESTONES = {
+  account: false,
+  verified: false,
+  contracted: false,
+  bookCreated: false,
+  listed: false
+};
+function defaultPublishPlan(now, timezone = PUBLISH_DEFAULT_TIMEZONE) {
+  const day = localDayOf(now, timezone);
+  const startDay = addLocalDays(day, 1);
+  return {
+    enabled: true,
+    timezone,
+    startAt: zonedTimeToUtc(startDay, "12:00", timezone).toISOString(),
+    cadence: { times: ["12:00"], chaptersPerSlot: 1, weekdays: [] },
+    leadHours: 24,
+    buffer: { target: 6, warnBelow: 3 },
+    exceptions: []
+  };
+}
+function defaultPublishDoc(now = /* @__PURE__ */ new Date()) {
+  return {
+    schemaVersion: PUBLISH_SCHEMA,
+    revision: 0,
+    platform: "fanqie",
+    plan: defaultPublishPlan(now),
+    platformBook: {
+      category: "",
+      platformTags: [],
+      overrides: { title: null, summary: null },
+      url: null,
+      milestones: { ...DEFAULT_PUBLISH_MILESTONES }
+    },
+    rules: { ...DEFAULT_PUBLISH_RULES },
+    chapters: {},
+    retired: {},
+    reminder: { enabled: false, time: "09:00", scheduleId: null },
+    log: []
+  };
+}
+var formatterCache = /* @__PURE__ */ new Map();
+function formatterFor(timeZone) {
+  const known = formatterCache.get(timeZone);
+  if (known) return known;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23"
+  });
+  formatterCache.set(timeZone, formatter);
+  return formatter;
+}
+function partsInZone(date, timeZone) {
+  const parts = {};
+  for (const part of formatterFor(timeZone).formatToParts(date)) {
+    if (part.type !== "literal") parts[part.type] = part.value;
+  }
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second)
+  };
+}
+function localDayOf(date, timeZone) {
+  const parts = partsInZone(date, timeZone);
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+}
+function addLocalDays(day, delta) {
+  const [year, month, date] = day.split("-").map(Number);
+  const next = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, (date ?? 1) + delta));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    next.getUTCDate()
+  ).padStart(2, "0")}`;
+}
+function isoWeekday(day) {
+  const [year, month, date] = day.split("-").map(Number);
+  const raw = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1)).getUTCDay();
+  return raw === 0 ? 7 : raw;
+}
+function zoneOffsetMs(date, timeZone) {
+  const parts = partsInZone(date, timeZone);
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return asUtc - date.getTime();
+}
+function zonedTimeToUtc(day, time, timeZone) {
+  const [year, month, date] = day.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const guess = Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1, hour ?? 0, minute ?? 0, 0, 0);
+  let instant = guess - zoneOffsetMs(new Date(guess), timeZone);
+  instant = guess - zoneOffsetMs(new Date(instant), timeZone);
+  return new Date(instant);
+}
+function isValidTime(value) {
+  return typeof value === "string" && TIME_RE.test(value);
+}
+function isValidDay(value) {
+  if (typeof value !== "string" || !DAY_RE.test(value)) return false;
+  const [year, month, date] = value.split("-").map(Number);
+  const at = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1));
+  return at.getUTCFullYear() === year && at.getUTCMonth() + 1 === month && at.getUTCDate() === date;
+}
+function isValidTimezone(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 80) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function parseInstant(value) {
+  if (typeof value !== "string" || value.length === 0) return null;
+  const at = new Date(value);
+  return Number.isFinite(at.getTime()) ? at : null;
+}
+function isoOrNull(value) {
+  const at = parseInstant(value);
+  return at === null ? null : at.toISOString();
+}
+function minusHours(iso2, hours) {
+  return new Date(new Date(iso2).getTime() - hours * 36e5).toISOString();
+}
+function text(value, max, fallback = "") {
+  if (typeof value !== "string") return fallback;
+  return value.replace(/\u0000/g, "").slice(0, max);
+}
+function flag(value, fallback = false) {
+  return typeof value === "boolean" ? value : fallback;
+}
+function count(value, min, max, fallback) {
+  const number = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.max(min, Math.min(max, number));
+}
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
+function normalizePlan(raw, base) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const timezone = isValidTimezone(input.timezone) ? input.timezone : base.timezone;
+  const start = parseInstant(input.startAt);
+  const cadenceRaw = input.cadence && typeof input.cadence === "object" ? input.cadence : {};
+  const times = [...new Set(list(cadenceRaw.times).filter(isValidTime))].sort().slice(0, 6);
+  const weekdays = [
+    ...new Set(
+      list(cadenceRaw.weekdays).map((value) => typeof value === "number" ? Math.round(value) : 0).filter((value) => value >= 1 && value <= 7)
+    )
+  ].sort((a, b) => a - b);
+  const chaptersPerSlot = count(cadenceRaw.chaptersPerSlot, 1, 10, base.cadence.chaptersPerSlot);
+  const target = count(
+    input.buffer && typeof input.buffer === "object" ? input.buffer.target : void 0,
+    0,
+    100,
+    base.buffer.target
+  );
+  const warnBelow = count(
+    input.buffer && typeof input.buffer === "object" ? input.buffer.warnBelow : void 0,
+    0,
+    target,
+    Math.min(base.buffer.warnBelow, target)
+  );
+  const exceptions = [
+    ...new Set(list(input.exceptions).filter(isValidDay))
+  ].sort().slice(0, PUBLISH_MAX_EXCEPTIONS);
+  return {
+    enabled: flag(input.enabled, base.enabled),
+    timezone,
+    startAt: (start ?? new Date(base.startAt)).toISOString(),
+    cadence: {
+      times: times.length > 0 ? times : base.cadence.times,
+      chaptersPerSlot,
+      weekdays
+    },
+    leadHours: count(input.leadHours, 0, 168, base.leadHours),
+    buffer: { target, warnBelow },
+    exceptions
+  };
+}
+function normalizeRules(raw, base) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  return {
+    minWords: count(input.minWords, 0, 1e5, base.minWords),
+    titleMax: count(input.titleMax, 1, 200, base.titleMax),
+    summaryMax: count(input.summaryMax, 10, 5e3, base.summaryMax),
+    tagsMax: count(input.tagsMax, 0, 50, base.tagsMax),
+    allowImages: flag(input.allowImages, base.allowImages)
+  };
+}
+function normalizePlatformBook(raw, base) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const overridesRaw = input.overrides && typeof input.overrides === "object" ? input.overrides : {};
+  const milestonesRaw = input.milestones && typeof input.milestones === "object" ? input.milestones : {};
+  const tags = list(input.platformTags).filter((value) => typeof value === "string").map((value) => value.trim().slice(0, 24)).filter(Boolean).slice(0, PUBLISH_MAX_TAGS);
+  const url = typeof input.url === "string" && input.url.trim().length > 0 ? input.url.trim().slice(0, 500) : null;
+  const title = typeof overridesRaw.title === "string" && overridesRaw.title.trim().length > 0 ? overridesRaw.title.trim().slice(0, 200) : null;
+  const summary = typeof overridesRaw.summary === "string" && overridesRaw.summary.trim().length > 0 ? overridesRaw.summary.trim().slice(0, 2e3) : null;
+  return {
+    category: text(input.category, 40),
+    platformTags: tags,
+    overrides: { title, summary },
+    url,
+    milestones: {
+      account: flag(milestonesRaw.account, base.milestones.account),
+      verified: flag(milestonesRaw.verified, base.milestones.verified),
+      contracted: flag(milestonesRaw.contracted, base.milestones.contracted),
+      bookCreated: flag(milestonesRaw.bookCreated, base.milestones.bookCreated),
+      listed: flag(milestonesRaw.listed, base.milestones.listed)
+    }
+  };
+}
+function normalizeRecord(raw, now) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const state = input.state;
+  if (state !== "ready" && state !== "uploaded" && state !== "scheduled" && state !== "published" && state !== "blocked" && state !== "skipped") {
+    return null;
+  }
+  const hash2 = typeof input.contentHash === "string" && HASH_RE.test(input.contentHash) ? input.contentHash : null;
+  return {
+    state,
+    pinned: flag(input.pinned),
+    plannedAt: isoOrNull(input.plannedAt),
+    uploadBy: isoOrNull(input.uploadBy),
+    uploadedAt: isoOrNull(input.uploadedAt),
+    scheduledAt: isoOrNull(input.scheduledAt),
+    publishedAt: isoOrNull(input.publishedAt),
+    platformChapterId: text(input.platformChapterId, 120) || null,
+    platformUrl: text(input.platformUrl, 500) || null,
+    reason: text(input.reason, 500) || null,
+    contentHash: hash2,
+    titleOverride: text(input.titleOverride, 200) || null,
+    note: text(input.note, 2e3),
+    updatedAt: isoOrNull(input.updatedAt) ?? now.toISOString()
+  };
+}
+function normalizeLog(raw) {
+  return list(raw).filter((entry) => Boolean(entry) && typeof entry === "object").map((entry) => ({
+    at: isoOrNull(entry.at) ?? (/* @__PURE__ */ new Date()).toISOString(),
+    chapterId: text(entry.chapterId, 400),
+    action: text(entry.action, 40),
+    detail: text(entry.detail, 500)
+  })).slice(-PUBLISH_LOG_MAX);
+}
+function normalizePublishDoc(raw, now = /* @__PURE__ */ new Date()) {
+  const base = defaultPublishDoc(now);
+  if (!raw || typeof raw !== "object") return base;
+  const input = raw;
+  if (input.schemaVersion !== void 0 && input.schemaVersion !== PUBLISH_SCHEMA) {
+    throw invalid(`publish.json schema ${String(input.schemaVersion)} is not supported`);
+  }
+  const chapters = {};
+  const chaptersRaw = input.chapters && typeof input.chapters === "object" ? input.chapters : {};
+  for (const [key, value] of Object.entries(chaptersRaw)) {
+    if (!key.startsWith("chapters/") || !key.endsWith(".md") || key.includes("..")) continue;
+    const record = normalizeRecord(value, now);
+    if (record) chapters[key] = record;
+  }
+  const retired = {};
+  const retiredRaw = input.retired && typeof input.retired === "object" ? input.retired : {};
+  for (const [key, value] of Object.entries(retiredRaw)) {
+    if (!key.startsWith("chapters/") || key.includes("..")) continue;
+    const record = normalizeRecord(value, now);
+    if (!record) continue;
+    const extra = value;
+    retired[key] = {
+      ...record,
+      retiredAt: isoOrNull(extra.retiredAt) ?? now.toISOString(),
+      retiredReason: text(extra.retiredReason, 200) || "chapter-deleted"
+    };
+  }
+  const reminderRaw = input.reminder && typeof input.reminder === "object" ? input.reminder : {};
+  return {
+    schemaVersion: PUBLISH_SCHEMA,
+    revision: count(input.revision, 0, Number.MAX_SAFE_INTEGER, 0),
+    platform: "fanqie",
+    plan: normalizePlan(input.plan, base.plan),
+    platformBook: normalizePlatformBook(input.platformBook, base.platformBook),
+    rules: normalizeRules(input.rules, base.rules),
+    chapters,
+    retired,
+    reminder: {
+      enabled: flag(reminderRaw.enabled),
+      time: isValidTime(reminderRaw.time) ? reminderRaw.time : "09:00",
+      scheduleId: text(reminderRaw.scheduleId, 120) || null
+    },
+    log: normalizeLog(input.log)
+  };
+}
+function publishSlots(plan, from, need) {
+  const out = [];
+  if (!plan.enabled || need <= 0) return out;
+  const start = parseInstant(plan.startAt);
+  if (start === null) return out;
+  const lower = new Date(Math.max(start.getTime(), from.getTime()));
+  const exceptions = new Set(plan.exceptions);
+  const weekdays = new Set(plan.cadence.weekdays);
+  let day = localDayOf(lower, plan.timezone);
+  let produced = 0;
+  for (let guard = 0; guard < 3660 && produced < need; guard += 1) {
+    const allowed = !exceptions.has(day) && (weekdays.size === 0 || weekdays.has(isoWeekday(day)));
+    if (allowed) {
+      for (const time of plan.cadence.times) {
+        const at = zonedTimeToUtc(day, time, plan.timezone);
+        if (at.getTime() < lower.getTime() || at.getTime() < start.getTime()) continue;
+        out.push({ at: at.toISOString(), capacity: plan.cadence.chaptersPerSlot });
+        produced += plan.cadence.chaptersPerSlot;
+      }
+    }
+    day = addLocalDays(day, 1);
+  }
+  return out;
+}
+function applyPublishPlan(doc, chapters, now) {
+  const previous = {};
+  const records = { ...doc.chapters };
+  const frozen = {};
+  for (const record of Object.values(records)) {
+    if (record.state === "uploaded" || record.state === "scheduled" || record.state === "published" || record.pinned) {
+      if (record.plannedAt) frozen[record.plannedAt] = (frozen[record.plannedAt] ?? 0) + 1;
+    }
+  }
+  const candidates = chapters.map((chapter) => ({ id: chapter.id, record: records[chapter.id] })).filter(
+    (candidate) => Boolean(candidate.record) && candidate.record.state === "ready" && !candidate.record.pinned
+  );
+  const slots = publishSlots(doc.plan, now, candidates.length + Object.keys(frozen).length + 8);
+  const next = { ...records };
+  let index = 0;
+  let moved = 0;
+  for (const slot of slots) {
+    let used = frozen[slot.at] ?? 0;
+    while (used < slot.capacity && index < candidates.length) {
+      const candidate = candidates[index];
+      if (!candidate) break;
+      previous[candidate.id] = candidate.record.plannedAt;
+      const plannedAt = slot.at;
+      const uploadBy = minusHours(plannedAt, doc.plan.leadHours);
+      if (candidate.record.plannedAt !== plannedAt || candidate.record.uploadBy !== uploadBy) {
+        next[candidate.id] = { ...candidate.record, plannedAt, uploadBy, updatedAt: now.toISOString() };
+        moved += 1;
+      }
+      index += 1;
+      used += 1;
+    }
+    if (index >= candidates.length) break;
+  }
+  return { doc: { ...doc, chapters: next }, previous, moved };
+}
+var ALLOWED = {
+  ready: ["uploaded", "scheduled", "published", "blocked", "skipped"],
+  uploaded: ["scheduled", "published", "ready", "blocked", "skipped"],
+  scheduled: ["published", "ready", "blocked", "skipped"],
+  published: ["blocked", "ready"],
+  blocked: ["ready", "skipped"],
+  skipped: ["ready"]
+};
+function canTransition(from, to, reset = false) {
+  if (from === "published" && to === "ready") return reset;
+  return ALLOWED[from].includes(to);
+}
+function applyPublishTransition(input) {
+  const { record, to, now } = input;
+  if (!canTransition(record.state, to, input.reset)) {
+    throw invalid(`cannot move a chapter from ${record.state} to ${to}`);
+  }
+  if (to === "blocked" && (input.reason ?? "").trim().length === 0) {
+    throw invalid("a blocked chapter needs a reason");
+  }
+  const stamp = now.toISOString();
+  const next = { ...record, state: to, updatedAt: stamp };
+  if (to === "ready") {
+    next.uploadedAt = null;
+    next.scheduledAt = null;
+    next.publishedAt = null;
+    next.reason = null;
+    next.contentHash = null;
+    if (!next.plannedAt) next.plannedAt = null;
+  } else if (to === "uploaded") {
+    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.contentHash = input.hash;
+    next.reason = null;
+  } else if (to === "scheduled") {
+    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.scheduledAt = isoOrNull(input.scheduledAt) ?? stamp;
+    next.contentHash = input.hash;
+    next.reason = null;
+  } else if (to === "published") {
+    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.publishedAt = isoOrNull(input.publishedAt) ?? stamp;
+    next.contentHash = input.hash;
+    next.reason = null;
+  } else if (to === "blocked") {
+    next.reason = (input.reason ?? "").trim().slice(0, 500);
+  } else if (to === "skipped") {
+    next.reason = (input.reason ?? "").trim().slice(0, 500) || "skipped";
+  }
+  if (input.platformChapterId !== void 0) {
+    next.platformChapterId = text(input.platformChapterId, 120) || null;
+  }
+  if (input.platformUrl !== void 0) {
+    next.platformUrl = text(input.platformUrl, 500) || null;
+  }
+  return next;
+}
+function publishText(markdown) {
+  const warnings = [];
+  let text2 = markdown.replace(/\r\n/g, "\n");
+  text2 = text2.replace(/^---\n[\s\S]*?\n---\n?/, "");
+  text2 = text2.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt) => {
+    warnings.push(alt.trim().length > 0 ? `\u56FE\u7247\u672A\u6253\u5305\uFF1A${alt.trim()}` : "\u56FE\u7247\u672A\u6253\u5305");
+    return "";
+  });
+  text2 = text2.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  text2 = text2.replace(/<[^>]+>/g, "");
+  text2 = text2.replace(/^```[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, (_match, code) => {
+    warnings.push("\u4EE3\u7801\u56F4\u680F\u5DF2\u53BB\u6389\uFF0C\u4EC5\u4FDD\u7559\u5185\u5BB9");
+    return code;
+  });
+  text2 = text2.replace(/^#{1,6}[ \t]+/gm, "");
+  text2 = text2.replace(/^>[ \t]?/gm, "");
+  text2 = text2.replace(/^[ \t]*[-*+][ \t]+/gm, "");
+  text2 = text2.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
+  text2 = text2.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => {
+    warnings.push("\u5206\u9694\u7EBF\u5DF2\u8F6C\u4E3A\u7A7A\u884C");
+    return "";
+  });
+  text2 = text2.replace(/`([^`]+)`/g, "$1");
+  text2 = text2.replace(/\*\*([^*]+)\*\*/g, "$1");
+  text2 = text2.replace(/__([^_]+)__/g, "$1");
+  text2 = text2.replace(/~~([^~]+)~~/g, "$1");
+  text2 = text2.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
+  text2 = text2.replace(/(^|[^_])_([^_\n]+)_/g, "$1$2");
+  text2 = text2.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
+  text2 = text2.replace(/\n{3,}/g, "\n\n").trim();
+  return { body: text2, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
+}
+function hashPublishText(title, body) {
+  return `sha256:${createHash("sha256").update(`${title}
+${body}`).digest("hex")}`;
+}
+function publishBuffer(doc, now) {
+  const count2 = Object.values(doc.chapters).filter((record) => {
+    if (record.state !== "uploaded" && record.state !== "scheduled") return false;
+    const at = parseInstant(record.plannedAt);
+    return at !== null && at.getTime() > now.getTime();
+  }).length;
+  const perDay = doc.plan.cadence.times.length * doc.plan.cadence.chaptersPerSlot;
+  return {
+    count: count2,
+    target: doc.plan.buffer.target,
+    warnBelow: doc.plan.buffer.warnBelow,
+    days: perDay > 0 ? Math.round(count2 / perDay * 10) / 10 : 0
+  };
+}
+function readinessOf(book, platformBook) {
+  const checks = [
+    ["title", book.title.trim().length > 0],
+    ["author", book.author.trim().length > 0],
+    ["summary", book.summary.trim().length > 0],
+    ["category", platformBook.category.trim().length > 0],
+    ["tags", platformBook.platformTags.length > 0],
+    ["cover", Boolean(book.cover)],
+    ["bookCreated", platformBook.milestones.bookCreated]
+  ];
+  const missing = checks.filter(([, ok]) => !ok).map(([name]) => name);
+  return { score: checks.length - missing.length, total: checks.length, missing };
+}
+function flagsOf(input) {
+  const flags = [];
+  const plannedAt = parseInstant(input.record.plannedAt);
+  if (plannedAt !== null) {
+    const passed = input.now.getTime() > plannedAt.getTime();
+    if (passed && (input.record.state === "ready" || input.record.state === "uploaded")) flags.push("late");
+    if (passed && input.record.state === "scheduled") flags.push("awaiting-confirm");
+  }
+  if (input.stale) flags.push("stale");
+  if (input.record.state === "ready" && input.chapterStatus === "draft") flags.push("draft-again");
+  if (input.words < input.rules.minWords) flags.push("short");
+  if (input.title.length > input.rules.titleMax) flags.push("long-title");
+  if (input.hasImages && !input.rules.allowImages) flags.push("has-images");
+  if (input.orphan) flags.push("orphan");
+  return flags;
+}
+function pushPublishLog(doc, entry) {
+  return { ...doc, log: [...doc.log, entry].slice(-PUBLISH_LOG_MAX) };
+}
 
 // src/core/epub.ts
 var CRC_TABLE = (() => {
@@ -594,8 +1107,8 @@ function crc32(bytes) {
   for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 255] ^ crc >>> 8;
   return (crc ^ 4294967295) >>> 0;
 }
-function utf8(text) {
-  return new TextEncoder().encode(text);
+function utf8(text2) {
+  return new TextEncoder().encode(text2);
 }
 function dosStamp(date) {
   return {
@@ -667,28 +1180,28 @@ function zipStored(entries, now = /* @__PURE__ */ new Date()) {
   }
   return out;
 }
-function escapeXml(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function escapeXml(text2) {
+  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function inlineText(text) {
-  return escapeXml(text).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+function inlineText(text2) {
+  return escapeXml(text2).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
 }
 var IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 function imgTag(alt, name) {
   return `<img src="${escapeXml(name)}" alt="${escapeXml(alt)}"/>`;
 }
-function inline(text, resolveImage) {
-  if (!resolveImage) return inlineText(text);
+function inline(text2, resolveImage) {
+  if (!resolveImage) return inlineText(text2);
   const parts = [];
   let last = 0;
   IMAGE.lastIndex = 0;
-  for (let match = IMAGE.exec(text); match; match = IMAGE.exec(text)) {
-    parts.push(inlineText(text.slice(last, match.index)));
+  for (let match = IMAGE.exec(text2); match; match = IMAGE.exec(text2)) {
+    parts.push(inlineText(text2.slice(last, match.index)));
     const name = resolveImage(match[2] ?? "");
     parts.push(name ? imgTag(match[1] ?? "", name) : inlineText(match[0]));
     last = match.index + match[0].length;
   }
-  parts.push(inlineText(text.slice(last)));
+  parts.push(inlineText(text2.slice(last)));
   return parts.join("");
 }
 function markdownToXhtml(markdown, resolveImage) {
@@ -1792,12 +2305,12 @@ function rowOf(record, index, errors) {
     body
   };
 }
-function parseCsv(text) {
+function parseCsv(text2) {
   const rows = [];
   let row = [];
   let field = "";
   let quoted = false;
-  const source = text.replace(/^\uFEFF/, "");
+  const source = text2.replace(/^\uFEFF/, "");
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
     if (quoted) {
@@ -1837,8 +2350,8 @@ function parseCsv(text) {
   }
   return rows.filter((cells) => cells.some((cell) => cell.trim().length > 0));
 }
-function detectDelimiter(text) {
-  const firstLine = text.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
+function detectDelimiter(text2) {
+  const firstLine = text2.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
   const counts = [
     [",", (firstLine.match(/,/g) ?? []).length],
     ["	", (firstLine.match(/\t/g) ?? []).length],
@@ -1847,10 +2360,10 @@ function detectDelimiter(text) {
   counts.sort((a, b) => b[1] - a[1]);
   return counts[0][1] > 0 ? counts[0][0] : ",";
 }
-function parseCsvRows(text) {
+function parseCsvRows(text2) {
   const errors = [];
-  const delimiter = detectDelimiter(text);
-  const table = parseCsv(delimiter === "," ? text : text.replaceAll(delimiter, ","));
+  const delimiter = detectDelimiter(text2);
+  const table = parseCsv(delimiter === "," ? text2 : text2.replaceAll(delimiter, ","));
   if (table.length === 0) return { rows: [], errors: ["\u6587\u4EF6\u662F\u7A7A\u7684"] };
   const header = table[0].map((cell) => cell.trim());
   const rows = [];
@@ -1865,31 +2378,31 @@ function parseCsvRows(text) {
   }
   return { rows, errors };
 }
-function parseJsonRows(text) {
+function parseJsonRows(text2) {
   const errors = [];
   let parsed;
   try {
-    parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+    parsed = JSON.parse(text2.replace(/^\uFEFF/, ""));
   } catch (cause) {
     return { rows: [], errors: [`JSON \u89E3\u6790\u5931\u8D25\uFF1A${cause instanceof Error ? cause.message : "\u672A\u77E5\u9519\u8BEF"}`] };
   }
-  let list = parsed;
+  let list2 = parsed;
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
     const container = parsed;
     for (const key of LIST_KEYS) {
       const value = container[key];
       if (Array.isArray(value)) {
-        list = value;
+        list2 = value;
         break;
       }
     }
-    if (list === parsed && !LIST_KEYS.some((key) => Array.isArray(container[key]))) list = [parsed];
+    if (list2 === parsed && !LIST_KEYS.some((key) => Array.isArray(container[key]))) list2 = [parsed];
   }
-  if (!Array.isArray(list)) {
+  if (!Array.isArray(list2)) {
     return { rows: [], errors: ["JSON \u91CC\u65E2\u4E0D\u662F\u6570\u7EC4\uFF0C\u4E5F\u6CA1\u6709 entries/items \u5217\u8868"] };
   }
   const rows = [];
-  list.forEach((item, index) => {
+  list2.forEach((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       errors.push(`\u7B2C ${index + 1} \u6761\u4E0D\u662F\u5BF9\u8C61\uFF0C\u5DF2\u8DF3\u8FC7`);
       return;
@@ -1899,8 +2412,8 @@ function parseJsonRows(text) {
   });
   return { rows, errors };
 }
-function parseLoreImport(text, format = "auto") {
-  const trimmed = text.replace(/^\uFEFF/, "").trim();
+function parseLoreImport(text2, format = "auto") {
+  const trimmed = text2.replace(/^\uFEFF/, "").trim();
   if (trimmed.length === 0) return { format: "csv", rows: [], errors: ["\u5185\u5BB9\u662F\u7A7A\u7684"] };
   const kind = format === "json" || format === "auto" && /^[[{]/.test(trimmed) ? "json" : "csv";
   const parsed = kind === "json" ? parseJsonRows(trimmed) : parseCsvRows(trimmed);
@@ -2057,7 +2570,7 @@ var TEMPLATES = {
   }
 };
 function hash(content) {
-  return createHash("sha1").update(content, "utf8").digest("hex").slice(0, 16);
+  return createHash2("sha1").update(content, "utf8").digest("hex").slice(0, 16);
 }
 function byteLength(content) {
   return new TextEncoder().encode(content).length;
@@ -2431,12 +2944,12 @@ var MotaiService = class {
     });
   }
   /** Append to a setting document, creating its parent directory when needed. */
-  async appendDoc(bookId, doc, text) {
+  async appendDoc(bookId, doc, text2) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const name = STATE_DOC_FILES[doc];
     if (!name) throw invalid(`unknown state document: ${String(doc)}`);
-    const addition = text.trim();
+    const addition = text2.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const relative = `${SETTING_DIR}/${name}`;
     const absolute = this.absolute(bookId, relative);
@@ -2558,11 +3071,11 @@ var MotaiService = class {
     return { path, content, words: countWords(content) };
   }
   /** Append a block to a context document (the agent's progress/state channel). */
-  async appendContextDoc(bookId, name, text) {
+  async appendContextDoc(bookId, name, text2) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const path = this.contextDocPath(meta, name);
-    const addition = text.trim();
+    const addition = text2.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const absolute = this.absolute(bookId, path);
     return this.withLock(`${bookId}\0${path}`, async () => {
@@ -3092,9 +3605,9 @@ ${content.content.trim()}`);
   }
   /** SVG travel as their source: no base64 bloat, and still readable in git. */
   async coverSvgUrl(absolute) {
-    const text = await this.repo.readText(absolute);
-    if (!text) return null;
-    const body = text.replace(/^\uFEFF/, "").trim();
+    const text2 = await this.repo.readText(absolute);
+    if (!text2) return null;
+    const body = text2.replace(/^\uFEFF/, "").trim();
     if (!body.startsWith("<svg")) return null;
     if (/<script|foreignObject|\son[a-z]+\s*=/i.test(body)) return null;
     const url = `data:image/svg+xml;utf8,${encodeURIComponent(body)}`;
@@ -3537,6 +4050,7 @@ ${content.content.trim()}`);
       await this.repo.rename(absolute, target);
       await this.moveBeats(input.bookId, rel, nextRel);
       await this.moveStats(input.bookId, rel, nextRel);
+      await this.movePublishRecord(input.bookId, rel, nextRel);
     }
     const meta = await this.requireMeta(input.bookId);
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
@@ -3573,6 +4087,7 @@ ${content.content.trim()}`);
     await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel));
     await this.moveBeats(input.bookId, rel, nextRel);
     await this.moveStats(input.bookId, rel, nextRel);
+    await this.movePublishRecord(input.bookId, rel, nextRel);
     await this.renumberVolume(input.bookId, target);
     if (source.volumeId.length > 0) await this.renumberVolume(input.bookId, source.volumeId);
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
@@ -3631,6 +4146,7 @@ ${content.content.trim()}`);
         await this.repo.rename(this.absolute(input.bookId, chapter.id), this.absolute(input.bookId, rel));
         await this.moveBeats(input.bookId, chapter.id, rel);
         await this.moveStats(input.bookId, chapter.id, rel);
+        await this.movePublishRecord(input.bookId, chapter.id, rel);
       }
       await this.renumberVolume(input.bookId, target);
     }
@@ -3662,6 +4178,7 @@ ${content.content.trim()}`);
       await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, movedId));
       await this.moveBeats(input.bookId, rel, movedId);
       await this.moveStats(input.bookId, rel, movedId);
+      await this.movePublishRecord(input.bookId, rel, movedId);
     }
     const order = inTarget.map((chapter) => chapter.id).filter((id) => id !== rel);
     const at = Number.isInteger(input.index) ? Math.max(0, Math.min(order.length, input.index)) : order.length;
@@ -3699,8 +4216,8 @@ ${content.content.trim()}`);
     );
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
     const tree = await this.readTree(input.bookId);
-    const list = tree.volumes.filter((volume) => volume.id === mine.volumeId).flatMap((volume) => volume.chapters);
-    const moved = list[target];
+    const list2 = tree.volumes.filter((volume) => volume.id === mine.volumeId).flatMap((volume) => volume.chapters);
+    const moved = list2[target];
     if (!moved) throw notFound(`chapter not found after reorder: ${rel}`);
     return moved;
   }
@@ -3732,11 +4249,13 @@ ${content.content.trim()}`);
       await this.repo.rename(this.absolute(bookId, plan.from), this.absolute(bookId, plan.temp));
       await this.moveBeats(bookId, plan.from, plan.temp);
       await this.moveStats(bookId, plan.from, plan.temp);
+      await this.movePublishRecord(bookId, plan.from, plan.temp);
     }
     for (const plan of temps) {
       await this.repo.rename(this.absolute(bookId, plan.temp), this.absolute(bookId, plan.to));
       await this.moveBeats(bookId, plan.temp, plan.to);
       await this.moveStats(bookId, plan.temp, plan.to);
+      await this.movePublishRecord(bookId, plan.temp, plan.to);
     }
     return plans.length;
   }
@@ -3751,6 +4270,7 @@ ${content.content.trim()}`);
     const stats = await this.readStats(input.bookId);
     delete stats[rel];
     await this.writeStats(input.bookId, stats);
+    await this.retirePublishRecord(input.bookId, rel);
     await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
   }
   async setChapterStatus(input) {
@@ -3763,6 +4283,480 @@ ${content.content.trim()}`);
     stats[rel] = next;
     await this.writeStats(input.bookId, stats);
     return next;
+  }
+  /* -------------------------------- publish -------------------------------- */
+  publishPath(bookId) {
+    return join(this.bookDir(bookId), PUBLISH_FILE);
+  }
+  async readPublish(bookId) {
+    await this.requireMeta(bookId);
+    const raw = await this.repo.readText(this.publishPath(bookId));
+    if (raw === null) return defaultPublishDoc(/* @__PURE__ */ new Date());
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw invalid("publish.json \u4E0D\u662F\u6709\u6548\u7684 JSON");
+    }
+    return normalizePublishDoc(parsed, /* @__PURE__ */ new Date());
+  }
+  async writePublish(bookId, doc) {
+    await this.repo.writeText(this.publishPath(bookId), `${JSON.stringify(doc, null, 2)}
+`);
+  }
+  publishChapters(tree) {
+    return tree.volumes.flatMap(
+      (volume) => volume.chapters.map((chapter) => ({
+        id: chapter.id,
+        title: chapter.title,
+        words: chapter.words,
+        status: chapter.status
+      }))
+    );
+  }
+  newPublishRecord(now) {
+    return {
+      state: "ready",
+      pinned: false,
+      plannedAt: null,
+      uploadBy: null,
+      uploadedAt: null,
+      scheduledAt: null,
+      publishedAt: null,
+      platformChapterId: null,
+      platformUrl: null,
+      reason: null,
+      contentHash: null,
+      titleOverride: null,
+      note: "",
+      updatedAt: now.toISOString()
+    };
+  }
+  async publishTextOf(bookId, chapterId, title) {
+    const content = await this.repo.readText(this.absolute(bookId, chapterId)) ?? "";
+    const parsed = publishText(content);
+    return {
+      body: parsed.body,
+      warnings: parsed.warnings,
+      hash: hashPublishText(title, parsed.body)
+    };
+  }
+  async publishViewLocked(bookId, options) {
+    const doc = await this.readPublish(bookId);
+    const tree = await this.readTree(bookId);
+    const stats = await this.readStats(bookId);
+    const chapters = this.publishChapters(tree);
+    const byId = new Map(chapters.map((chapter) => [chapter.id, chapter]));
+    const now = /* @__PURE__ */ new Date();
+    const queue = [];
+    const ledger = [];
+    const attention = {
+      due: [],
+      today: [],
+      late: [],
+      awaiting: [],
+      stale: [],
+      blocked: [],
+      orphan: []
+    };
+    const pushUnique = (target, value) => {
+      if (!target.includes(value)) target.push(value);
+    };
+    for (const [chapterId, record] of Object.entries(doc.chapters)) {
+      const chapter = byId.get(chapterId);
+      if (!chapter) {
+        attention.orphan.push(chapterId);
+        ledger.push({
+          chapterId,
+          title: parseChapterFileName(chapterId.split("/").pop() ?? "")?.title ?? chapterId,
+          state: record.state,
+          plannedAt: record.plannedAt,
+          uploadedAt: record.uploadedAt,
+          scheduledAt: record.scheduledAt,
+          publishedAt: record.publishedAt,
+          platformUrl: record.platformUrl,
+          retired: false,
+          flags: ["orphan"]
+        });
+        continue;
+      }
+      const title = record.titleOverride ?? chapter.title;
+      const publishedAt = record.publishedAt ? new Date(record.publishedAt).getTime() : Number.NaN;
+      const changedAfterPublish = record.state === "published" && Number.isFinite(publishedAt) && (stats[chapterId]?.mtimeMs ?? 0) > publishedAt - 6e4;
+      const inspectText = record.state === "ready" || record.state === "uploaded" || record.state === "scheduled" || changedAfterPublish;
+      const text2 = inspectText ? await this.publishTextOf(bookId, chapterId, title) : null;
+      const stale = text2 !== null && (record.state === "uploaded" || record.state === "scheduled" || record.state === "published") && record.contentHash !== null && record.contentHash !== text2.hash;
+      const flags = flagsOf({
+        record,
+        chapterStatus: chapter.status,
+        words: chapter.words,
+        title,
+        stale,
+        hasImages: text2?.warnings.some((warning) => warning.startsWith("\u56FE\u7247")) ?? false,
+        now,
+        rules: doc.rules
+      });
+      const item = {
+        chapterId,
+        title,
+        words: chapter.words,
+        state: record.state,
+        plannedAt: record.plannedAt,
+        uploadBy: record.uploadBy,
+        note: record.note,
+        reason: record.reason,
+        flags
+      };
+      if (record.state !== "published" && record.state !== "skipped") queue.push(item);
+      ledger.push({
+        chapterId,
+        title,
+        state: record.state,
+        plannedAt: record.plannedAt,
+        uploadedAt: record.uploadedAt,
+        scheduledAt: record.scheduledAt,
+        publishedAt: record.publishedAt,
+        platformUrl: record.platformUrl,
+        retired: false,
+        flags
+      });
+      if (flags.includes("late")) pushUnique(attention.late, chapterId);
+      if (flags.includes("awaiting-confirm")) pushUnique(attention.awaiting, chapterId);
+      if (flags.includes("stale")) pushUnique(attention.stale, chapterId);
+      if (record.state === "blocked") pushUnique(attention.blocked, chapterId);
+      if (record.state === "ready") {
+        const uploadBy = record.uploadBy ? new Date(record.uploadBy).getTime() : Number.NaN;
+        if (Number.isFinite(uploadBy) && uploadBy <= now.getTime()) pushUnique(attention.due, chapterId);
+        else if (Number.isFinite(uploadBy) && uploadBy <= now.getTime() + 864e5) {
+          pushUnique(attention.today, chapterId);
+        }
+      }
+    }
+    for (const [chapterId, record] of Object.entries(doc.retired)) {
+      ledger.push({
+        chapterId,
+        title: parseChapterFileName(chapterId.split("/").pop() ?? "")?.title ?? chapterId,
+        state: record.state,
+        plannedAt: record.plannedAt,
+        uploadedAt: record.uploadedAt,
+        scheduledAt: record.scheduledAt,
+        publishedAt: record.publishedAt,
+        platformUrl: record.platformUrl,
+        retired: true,
+        flags: ["orphan"]
+      });
+    }
+    const attentionRank = (item) => item.state === "blocked" || item.flags.some((flag2) => flag2 === "late" || flag2 === "awaiting-confirm" || flag2 === "stale" || flag2 === "draft-again") ? 0 : 1;
+    queue.sort((left, right) => {
+      const rank = attentionRank(left) - attentionRank(right);
+      if (rank !== 0) return rank;
+      return (left.plannedAt ?? "9999").localeCompare(right.plannedAt ?? "9999");
+    });
+    ledger.sort(
+      (left, right) => (right.publishedAt ?? right.plannedAt ?? "").localeCompare(left.publishedAt ?? left.plannedAt ?? "")
+    );
+    return {
+      revision: doc.revision,
+      plan: doc.plan,
+      platformBook: doc.platformBook,
+      rules: doc.rules,
+      queue: queue.slice(0, 100),
+      ledger: ledger.slice(0, 200),
+      log: doc.log.slice(-50),
+      buffer: publishBuffer(doc, now),
+      attention,
+      readiness: readinessOf(tree.book, doc.platformBook),
+      reminder: {
+        available: options.scheduleAvailable === true,
+        enabled: doc.reminder.enabled,
+        time: doc.reminder.time,
+        scheduleId: doc.reminder.scheduleId
+      }
+    };
+  }
+  /** The publish desk's read: plan, queue, ledger, warnings and readiness. */
+  async publishView(bookId, options = {}) {
+    await this.ready();
+    return this.publishViewLocked(bookId, options);
+  }
+  async publishLock(bookId, run2) {
+    return this.withLock(`publish\0${bookId}`, run2);
+  }
+  async savePublishPlan(input) {
+    await this.ready();
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId);
+      if (input.expectedRevision !== void 0 && input.expectedRevision !== doc.revision) {
+        throw conflict("\u53D1\u5E03\u8BA1\u5212\u5728\u522B\u5904\u6539\u8FC7\u4E86", { revision: doc.revision });
+      }
+      const plan = normalizePlan(input.plan, doc.plan);
+      let next = { ...doc, plan, revision: doc.revision + 1 };
+      if (plan.enabled) {
+        const tree = await this.readTree(input.bookId);
+        next = applyPublishPlan(next, this.publishChapters(tree), /* @__PURE__ */ new Date()).doc;
+      }
+      await this.writePublish(input.bookId, next);
+      return this.publishViewLocked(input.bookId, {});
+    });
+  }
+  async savePublishPlatform(input) {
+    await this.ready();
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId);
+      if (input.expectedRevision !== void 0 && input.expectedRevision !== doc.revision) {
+        throw conflict("\u5E73\u53F0\u4FE1\u606F\u5728\u522B\u5904\u6539\u8FC7\u4E86", { revision: doc.revision });
+      }
+      const next = {
+        ...doc,
+        platformBook: normalizePlatformBook(input.platformBook, doc.platformBook),
+        rules: normalizeRules(input.rules, doc.rules),
+        revision: doc.revision + 1
+      };
+      await this.writePublish(input.bookId, next);
+      return this.publishViewLocked(input.bookId, {});
+    });
+  }
+  async setPublishState(input) {
+    await this.ready();
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId);
+      if (input.expectedRevision !== void 0 && input.expectedRevision !== doc.revision) {
+        throw conflict("\u53D1\u5E03\u53F0\u8D26\u5728\u522B\u5904\u6539\u8FC7\u4E86", { revision: doc.revision });
+      }
+      const tree = await this.readTree(input.bookId);
+      const chapter = this.publishChapters(tree).find((item) => item.id === input.chapterId);
+      if (!chapter) throw notFound(`chapter not found: ${input.chapterId}`);
+      const record = doc.chapters[input.chapterId];
+      if (!record) throw notFound("chapter is not in the publish queue");
+      const title = record.titleOverride ?? chapter.title;
+      const text2 = await this.publishTextOf(input.bookId, input.chapterId, title);
+      const nextRecord = applyPublishTransition({
+        record,
+        to: input.to,
+        now: /* @__PURE__ */ new Date(),
+        hash: text2.hash,
+        ...input.reason === void 0 ? {} : { reason: input.reason },
+        ...input.reset === void 0 ? {} : { reset: input.reset },
+        ...input.platformChapterId === void 0 ? {} : { platformChapterId: input.platformChapterId },
+        ...input.platformUrl === void 0 ? {} : { platformUrl: input.platformUrl },
+        ...input.scheduledAt === void 0 ? {} : { scheduledAt: input.scheduledAt },
+        ...input.publishedAt === void 0 ? {} : { publishedAt: input.publishedAt }
+      });
+      const next = pushPublishLog(
+        { ...doc, chapters: { ...doc.chapters, [input.chapterId]: nextRecord }, revision: doc.revision + 1 },
+        {
+          at: iso(),
+          chapterId: input.chapterId,
+          action: input.to,
+          detail: input.reason ?? ""
+        }
+      );
+      await this.writePublish(input.bookId, next);
+      return this.publishViewLocked(input.bookId, {});
+    });
+  }
+  async setPublishChapterPlan(input) {
+    await this.ready();
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId);
+      if (input.expectedRevision !== void 0 && input.expectedRevision !== doc.revision) {
+        throw conflict("\u53D1\u5E03\u53F0\u8D26\u5728\u522B\u5904\u6539\u8FC7\u4E86", { revision: doc.revision });
+      }
+      const record = doc.chapters[input.chapterId];
+      if (!record) throw notFound("chapter is not in the publish queue");
+      const next = { ...record, updatedAt: iso() };
+      if (input.plannedAt !== void 0) {
+        if (input.plannedAt === null) {
+          next.pinned = false;
+          next.plannedAt = null;
+          next.uploadBy = null;
+        } else {
+          const at = new Date(input.plannedAt);
+          if (!Number.isFinite(at.getTime())) throw invalid("plannedAt must be a valid time");
+          next.pinned = true;
+          next.plannedAt = at.toISOString();
+          next.uploadBy = new Date(at.getTime() - doc.plan.leadHours * 36e5).toISOString();
+        }
+      }
+      if (input.titleOverride !== void 0) {
+        next.titleOverride = input.titleOverride === null ? null : input.titleOverride.trim().slice(0, 200) || null;
+      }
+      if (input.note !== void 0) next.note = input.note.slice(0, 2e3);
+      const updated = pushPublishLog(
+        { ...doc, chapters: { ...doc.chapters, [input.chapterId]: next }, revision: doc.revision + 1 },
+        { at: iso(), chapterId: input.chapterId, action: "planned", detail: "" }
+      );
+      await this.writePublish(input.bookId, updated);
+      return this.publishViewLocked(input.bookId, {});
+    });
+  }
+  async addPublishQueue(input) {
+    await this.ready();
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId);
+      if (input.expectedRevision !== void 0 && input.expectedRevision !== doc.revision) {
+        throw conflict("\u53D1\u5E03\u53F0\u8D26\u5728\u522B\u5904\u6539\u8FC7\u4E86", { revision: doc.revision });
+      }
+      const tree = await this.readTree(input.bookId);
+      const byId = new Map(this.publishChapters(tree).map((chapter) => [chapter.id, chapter]));
+      const chapters = { ...doc.chapters };
+      for (const chapterId of input.chapterIds) {
+        const chapter = byId.get(chapterId);
+        if (!chapter) throw notFound(`chapter not found: ${chapterId}`);
+        if (chapter.status !== "done") throw invalid(`chapter is not done: ${chapterId}`);
+        const existing = chapters[chapterId];
+        if (existing?.state === "published") throw conflict("chapter is already published");
+        if (existing && existing.state !== "blocked" && existing.state !== "skipped") continue;
+        chapters[chapterId] = this.newPublishRecord(/* @__PURE__ */ new Date());
+      }
+      let next = { ...doc, chapters, revision: doc.revision + 1 };
+      if (next.plan.enabled) {
+        next = applyPublishPlan(next, this.publishChapters(tree), /* @__PURE__ */ new Date()).doc;
+      }
+      await this.writePublish(input.bookId, next);
+      return this.publishViewLocked(input.bookId, {});
+    });
+  }
+  async reflowPublish(input) {
+    await this.ready();
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId);
+      if (input.expectedRevision !== void 0 && input.expectedRevision !== doc.revision) {
+        throw conflict("\u53D1\u5E03\u8BA1\u5212\u5728\u522B\u5904\u6539\u8FC7\u4E86", { revision: doc.revision });
+      }
+      const tree = await this.readTree(input.bookId);
+      const result = applyPublishPlan(doc, this.publishChapters(tree), /* @__PURE__ */ new Date());
+      const next = pushPublishLog(
+        { ...result.doc, revision: doc.revision + 1 },
+        { at: iso(), chapterId: "", action: "reflow", detail: `${result.moved} chapters` }
+      );
+      await this.writePublish(input.bookId, next);
+      return {
+        view: await this.publishViewLocked(input.bookId, {}),
+        previous: result.previous,
+        moved: result.moved
+      };
+    });
+  }
+  async buildPublishPack(input) {
+    await this.ready();
+    const doc = await this.readPublish(input.bookId);
+    const tree = await this.readTree(input.bookId);
+    const byId = new Map(this.publishChapters(tree).map((chapter) => [chapter.id, chapter]));
+    const now = /* @__PURE__ */ new Date();
+    const explicit = (input.chapterIds ?? []).filter(
+      (chapterId) => doc.chapters[chapterId] !== void 0 && byId.has(chapterId)
+    );
+    let ids = explicit;
+    if (explicit.length === 0 && (input.chapterIds?.length ?? 0) > 0) {
+      throw invalid("\u6240\u9009\u7AE0\u8282\u5DF2\u4E0D\u5728\u4E66\u4E2D");
+    }
+    if (ids.length === 0) {
+      ids = Object.entries(doc.chapters).filter(([, record]) => record.state === "ready").filter(([, record]) => {
+        const uploadBy = record.uploadBy ? new Date(record.uploadBy).getTime() : Number.NaN;
+        return Number.isFinite(uploadBy) && uploadBy <= now.getTime() + 864e5;
+      }).sort(
+        ([, left], [, right]) => (left.plannedAt ?? "").localeCompare(right.plannedAt ?? "")
+      ).map(([chapterId]) => chapterId);
+    }
+    if (ids.length === 0) {
+      ids = Object.entries(doc.chapters).filter(([, record]) => record.state === "ready").sort(
+        ([, left], [, right]) => (left.plannedAt ?? "").localeCompare(right.plannedAt ?? "")
+      ).slice(0, 3).map(([chapterId]) => chapterId);
+    }
+    if (ids.length === 0) throw invalid("\u6CA1\u6709\u53EF\u53D1\u5E03\u7684\u7AE0\u8282");
+    if (ids.length > PUBLISH_PACK_MAX_CHAPTERS) {
+      throw limitExceeded(`\u4E00\u6B21\u6700\u591A\u751F\u6210 ${PUBLISH_PACK_MAX_CHAPTERS} \u7AE0`);
+    }
+    const files = [];
+    const warnings = [];
+    let bytes = 0;
+    for (const chapterId of ids) {
+      const chapter = byId.get(chapterId);
+      const record = doc.chapters[chapterId];
+      if (!chapter || !record) continue;
+      const title = record.titleOverride ?? chapter.title;
+      const text2 = await this.publishTextOf(input.bookId, chapterId, title);
+      const chapterWarnings = [...text2.warnings];
+      if (chapter.words < doc.rules.minWords) chapterWarnings.push(`\u5B57\u6570\u4F4E\u4E8E ${doc.rules.minWords}`);
+      if (title.length > doc.rules.titleMax) chapterWarnings.push(`\u6807\u9898\u8D85\u8FC7 ${doc.rules.titleMax} \u5B57`);
+      if (chapter.status === "draft") chapterWarnings.push("\u7AE0\u8282\u8FD8\u662F\u8349\u7A3F");
+      bytes += new TextEncoder().encode(text2.body).length;
+      if (bytes > PUBLISH_PACK_MAX_BYTES) throw limitExceeded("\u53D1\u5E03\u5305\u8D85\u8FC7 8 MiB\uFF0C\u8BF7\u5206\u6279");
+      files.push({ chapterId, title, body: text2.body, words: chapter.words, warnings: chapterWarnings });
+      warnings.push(...chapterWarnings);
+    }
+    return {
+      book: {
+        title: doc.platformBook.overrides.title ?? tree.book.title,
+        author: tree.book.author,
+        summary: doc.platformBook.overrides.summary ?? tree.book.summary,
+        category: doc.platformBook.category,
+        tags: doc.platformBook.platformTags
+      },
+      files,
+      warnings: [...new Set(warnings)],
+      generatedAt: now.toISOString()
+    };
+  }
+  async savePublishReminder(input) {
+    await this.ready();
+    return this.publishLock(input.bookId, async () => {
+      const doc = await this.readPublish(input.bookId);
+      const next = {
+        ...doc,
+        reminder: {
+          enabled: input.enabled,
+          time: input.time && /^([01]\d|2[0-3]):[0-5]\d$/.test(input.time) ? input.time : doc.reminder.time,
+          scheduleId: input.scheduleId === void 0 ? doc.reminder.scheduleId : input.scheduleId || null
+        },
+        revision: doc.revision + 1
+      };
+      await this.writePublish(input.bookId, next);
+      return this.publishViewLocked(input.bookId, {});
+    });
+  }
+  /** Keep the ledger with the chapter when the file moves; best-effort by design. */
+  async movePublishRecord(bookId, from, to) {
+    if (from === to) return;
+    await this.publishLock(bookId, async () => {
+      try {
+        const raw = await this.repo.readText(this.publishPath(bookId));
+        if (raw === null) return;
+        const doc = normalizePublishDoc(JSON.parse(raw), /* @__PURE__ */ new Date());
+        const record = doc.chapters[from];
+        if (!record) return;
+        const chapters = { ...doc.chapters };
+        delete chapters[from];
+        chapters[to] = { ...record, updatedAt: iso() };
+        await this.writePublish(bookId, { ...doc, chapters, revision: doc.revision + 1 });
+      } catch {
+      }
+    });
+  }
+  /** Retire a deleted chapter's record instead of erasing its platform history. */
+  async retirePublishRecord(bookId, chapterId) {
+    await this.publishLock(bookId, async () => {
+      try {
+        const raw = await this.repo.readText(this.publishPath(bookId));
+        if (raw === null) return;
+        const doc = normalizePublishDoc(JSON.parse(raw), /* @__PURE__ */ new Date());
+        const record = doc.chapters[chapterId];
+        if (!record) return;
+        const chapters = { ...doc.chapters };
+        delete chapters[chapterId];
+        await this.writePublish(bookId, {
+          ...doc,
+          chapters,
+          retired: {
+            ...doc.retired,
+            [chapterId]: { ...record, retiredAt: iso(), retiredReason: "chapter-deleted" }
+          },
+          revision: doc.revision + 1
+        });
+      } catch {
+      }
+    });
   }
   /* ------------------------------- analysis -------------------------------- */
   /** Narrow an untrusted layer name from a request body. */
@@ -3845,7 +4839,7 @@ ${content.content.trim()}`);
         const content = await this.repo.readText(this.absolute(bookId, chapter.id)) ?? "";
         chapters.push({
           id: chapter.id,
-          hash: createHash("sha256").update(content).digest("hex"),
+          hash: createHash2("sha256").update(content).digest("hex"),
           words: chapter.words,
           volume: volume.id,
           title: chapter.title,
@@ -5018,14 +6012,14 @@ async function readJson(request) {
   if (Number.isFinite(declared) && declared > REQUEST_MAX_BYTES) {
     throw new MotaiError("limit_exceeded", "request body too large", 413);
   }
-  const text = await request.text();
-  if (text.length > REQUEST_MAX_BYTES) {
+  const text2 = await request.text();
+  if (text2.length > REQUEST_MAX_BYTES) {
     throw new MotaiError("limit_exceeded", "request body too large", 413);
   }
-  if (text.trim().length === 0) return {};
+  if (text2.trim().length === 0) return {};
   let parsed;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text2);
   } catch {
     throw invalid2("body must be valid JSON");
   }
@@ -5048,6 +6042,10 @@ function optionalString(body, key, max = 400) {
   if (typeof value !== "string") throw invalid2(`${key} must be a string`);
   if (value.length > max) throw invalid2(`${key} is too long`);
   return value;
+}
+function revisionOf(body) {
+  const value = body.expectedRevision;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? { expectedRevision: value } : {};
 }
 function query(url, key) {
   const value = url.searchParams.get(key);
@@ -5084,9 +6082,9 @@ function quoteListOf(body) {
     if (typeof item !== "object" || item === null) continue;
     const record = item;
     const chapterId = typeof record["chapterId"] === "string" ? record["chapterId"] : "";
-    const text = typeof record["text"] === "string" ? record["text"] : "";
-    if (chapterId.length === 0 || text.trim().length === 0) continue;
-    quotes.push({ chapterId, text });
+    const text2 = typeof record["text"] === "string" ? record["text"] : "";
+    if (chapterId.length === 0 || text2.trim().length === 0) continue;
+    quotes.push({ chapterId, text: text2 });
   }
   return quotes.length > 0 ? quotes : void 0;
 }
@@ -5149,6 +6147,12 @@ function apply(ctx) {
     }
   });
   const serviceOf = (name) => typeof ctx.get === "function" ? ctx.get(name) : void 0;
+  const scheduleReady = () => Boolean(serviceOf("schedule"));
+  const publishViewNow = (view) => ({
+    ...view,
+    reminder: { ...view.reminder, available: scheduleReady() }
+  });
+  const publishReply = async (pending) => publishViewNow(await pending);
   const bookDirOf = (bookId) => join6(library, bookId);
   const sessionControllerOf = () => serviceOf("sessionController");
   const defaultSelection = async () => {
@@ -5429,12 +6433,12 @@ function apply(ctx) {
     const layout = bookLayout(meta);
     const layered = layout === LAYOUT_V2;
     const readContext = async (name) => ((await service.readContextDoc(input.bookId, name))?.content ?? "").trim();
-    const trimTail = (text, maxChars) => {
-      if (!text) return "";
-      const body = text.trim();
+    const trimTail = (text2, maxChars) => {
+      if (!text2) return "";
+      const body = text2.trim();
       return body.length > maxChars ? `\u2026${body.slice(-maxChars)}` : body;
     };
-    const trimHead = (text, maxChars) => text.length > maxChars ? `${text.slice(0, maxChars)}\u2026` : text;
+    const trimHead = (text2, maxChars) => text2.length > maxChars ? `${text2.slice(0, maxChars)}\u2026` : text2;
     const outlineText = await readContext("outline");
     const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const layeredLines = [];
@@ -5478,14 +6482,14 @@ ${trimTail(tropes, 700)}` : "",
       for (const quote of input.quotes.slice(0, QUOTE_MAX_COUNT)) {
         const chapter = chapters.find((item) => item.id === quote.chapterId);
         if (!chapter) continue;
-        const text = quote.text.trim();
+        const text2 = quote.text.trim();
         const room = QUOTE_BUDGET_CHARS - used;
         if (room <= 0) {
           cut = true;
           break;
         }
-        const body = text.length > room ? text.slice(0, room) : text;
-        if (body.length < text.length) cut = true;
+        const body = text2.length > room ? text2.slice(0, room) : text2;
+        if (body.length < text2.length) cut = true;
         used += body.length;
         quoteLines.push(
           `[${quoteLines.length + 1}] ${chapter.title}\uFF08${countWords(body)} \u5B57\uFF09`,
@@ -5681,13 +6685,13 @@ ${lore}` : "",
     const content = message.content;
     if (typeof content === "string") return content;
     if (!Array.isArray(content)) return "";
-    let text = "";
+    let text2 = "";
     for (const part of content) {
       if (part === null || typeof part !== "object") continue;
       const block2 = part;
-      if (block2.type === "text" && typeof block2.text === "string") text += block2.text;
+      if (block2.type === "text" && typeof block2.text === "string") text2 += block2.text;
     }
-    return text;
+    return text2;
   };
   const lastAnswer = (sessionId) => {
     const sessions = serviceOf("sessions");
@@ -5696,10 +6700,10 @@ ${lore}` : "",
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
       if (message?.role !== "assistant") continue;
-      const text = textOfMessage(message).trim();
-      if (text.length === 0) continue;
-      const bytes = new TextEncoder().encode(text);
-      if (bytes.length <= RECEIPT_MAX_BYTES) return { text, truncated: false };
+      const text2 = textOfMessage(message).trim();
+      if (text2.length === 0) continue;
+      const bytes = new TextEncoder().encode(text2);
+      if (bytes.length <= RECEIPT_MAX_BYTES) return { text: text2, truncated: false };
       return { text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)), truncated: true };
     }
     return { text: "", truncated: false };
@@ -6030,6 +7034,157 @@ ${lore}` : "",
         chapterId: optionalString(body, "chapterId", 400),
         format: body.format === "md" || body.format === "txt" || body.format === "epub" ? body.format : settings.defaultExportFormat
       });
+    }),
+    /* ------------------------------- publish -------------------------------- */
+    route(
+      "GET",
+      "/publish",
+      async (_request, url) => service.publishView(query(url, "bookId"), {
+        scheduleAvailable: scheduleReady()
+      })
+    ),
+    route("POST", "/publish/plan/save", async (request) => {
+      const body = await readJson(request);
+      return publishReply(service.savePublishPlan({
+        bookId: requiredString(body, "bookId", 80),
+        plan: body.plan,
+        ...revisionOf(body)
+      }));
+    }),
+    route("POST", "/publish/platform/save", async (request) => {
+      const body = await readJson(request);
+      return publishReply(service.savePublishPlatform({
+        bookId: requiredString(body, "bookId", 80),
+        platformBook: body.platformBook,
+        rules: body.rules,
+        ...revisionOf(body)
+      }));
+    }),
+    route("POST", "/publish/chapter/state", async (request) => {
+      const body = await readJson(request);
+      const to = requiredString(body, "to", 20);
+      if (to !== "ready" && to !== "uploaded" && to !== "scheduled" && to !== "published" && to !== "blocked" && to !== "skipped") {
+        throw invalid2("unknown publish state");
+      }
+      return publishReply(service.setPublishState({
+        bookId: requiredString(body, "bookId", 80),
+        chapterId: requiredString(body, "chapterId", 400),
+        to,
+        ...revisionOf(body),
+        ...typeof body.reason === "string" ? { reason: body.reason } : {},
+        ...body.reset === true ? { reset: true } : {},
+        ...typeof body.platformChapterId === "string" || body.platformChapterId === null ? { platformChapterId: body.platformChapterId } : {},
+        ...typeof body.platformUrl === "string" || body.platformUrl === null ? { platformUrl: body.platformUrl } : {},
+        ...typeof body.scheduledAt === "string" || body.scheduledAt === null ? { scheduledAt: body.scheduledAt } : {},
+        ...typeof body.publishedAt === "string" || body.publishedAt === null ? { publishedAt: body.publishedAt } : {}
+      }));
+    }),
+    route("POST", "/publish/chapter/plan", async (request) => {
+      const body = await readJson(request);
+      return publishReply(service.setPublishChapterPlan({
+        bookId: requiredString(body, "bookId", 80),
+        chapterId: requiredString(body, "chapterId", 400),
+        ...revisionOf(body),
+        ..."plannedAt" in body ? { plannedAt: body.plannedAt === null ? null : String(body.plannedAt) } : {},
+        ..."titleOverride" in body ? { titleOverride: body.titleOverride === null ? null : String(body.titleOverride) } : {},
+        ...typeof body.note === "string" ? { note: body.note } : {}
+      }));
+    }),
+    route("POST", "/publish/queue/add", async (request) => {
+      const body = await readJson(request);
+      const chapterIds = Array.isArray(body.chapterIds) ? body.chapterIds.filter((value) => typeof value === "string").slice(0, 500) : [];
+      if (chapterIds.length === 0) throw invalid2("chapterIds is required");
+      return publishReply(service.addPublishQueue({
+        bookId: requiredString(body, "bookId", 80),
+        chapterIds,
+        ...revisionOf(body)
+      }));
+    }),
+    route("POST", "/publish/reflow", async (request) => {
+      const body = await readJson(request);
+      const result = await service.reflowPublish({
+        bookId: requiredString(body, "bookId", 80),
+        ...revisionOf(body)
+      });
+      return { ...result, view: publishViewNow(result.view) };
+    }),
+    route("POST", "/publish/pack", async (request) => {
+      const body = await readJson(request);
+      const chapterIds = Array.isArray(body.chapterIds) ? body.chapterIds.filter((value) => typeof value === "string").slice(0, 500) : void 0;
+      return service.buildPublishPack({
+        bookId: requiredString(body, "bookId", 80),
+        ...chapterIds === void 0 ? {} : { chapterIds }
+      });
+    }),
+    route("POST", "/publish/reminder", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      const enabled = body.enabled === true;
+      const schedule = serviceOf("schedule");
+      if (!schedule) {
+        throw new MotaiError("unavailable", "\u5F53\u524D profile \u6CA1\u6709\u81EA\u52A8\u5316\u4EFB\u52A1\u670D\u52A1", 503);
+      }
+      const current = await service.publishView(bookId, { scheduleAvailable: true });
+      const time = typeof body.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time) ? body.time : current.reminder.time;
+      if (!enabled) {
+        if (current.reminder.scheduleId) {
+          try {
+            await schedule.edit({ id: current.reminder.scheduleId, action: "delete" });
+          } catch {
+          }
+        }
+        return publishReply(service.savePublishReminder({ bookId, enabled: false, time, scheduleId: null }));
+      }
+      const meta = await service.readBook(bookId);
+      const sessionId = await service.sessionFor(bookId);
+      const target = sessionId ? { kind: "session", sessionId } : {
+        kind: "new_once",
+        create: { cwd: bookDirOf(bookId), agentPreset: WRITER_PRESET }
+      };
+      const timing = { kind: "daily", daily: { time, time_zone: "Asia/Shanghai" } };
+      const title = `\u58A8\u53F0\u53D1\u5E03\u63D0\u9192 \xB7 ${meta.title}`.slice(0, 120);
+      const prompt = [
+        "[\u58A8\u53F0\u53D1\u5E03\u63D0\u9192] \u8FD9\u662F\u53D1\u5E03\u53F0\u751F\u6210\u7684\u63D0\u9192\uFF0C\u4E0D\u662F\u5199\u4F5C\u6307\u4EE4\u3002",
+        "\u8BFB\u53D6\u5F53\u524D\u4E66\u76EE\u5F55\u7684 publish.json\uFF0C\u6309 plan \u8BA1\u7B97\u4ECA\u5929\u9700\u8981\u653E\u8FDB\u756A\u8304\u5B58\u7A3F\u7BB1\u7684\u7AE0\u8282\u3001\u4E0A\u4F20\u622A\u6B62\u65F6\u95F4\u4E0E\u5F53\u524D\u5B58\u7A3F\u7F13\u51B2\u3002",
+        "\u7528\u4E09\u884C\u4EE5\u5185\u544A\u8BC9\u4F5C\u8005\uFF1A\u7AE0\u8282\u3001\u622A\u6B62\u3001\u7F13\u51B2\u3002",
+        "\u4E0D\u8981\u4FEE\u6539\u4EFB\u4F55\u6587\u4EF6\uFF0C\u4E0D\u8981\u7EED\u5199\u6216\u6539\u5199\u6B63\u6587\u3002",
+        "\u6CA1\u6709\u5230\u671F\u7AE0\u8282\u65F6\u53EA\u56DE\uFF1A\u201C\u4ECA\u5929\u6CA1\u6709\u8981\u4F20\u7684\u7AE0\u8282\u3002\u201D"
+      ].join("\n");
+      let scheduleId = current.reminder.scheduleId;
+      if (scheduleId) {
+        try {
+          const viewed = await schedule.view({ id: scheduleId });
+          if (viewed.code !== void 0) {
+            scheduleId = null;
+          } else {
+            const edited = await schedule.edit({
+              id: scheduleId,
+              action: "update",
+              patch: { title, prompt, timing, target }
+            });
+            if (edited.code !== void 0) scheduleId = null;
+          }
+        } catch {
+          scheduleId = null;
+        }
+      }
+      if (!scheduleId) {
+        let created;
+        try {
+          created = await schedule.create({ title, prompt, timing, target });
+        } catch (cause) {
+          if (target.kind !== "session") throw cause;
+          created = await schedule.create({
+            title,
+            prompt,
+            timing,
+            target: { kind: "new_once", create: { cwd: bookDirOf(bookId), agentPreset: WRITER_PRESET } }
+          });
+        }
+        scheduleId = created.id ?? null;
+      }
+      if (!scheduleId) throw new MotaiError("unavailable", "\u81EA\u52A8\u5316\u4EFB\u52A1\u6CA1\u6709\u8FD4\u56DE id", 503);
+      return publishReply(service.savePublishReminder({ bookId, enabled: true, time, scheduleId }));
     }),
     route("POST", "/chapter/move", async (request) => {
       const body = await readJson(request);
