@@ -171,9 +171,23 @@ export type BookDocSlot =
   | 'state.tropes'
   | 'world.style'
 
+/**
+ * One layer of a book: the four built-in ones plus the author's own.
+ *
+ * `title` is `null` for a built-in layer, whose name the Client localises; a custom
+ * layer carries the title from its `_layer.json` (or its directory name).
+ */
+export interface LayerView {
+  id: string
+  title: string | null
+  hint: string
+  builtin: boolean
+}
+
 /** One document (fixed slot or a discovered card/arc file). */
 export interface BookDocRef {
-  layer: 'world' | 'cast' | 'plot' | 'state'
+  /** A built-in layer id, or a custom layer's id. */
+  layer: string
   /** Path relative to the book directory, e.g. `world/arcs/arc-01.md`. */
   path: string
   /** Present for the seeded documents; absent for `world/arcs/*` and cast cards. */
@@ -186,7 +200,10 @@ export interface BookDocRef {
 }
 
 export interface BookDocLayer {
-  layer: 'world' | 'cast' | 'plot' | 'state'
+  id: string
+  title: string | null
+  hint: string
+  builtin: boolean
   docs: BookDocRef[]
 }
 
@@ -201,7 +218,11 @@ export type SkeletonSource = 'builtin' | 'custom'
 /** `contract` paths cannot be removed, `optional` ones can be turned off, the rest are the author's. */
 export type SkeletonTier = 'contract' | 'optional' | 'custom'
 
-export type SkeletonLayer = 'readme' | 'world' | 'cast' | 'plot' | 'state' | 'chapters'
+/**
+ * Where a skeleton document sits: a layer id, or one of the two roots that are not
+ * documents of a layer (`readme`, `chapters`).
+ */
+export type SkeletonLayer = string
 
 /** One document in the skeleton list. */
 export interface SkeletonDocRef {
@@ -218,6 +239,8 @@ export interface SkeletonView {
   source: SkeletonSource
   /** When the custom skeleton was last written; `null` for the built-in one. */
   updatedAt: string | null
+  /** Grouping order and titles: the built-in layers, then the author's. */
+  layers: LayerView[]
   docs: SkeletonDocRef[]
 }
 
@@ -249,7 +272,7 @@ export interface SkeletonExtractView {
   docs: SkeletonExtractDoc[]
 }
 
-/** Everything the panel's 设定 / 人物 / 情节 / 状态 tabs render. */
+/** Everything the panel's layer tabs render, in display order. */
 export interface BookDocsView {
   layout: 1 | 2
   layers: BookDocLayer[]
