@@ -74,6 +74,14 @@ const LAYER_SLUG = /^[a-z][a-z0-9-]{1,23}$/
 const LAYER_RESERVED = ['world', 'cast', 'plot', 'state', 'chapters', 'setting']
 const MAX_CUSTOM_LAYERS = 4
 
+/** The layer table a Host that predates custom layers implies, so a page refresh stays usable. */
+const FALLBACK_LAYERS: LayerView[] = ['world', 'cast', 'plot', 'state'].map((id) => ({
+  id,
+  title: null,
+  hint: '',
+  builtin: true,
+}))
+
 const TIER_KEY: Record<SkeletonTier, string> = {
   contract: 'skeletonTierContract',
   optional: 'skeletonTierOptional',
@@ -183,8 +191,9 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
   // 「新建文档」 picker: the Host would refuse the layer and the page would look broken.
   React.useEffect(() => {
     if (listing === null) return
-    if (!listing.layers.some((layer) => layer.id === newLayer)) {
-      setNewLayer(listing.layers[0]?.id ?? 'world')
+    const rows = listing.layers ?? FALLBACK_LAYERS
+    if (!rows.some((layer) => layer.id === newLayer)) {
+      setNewLayer(rows[0]?.id ?? 'world')
     }
   }, [listing, newLayer])
 
@@ -328,6 +337,7 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
    * documents keeps its header, so an empty layer is a visible state rather than a layer
    * that silently vanished.
    */
+  const layerRows: LayerView[] = listing?.layers ?? FALLBACK_LAYERS
   const groups: Array<{
     id: string
     label: string
@@ -347,7 +357,7 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
         docs: docsOf('readme'),
       })
     }
-    for (const layer of listing.layers) {
+    for (const layer of layerRows) {
       groups.push({
         id: layer.id,
         label: layer.builtin
@@ -370,10 +380,10 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
   }
   const editingLayer =
     layerDialog !== null && layerDialog !== 'create'
-      ? (listing?.layers.find((layer) => layer.id === layerDialog) ?? null)
+      ? (layerRows.find((layer) => layer.id === layerDialog) ?? null)
       : null
   const layerDialogOpen = layerDialog === 'create' || editingLayer !== null
-  const customCount = listing?.layers.filter((layer) => !layer.builtin).length ?? 0
+  const customCount = layerRows.filter((layer) => !layer.builtin).length
 
   const source =
     listing === null
@@ -512,7 +522,7 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
               value={newLayer}
               onChange={(event) => setNewLayer(event.currentTarget.value)}
             >
-              {(listing?.layers ?? []).map((layer) => (
+              {layerRows.map((layer) => (
                 <option key={layer.id} value={layer.id}>
                   {layer.builtin
                     ? t(BUILTIN_GROUP_KEY[layer.id] ?? layer.id)

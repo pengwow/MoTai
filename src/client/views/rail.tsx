@@ -42,6 +42,9 @@ import {
  */
 export type RailTab = string
 
+/** The document layers every v2 book has, whether or not the Host reports a table yet. */
+const BUILTIN_DOC_LAYERS = ['world', 'cast', 'plot', 'state']
+
 /** v1 books: the tabs before the layered layout existed. */
 export const RAIL_TABS: ReadonlyArray<{ id: RailTab; icon: string }> = [
   { id: 'lore', icon: '资' },
@@ -235,7 +238,13 @@ export function MotaiRail({
     return custom ? (custom.title ?? custom.id) : t(`rail_${id}`)
   }
   const docLayerOf = (id: string): string | undefined =>
-    layers.find((layer) => layer.id === id)?.id
+    layers.length > 0
+      ? layers.find((layer) => layer.id === id)?.id
+      : // An older Host may not serve `/book/layers` yet: the four built-ins still have
+        // to open their document pane, so they are the fallback set.
+        BUILTIN_DOC_LAYERS.includes(id)
+        ? id
+        : undefined
   const scrollRef = React.useRef<HTMLDivElement | null>(null)
   // Bring the active tab into view: the strip scrolls if a future tab set outgrows the
   // rail, and a scrollbar here is hidden by design.
@@ -594,6 +603,16 @@ const TIERS = ['S', 'A', 'B', 'C'] as const
  * come from the first heading, which is why the editor, not a rename dialog, is
  * where a document gets its name.
  */
+/**
+ * Layer id of a docs-view row.
+ *
+ * Current Hosts send `id`; a Host that has not been restarted since the custom-layer
+ * change sends `layer`. Reading both keeps a refreshed page usable until it is.
+ */
+function layerIdOf(entry: { id?: string; layer?: string }): string {
+  return entry.id ?? entry.layer ?? ''
+}
+
 function DocsTab({
   bookId,
   layer,
@@ -651,7 +670,7 @@ function DocsTab({
   const loadList = React.useCallback(async (): Promise<void> => {
     try {
       const view = await api.listDocs(bookId)
-      const found = view.layers.find((entry) => entry.id === layer)?.docs ?? []
+      const found = view.layers.find((entry) => layerIdOf(entry) === layer)?.docs ?? []
       setDocs(found)
       // Keep the open document in sync with the list (its title may have changed).
       setOpenDoc((current) =>
