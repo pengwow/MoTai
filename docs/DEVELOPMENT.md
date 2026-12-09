@@ -52,7 +52,7 @@ scripts/check-artifacts.mjs # 护栏：用当前 src/ 重建一遍，和仓库�
 scripts/smoke.mjs      # 免安装自检：路由、服务端到端、客户端注册、i18n、locale
 scripts/bench-library.mjs # 规模自测：往临时书库直接写 N 本 × M 章，量 state/tree/保存
 scripts/ui-smoke/      # 界面回归：真组件 + 假传输，在无头 Chrome 里点完整流程
-scripts/design-shots/  # 真机截图（同一套假传输，产物进 docs/styles-demo/png）
+scripts/design-shots/  # 真机截图（同一套假传输，产物进 docs/assets/；core/ 里的 node:path 由 build.mjs 的 shim 兜住）
 ```
 
 ## 开发
@@ -62,7 +62,7 @@ npm install        # 构建期依赖（esbuild / typescript / @types/*）+ CodeM
 npm run check      # typecheck + build + smoke + check:artifacts（推荐提交前跑一遍）
 npm run build      # 只重建 index.js / preset.js / client.js
 npm run smoke      # 只跑自检（会临时用 .tmp/ 与系统临时目录，跑完清理）
-npm run ui-smoke   # 界面回归：15 个流程，需要本机有 Chrome
+npm run ui-smoke   # 界面回归：19 个流程，需要本机有 Chrome
 npm run pack       # 打分发 zip 到 dist/（两次确认；只清理打包副本，仓库不动）
 node scripts/pack.mjs --dry-run   # 只看会删什么、包多大，不动手
 node scripts/bench-library.mjs 10 100   # 规模：1000 章时书架与保存的耗时

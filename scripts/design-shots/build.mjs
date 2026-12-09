@@ -50,6 +50,25 @@ await build({
         })
       },
     },
+    {
+      // `core/docs.ts`（stub 用它取标题）经 `core/layout.ts` 引了 `node:path`。
+      // 截图只需要纯函数，不碰文件系统，所以给一个 POSIX 版 shim 让图能编出来。
+      name: 'node-path-shim',
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^node:path$/ }, () => ({ path: 'node:path', namespace: 'shim' }))
+        pluginBuild.onLoad({ filter: /.*/, namespace: 'shim' }, () => ({
+          loader: 'js',
+          contents: [
+            "export const sep = '/'",
+            "const parts = (p) => p.split('/')",
+            "export const join = (...list) => list.filter((item) => item && item !== '.').join('/')",
+            "export const basename = (p) => parts(p).pop() ?? ''",
+            "export const dirname = (p) => parts(p).slice(0, -1).join('/')",
+            "export const extname = (p) => { const b = basename(p); const i = b.lastIndexOf('.'); return i > 0 ? b.slice(i) : '' }",
+          ].join('\n'),
+        }))
+      },
+    },
   ],
 })
 
@@ -91,6 +110,11 @@ const variants = [
   // 选区浮条：划线之后手边的「编辑 / 引用」，以及两步之后的样子。
   { id: 'light-select-edit', query: 'view=project&select=1&edit=1' },
   { id: 'light-select-quote', query: 'view=project&select=1&quote=1' },
+  // 输入栏：引了一条原文、打了要求，发送按钮亮起来（定稿章先改回草稿，看到的是续写）。
+  { id: 'light-composer-send', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点' },
+  // 输入栏本身：窄而矮的窗口只留下这一条卡片（进 .tmp，裁好再放进文档）。
+  { id: 'light-composer-send-card', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点', width: 760, height: 300 },
+  { id: 'light-composer-next-card', query: 'view=project', width: 760, height: 300 },
   // Selected text, both palettes: the dark one has to stay readable.
   { id: 'light-select', query: 'view=project&select=1', width: 1180, height: 720 },
   { id: 'dark-select', query: 'view=project&select=1&dark=1', width: 1180, height: 720 },

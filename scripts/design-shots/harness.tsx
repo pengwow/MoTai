@@ -255,6 +255,27 @@ if (host) {
     }, 1400)
   }
 
+  // `draft=1`: 定稿章（fixture 的默认）改回草稿，这样输入栏上的按钮是「续写」而不是
+  // 「写下一章」——大部分版面图想拍的是日常状态，不是刚交稿的那一章。
+  if (params.get('view') === 'project' && params.get('draft') === '1') {
+    window.setTimeout(() => {
+      const back = Array.from(document.querySelectorAll('button')).find((node) =>
+        (node.textContent ?? '').trim() === '改回草稿')
+      ;(back as HTMLElement | undefined)?.click()
+    }, 1150)
+  }
+
+  // `compose=…`: 往输入栏里打字。发送按钮随之从灰变亮，这就是那张要拍的图。
+  if (params.get('view') === 'project' && params.get('compose')) {
+    window.setTimeout(() => {
+      const input = document.querySelector('.motai-composer input') as HTMLInputElement | null
+      if (input === null) return
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, params.get('compose'))
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }, 2050)
+  }
+
   // 选区浮条的两步之后：点「编辑」看到就地指令框，点「引用」看到输入栏里的引用条。
   // 时机都压在 select 之后（1400ms 划好词），免得点到还没出现的按钮。
   if (params.get('select') === '1' && (params.get('edit') === '1' || params.get('quote') === '1')) {

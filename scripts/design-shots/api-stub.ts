@@ -26,6 +26,7 @@ import type {
   BookTree,
   BrokenBook,
   ChapterContent,
+  ChapterNode,
   ChapterStatus,
   CoverDraft,
   LoreContent,
@@ -306,6 +307,7 @@ export const calls: {
   librarySwitch: Array<Record<string, unknown>>
   libraryExport: string[]
   libraryImport: Array<Record<string, unknown>>
+  createChapter: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -323,6 +325,7 @@ export const calls: {
   librarySwitch: [],
   libraryExport: [],
   libraryImport: [],
+  createChapter: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -584,15 +587,23 @@ const docContent: Record<string, string> = {
  * Host applies, so the panel's badge, rail dot and receipts can be driven in a test.
  */
 const SETTLED_CHAPTER = 'chapters/vol-01/ch-0001-无籍.md'
-let liveStatus: ChapterStatus = 'done'
-const liveTree = (): BookTree => ({
-  ...tree,
-  volumes: tree.volumes.map((volume) => ({
-    ...volume,
-    chapters: volume.chapters.map((chapter) =>
-      chapter.id === SETTLED_CHAPTER ? { ...chapter, status: liveStatus } : chapter),
-  })),
-})
+/** 每章的定稿状态：定稿是这一版正文的属性，测试要能改任何一章，不只第一张。 */
+const statusOf = new Map<string, ChapterStatus>([[SETTLED_CHAPTER, 'done']])
+/** Chapters the panel created through the API, appended to the last volume. */
+const createdChapters: ChapterNode[] = []
+const liveTree = (): BookTree => {
+  const last = tree.volumes.length - 1
+  return {
+    ...tree,
+    volumes: tree.volumes.map((volume, index) => ({
+      ...volume,
+      chapters: [
+        ...volume.chapters.map((chapter) => ({ ...chapter, status: statusOf.get(chapter.id) ?? chapter.status })),
+        ...(index === last ? createdChapters : []),
+      ],
+    })),
+  }
+}
 
 /** `analysisReady=1`: a finished run with two staged documents, for the apply flow. */
 const analysisReady = params.get('analysisReady') === '1'
@@ -958,17 +969,17 @@ const base = {
     liveText = input.content
     liveEtag = `e${calls.saveChapter.length + 1}`
     // 正文变了就退回草稿；空存（内容没动）不该把「完成」弄掉。
-    if (changed) liveStatus = 'draft'
+    if (changed) statusOf.set(input.chapterId, 'draft')
     return {
       etag: liveEtag,
       words: content.words,
       updatedAt: new Date().toISOString(),
-      status: liveStatus,
+      status: statusOf.get(input.chapterId) ?? 'draft',
     }
   },
-  setChapterStatus: async (input: { status: ChapterStatus }) => {
-    liveStatus = input.status
-    return { status: liveStatus }
+  setChapterStatus: async (input: { chapterId: string; status: ChapterStatus }) => {
+    statusOf.set(input.chapterId, input.status)
+    return { status: input.status }
   },
   adoptBook: async (dir: string) => {
     calls.adopt.push(dir)
@@ -994,10 +1005,10 @@ const base = {
     // The cover flow shares this channel; the draft only appears once it is asked for.
     if (lastMode === 'cover') coverAsked = true
     // The Agent's turn ends by writing the chapter: new text, new etag, draft status.
-    if (agentWrites && lastMode === 'continue') {
+    if (agentWrites && (lastMode === 'continue' || lastMode === 'instruct')) {
       liveText = `${liveText}\n\n她把灯芯剪短了一寸。`
       liveEtag = 'e-agent'
-      liveStatus = 'draft'
+      if (typeof input.chapterId === 'string') statusOf.set(input.chapterId, 'draft')
     }
     return { sessionId: 's1', requestId: 'req-1', mode: lastMode }
   },
@@ -1255,7 +1266,12 @@ const base = {
     return skeletonViewStub()
   },
   pinModel: async () => catalog,
-  createChapter: async () => chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft'),
+  createChapter: async (input: Record<string, unknown>) => {
+    const made = chapter('chapters/vol-02/ch-0004-新章.md', '新建章节', 4, 0, 'draft')
+    calls.createChapter.push(input)
+    createdChapters.push(made)
+    return made
+  },
 }
 
 /** Any api method the harness did not enumerate resolves to a benign success. */
