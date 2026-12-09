@@ -181,10 +181,34 @@ if (host) {
         )
       }
       // Put the caret at the start of that paragraph, then select 16 characters.
+      // Two ArrowDowns drop past the `# 标题` line and the blank line: selecting from
+      // the very top would quote the heading together with half a sentence.
+      press('ArrowDown')
+      press('ArrowDown')
       press('Home')
-      press('Home', true)
       for (let index = 0; index < 16; index += 1) press('ArrowRight', true)
     }, 1400)
+  }
+
+  // 选区浮条的两步之后：点「编辑」看到就地指令框，点「引用」看到输入栏里的引用条。
+  // 时机都压在 select 之后（1400ms 划好词），免得点到还没出现的按钮。
+  if (params.get('select') === '1' && (params.get('edit') === '1' || params.get('quote') === '1')) {
+    window.setTimeout(() => {
+      const label = params.get('edit') === '1' ? '编辑' : '引用'
+      const button = Array.from(document.querySelectorAll('.motai-sel-tools button')).find((node) =>
+        (node.textContent ?? '').includes(label),
+      ) as HTMLButtonElement | undefined
+      button?.click()
+    }, 1800)
+    if (params.get('edit') === '1') {
+      window.setTimeout(() => {
+        const input = document.querySelector('.motai-sel-tools.edit input') as HTMLInputElement | null
+        if (input === null) return
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+        setter?.call(input, '让这里的冷更实一点，别点破')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }, 2200)
+    }
   }
 
   if (params.get('view') === 'project') {

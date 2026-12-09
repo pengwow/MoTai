@@ -66,7 +66,7 @@ export const zh: Dict = {
   aiContinue: '续写',
   aiState: '整理状态',
   aiReview: '审稿',
-  aiRewrite: '改写选区',
+  aiRewrite: '改写选中片段',
   aiRewriteHint: '先在正文里选中一段',
   aiSending: '投递中…',
   // 投递后不再跳走：面板留在原处，用这一行回执说明请求去了哪里。
@@ -79,6 +79,26 @@ export const zh: Dict = {
   receiptShow: '展开',
   receiptHide: '收起',
 
+  // 选区浮条：划线之后手边就有「编辑 / 引用」，编辑就地写要求。
+  selTools: '选中文字的工具',
+  selEdit: '编辑',
+  selQuote: '引用',
+  selEditHead: '编辑选中片段',
+  selEditPlaceholder: '想让 AI 怎么改这一段？',
+  selSend: '发送',
+  selKeys: '↵ 发送 · Esc 取消',
+  selPresetShort: '更简短',
+  selPresetCold: '更冷',
+  selPresetDetail: '加细节',
+  selPresetRestate: '换个说法',
+
+  // 引用条：引用是上下文，不是改写对象；随下一次动作一起交给 Agent。
+  quotesLabel: '已引用',
+  quotesUnit: '段',
+  quoteRemove: '删除这条引用',
+  quoteMore: '展开',
+  quoteLess: '收起',
+
   // 选区改写：正文上方的「改写前 / 改写后」评审条，采纳才落盘。
   rewriteTitle: '改写建议',
   rewriteBefore: '改写前',
@@ -90,7 +110,7 @@ export const zh: Dict = {
   rewriteAccepted: '已采纳，已保存并打快照',
   rewriteRejected: '已不采纳，正文没动',
   rewriteStale: '原文这一段在正文里找不到了（可能已经改过），先看看正文再决定。',
-  rewriteNoFragment: 'AI 的回答里没有找到改写片段，可以再点一次「改写选区」重试。',
+  rewriteNoFragment: 'AI 的回答里没有找到改写片段，可以再点一次浮条上的「编辑」重试。',
   receiptTruncated: '（节选，全文在会话里）',
   versions: '版本',
   snapshotNow: '存快照',
@@ -163,7 +183,7 @@ export const zh: Dict = {
   exportBook: '导出',
   moveChapter: '移动到卷',
   movePrompt: '输入目标卷 id（如 vol-02）：',
-  composerPlaceholder: '告诉墨台要改什么…（选中正文可直接「改写选区」）',
+  composerPlaceholder: '告诉墨台要改什么…（选中正文可就地「编辑」或「引用」）',
   rail_lore: '资料',
   rail_world: '设定',
   rail_cast: '人物',
@@ -444,7 +464,7 @@ export const en: Dict = {
   aiContinue: 'Continue',
   aiState: 'Refresh state',
   aiReview: 'Review',
-  aiRewrite: 'Rewrite selection',
+  aiRewrite: 'Rewrite passage',
   aiRewriteHint: 'Select text in the chapter first',
   aiSending: 'Sending…',
   // The panel no longer jumps away: this receipt says where the request went.
@@ -457,6 +477,26 @@ export const en: Dict = {
   receiptShow: 'Expand',
   receiptHide: 'Collapse',
 
+  // Selection toolbar: edit or quote right at the passage.
+  selTools: 'Selection tools',
+  selEdit: 'Edit',
+  selQuote: 'Quote',
+  selEditHead: 'Edit this passage',
+  selEditPlaceholder: 'How should the AI rewrite this?',
+  selSend: 'Send',
+  selKeys: '↵ send · Esc cancel',
+  selPresetShort: 'Shorter',
+  selPresetCold: 'Colder',
+  selPresetDetail: 'More detail',
+  selPresetRestate: 'Rephrase',
+
+  // Quotes are context, not a target; they ride along with the next action.
+  quotesLabel: 'Quoted',
+  quotesUnit: 'passages',
+  quoteRemove: 'Remove this quote',
+  quoteMore: 'Show',
+  quoteLess: 'Hide',
+
   // Selection rewrite: a before/after review above the article; only 采纳 writes.
   rewriteTitle: 'Rewrite proposal',
   rewriteBefore: 'Before',
@@ -468,7 +508,7 @@ export const en: Dict = {
   rewriteAccepted: 'Accepted — saved, snapshot taken',
   rewriteRejected: 'Rejected — the chapter is untouched',
   rewriteStale: 'That passage is no longer in the chapter (it changed meanwhile); check the text first.',
-  rewriteNoFragment: 'No rewritten fragment in the answer; click 「rewrite selection」 to try again.',
+  rewriteNoFragment: 'No rewritten fragment in the answer; use 「Edit」 on the selection to try again.',
   receiptTruncated: '(excerpt; the full text is in the session)',
   versions: 'Versions',
   snapshotNow: 'Snapshot',
@@ -541,7 +581,7 @@ export const en: Dict = {
   exportBook: 'Export',
   moveChapter: 'Move to volume',
   movePrompt: 'Target volume id (e.g. vol-02):',
-  composerPlaceholder: 'Tell MoTai what to change… (select text to rewrite it)',
+  composerPlaceholder: 'Tell MoTai what to change… (select text to edit in place or quote it)',
   rail_lore: 'Lore',
   rail_world: 'World',
   rail_cast: 'Cast',

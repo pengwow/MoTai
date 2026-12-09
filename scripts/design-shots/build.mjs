@@ -88,6 +88,9 @@ const variants = [
   { id: 'light-continue-jump', query: 'view=shelf&continue=1', width: 1180, height: 720 },
   { id: 'light-book-new', query: 'view=shelf&dialog=new', width: 1180, height: 800 },
   { id: 'light-book-edit', query: 'view=shelf&dialog=edit', width: 1180, height: 800 },
+  // 选区浮条：划线之后手边的「编辑 / 引用」，以及两步之后的样子。
+  { id: 'light-select-edit', query: 'view=project&select=1&edit=1' },
+  { id: 'light-select-quote', query: 'view=project&select=1&quote=1' },
   // Selected text, both palettes: the dark one has to stay readable.
   { id: 'light-select', query: 'view=project&select=1', width: 1180, height: 720 },
   { id: 'dark-select', query: 'view=project&select=1&dark=1', width: 1180, height: 720 },

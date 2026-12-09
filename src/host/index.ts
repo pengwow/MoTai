@@ -24,11 +24,13 @@ import type {
   OpenSessionResult,
   SnapshotListResult,
   WriteMode,
+  WriteQuote,
   WriteRequestResult,
 } from '../core/types'
 import { IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES, REQUEST_MAX_BYTES } from '../core/types'
 import { previewManuscript } from '../core/import'
 import { REWRITE_CLOSE, REWRITE_OPEN } from '../core/rewrite'
+import { countWords } from '../core/words'
 import { paletteHints } from '../core/palette'
 import { isAnalysisLayer } from '../core/analysis'
 import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
@@ -47,6 +49,16 @@ import { libraryRoot } from './paths'
 import { commitSnapshot, ensureRepo, isRepo, listSnapshots, restoreSnapshot } from './git'
 import { appendChunk, dropStaged, readStaged, sweepStaged } from './upload'
 import { actionCardsOf, registerWriteProposal } from './proposal'
+
+/**
+ * Author quotes are context, not a second manuscript.
+ *
+ * Six passages and 4000 characters is roughly one long paragraph each: enough to
+ * point at "this sentence", far below the point where the prompt crowds out the
+ * chapter itself. Anything past the budget is cut with a visible note.
+ */
+const QUOTE_MAX_COUNT = 6
+const QUOTE_BUDGET_CHARS = 4000
 
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
@@ -309,6 +321,30 @@ function stringList(body: Record<string, unknown>, key: string): string[] | unde
   if (value === undefined || value === null) return undefined
   if (!Array.isArray(value)) throw invalid(`${key} must be an array of strings`)
   return value.filter((item): item is string => typeof item === 'string')
+}
+
+/**
+ * Quoted passages, parsed loosely on purpose.
+ *
+ * A quote is a convenience the author added to the composer: a malformed one must
+ * not fail the whole write request (that would lose the instruction too), so bad
+ * entries are dropped here and the remaining ones are validated against the book
+ * when the prompt is assembled.
+ */
+function quoteListOf(body: Record<string, unknown>): WriteQuote[] | undefined {
+  const value = body['quotes']
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) return undefined
+  const quotes: WriteQuote[] = []
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) continue
+    const record = item as Record<string, unknown>
+    const chapterId = typeof record['chapterId'] === 'string' ? record['chapterId'] : ''
+    const text = typeof record['text'] === 'string' ? record['text'] : ''
+    if (chapterId.length === 0 || text.trim().length === 0) continue
+    quotes.push({ chapterId, text })
+  }
+  return quotes.length > 0 ? quotes : undefined
 }
 
 function booleanOf(body: Record<string, unknown>, key: string, fallback: boolean): boolean {
@@ -813,6 +849,7 @@ export function apply(ctx: HostContext) {
     mode: WriteMode
     instruction?: string
     selection?: string
+    quotes?: WriteQuote[]
   }): Promise<string> => {
     if (input.mode === 'cover') return buildCoverPrompt(input.bookId, input.instruction)
     const [meta, tree] = await Promise.all([
@@ -876,6 +913,34 @@ export function apply(ctx: HostContext) {
       ? ''
       : await service.loreIndex(input.bookId, settings.contextBudgetBytes)
     const progress = layered ? null : await service.readDoc(input.bookId, 'progress')
+    // Quotes are validated against this book and cut to budget here, not at the
+    // route: only the tree knows which chapters exist, and only the prompt knows
+    // how much room the rest of it takes.
+    const quoteLines: string[] = []
+    if (input.quotes !== undefined && input.quotes.length > 0) {
+      let used = 0
+      let cut = false
+      for (const quote of input.quotes.slice(0, QUOTE_MAX_COUNT)) {
+        const chapter = chapters.find((item) => item.id === quote.chapterId)
+        if (!chapter) continue
+        const text = quote.text.trim()
+        const room = QUOTE_BUDGET_CHARS - used
+        if (room <= 0) {
+          cut = true
+          break
+        }
+        const body = text.length > room ? text.slice(0, room) : text
+        if (body.length < text.length) cut = true
+        used += body.length
+        quoteLines.push(
+          `[${quoteLines.length + 1}] ${chapter.title}（${countWords(body)} 字）`,
+          '<<<',
+          body,
+          '>>>',
+        )
+      }
+      if (cut) quoteLines.push('（引用过长，已截断）')
+    }
     const lines = [
       `【写作任务】${MODE_LABEL[input.mode]}`,
       '',
@@ -893,6 +958,9 @@ export function apply(ctx: HostContext) {
       input.instruction?.trim() ? `作者要求：${input.instruction.trim()}` : '',
       input.selection?.trim()
         ? `选中片段（属于当前章）：\n<<<\n${input.selection.trim()}\n>>>`
+        : '',
+      quoteLines.length > 0
+        ? ['作者引用的片段（只作参照，不要改写它们；要改哪段由作者另行指示）：', ...quoteLines].join('\n')
         : '',
       outlineText.length > 0 ? `大纲（前 4000 字）：\n${trimHead(outlineText, 4000)}` : '',
       beats?.exists
@@ -940,6 +1008,7 @@ export function apply(ctx: HostContext) {
       mode: WriteMode
       instruction?: string
       selection?: string
+      quotes?: WriteQuote[]
       sessionId?: string
     },
   ): Promise<WriteRequestResult> => {
@@ -1663,6 +1732,7 @@ export function apply(ctx: HostContext) {
         mode: modeOf(body),
         instruction: optionalString(body, 'instruction', 2000),
         selection: optionalString(body, 'selection', 4000),
+        quotes: quoteListOf(body),
         sessionId: optionalString(body, 'sessionId', 120),
       })
     }),

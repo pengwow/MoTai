@@ -62,11 +62,26 @@ const theme = EditorView.theme({
 
 const container: React.CSSProperties = { height: '100%', minHeight: 0 }
 
+/** Where a selection ends on screen, in pixels relative to the editor host. */
+export interface SelectionRect {
+  top: number
+  bottom: number
+  left: number
+  right: number
+}
+
 /** One reported selection, as text plus character offsets in the document. */
 export interface EditorSelection {
   text: string
   from: number
   to: number
+  /**
+   * Screen box of the selection's end, for anchoring the floating tools.
+   *
+   * The editor owns this: it is the only place with a CodeMirror `view`, and
+   * `coordsAtPos` already does the hard part (wrapped lines, scroll offset).
+   */
+  rect: SelectionRect | null
 }
 
 export interface MarkdownEditorProps {
@@ -117,24 +132,58 @@ export function MarkdownEditor({
         ...extensions,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) handlers.current.onChange(update.state.doc.toString())
-          if (update.selectionSet || update.docChanged) {
-            const range = update.state.selection.main
-            handlers.current.onSelectionChange?.({
-              text: range.empty ? '' : update.state.sliceDoc(range.from, range.to),
-              from: range.from,
-              to: range.to,
-            })
-          }
+          if (update.selectionSet || update.docChanged) report()
         }),
       ],
     })
     const instance = new EditorView({ state, parent })
     view.current = instance
+
+    /**
+     * Re-report the selection with fresh coordinates.
+     *
+     * Called on every selection change and once per animation frame while the
+     * text scrolls: the floating tools are absolutely positioned from these
+     * numbers, so a scroll without a re-report would leave them pointing at the
+     * old line.
+     */
+    function report(): void {
+      const editorState = instance.state
+      const range = editorState.selection.main
+      const text = range.empty ? '' : editorState.sliceDoc(range.from, range.to)
+      let rect: SelectionRect | null = null
+      if (!range.empty) {
+        const coords = instance.coordsAtPos(range.to) ?? instance.coordsAtPos(range.from)
+        const box = host.current?.getBoundingClientRect()
+        if (coords && box !== undefined) {
+          rect = {
+            top: Math.round(coords.top - box.top),
+            bottom: Math.round(coords.bottom - box.top),
+            left: Math.round(coords.left - box.left),
+            right: Math.round(coords.right - box.left),
+          }
+        }
+      }
+      handlers.current.onSelectionChange?.({ text, from: range.from, to: range.to, rect })
+    }
+
+    let scrolling = 0
+    const onScroll = (): void => {
+      if (scrolling !== 0) return
+      scrolling = window.requestAnimationFrame(() => {
+        scrolling = 0
+        report()
+      })
+    }
+    instance.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
+
     const composingStart = (): void => handlers.current.onCompositionChange?.(true)
     const composingEnd = (): void => handlers.current.onCompositionChange?.(false)
     instance.contentDOM.addEventListener('compositionstart', composingStart)
     instance.contentDOM.addEventListener('compositionend', composingEnd)
     return () => {
+      instance.scrollDOM.removeEventListener('scroll', onScroll)
+      if (scrolling !== 0) window.cancelAnimationFrame(scrolling)
       instance.contentDOM.removeEventListener('compositionstart', composingStart)
       instance.contentDOM.removeEventListener('compositionend', composingEnd)
       instance.destroy()

@@ -4952,6 +4952,8 @@ function actionCardsOf(get) {
 }
 
 // src/host/index.ts
+var QUOTE_MAX_COUNT = 6;
+var QUOTE_BUDGET_CHARS = 4e3;
 var inject = ["connection"];
 var VERSION = "0.1.0-rc.1";
 var API_PREFIX = "/api/motai";
@@ -5072,6 +5074,21 @@ function stringList(body, key) {
   if (value === void 0 || value === null) return void 0;
   if (!Array.isArray(value)) throw invalid2(`${key} must be an array of strings`);
   return value.filter((item) => typeof item === "string");
+}
+function quoteListOf(body) {
+  const value = body["quotes"];
+  if (value === void 0 || value === null) return void 0;
+  if (!Array.isArray(value)) return void 0;
+  const quotes = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item;
+    const chapterId = typeof record["chapterId"] === "string" ? record["chapterId"] : "";
+    const text = typeof record["text"] === "string" ? record["text"] : "";
+    if (chapterId.length === 0 || text.trim().length === 0) continue;
+    quotes.push({ chapterId, text });
+  }
+  return quotes.length > 0 ? quotes : void 0;
 }
 function booleanOf(body, key, fallback) {
   const value = body[key];
@@ -5454,6 +5471,31 @@ ${trimTail(tropes, 700)}` : "",
     }
     const lore = layered ? "" : await service.loreIndex(input.bookId, settings.contextBudgetBytes);
     const progress = layered ? null : await service.readDoc(input.bookId, "progress");
+    const quoteLines = [];
+    if (input.quotes !== void 0 && input.quotes.length > 0) {
+      let used = 0;
+      let cut = false;
+      for (const quote of input.quotes.slice(0, QUOTE_MAX_COUNT)) {
+        const chapter = chapters.find((item) => item.id === quote.chapterId);
+        if (!chapter) continue;
+        const text = quote.text.trim();
+        const room = QUOTE_BUDGET_CHARS - used;
+        if (room <= 0) {
+          cut = true;
+          break;
+        }
+        const body = text.length > room ? text.slice(0, room) : text;
+        if (body.length < text.length) cut = true;
+        used += body.length;
+        quoteLines.push(
+          `[${quoteLines.length + 1}] ${chapter.title}\uFF08${countWords(body)} \u5B57\uFF09`,
+          "<<<",
+          body,
+          ">>>"
+        );
+      }
+      if (cut) quoteLines.push("\uFF08\u5F15\u7528\u8FC7\u957F\uFF0C\u5DF2\u622A\u65AD\uFF09");
+    }
     const lines = [
       `\u3010\u5199\u4F5C\u4EFB\u52A1\u3011${MODE_LABEL[input.mode]}`,
       "",
@@ -5469,6 +5511,7 @@ ${recent.join("\n")}` : "",
 <<<
 ${input.selection.trim()}
 >>>` : "",
+      quoteLines.length > 0 ? ["\u4F5C\u8005\u5F15\u7528\u7684\u7247\u6BB5\uFF08\u53EA\u4F5C\u53C2\u7167\uFF0C\u4E0D\u8981\u6539\u5199\u5B83\u4EEC\uFF1B\u8981\u6539\u54EA\u6BB5\u7531\u4F5C\u8005\u53E6\u884C\u6307\u793A\uFF09\uFF1A", ...quoteLines].join("\n") : "",
       outlineText.length > 0 ? `\u5927\u7EB2\uFF08\u524D 4000 \u5B57\uFF09\uFF1A
 ${trimHead(outlineText, 4e3)}` : "",
       beats?.exists ? `\u672C\u7AE0\u7EC6\u7EB2\uFF08${beats.path}\uFF0C\u5148\u6309\u5B83\u5199\uFF09\uFF1A
@@ -6077,6 +6120,7 @@ ${lore}` : "",
         mode: modeOf(body),
         instruction: optionalString(body, "instruction", 2e3),
         selection: optionalString(body, "selection", 4e3),
+        quotes: quoteListOf(body),
         sessionId: optionalString(body, "sessionId", 120)
       });
     }),

@@ -59,6 +59,7 @@ const cases = [
   { id: 'settle', query: '' },
   { id: 'sync', query: 'sync=1' },
   { id: 'rewrite', query: '' },
+  { id: 'quote', query: '' },
   { id: 'settings', query: '' },
   { id: 'cover', query: '' },
   { id: 'empty', query: 'empty=1' },
