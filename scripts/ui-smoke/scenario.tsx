@@ -87,6 +87,27 @@ function byExact(label: string): HTMLButtonElement | undefined {
   return buttons().find((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === label)
 }
 
+/**
+ * The right rail's own buttons.
+ *
+ * Scoped on purpose: 「预览」 exists twice — the manuscript preview in the top bar and
+ * the document pane's way back to reading — and only the rail one is meant here.
+ */
+const railButtons = (): HTMLButtonElement[] =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('.motai-rail button'))
+
+function railExact(label: string): HTMLButtonElement | undefined {
+  return railButtons().find((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === label)
+}
+
+async function pressRail(label: string): Promise<void> {
+  await until(() => {
+    const node = railExact(label)
+    return node !== undefined && !node.disabled
+  }, `右栏可点击的「${label}」`)
+  railExact(label)?.click()
+}
+
 /** Click a control by its label, waiting until React has enabled it. */
 async function press(label: string, exact = false): Promise<void> {
   await until(() => {
@@ -145,16 +166,23 @@ const cases: Record<string, Case> = {
     expect('设定页列出 world/ 的文档', text().includes('线索账本') && text().includes('永安公寓'))
     expect('默认文档标着「默认」', text().includes('默认'))
 
-    // Two levels: the list first, the editor only after picking a document.
+    // Two levels, and two modes: the document opens rendered, the source is one click away.
     await press('世界观规则')
-    await until(() => text().includes('‹ 设定'), '编辑页的返回')
-    const editor = (): HTMLTextAreaElement | undefined =>
-      Array.from(document.querySelectorAll('textarea')).find((node) =>
-        node.value.includes('这一层是真相'),
-      )
-    await until(() => editor() !== undefined, '选中文档的正文')
-    expect('点一行进入编辑页并读出正文', (editor()?.value ?? '').includes('每一盏灯都要有人守'))
-    expect('干净的文档不给保存按钮机会', byExact('保存')?.disabled === true)
+    await until(() => text().includes('‹ 设定'), '文档页的返回')
+    const doc = (): HTMLElement | null => document.querySelector('.motai-doc')
+    await until(() => doc() !== null, '文档的阅读视图')
+    expect('点一行进阅读页', (doc()?.textContent ?? '').includes('每一盏灯都要有人守'))
+    expect('阅读页不再显示 Markdown 标题标记', !(doc()?.textContent ?? '').includes('# 世界观规则'))
+    expect('引用块渲染成提示条', doc()?.querySelector('blockquote') !== null)
+    expect('阅读页不给保存按钮', railExact('保存') === undefined)
+
+    await pressRail('编辑')
+    await until(() => document.querySelector('.motai-doc-editor .cm-content') !== null, '编辑态')
+    expect('编辑态显示 Markdown 原文', text().includes('# 世界观规则'))
+    expect('干净的文档不给保存按钮机会', railExact('保存')?.disabled === true)
+    await pressRail('预览')
+    await until(() => doc() !== null, '回到阅读页')
+    expect('预览回到阅读页', railExact('保存') === undefined)
 
     await press('‹ 设定')
     await until(() => byExact('＋ 新建') !== undefined, '列表页的新建按钮')
@@ -192,6 +220,25 @@ const cases: Record<string, Case> = {
     await press('人物', true)
     await until(() => text().includes('未分层') || text().includes('S 级'), '人物分组')
     expect('人物页按 tier 分组', text().includes('S 级') && text().includes('A 级'))
+
+    // Tables: three columns stay a table, four become one card per row.
+    await press('人物索引')
+    await until(() => document.querySelector('.motai-doc-scroll table') !== null, '三列表格')
+    expect('三列表格保持表格', document.querySelector('.motai-doc-card') === null)
+    expect('表格行读得出内容', text().includes('记得所有不该记得的事'))
+    await press('‹ 人物')
+
+    await press('情节', true)
+    await until(() => text().includes('情节线状态机'), '情节层文档')
+    await press('情节线状态机')
+    await until(() => document.querySelector('.motai-doc-cards') !== null, '四列表压成条目')
+    expect('四列表格压成条目卡', document.querySelector('.motai-doc-card-title') !== null)
+    expect('宽表格不再横向滚动', document.querySelector('.motai-doc-scroll') === null)
+    expect('单元格带上列名', text().includes('收束条件') && text().includes('幕后主使现身'))
+    expect('AI 区有独立标识', document.querySelector('.motai-doc-auto-label') !== null)
+    expect('AI 区的标记行不露出来', !text().includes('motai:auto:begin'))
+    await press('‹ 情节')
+
     await press('状态', true)
     await until(() => text().includes('刷新本章'), '状态页的刷新按钮')
     await press('刷新本章', true)

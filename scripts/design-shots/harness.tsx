@@ -75,13 +75,25 @@ if (host) {
         (node) => node.textContent?.trim() === label,
       )
       ;(open as HTMLElement | undefined)?.click()
-      // `doc=1`: also open the first document, which is the editor level.
-      if (params.get('doc') === '1') {
+      // `doc=1`: also open the first document. `doc=cast` / `doc=plot` pick one,
+      // so the reading view can be shot with a narrow and with a wide table.
+      if (params.get('doc')) {
+        const which = params.get('doc')
+        const pattern = which === 'plot' ? /情节线状态机/ : which === 'cast' ? /人物索引/ : /世界观规则|人物索引/
         window.setTimeout(() => {
-          const row = Array.from(document.querySelectorAll('.motai-root button')).find((node) =>
-            /世界观规则|人物索引/.test(node.textContent ?? ''),
+          const row = Array.from(document.querySelectorAll('.motai-rail button')).find((node) =>
+            pattern.test(node.textContent ?? ''),
           )
           ;(row as HTMLElement | undefined)?.click()
+          // `edit=1`: the document's other mode, the dimmed Markdown source.
+          if (params.get('edit') === '1') {
+            window.setTimeout(() => {
+              const edit = Array.from(document.querySelectorAll('.motai-rail button')).find(
+                (node) => node.textContent?.trim() === '编辑',
+              )
+              ;(edit as HTMLElement | undefined)?.click()
+            }, 400)
+          }
         }, 500)
       }
     }, 900)

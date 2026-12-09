@@ -62,6 +62,9 @@ const variants = [
   { id: 'light-layer-cast', query: 'view=project&layout=2&rail=cast' },
   { id: 'light-layer-state', query: 'view=project&layout=2&rail=state' },
   { id: 'light-layer-doc', query: 'view=project&layout=2&rail=world&doc=1&dark=1' },
+  // The document pane's two modes, and the table rule (3 columns keep, 4 become cards).
+  { id: 'light-doc-cards', query: 'view=project&layout=2&rail=plot&doc=plot', width: 1180, height: 860 },
+  { id: 'light-doc-edit', query: 'view=project&layout=2&rail=world&doc=1&edit=1', width: 1180, height: 860 },
   // First run: nothing written yet.
   { id: 'light-shelf-empty', query: 'view=shelf&empty=1', width: 1180, height: 720 },
   { id: 'dark-shelf-empty', query: 'view=shelf&empty=1&dark=1', width: 1180, height: 720 },
