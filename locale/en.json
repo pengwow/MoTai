@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "MoTai",
-    "description": "A novel-writing workbench for DeepSeek Harness: bookshelf, volume/chapter tree, Markdown editor and agent-assisted drafting written to real files in a book folder. Includes manuscript import (chunked upload + split preview), per-chapter beats, a lore library with an injection budget, per-turn git versions with restore, scoped export, and library-wide settings.",
+    "description": "A narrative creation workbench for DeepSeek Harness, currently focused on story text (novels and scripts): bookshelf, volume/chapter tree, Markdown editor and agent-assisted drafting written to real files in a project folder. Includes manuscript import (chunked upload + split preview), per-chapter beats, a lore library with an injection budget, per-turn git versions with restore, scoped export, and library-wide settings. Audiobooks and comic adaptations are planned.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -1,10 +1,13 @@
 ![The MoTai shelf, photographed: a "continue reading" card for 长夜将尽 (vol-01 · chapter 1 · 2633 words), two book cards for 望春台 and 长夜将尽 each with a "continue" button, a dashed "new book" card, a "recent changes" list on the left and a seven-day "5 chapters" bar chart on the right](shot-shelf.png)
 
-# MoTai — a novel-writing workbench inside DSH
+# MoTai — a narrative creation workbench inside DSH
 
-One book = one directory = one DSH workspace. Chapters are real Markdown files on disk; the plugin keeps no
+One project = one directory = one DSH workspace. Chapters are real Markdown files on disk; the plugin keeps no
 hidden database. The agent edits prose with the **native file tools**, so DSH's per-turn change cards, diffs and
 version guards all apply.
+
+The current release focuses on story text; novels and scripts share the same manuscript, tree and versioning.
+Audiobooks and comic adaptations come next.
 
 ## What it does
 
@@ -167,4 +170,4 @@ are read, and nothing is migrated behind your back.
 - The client is one ~748 KB bundle (766 KB on disk, gzip 257 KB; CodeMirror 6 + markdown-it, minified),
   cached after the first load.
 
-Full design and implementation notes: `docs/specs/2026-12-08-motai-design-v0.3.md` and `README.md`.
+Full design and implementation notes: `docs/specs/2026-12-08-motai-design-v0.3.md`; feature reference: `docs/FEATURES.md`; overview: `README.md`.

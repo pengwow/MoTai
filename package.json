@@ -3,7 +3,7 @@
   "version": "0.1.0-rc.1",
   "license": "MIT",
   "type": "module",
-  "description": "MoTai — a novel-writing workbench for DeepSeek Harness",
+  "description": "MoTai — a narrative creation workbench for DeepSeek Harness",
   "repository": {
     "type": "git",
     "url": "https://github.com/pengwow/MoTai.git"
@@ -22,9 +22,10 @@
     "cordis.patch.yml",
     "skills",
     "locale/*.json",
-    "docs/DETAIL.md",
-    "docs/DETAIL.zh.md",
+    "docs/*.md",
+    "docs/specs/*.md",
     "docs/shot-*.png",
+    "docs/specs/images/2026-12-09-publish-queue.png",
     "docs/styles-demo/README.md",
     "docs/styles-demo/png/light-shelf.png",
     "docs/styles-demo/png/light-project.png",

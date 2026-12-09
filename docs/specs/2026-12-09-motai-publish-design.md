@@ -866,4 +866,4 @@ profile 没装 `dsh-schedule`（或没有 `schedule` 服务）时：
 - DSH 自动化任务（安装包内）：`@deepseek-ai/dsh-schedule/README.md`——Host 必须运行、错过只补最近一次、
   投递回执不等于执行完成、最小间隔 60 秒。
 - 墨台现有导出：`src/core/service.ts` 的 `exportBook`（整书 / 本卷 / 本章，md / txt / epub）。
-- 墨台书目录与 git：`README.md`「数据放哪」「按轮版本」；`.motai/` 在书仓库 `.gitignore` 内。
+- 墨台书目录与 git：[docs/DATA.md](../DATA.md)、[docs/FEATURES.md](../FEATURES.md)「按轮版本」；`.motai/` 在书仓库 `.gitignore` 内。
