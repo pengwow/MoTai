@@ -463,6 +463,29 @@ const expectedRoutes = [
   assert.equal(disposed.length, 0, 'host: registration held until cleanup')
 }
 
+/* ---------------------------- Preset skill root -------------------------- */
+
+{
+  // The motai-writer preset points skill-filesystem at this package's `skills/`
+  // through a `!!js` expression. It once resolved with a bare `require.resolve`,
+  // so an install being updated at that moment made the whole preset (and the
+  // turn) fail. Evaluate the expression the Loader would: from the repo it must
+  // find the real skills, and from nowhere it must still return a string.
+  const patch = await readFile(new URL('cordis.patch.yml', here), 'utf8')
+  const line = patch.split('\n').find((row) => row.trimStart().startsWith('- !!js (() =>'))
+  const expression = line?.slice(line.indexOf('!!js ') + '!!js '.length)
+  assert.ok(expression !== undefined && expression.length > 0, 'preset: skill-dir expression present')
+  const skillDirOf = new Function('baseUrl', `return ${expression}`)
+  assert.equal(
+    await realpath(skillDirOf(join(repoRoot, 'noop.js'))),
+    await realpath(join(repoRoot, 'skills')),
+    'preset: skills resolve from the package',
+  )
+  const missing = skillDirOf(join(tmpdir(), 'motai-no-such-package', 'noop.js'))
+  assert.equal(typeof missing, 'string', 'preset: a missing package never throws')
+  assert.equal(missing.endsWith('skills'), true, 'preset: the fallback still points at a skills dir')
+}
+
 /* ------------------------------ Book service ----------------------------- */
 
 const bundleDir = join(repoRoot, '.tmp', 'smoke')

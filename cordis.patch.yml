@@ -42,7 +42,10 @@
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
               customSkillDirs:
-                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-motai')), 'skills')
+                # Resolve `dsh-motai` from the profile, but never let a missing or
+                # mid-update package fail the whole preset: an unresolvable path only
+                # means these four skills are absent, not that the turn cannot start.
+                - !!js (() => { const path = process.getBuiltinModule('node:path'); const fs = process.getBuiltinModule('node:fs'); const url = process.getBuiltinModule('node:url'); const mod = process.getBuiltinModule('node:module'); const asPath = (value) => { let text = ''; if (typeof value === 'string') { text = value } else { text = String(value) } if (text.startsWith('file:')) { return url.fileURLToPath(text) } return text }; let base = ''; try { base = asPath(baseUrl) } catch { base = process.cwd() } let isDir = false; try { isDir = fs.statSync(base).isDirectory() } catch { isDir = false } let baseDir = ''; if (isDir) { baseDir = base } else { baseDir = path.dirname(base) } const roots = []; try { roots.push(path.dirname(mod.createRequire(baseUrl).resolve('dsh-motai'))) } catch {} roots.push(path.join(baseDir, 'node_modules', 'dsh-motai'), path.join(baseDir, '..', 'node_modules', 'dsh-motai'), path.join(process.cwd(), 'node_modules', 'dsh-motai'), process.cwd()); for (const root of roots) { const skills = path.join(root, 'skills'); if (fs.existsSync(path.join(skills, 'motai-workflow', 'SKILL.md'))) { return skills } } return path.join(baseDir, 'skills') })()
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
           - id: tool-todo
