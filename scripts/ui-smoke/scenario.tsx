@@ -14,7 +14,7 @@ import { createRoot } from 'react-dom/client'
 import { zh } from '../../src/client/i18n'
 import { MotaiPanel } from '../../src/client/panel'
 import type { ClientContext } from '../../src/client/ctx'
-import { calls } from '../design-shots/api-stub'
+import { calls, releaseAnswer } from '../design-shots/api-stub'
 
 const CASE = (window as unknown as { __UI_CASE__?: string }).__UI_CASE__ ?? 'shelf'
 const params = new URLSearchParams(
@@ -607,15 +607,16 @@ const cases: Record<string, Case> = {
       '续写提示词说明了要做什么',
       String(first.instruction).includes('接着这一章的结尾往下写'),
     )
-    await until(() => text().includes('已投递给写作会话 · 续写'), '续写回执行')
-    expect('回执写明投递给写作会话', true)
+    // 回执标题写着属于哪一次动作：在跑时是「在跑 · 续写」，答完是「会话回执 · 续写」。
+    await until(() => text().includes('会话回执 · 续写'), '续写回执行')
+    expect('回执写明属于哪一次动作', true)
     // The answer comes back in place: no jump to the conversation.
     await until(() => text().includes('节奏可以'), '会话回执正文')
     expect('会话回答以内联回执显示', true)
     expect('投递后仍停留在本章', document.querySelectorAll('.cm-line').length > 3)
 
     await press('审稿')
-    await until(() => text().includes('已投递给写作会话 · 审稿'), '审稿回执行')
+    await until(() => text().includes('会话回执 · 审稿'), '审稿回执行')
     expect('审稿投递', calls.writeRequest[1]?.mode === 'review')
     expect(
       '审稿提示词要求只输出问题清单',
@@ -623,7 +624,7 @@ const cases: Record<string, Case> = {
     )
 
     await press('拟细纲')
-    await until(() => text().includes('已投递给写作会话 · 拟细纲'), '细纲回执行')
+    await until(() => text().includes('会话回执 · 拟细纲'), '细纲回执行')
     expect('拟细纲投递', calls.writeRequest[2]?.mode === 'beats')
     expect('三次投递按顺序到达', calls.writeRequest.length === 3)
   },
@@ -801,10 +802,67 @@ const cases: Record<string, Case> = {
       '发送不夹带“接着往下写”',
       !String(sent.instruction).includes('接着这一章的结尾往下写'),
     )
-    await until(() => text().includes('已投递给写作会话 · 按我的要求'), '发送回执行')
+    await until(() => text().includes('会话回执 · 按我的要求'), '发送回执行')
     expect('回执写明是按我的要求', true)
     await until(() => (document.querySelector('.motai-composer input') as HTMLInputElement).value === '', '发完清空输入框')
     expect('发完清空输入框', true)
+  },
+
+  /**
+   * 会话被别的事情占着（比如有人在会话里聊天）：提示词进了会话的 inbox，
+   * 这时不能挂着「在跑」骗人，要写成「等待中（会话在忙别的）」。
+   */
+  held: async () => {
+    await openFirstBook()
+    await press('改回草稿')
+    await until(() => byText('续写') !== undefined, '草稿章')
+    await press('审稿')
+    await until(() => calls.writeRequest.length === 1, '投出去')
+    await until(() => text().includes('等待中 · 审稿'), '会话把它排在别人后面')
+    expect('被别的事情挡着时不写「在跑」', text().includes('会话在忙别的'))
+    releaseAnswer()
+    await until(() => text().includes('会话回执 · 审稿'), '放行后拿到回执')
+    expect('轮到自己后照常收回执', true)
+  },
+
+  /**
+   * 队列：一个会话串行跑，排队必须看得见。
+   *
+   * 修的就是「点审稿却看到改写」：以前第二条提示词悄悄排进会话，回执取的是
+   * 「最后一条回答」，于是新动作继承了上一条的答案。现在面板自己排队，一次只投
+   * 一条，回执按 requestId 认领。
+   */
+  queue: async () => {
+    await openFirstBook()
+    await press('改回草稿')
+    await until(() => byText('续写') !== undefined, '草稿章')
+
+    await press('审稿')
+    await until(() => calls.writeRequest.length === 1, '第一条投出去')
+    await until(() => text().includes('在跑 · 审稿'), '在跑的是审稿')
+    expect('第一条在跑，标着名字', true)
+
+    await press('拟细纲')
+    await until(() => text().includes('等待中 · 拟细纲'), '第二条进队列')
+    expect('第二条没有立刻投递', calls.writeRequest.length === 1, String(calls.writeRequest.length))
+    expect('队列条说明什么时候发', text().includes('上一条答完就发'))
+
+    // 还没投出去，可以撤下。
+    ;(document.querySelector('.motai-queue-x') as HTMLButtonElement).click()
+    await until(() => !text().includes('等待中 · 拟细纲'), '撤下后队列清空')
+    expect('撤下后不补投', calls.writeRequest.length === 1)
+
+    // 再排一条，然后放行第一条的答案。
+    await press('拟细纲')
+    await until(() => text().includes('等待中 · 拟细纲'), '重新排上')
+    releaseAnswer()
+    await until(() => text().includes('会话回执 · 审稿'), '第一条的回执')
+    expect('回执只属于审稿这一条', !text().includes('会话回执 · 拟细纲'))
+    await until(() => calls.writeRequest.length === 2, '第一条答完才投第二条')
+    expect('第二条接着投出去', calls.writeRequest[1]?.mode === 'beats')
+    releaseAnswer()
+    await until(() => text().includes('会话回执 · 拟细纲'), '第二条的回执')
+    expect('第二条的回执也只属于它自己', true)
   },
 
   /**

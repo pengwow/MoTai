@@ -71,6 +71,12 @@ export const zh: Dict = {
   aiRewriteHint: '先在正文里选中一段',
   aiInstruct: '按我的要求',
   aiSend: '发送',
+  // 队列：一个会话串行跑，排着几条要说出来，否则点了像没反应。
+  queueRunning: '在跑',
+  queueWaiting: '等待中',
+  queueHeld: '会话在忙别的',
+  queueHint: '上一条答完就发',
+  queueCancel: '撤下这一条',
   nextCreated: '已新建一章，正在写它',
   aiSending: '投递中…',
   // 投递后不再跳走：面板留在原处，用这一行回执说明请求去了哪里。
@@ -657,6 +663,11 @@ export const en: Dict = {
   aiRewriteHint: 'Select text in the chapter first',
   aiInstruct: 'As asked',
   aiSend: 'Send',
+  queueRunning: 'Running',
+  queueWaiting: 'Waiting',
+  queueHeld: 'session is busy',
+  queueHint: 'sends when the one above answers',
+  queueCancel: 'Take this one back',
   nextCreated: 'Created a new chapter — writing it',
   aiSending: 'Sending…',
   // The panel no longer jumps away: this receipt says where the request went.

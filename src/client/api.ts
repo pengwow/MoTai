@@ -48,6 +48,7 @@ import type {
   PublishView,
   SaveChapterResult,
   SessionReceipt,
+  SessionStateView,
   ImportPatternId,
   ImportPreview,
   ImportResult,
@@ -435,9 +436,18 @@ export const api = {
   /** Hand a writing request to the book's `motai-writer` session. */
   writeRequest: (input: WriteRequestInput): Promise<WriteRequestResult> =>
     post('/write-request', input),
-  /** Last answer of that session, shown in place instead of opening the conversation. */
-  sessionReceipt: (bookId: string): Promise<SessionReceipt> =>
-    call(`/session/receipt?bookId=${encodeURIComponent(bookId)}`),
+  /**
+   * The answer to one request, or (without an id) whatever was answered last.
+   * The id form is what keeps a queued action from showing another one's reply.
+   */
+  sessionReceipt: (bookId: string, requestId?: string): Promise<SessionReceipt> =>
+    call(
+      `/session/receipt?bookId=${encodeURIComponent(bookId)}`
+      + (requestId === undefined ? '' : `&requestId=${encodeURIComponent(requestId)}`),
+    ),
+  /** Is the writing session mid-turn, and what is waiting inside it? */
+  sessionState: (bookId: string): Promise<SessionStateView> =>
+    call(`/session/state?bookId=${encodeURIComponent(bookId)}`),
 
   listVersions: (bookId: string, limit = 30): Promise<SnapshotListResult> =>
     call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),

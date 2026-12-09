@@ -35,6 +35,7 @@ import type {
   OpenSessionResult,
   MotaiSettings,
   PublishView,
+  SessionStateView,
   SnapshotListResult,
   WriteMode,
   WriteQuote,
@@ -157,6 +158,18 @@ interface SessionControllerLike {
   modelCatalog?(): Promise<ModelCatalogLike>
   /** Install a selection on one Session (the Host also remembers it as default). */
   selectModel?(request: MotaiModelSelection & { sessionId: string }): Promise<unknown>
+  /**
+   * Passive state of one live Session: whether a turn is running and what the
+   * inbox holds. Optional — a profile without it simply reports "idle".
+   */
+  state?(
+    request: { sessionId: string },
+    signal: AbortSignal,
+  ): Promise<{
+    running?: boolean
+    queue?: Array<{ rpcId?: string; placement?: string }> | null
+    pendingInput?: string[]
+  }>
   /** Read projections; `modelSelection` is how the Session's current model is known. */
   projections?(
     request: { sessionId: string },
@@ -1125,12 +1138,15 @@ export function apply(ctx: HostContext) {
         ? `只做细纲：把 5–8 个 beat 写进 ${beats?.path ?? (layered ? 'plot/beats/<卷>/<章文件名>.md' : 'setting/beats/<卷>/<章文件名>.md')}（每行 \`- beat：目标 / 冲突 / 转折 / 结尾钩子\`），不要动正文，写完停手等作者确认。`
         : input.mode === 'rewrite'
           ? '只交这一个片段：不写文件、不追加进度、不改角色状态。'
-          : '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
+          : input.mode === 'review'
+            // 审稿是「先听意见」：这一条要是顺手改了稿，作者就失去了自己判断的机会。
+            ? '这次只交清单：不写文件、不追加进度、不改角色状态。作者看完再决定改哪几处。'
+            : '按 motai-workflow 的步骤做：先用 motai_context 读需要的大纲/进度/角色状态，正文用文件工具直接改当前章的 .md，',
       input.mode === 'state'
         ? '这次只整理状态、不改正文：按当前章核对 state/ 下的五份文件（facts / cast-state / foreshadowing / hooks / tropes），' +
           '缺的用 motai_context append 补上，写错的直接改文件；拿不准的标 TODO，不要编一条事实。'
         : '',
-      input.mode === 'beats' || input.mode === 'rewrite'
+      input.mode === 'beats' || input.mode === 'rewrite' || input.mode === 'review'
         ? ''
         : layered
           ? '本章落定后用 motai_context append 更新：state.facts（新事实带 [ch-序号] 锚点）、state.cast（只改变了的行）、' +
@@ -1394,6 +1410,80 @@ export function apply(ctx: HostContext) {
       return { text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)), truncated: true }
     }
     return { text: '', truncated: false }
+  }
+
+  /** The `requestId` a user message carries (the id the panel sent with the prompt). */
+  const rpcIdOf = (message: SessionMessageLike): string => {
+    const source = (message as { source?: { rpcId?: unknown } }).source
+    return typeof source?.rpcId === 'string' ? source.rpcId : ''
+  }
+
+  /**
+   * What the session answered *to one request*.
+   *
+   * The session is shared by every action the panel offers, and they queue: with
+   * only "the last answer" to go on, a fresh request inherits the previous one's
+   * reply — the panel showed a rewrite fragment under「审稿」for exactly this
+   * reason. So the answer is looked up by request id: find the user message the
+   * prompt became, then read the assistant messages until the next request starts.
+   */
+  const answerOf = (
+    sessionId: string,
+    requestId: string,
+  ): { accepted: boolean; text: string; truncated: boolean } => {
+    const sessions = serviceOf<SessionsLike>('sessions')
+    const session = sessions?.get?.(sessionId)
+    const messages = typeof session?.deriveMessages === 'function' ? session.deriveMessages() : []
+    let at = -1
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index]?.role === 'user' && rpcIdOf(messages[index]!) === requestId) {
+        at = index
+        break
+      }
+    }
+    if (at < 0) return { accepted: false, text: '', truncated: false }
+    let text = ''
+    for (let index = at + 1; index < messages.length; index += 1) {
+      const message = messages[index]!
+      // The next request's turn begins here: everything after it belongs to it.
+      if (message.role === 'user' && rpcIdOf(message).length > 0) break
+      if (message.role !== 'assistant') continue
+      const body = textOfMessage(message).trim()
+      // A turn streams several assistant messages; the last one is the answer.
+      if (body.length > 0) text = body
+    }
+    const bytes = new TextEncoder().encode(text)
+    if (bytes.length <= RECEIPT_MAX_BYTES) return { accepted: true, text, truncated: false }
+    return {
+      accepted: true,
+      text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)),
+      truncated: true,
+    }
+  }
+
+  /** Passive state of a book's writing session; no live session reads as idle. */
+  const sessionStateOf = async (bookId: string): Promise<SessionStateView> => {
+    const sessionId = await service.sessionFor(bookId)
+    if (!sessionId) return { sessionId: null, running: false, queue: [], pendingInput: [] }
+    const controller = serviceOf<SessionControllerLike>('sessionController')
+    if (typeof controller?.state !== 'function') {
+      return { sessionId, running: false, queue: [], pendingInput: [] }
+    }
+    try {
+      const state = await controller.state({ sessionId }, AbortSignal.timeout(5_000))
+      return {
+        sessionId,
+        running: state.running === true,
+        queue: (state.queue ?? []).map((item) => ({
+          requestId: typeof item.rpcId === 'string' ? item.rpcId : null,
+          placement: typeof item.placement === 'string' ? item.placement : 'queued',
+        })),
+        pendingInput: (state.pendingInput ?? []).filter((item) => typeof item === 'string'),
+      }
+    } catch {
+      // A session that is not live has no readable queue; that is not an error.
+      return { sessionId, running: false, queue: [], pendingInput: [] }
+    }
   }
 
   /* ---------------------------- library switching --------------------------- */
@@ -2887,8 +2977,18 @@ export function apply(ctx: HostContext) {
       await service.readBook(bookId)
       const sessionId = await service.sessionFor(bookId)
       if (!sessionId) return { sessionId: null, text: '', truncated: false }
+      // Optional: the analysis views ask without one and want "the last answer".
+      const requestId = url.searchParams.get('requestId') ?? ''
+      // With an id the answer belongs to that request; without one this stays the
+      // legacy "whatever was answered last" (the analysis views read it that way).
+      if (requestId) return { sessionId, ...answerOf(sessionId, requestId) }
       return { sessionId, ...lastAnswer(sessionId) }
     }),
+
+    /** Whether the writing session is busy, so the panel can say "queued" honestly. */
+    route('GET', '/session/state', async (_request, url) =>
+      sessionStateOf(query(url, 'bookId')),
+    ),
 
     /* ----------------------------- analysis pass ---------------------------- */
 

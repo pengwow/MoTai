@@ -74,6 +74,9 @@ const cases = [
   { id: 'quote', query: '' },
   { id: 'send', query: '' },
   { id: 'next', query: '' },
+  // hold=1: the fake session keeps answers back until the case releases them.
+  { id: 'queue', query: 'hold=1' },
+  { id: 'held', query: 'hold=1&busy=1' },
   { id: 'publish', query: '' },
   { id: 'settings', query: '' },
   { id: 'library', query: '' },

@@ -115,6 +115,7 @@ const variants = [
   // 输入栏本身：窄而矮的窗口只留下这一条卡片（进 .tmp，裁好再放进文档）。
   { id: 'light-composer-send-card', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点', width: 760, height: 300 },
   { id: 'light-composer-next-card', query: 'view=project', width: 760, height: 300 },
+  { id: 'light-composer-queue-card', query: 'view=project&draft=1&hold=1&queue=1', width: 760, height: 300 },
   // Selected text, both palettes: the dark one has to stay readable.
   { id: 'light-select', query: 'view=project&select=1', width: 1180, height: 720 },
   { id: 'dark-select', query: 'view=project&select=1&dark=1', width: 1180, height: 720 },

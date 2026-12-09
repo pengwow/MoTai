@@ -17,6 +17,7 @@ import type {
   MotaiSettings,
   VolumeNode,
   WriteMode,
+  WriteQuote,
 } from '../../core/types'
 import {
   parseRewriteAnswer,
@@ -381,6 +382,85 @@ const MODE_KEYS: Readonly<Record<WriteMode, string>> = {
   // Not offered from the composer; the label exists so the map stays exhaustive.
   cover: 'bookFormAi',
 }
+/**
+ * One writing action the author asked for.
+ *
+ * Jobs are queued in the panel, not in the session: the session takes prompts in
+ * order but a prompt that is queued looks exactly like a prompt that is running,
+ * and the answer to the *previous* action then shows up under the newest one. So
+ * every job keeps its own inputs, gets its own request id, and holds the front of
+ * the queue until *its* answer arrives.
+ */
+interface WriteJob {
+  id: string
+  mode: WriteMode
+  chapterId: string
+  /** The author's words; the task sentence is prepended when the job is posted. */
+  instruction: string
+  selection?: string
+  range?: { from: number; to: number } | null
+  quotes: WriteQuote[]
+  /** Set once the Host has taken the prompt in. */
+  requestId?: string
+  /** Notice to show when this job starts, e.g. 「已新建一章，正在写它」. */
+  notice?: string
+}
+
+/** The sentence that turns a mode into a task; the author's words follow it. */
+function taskOf(mode: WriteMode): string {
+  switch (mode) {
+    case 'instruct':
+      // 不掺「往下写」：作者写的是要改什么，不是要接着写。
+      return '按作者的要求处理这一章：他没说的地方不要动。'
+    case 'review':
+      return '按 motai-workflow 第 4 步严格审这一章，只输出问题清单，不要改文件。'
+    case 'beats':
+      return '先给这一章拟细纲：5–8 个 beat，写进本章的细纲文件，不要动正文。'
+    case 'state':
+      return '只整理状态，不改正文：按这一章核对 state/ 下的五份文件，缺的补上、错的改掉，拿不准标 TODO。'
+    case 'rewrite':
+      return '按审稿意见改写选中的片段，只改这一段。'
+    default:
+      return '接着这一章的结尾往下写，保持人称与视角。'
+  }
+}
+
+const queueStrip: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  flexWrap: 'wrap',
+  fontSize: 11.5,
+  color: 'var(--mt-text-2)',
+}
+const queueChip = (running: boolean): React.CSSProperties => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  height: 22,
+  padding: '0 8px',
+  borderRadius: 999,
+  border: `1px solid ${running ? 'var(--mt-accent-line)' : 'var(--mt-line-2)'}`,
+  background: running ? 'var(--mt-surface-2)' : 'var(--mt-surface)',
+  color: running ? 'var(--mt-accent)' : 'var(--mt-text-2)',
+  whiteSpace: 'nowrap',
+})
+const queueDot: React.CSSProperties = {
+  width: 5,
+  height: 5,
+  borderRadius: 999,
+  background: 'var(--mt-accent)',
+}
+const queueX: React.CSSProperties = {
+  border: 'none',
+  background: 'transparent',
+  color: 'var(--mt-text-3)',
+  fontSize: 11,
+  lineHeight: 1,
+  padding: '0 1px',
+  cursor: 'pointer',
+  font: 'inherit',
+}
 const receiptBody: React.CSSProperties = {
   margin: 0,
   maxHeight: '26vh',
@@ -528,7 +608,12 @@ export function Project({
     previewRef.current = preview
   }, [preview])
   const [sessionBusy, setSessionBusy] = React.useState(false)
-  const [aiBusy, setAiBusy] = React.useState<WriteMode | null>(null)
+  /** Actions waiting for the panel's turn to post them, in click order. */
+  const [queue, setQueue] = React.useState<WriteJob[]>([])
+  /** The one job on the wire; `requestId` arrives when the Host takes it in. */
+  const [activeJob, setActiveJob] = React.useState<WriteJob | null>(null)
+  /** True while the session still holds our prompt in its own inbox (it was busy). */
+  const [sessionQueued, setSessionQueued] = React.useState(false)
   /** A request handed to the writing session; the panel stays put and watches it. */
   const [handoff, setHandoff] = React.useState<{ sessionId: string; mode: WriteMode; chapterId: string } | null>(null)
   /** The session rewrote the open chapter while we watched; the buffer was replaced. */
@@ -536,9 +621,10 @@ export function Project({
   /** That write reopened a settled chapter: the receipt says 退回草稿, not just 已同步. */
   const [syncedReopen, setSyncedReopen] = React.useState(false)
   /** Last answer of the writing session, shown in place (a review changes no file). */
-  const [receipt, setReceipt] = React.useState<{ text: string; truncated: boolean } | null>(null)
+  const [receipt, setReceipt] = React.useState<
+    { mode: WriteMode; text: string; truncated: boolean } | null
+  >(null)
   /** The passage a `rewrite` request was made for; the review puts the result back here. */
-  const [rewriteAsk, setRewriteAsk] = React.useState<SelectionAnchor | null>(null)
   /** A proposed replacement for that passage, decided above the article. */
   const [review, setReview] = React.useState<
     { before: string; after: string; from?: number; to?: number } | null
@@ -546,7 +632,8 @@ export function Project({
   /** The session answered without a rewritten fragment; the receipt says so. */
   const [rewriteHint, setRewriteHint] = React.useState<string | null>(null)
   /** Last answer text seen by the poll, to tell "still writing" from "finished". */
-  const lastAnswerText = React.useRef('')
+  /** Guards the runner: one job on the wire, and the next one waits for its answer. */
+  const draining = React.useRef(false)
   const [reviewBusy, setReviewBusy] = React.useState(false)
   const [reviewError, setReviewError] = React.useState<string | undefined>(undefined)
   /** One-line confirmation after a decision ("已采纳…"). */
@@ -874,82 +961,163 @@ export function Project({
   }, [bookId, onError])
 
   /**
-   * Hand a writing request to the book's session; the composer text comes along.
+   * Ask for a writing action.
    *
-   * Delivery is entirely Host-side (`/write-request` queues a user message in the
-   * session), so the panel does *not* jump to the conversation any more: the user
-   * keeps their chapter, caret and rail where they were, gets a receipt with a
-   * "open the session" button, and the effect of the answer shows up in place.
+   * Nothing is posted from here: the job goes to the end of the panel's queue and
+   * the runner below posts it when the previous answer is in. That is the whole
+   * point — the session takes prompts in order, but it cannot say *which* reply
+   * belongs to which action, so a second click used to show the first action's
+   * answer (a rewrite fragment appearing under 「审稿」).
    */
   const requestWriting = React.useCallback(
     async (
       mode: WriteMode,
       /** Instruction from the floating edit card; the composer's box is the default. */
       fromCard?: string,
+      /** Notice to show once this job starts, e.g. 「已新建一章」. */
+      notice?: string,
     ): Promise<string | null> => {
       const target = chapterRef.current
       if (!target) return null
-      setAiBusy(mode)
+      const job: WriteJob = {
+        id: `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        mode,
+        chapterId: target,
+        instruction: (fromCard ?? instruction).trim(),
+        quotes: quotes.map((quote) => ({ chapterId: quote.chapterId, text: quote.text })),
+        ...(mode === 'rewrite' && selection.trim().length > 0 ? { selection } : {}),
+        ...(mode === 'rewrite' && selectionRange.current !== null
+          ? { range: selectionRange.current }
+          : {}),
+        ...(notice === undefined ? {} : { notice }),
+      }
+      setInstruction('')
+      // 引用是给“这一次动作”的上下文：排进队列就用掉了，留着会让下一次点击
+      // 在作者不知情的情况下再带一遍旧引用。
+      setQuotes([])
+      setQueue((prev) => [...prev, job])
+      return null
+    },
+    [instruction, quotes, selection],
+  )
+
+  /** Post one job and wait for its own answer; the queue holds everyone behind it. */
+  const startJob = React.useCallback(
+    async (job: WriteJob): Promise<void> => {
       setSynced(false)
       setSyncedReopen(false)
-      setNotice(null)
-      setReceipt(null)
+      setNotice(job.notice ?? null)
+      // 上一条的答案留着：队列里有下一条时，把刚看到一半的回执抹掉更糟。
       setReceiptOpen(true)
+      setSessionQueued(false)
+      setActiveJob(job)
       try {
-        await save(false)
-        const base =
-          mode === 'continue'
-            ? '接着这一章的结尾往下写，保持人称与视角。'
-            : mode === 'instruct'
-              // 不掺「往下写」：作者写的是要改什么，不是要接着写。
-              ? '按作者的要求处理这一章：他没说的地方不要动。'
-              : mode === 'review'
-                ? '按 motai-workflow 第 4 步严格审这一章，只输出问题清单，不要改文件。'
-                : mode === 'beats'
-                  ? '先给这一章拟细纲：5–8 个 beat，写进本章的细纲文件，不要动正文。'
-                  : mode === 'state'
-                    ? '只整理状态，不改正文：按这一章核对 state/ 下的五份文件，缺的补上、错的改掉，拿不准标 TODO。'
-                    : '按审稿意见改写选中的片段，只改这一段。'
-        const extra = (fromCard ?? instruction).trim()
+        // Flush the chapter the author was typing in — but only that one: another
+        // chapter's buffer belongs to a file this job does not touch.
+        if (job.chapterId === chapterRef.current) await save(false)
         const result = await api.writeRequest({
           bookId,
-          chapterId: target,
-          mode,
-          instruction: extra.length > 0 ? `${base}\n${extra}` : base,
-          ...(mode === 'rewrite' && selection.trim().length > 0 ? { selection } : {}),
-          ...(quotes.length > 0
-            ? { quotes: quotes.map((quote) => ({ chapterId: quote.chapterId, text: quote.text })) }
-            : {}),
+          chapterId: job.chapterId,
+          mode: job.mode,
+          instruction: job.instruction.length > 0
+            ? `${taskOf(job.mode)}\n${job.instruction}`
+            : taskOf(job.mode),
+          ...(job.selection === undefined ? {} : { selection: job.selection }),
+          ...(job.quotes.length > 0 ? { quotes: job.quotes } : {}),
         })
-        setInstruction('')
-        // 引用是给“这一次动作”的上下文：发出去了就用掉了，留着会让下一次点击
-        // 在作者不知情的情况下再带一遍旧引用。
-        setQuotes([])
-        setHandoff({ sessionId: result.sessionId, mode, chapterId: target })
-        if (mode === 'rewrite' && selection.trim().length > 0) {
-          // The result comes back as a fragment, not as a file change: remember where
-          // the passage sits so 采纳 can put the new text back in the same place.
-          const range = selectionRange.current
-          setRewriteAsk({
-            before: selection,
-            ...(range === null ? {} : { from: range.from, to: range.to }),
-          })
-        } else {
-          setRewriteAsk(null)
-        }
-        setReview(null)
-        setReviewError(undefined)
-        return null
+        setActiveJob({ ...job, requestId: result.requestId })
+        setHandoff({ sessionId: result.sessionId, mode: job.mode, chapterId: job.chapterId })
       } catch (cause) {
-        const message = messageOf(cause)
-        onError(message)
-        return message
-      } finally {
-        setAiBusy(null)
+        onError(messageOf(cause))
+        setActiveJob(null)
+        draining.current = false
       }
     },
-    [bookId, instruction, onError, quotes, save, selection],
+    [bookId, onError, save],
   )
+
+  /** Its answer arrived: show it, and let the next job go. */
+  const finishJob = React.useCallback(
+    (job: WriteJob, text: string, truncated: boolean): void => {
+      setReceipt({ mode: job.mode, text, truncated })
+      setReceiptOpen(true)
+      if (job.mode === 'rewrite' && job.selection !== undefined) {
+        const fragment = parseRewriteAnswer(text)
+        if (fragment !== null) {
+          // A rewrite is decided above the article, never written by the session.
+          setReview({
+            before: job.selection,
+            after: fragment.proposed,
+            ...(job.range === undefined || job.range === null
+              ? {}
+              : { from: job.range.from, to: job.range.to }),
+          })
+          setRewriteHint(null)
+          setReceiptOpen(false)
+        } else {
+          setRewriteHint(t('rewriteNoFragment'))
+        }
+        setReviewError(undefined)
+      }
+      setActiveJob(null)
+      setSessionQueued(false)
+      draining.current = false
+    },
+    [t],
+  )
+
+  // The runner: one job on the wire, the rest wait for its answer.
+  React.useEffect(() => {
+    if (draining.current || activeJob !== null) return
+    const next = queue[0]
+    if (next === undefined) return
+    draining.current = true
+    setQueue((prev) => prev.slice(1))
+    void startJob(next)
+  }, [activeJob, queue, startJob])
+
+  /**
+   * While a job is on the wire, ask for *its* answer only.
+   *
+   * The receipt is asked for by request id, so a queued-but-not-started prompt reads
+   * as "waiting", never as the previous action's answer. Session state says whether
+   * the prompt is still sitting in the session's own inbox because something else
+   * (a chat turn) holds it.
+   */
+  React.useEffect(() => {
+    const job = activeJob
+    const requestId = job?.requestId
+    if (job === null || requestId === undefined) return
+    let cancelled = false
+    const tick = async (): Promise<void> => {
+      try {
+        const answer = await api.sessionReceipt(bookId, requestId)
+        if (cancelled) return
+        if (answer.text.length > 0) {
+          finishJob(job, answer.text, answer.truncated)
+          return
+        }
+        const state = await api.sessionState(bookId)
+        if (cancelled) return
+        setSessionQueued(state.queue.some((item) => item.requestId === requestId))
+      } catch {
+        // A transient read failure just means the next tick tries again.
+      }
+    }
+    void tick()
+    const handle = window.setInterval(() => {
+      void tick()
+    }, 2500)
+    return () => {
+      cancelled = true
+      window.clearInterval(handle)
+    }
+  }, [activeJob, bookId, finishJob])
+
+  /** Take a queued job back before it is posted; anything already sent stays sent. */
+  const dropJob = React.useCallback((id: string): void => {
+    setQueue((prev) => prev.filter((job) => job.id !== id))
+  }, [])
 
   /**
    * Read one chapter's text into the editor without waiting for the next render.
@@ -1019,8 +1187,8 @@ export function Project({
     setChapterId(target)
     chapterRef.current = target
     if (!(await loadChapter(target))) return
-    await requestWriting('continue')
-    if (created) setNotice(t('nextCreated'))
+    // 新建的那一章在回执里说一声：作者需要知道多了一个文件。
+    await requestWriting('continue', undefined, created ? t('nextCreated') : undefined)
   }, [bookId, loadChapter, locale, onError, refreshTree, requestWriting, save, t])
 
   /**
@@ -1095,7 +1263,7 @@ export function Project({
    * fix the wording instead of retyping the passage selection.
    */
   const submitEdit = React.useCallback(async (): Promise<void> => {
-    if (selection.trim().length === 0 || aiBusy !== null) return
+    if (selection.trim().length === 0) return
     setEditError(undefined)
     const failure = await requestWriting('rewrite', editText)
     if (failure === null) {
@@ -1104,7 +1272,7 @@ export function Project({
       return
     }
     setEditError(failure)
-  }, [aiBusy, editText, requestWriting, selection])
+  }, [editText, requestWriting, selection])
 
   /** Quoting: the passage becomes context for the next action, not its target. */
   const addQuote = React.useCallback((): void => {
@@ -1187,7 +1355,6 @@ export function Project({
       }
       setSaveState('saved')
       setReview(null)
-      setRewriteAsk(null)
       setRewriteHint(null)
       setNotice(t('rewriteAccepted'))
       void refreshTree()
@@ -1211,20 +1378,17 @@ export function Project({
   /** Drop the proposal: nothing was written, so nothing has to be undone. */
   const rejectRewrite = React.useCallback((): void => {
     setReview(null)
-    setRewriteAsk(null)
     setRewriteHint(null)
     setReviewError(undefined)
     setNotice(t('rewriteRejected'))
   }, [t])
 
   /**
-   * While a handed-off request is being answered, watch the session and the open
-   * chapter.
+   * While a handed-off request is being answered, watch the open chapter's file.
    *
-   * Two things come back from a turn, and the panel now shows both in place: the
-   * answer text (a review changes no file at all) and, when the agent wrote the
-   * chapter, a new `etag`. The answer is adopted only when the buffer has no
-   * unsaved edit — a pending edit keeps its own text and the conflict banner asks.
+   * The answer text arrives through the job poll (one request, one receipt); this
+   * one watches what a *file* change means: the agent wrote the chapter, so adopt
+   * the new text and say so. A pending decision or an unsaved edit keeps its text.
    */
   React.useEffect(() => {
     if (!handoff) return
@@ -1233,38 +1397,10 @@ export function Project({
     const tick = async (): Promise<void> => {
       if (cancelled || Date.now() > deadline) return
       const watching = handoff.chapterId
-      try {
-        const answer = await api.sessionReceipt(bookId)
-        if (!cancelled && answer.sessionId === handoff.sessionId) {
-          const text = answer.text
-          setReceipt(text.length === 0 ? null : { text, truncated: answer.truncated })
-          if (rewriteAsk !== null && text.length > 0) {
-            const fragment = parseRewriteAnswer(text)
-            if (fragment !== null) {
-              // A rewrite is decided above the article, never written by the session.
-              setReview({
-                before: rewriteAsk.before,
-                after: fragment.proposed,
-                ...(rewriteAsk.from === undefined ? {} : { from: rewriteAsk.from, to: rewriteAsk.to }),
-              })
-              setRewriteAsk(null)
-              setRewriteHint(null)
-              setReceiptOpen(false)
-            } else if (text === lastAnswerText.current) {
-              // The same answer twice with no fragment: the turn ended without one.
-              setRewriteHint(t('rewriteNoFragment'))
-              setRewriteAsk(null)
-            }
-          }
-          lastAnswerText.current = text
-        }
-      } catch {
-        // A transient read failure just means the next tick tries again.
-      }
       if (dirty.current || composing.current) return
       // A pending decision owns the chapter: adopting a file now would move the
       // text the review is about.
-      if (review !== null || rewriteAsk !== null) return
+      if (review !== null) return
       try {
         const data = await api.readChapter(bookId, watching)
         if (cancelled || data.etag === etagRef.current) return
@@ -1288,7 +1424,7 @@ export function Project({
         setSelection('')
         setSynced(true)
       } catch {
-        // Same: the next tick retries.
+        // A transient read failure just means the next tick tries again.
       }
     }
     const handle = window.setInterval(() => {
@@ -1298,7 +1434,7 @@ export function Project({
       cancelled = true
       window.clearInterval(handle)
     }
-  }, [bookId, handoff, refreshTree, review, rewriteAsk, t])
+  }, [bookId, handoff, refreshTree, review])
 
   // Debounced autosave; quiet during IME composition and while a conflict waits.
   React.useEffect(() => {
@@ -2007,7 +2143,9 @@ export function Project({
   /** 这一章已经定稿：续写要落到下一章去，按钮自己也这么说。 */
   const settled = tree !== null && chapterId !== null
     && findChapter(tree, chapterId)?.status === 'done'
-  const canSend = instruction.trim().length > 0 && aiBusy === null
+  const canSend = instruction.trim().length > 0
+  /** A job is on the wire right now; the queue strip can say what it is. */
+  const running = activeJob !== null
 
   return (
     <div ref={pageRef} style={page}>
@@ -2176,7 +2314,7 @@ export function Project({
                 chars={countWords(selection)}
                 chapterTitle={tree === null ? '' : findChapter(tree, chapterId)?.title ?? ''}
                 instruction={editText}
-                busy={aiBusy !== null}
+                busy={running}
                 {...(editError === undefined ? {} : { error: editError })}
                 onInstruction={setEditText}
                 onEdit={() => {
@@ -2202,10 +2340,12 @@ export function Project({
                     {notice ??
                       (syncedReopen
                         ? t('chapterReopened')
-                        : handoff !== null
-                          ? `${t('handoffSent')} · ${t(MODE_KEYS[handoff.mode])}`
-                          : receipt !== null
-                            ? t('receiptTitle')
+                        : receipt !== null
+                          // 回执属于哪一次动作写在标题里：同一个会话里排着好几条时，
+                          // “会话回执”四个字不说明任何事。
+                          ? `${t('receiptTitle')} · ${t(MODE_KEYS[receipt.mode])}`
+                          : handoff !== null
+                            ? `${t('handoffSent')} · ${t(MODE_KEYS[handoff.mode])}`
                             : t('handoffSynced'))}
                   </span>
                   {handoff === null ? null : (
@@ -2219,13 +2359,13 @@ export function Project({
                     </button>
                   )}
                   <span style={{ ...hint, marginLeft: 'auto' }}>
-                    {receipt !== null
-                      ? receipt.truncated
-                        ? t('receiptTruncated')
-                        : null
-                      : handoff === null
+                    {receipt === null
+                      ? activeJob === null
                         ? null
-                        : t('receiptWaiting')}
+                        : t('receiptWaiting')
+                      : receipt.truncated
+                        ? t('receiptTruncated')
+                        : null}
                   </span>
                   <button
                     style={linkButton}
@@ -2244,6 +2384,38 @@ export function Project({
                   <span style={{ ...hint, color: 'var(--mt-error)' }}>{rewriteHint}</span>
                 )}
                 {receipt !== null && receiptOpen ? <pre style={receiptBody}>{receipt.text}</pre> : null}
+              </div>
+            )}
+            {/* 队列条：排着几条、都是谁、哪条在跑。没有它，一个会话串行跑完四条动作
+                这件事在界面上完全看不出来——点了没动静，最后弹出来的还是别人的回答。 */}
+            {activeJob === null && queue.length === 0 ? null : (
+              <div className="motai-queue" style={queueStrip}>
+                {activeJob === null ? null : (
+                  <span style={queueChip(true)}>
+                    <span style={queueDot} />
+                    {/* 会话被别的事情占着时，这条还没轮到跑：别叫它「在跑」。 */}
+                    {sessionQueued ? t('queueWaiting') : t('queueRunning')} ·{' '}
+                    {t(MODE_KEYS[activeJob.mode])}
+                    {sessionQueued ? `（${t('queueHeld')}）` : null}
+                  </span>
+                )}
+                {queue.map((job) => (
+                  <span key={job.id} style={queueChip(false)}>
+                    {t('queueWaiting')} · {t(MODE_KEYS[job.mode])}
+                    <button
+                      className="motai-queue-x"
+                      style={queueX}
+                      title={t('queueCancel')}
+                      aria-label={t('queueCancel')}
+                      onClick={() => dropJob(job.id)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+                {queue.length === 0 ? null : (
+                  <span style={{ ...hint, marginLeft: 'auto' }}>{t('queueHint')}</span>
+                )}
               </div>
             )}
             {/* 引用的位置在输入栏之上：它是给"下一次动作"的上下文，不是动作本身。 */}
@@ -2283,31 +2455,19 @@ export function Project({
                 aria-label={t('aiSend')}
                 onClick={() => void sendNow()}
               >
-                {aiBusy === 'instruct' ? t('aiSending') : t('aiSend')}
+                {t('aiSend')}
               </button>
             </div>
             <div style={composerRow}>
-              <button
-                style={pill}
-                disabled={aiBusy !== null}
-                onClick={() => void continueWriting()}
-              >
-                {settled ? '→' : '⏎'}{' '}
-                {aiBusy === 'continue' ? t('aiSending') : settled ? t('aiNext') : t('aiContinue')}
+              {/* 点了就进队列：忙的时候也收，免得作者以为按钮坏了。 */}
+              <button style={pill} onClick={() => void continueWriting()}>
+                {settled ? '→' : '⏎'} {settled ? t('aiNext') : t('aiContinue')}
               </button>
-              <button
-                style={pill}
-                disabled={aiBusy !== null}
-                onClick={() => void requestWriting('review')}
-              >
-                {aiBusy === 'review' ? t('aiSending') : t('aiReview')}
+              <button style={pill} onClick={() => void requestWriting('review')}>
+                {t('aiReview')}
               </button>
-              <button
-                style={pill}
-                disabled={aiBusy !== null}
-                onClick={() => void requestWriting('beats')}
-              >
-                {aiBusy === 'beats' ? t('aiSending') : t('aiBeats')}
+              <button style={pill} onClick={() => void requestWriting('beats')}>
+                {t('aiBeats')}
               </button>
               <span style={{ ...hint, marginLeft: 'auto' }}>
                 ⌘J {settled ? t('aiNext') : t('aiContinue')} · ⌘S {t('save')}
@@ -2316,7 +2476,8 @@ export function Project({
                   here never moves the default (v0.3 §12.7). */}
               <ModelCapsule
                 bookId={bookId}
-                disabled={aiBusy !== null}
+                // 正在跑的那一轮已经带着模型发出去了，换模型等下一轮。
+                disabled={running}
                 t={t}
                 onNotice={(message) => {
                   setNotice(message)
