@@ -68,6 +68,13 @@ export interface SelectionRect {
   bottom: number
   left: number
   right: number
+  /**
+   * 这一行在选区后面还有字。
+   *
+   * 决定浮条能不能贴着选区放：贴上去好看，但后面有字就会被压住；没有字时
+   * （选中到行尾）正好落在这行的空白里。
+   */
+  tail: boolean
 }
 
 /** One reported selection, as text plus character offsets in the document. */
@@ -156,11 +163,21 @@ export function MarkdownEditor({
         const coords = instance.coordsAtPos(range.to) ?? instance.coordsAtPos(range.from)
         const box = host.current?.getBoundingClientRect()
         if (coords && box !== undefined) {
+          // 选区后面的那个字符：和末尾在同一视觉行、又更靠右，就说明这行后面还有字。
+          // 用「下一个字符」而不是「段落末尾」，是因为段落一旦软换行，末尾就跑到下一行去了，
+          // 那会让「后面还有字」被误判成「没有」。
+          const next = range.to < editorState.doc.length
+            ? instance.coordsAtPos(range.to + 1)
+            : null
+          const tail = next !== null
+            && Math.abs(next.top - coords.top) < 1.5
+            && next.left > coords.left + 1
           rect = {
             top: Math.round(coords.top - box.top),
             bottom: Math.round(coords.bottom - box.top),
             left: Math.round(coords.left - box.left),
             right: Math.round(coords.right - box.left),
+            tail,
           }
         }
       }
