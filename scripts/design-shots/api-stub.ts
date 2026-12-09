@@ -446,6 +446,7 @@ const analysisReady = params.get('analysisReady') === '1'
 let analysisRun = {
   runId: null as string | null,
   layer: null as 'world' | 'cast' | 'plot' | 'beats' | 'state' | null,
+  depth: 'standard' as 'standard' | 'deep',
   phase: 'extract' as 'extract' | 'assemble' | 'done',
   state: 'idle' as 'idle' | 'running' | 'ready' | 'interrupted' | 'cancelled',
   scope: { chapters: 0, words: 0 },
@@ -658,6 +659,7 @@ const base = {
       ...analysisRun,
       runId: 'run-1',
       layer: typeof input.layer === 'string' ? input.layer : 'cast',
+      depth: input.depth === 'deep' ? 'deep' : 'standard',
       state: 'running',
       phase: 'extract',
       done: 7,

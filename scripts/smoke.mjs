@@ -3068,7 +3068,13 @@ assert.ok(
   assert.equal(fresh.phase, 'extract', 'analysis: nothing extracted yet')
   assert.equal(fresh.done, 0, 'analysis: zero cards done')
 
-  for (const chapter of started.run.chapters) {
+  // The first card lands under the older `extract/chapters/…` spelling: the Host has
+  // to count it, or a run in progress reports 0 cards while the files sit on disk.
+  const first = started.run.chapters[0]
+  const legacyCard = join(root, bookId, layout.ANALYSIS_EXTRACT_DIR, first.id)
+  await mkdir(dirname(legacyCard), { recursive: true })
+  await writeFile(legacyCard, `# ${first.id}\n- 出场：甲\n`)
+  for (const chapter of started.run.chapters.slice(1)) {
     const relative = chapter.id.slice('chapters/'.length)
     const card = join(root, bookId, layout.ANALYSIS_EXTRACT_DIR, relative)
     await mkdir(dirname(card), { recursive: true })
@@ -3077,6 +3083,7 @@ assert.ok(
   const extracted = await service.analysisStatus(bookId)
   assert.equal(extracted.done, 20, 'analysis: existing cards count as done')
   assert.equal(extracted.phase, 'assemble', 'analysis: the batch moves to assembly')
+  assert.notEqual(extracted.lastActivityAt, null, 'analysis: status reports file activity')
 
   await service.markAnalysisTurnEnded(bookId, 's_analysis')
   assert.equal(
@@ -3140,6 +3147,28 @@ assert.ok(
   const cast = coverage.layers.find((layer) => layer.layer === 'cast')
   assert.equal(cast.covered, 20, 'analysis: applied chapters count as covered')
   assert.equal(cast.pending, 5, 'analysis: the rest of the book is still pending')
+
+  // A new run migrates the old spelling into the canonical path before scoping.
+  const second = await service.startAnalysis(bookId, {
+    bookId,
+    layer: 'plot',
+    depth: 'standard',
+    sessionId: 's_analysis_3',
+  })
+  assert.equal(
+    await stat(join(root, bookId, layout.ANALYSIS_EXTRACT_DIR, first.id)).then(() => true, () => false),
+    false,
+    'analysis: the legacy card directory is emptied',
+  )
+  assert.equal(
+    await stat(
+      join(root, bookId, layout.ANALYSIS_EXTRACT_DIR, first.id.slice('chapters/'.length)),
+    ).then(() => true, () => false),
+    true,
+    'analysis: the legacy card moved to the canonical path',
+  )
+  assert.equal(second.reuse.length, 20, 'analysis: the migrated cards are reused')
+  await service.discardAnalysis(bookId, second.run.runId)
 }
 
 /* -------------------------------- Copy keys ------------------------------ */

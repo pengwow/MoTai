@@ -24,7 +24,10 @@ description: 读正文补六层文档——先写章节底稿、再按层装配�
 
 ## 2. 两阶段
 
-1. **抽取**：一章一张底稿 → `.motai/analysis/extract/<与章节相同的相对路径>.md`
+1. **抽取**：一章一张底稿 → `.motai/analysis/extract/<章节路径去掉开头的 chapters/>.md`
+
+   例：`chapters/vol-01/ch-0007-雨夜.md` → `.motai/analysis/extract/vol-01/ch-0007-雨夜.md`
+   （早期版本写在 `.motai/analysis/extract/chapters/vol-01/…` 下；先看一眼，有就直接用，不要重写。）
 2. **装配**：该层现有文档 + 本批底稿 → `.motai/analysis/runs/<run>/files/<书内路径>`
 3. **收尾**：`.motai/analysis/runs/<run>/report.md`
 

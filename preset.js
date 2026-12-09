@@ -3916,6 +3916,34 @@ ${content.content.trim()}`);
     return rows;
   }
   /**
+   * Where this chapter's card is, accepting the older `extract/chapters/…` spelling.
+   *
+   * The skill says "mirror the chapter path", and the first runs fairly read that as
+   * including the leading `chapters/`. The host's canonical path drops it; both are
+   * accepted so a run in progress is never reported as "0 cards" while cards sit on
+   * disk. New runs migrate the old spelling (see `migrateExtractCards`).
+   */
+  async extractCardPath(bookId, chapterId) {
+    for (const path of [analysisExtractRelPath(chapterId), `${ANALYSIS_EXTRACT_DIR}/${chapterId}`]) {
+      const stat2 = await this.repo.stat(this.absolute(bookId, path));
+      if (stat2?.type === "file") return path;
+    }
+    return null;
+  }
+  /** Move cards written under `extract/chapters/…` to the canonical path. */
+  async migrateExtractCards(bookId, chapterIds) {
+    for (const chapterId of chapterIds) {
+      const legacy = `${ANALYSIS_EXTRACT_DIR}/${chapterId}`;
+      const canonical = analysisExtractRelPath(chapterId);
+      const from = this.absolute(bookId, legacy);
+      if ((await this.repo.stat(from))?.type !== "file") continue;
+      if ((await this.repo.stat(this.absolute(bookId, canonical)))?.type === "file") continue;
+      const parent = canonical.split("/").slice(0, -1).join("/");
+      await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.rename(from, this.absolute(bookId, canonical));
+    }
+  }
+  /**
    * Record the cards this run has produced so far.
    *
    * The Agent writes cards; the Host only checks that the file exists and that the
@@ -3925,8 +3953,7 @@ ${content.content.trim()}`);
   async reconcileCards(bookId, run, manifest) {
     let dirty = false;
     for (const chapter of run.chapters) {
-      const stat2 = await this.repo.stat(this.absolute(bookId, analysisExtractRelPath(chapter.id)));
-      if (stat2?.type !== "file") continue;
+      if (await this.extractCardPath(bookId, chapter.id) === null) continue;
       const card = manifest.chapters[chapter.id];
       const usable = card !== void 0 && card.hash === chapter.hash && (run.depth === "standard" || card.depth === "deep");
       if (usable) continue;
@@ -3977,6 +4004,7 @@ ${content.content.trim()}`);
       }
     }
     const { chapters, layout } = await this.analysisChapters(bookId);
+    await this.migrateExtractCards(bookId, chapters.map((chapter) => chapter.id));
     const manifest = await this.readAnalysisManifest(bookId, chapters);
     const beats = await this.beatsIndex(bookId, layout, chapters);
     const scope = scopeBatch({
@@ -4041,6 +4069,7 @@ ${content.content.trim()}`);
     const empty = {
       runId: null,
       layer: null,
+      depth: null,
       phase: "done",
       state: "idle",
       scope: { chapters: 0, words: 0 },
@@ -4049,7 +4078,8 @@ ${content.content.trim()}`);
       staged: [],
       report: null,
       reportTruncated: false,
-      createdAt: null
+      createdAt: null,
+      lastActivityAt: null
     };
     if (bookLayout(meta) !== LAYOUT_V2) return empty;
     const runs = await this.listAnalysisRuns(bookId);
@@ -4076,9 +4106,24 @@ ${content.content.trim()}`);
     }
     const report = await this.readAnalysisReport(bookId, run.runId);
     const state_phase = done < run.chapters.length ? "extract" : report === null ? "assemble" : "done";
+    const staged = await this.stagedFiles(bookId, run);
+    let activity = 0;
+    for (const chapter of run.chapters) {
+      const card = await this.extractCardPath(bookId, chapter.id);
+      if (card === null) continue;
+      const stat2 = await this.repo.stat(this.absolute(bookId, card));
+      if (stat2) activity = Math.max(activity, stat2.mtimeMs);
+    }
+    for (const file of staged) {
+      const stat2 = await this.repo.stat(
+        this.absolute(bookId, analysisStagedRelPath(run.runId, file.path))
+      );
+      if (stat2) activity = Math.max(activity, stat2.mtimeMs);
+    }
     return {
       runId: run.runId,
       layer: run.layer,
+      depth: run.depth,
       phase: state_phase,
       state,
       scope: {
@@ -4087,10 +4132,11 @@ ${content.content.trim()}`);
       },
       done,
       current,
-      staged: await this.stagedFiles(bookId, run),
+      staged,
       report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
       reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,
-      createdAt: run.createdAt
+      createdAt: run.createdAt,
+      lastActivityAt: activity > 0 ? new Date(activity).toISOString() : null
     };
   }
   async requireRun(bookId, runId) {

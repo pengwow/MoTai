@@ -1034,7 +1034,9 @@ export function apply(ctx: HostContext) {
       reuse.length > 0
         ? `直接复用已有底稿的 ${reuse.length} 章：${reuse.map((id) => basename(id)).join('、')}（在 ${ANALYSIS_DIR}/extract/ 下）`
         : '',
-      `步骤：① 加载技能 motai-analyze；② 逐章读快照，底稿写到 ${ANALYSIS_DIR}/extract/<章>.md；` +
+      `步骤：① 加载技能 motai-analyze；② 逐章读快照，底稿写到 ${ANALYSIS_DIR}/extract/<章 id 去掉 chapters/ 前缀>.md` +
+        `（如 chapters/vol-01/ch-0007-x.md → ${ANALYSIS_DIR}/extract/vol-01/ch-0007-x.md；` +
+        `${ANALYSIS_DIR}/extract/chapters/ 下已有的旧卡直接复用）；` +
         `③ 把${label}层暂存文档写到 ${base}/files/<书内路径>（只写自动区，区外一字不动）；④ 最后写 ${base}/report.md。`,
       run.layer === 'beats'
         ? `这一层是细纲：不用底稿，读每一章快照，把 5–8 个 beat 写进 ${base}/files/plot/beats/<卷>/<章>.md。`
