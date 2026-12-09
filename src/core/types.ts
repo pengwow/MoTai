@@ -35,6 +35,22 @@ export type MotaiErrorCode =
   | 'limit_exceeded'
   | 'unavailable'
   | 'internal'
+  | 'not_directory'
+  | 'not_writable'
+  | 'library_missing'
+  | 'env_override'
+  | 'unsafe_path'
+  | 'needs_confirm'
+  | 'same_root'
+  | 'inside_library'
+  | 'empty_library'
+  | 'archive_too_large'
+  | 'archive_corrupt'
+  | 'unsupported_format'
+  | 'book_busy'
+
+/** Where the active library root came from. */
+export type LibraryRootSource = 'env' | 'config' | 'default'
 
 export type ChapterStatus = 'draft' | 'done'
 

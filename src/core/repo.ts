@@ -4,7 +4,7 @@
  */
 export interface DirEntry {
   name: string
-  type: 'file' | 'directory'
+  type: 'file' | 'directory' | 'symlink'
 }
 
 export interface FileStat {
@@ -21,6 +21,8 @@ export interface BookRepo {
   /** Binary read for embedded assets (EPUB images); `null` when the file is missing. */
   readBytes(path: string): Promise<Uint8Array | null>
   writeText(path: string, content: string): Promise<void>
+  /** Binary write, byte-for-byte: library packages carry images and must not be re-encoded. */
+  writeBytes(path: string, content: Uint8Array): Promise<void>
   stat(path: string): Promise<FileStat | null>
   /** Remove a file or a directory tree. */
   remove(path: string): Promise<void>

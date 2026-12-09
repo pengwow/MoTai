@@ -9,7 +9,7 @@
  *    registration options, dictionaries and locale metadata are asserted.
  */
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -470,6 +470,9 @@ await build({
     repo: join(repoRoot, 'src/host/repo.ts'),
     state: join(repoRoot, 'src/host/state.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
+    paths: join(repoRoot, 'src/host/paths.ts'),
+    zip: join(repoRoot, 'src/core/zip.ts'),
+    archive: join(repoRoot, 'src/core/archive.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
@@ -483,6 +486,331 @@ await build({
 const stamp = `?t=${Date.now()}`
 const { MotaiService } = await import(pathToFileURL(join(bundleDir, 'service.js')).href + stamp)
 const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).href + stamp)
+const paths = await import(pathToFileURL(join(bundleDir, 'paths.js')).href + stamp)
+const zip = await import(pathToFileURL(join(bundleDir, 'zip.js')).href + stamp)
+const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href + stamp)
+
+/**
+ * The root is user data outside the library. These assertions pin the precedence
+ * and the "never rewrite a broken file" rule; the switch routes build on both.
+ */
+{
+  const previousEnv = process.env.MOTAI_LIBRARY
+  const previousConfig = process.env.MOTAI_CONFIG_FILE
+  const configDir = await mkdtemp(join(tmpdir(), 'motai-paths-'))
+  const configFile = join(configDir, 'config.json')
+  const configured = join(configDir, 'library')
+  const touch = async (offset) => {
+    const when = new Date(Date.now() + offset)
+    await utimes(configFile, when, when)
+  }
+  try {
+    delete process.env.MOTAI_LIBRARY
+    process.env.MOTAI_CONFIG_FILE = configFile
+
+    const fallback = paths.resolveLibraryRoot()
+    assert.equal(fallback.source, 'default', 'paths: no config falls back to default')
+    assert.equal(fallback.root, paths.defaultLibraryRoot(), 'paths: default root')
+
+    paths.writeLibraryRoot(configured)
+    const fromConfig = paths.resolveLibraryRoot()
+    assert.equal(fromConfig.root, configured, 'paths: written root is read back')
+    assert.equal(fromConfig.source, 'config', 'paths: source is config')
+
+    process.env.MOTAI_LIBRARY = join(configDir, 'env-library')
+    const fromEnv = paths.resolveLibraryRoot()
+    assert.equal(fromEnv.source, 'env', 'paths: env wins over config')
+    assert.equal(fromEnv.root, join(configDir, 'env-library'), 'paths: env root')
+    delete process.env.MOTAI_LIBRARY
+
+    const corrupt = '{ not json'
+    await writeFile(configFile, corrupt)
+    await touch(2000)
+    const broken = paths.resolveLibraryRoot()
+    assert.equal(broken.source, 'default', 'paths: corrupt config falls back')
+    assert.ok(broken.warning, 'paths: corrupt config reports a warning')
+    assert.equal(await readFile(configFile, 'utf8'), corrupt, 'paths: corrupt file is not rewritten')
+
+    await writeFile(configFile, JSON.stringify({ version: 99, libraryRoot: configured }))
+    await touch(4000)
+    const future = paths.resolveLibraryRoot()
+    assert.equal(future.source, 'default', 'paths: newer config version is ignored')
+    assert.ok(future.warning, 'paths: newer config version warns')
+
+    const book = join(configured, 'b_paths')
+    await mkdir(book, { recursive: true })
+    await writeFile(join(book, 'book.json'), '{}')
+    assert.equal(await paths.libraryOfCwd(nodeBookRepo, book), configured, 'paths: book cwd maps to its library')
+    assert.equal(await paths.libraryOfCwd(nodeBookRepo, configDir), null, 'paths: non-book cwd has no library')
+  } finally {
+    if (previousEnv === undefined) delete process.env.MOTAI_LIBRARY
+    else process.env.MOTAI_LIBRARY = previousEnv
+    if (previousConfig === undefined) delete process.env.MOTAI_CONFIG_FILE
+    else process.env.MOTAI_CONFIG_FILE = previousConfig
+    await rm(configDir, { recursive: true, force: true })
+  }
+}
+
+/**
+ * A missing root whose parent is gone is not created: that is the unmounted
+ * external disk case. The rejected init is not cached, so creating the parent
+ * recovers without restarting.
+ */
+{
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  const missingRoot = join(library, 'missing-parent', 'library')
+  const missingService = new MotaiService(
+    nodeBookRepo,
+    createStatePort(nodeBookRepo, missingRoot),
+    missingRoot,
+  )
+  await assert.rejects(
+    () => missingService.state(),
+    (cause) => cause.code === 'library_missing',
+    'repo: missing parent is not created',
+  )
+  await mkdir(dirname(missingRoot), { recursive: true })
+  const recovered = await missingService.state()
+  assert.equal(recovered.books.length, 0, 'repo: ready retries after the parent appears')
+
+  const fileRoot = join(library, 'root-file')
+  await writeFile(fileRoot, 'not a directory')
+  const fileService = new MotaiService(
+    nodeBookRepo,
+    createStatePort(nodeBookRepo, fileRoot),
+    fileRoot,
+  )
+  await assert.rejects(
+    () => fileService.state(),
+    (cause) => cause.code === 'not_directory',
+    'repo: a file root is not a library',
+  )
+
+  const bin = join(library, 'bytes.bin')
+  const bytes = Uint8Array.from([0, 1, 2, 250, 255])
+  await nodeBookRepo.writeBytes(bin, bytes)
+  assert.deepEqual([...(await nodeBookRepo.readBytes(bin))], [...bytes], 'repo: writeBytes round trip')
+
+  if (process.platform !== 'win32') {
+    const link = join(library, 'bytes.link')
+    await symlink(bin, link)
+    const listing = await nodeBookRepo.listDir(library)
+    assert.equal(
+      listing.find((entry) => entry.name === 'bytes.link')?.type,
+      'symlink',
+      'repo: symlink is listed as symlink',
+    )
+  }
+}
+
+/**
+ * The backup package's container. Stored and deflated entries must round-trip, and
+ * every unsafe shape the importer can meet must be refused before extraction.
+ */
+{
+  const limits = { maxEntries: 100, maxContentBytes: 1_000_000, maxEntryBytes: 100_000 }
+  const source = [
+    { name: 'a.txt', bytes: zip.utf8('hello 墨台') },
+    { name: 'bin/data.bin', bytes: Uint8Array.from([0, 1, 2, 250, 255]) },
+  ]
+
+  const stored = zip.readZip(zip.writeZip(source, { deflate: () => false }), limits)
+  assert.deepEqual(stored.map((entry) => entry.name), ['a.txt', 'bin/data.bin'], 'zip: stored names')
+  assert.equal(stored[0].method, 0, 'zip: stored method')
+  assert.equal(new TextDecoder().decode(stored[0].bytes), 'hello 墨台', 'zip: stored text round trip')
+  assert.deepEqual([...stored[1].bytes], [0, 1, 2, 250, 255], 'zip: stored binary round trip')
+
+  const deflated = zip.readZip(zip.writeZip(source, { deflate: (name) => name.endsWith('.txt') }), limits)
+  assert.equal(deflated[0].method, 8, 'zip: text entry is deflated')
+  assert.equal(deflated[1].method, 0, 'zip: binary entry is stored')
+  assert.equal(new TextDecoder().decode(deflated[0].bytes), 'hello 墨台', 'zip: deflated text round trip')
+
+  const unsafe = [
+    '../evil.txt',
+    '/etc/passwd',
+    'C:/windows',
+    'a\\b.txt',
+    './a.txt',
+    'a//b.txt',
+  ]
+  for (const name of unsafe) {
+    assert.throws(
+      () => zip.readZip(zip.writeZip([{ name, bytes: zip.utf8('x') }]), limits),
+      (cause) => cause.code === 'archive_corrupt',
+      `zip: unsafe path refused: ${name}`,
+    )
+  }
+
+  assert.throws(
+    () => zip.readZip(zip.writeZip([
+      { name: 'same.txt', bytes: zip.utf8('one') },
+      { name: 'same.txt', bytes: zip.utf8('two') },
+    ]), limits),
+    (cause) => cause.code === 'archive_corrupt',
+    'zip: duplicate entry refused',
+  )
+
+  assert.throws(
+    () => zip.readZip(zip.writeZip(source), { ...limits, maxEntries: 1 }),
+    (cause) => cause.code === 'archive_too_large',
+    'zip: entry count limit',
+  )
+
+  const one = zip.writeZip([{ name: 'a.txt', bytes: zip.utf8('hello') }])
+  const at = Buffer.from(one).indexOf(Buffer.from('hello'))
+  assert.notEqual(at, -1, 'zip: fixture text is findable')
+  const tampered = one.slice()
+  tampered[at] ^= 0xff
+  assert.throws(
+    () => zip.readZip(tampered, limits),
+    (cause) => cause.code === 'archive_corrupt',
+    'zip: checksum mismatch refused',
+  )
+}
+
+/**
+ * The whole shelf as one archive: contents, exclusions, manifest, and the import
+ * side that reads it back. Conflicts and trash are host-route concerns (later).
+ */
+{
+  const rootA = await mkdtemp(join(tmpdir(), 'motai-archive-a-'))
+  const rootB = await mkdtemp(join(tmpdir(), 'motai-archive-b-'))
+  const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+  try {
+    const bookA = join(rootA, 'b_a')
+    await mkdir(join(bookA, 'chapters', 'vol-01'), { recursive: true })
+    await mkdir(join(bookA, 'world'), { recursive: true })
+    await mkdir(join(bookA, '.git'), { recursive: true })
+    await mkdir(join(bookA, '.motai'), { recursive: true })
+    await writeFile(join(bookA, 'book.json'), JSON.stringify({ id: 'b_a', title: '甲书', author: '墨客' }))
+    await writeFile(join(bookA, 'chapters', 'vol-01', 'ch-0001-开头.md'), '# 开头\n\n正文。\n')
+    await writeFile(join(bookA, 'world', 'rules.md'), '# 规则\n')
+    await writeFile(join(bookA, 'publish.json'), '{}\n')
+    await nodeBookRepo.writeBytes(join(bookA, 'cover.png'), png)
+    await writeFile(join(bookA, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+    await writeFile(join(bookA, '.motai', 'stats.json'), '{}\n')
+    await writeFile(join(bookA, '.DS_Store'), 'junk')
+
+    const bookB = join(rootA, 'b_b')
+    await mkdir(join(bookB, 'chapters'), { recursive: true })
+    await writeFile(join(bookB, 'book.json'), JSON.stringify({ id: 'b_b', title: '乙书', author: '' }))
+    await writeFile(join(bookB, 'chapters', 'ch-0001-开头.md'), '# 乙\n')
+
+    await mkdir(join(rootA, '.motai', 'skeleton'), { recursive: true })
+    await writeFile(join(rootA, '.motai', 'skeleton', 'README.md'), '# 骨架\n')
+
+    const collected = await archive.collectLibrary({
+      repo: nodeBookRepo,
+      libraryRoot: rootA,
+      books: [
+        { id: 'b_a', title: '甲书', author: '墨客', chapterCount: 1, words: 4 },
+        { id: 'b_b', title: '乙书', author: '', chapterCount: 1, words: 2 },
+      ],
+      broken: [{ dir: 'broken-book', reason: 'invalid-meta' }],
+      appVersion: 'test',
+      now: new Date('2026-12-09T00:00:00Z'),
+    })
+    assert.equal(collected.entries[0].name, 'motai-library.json', 'archive: manifest is first')
+    assert.equal(collected.manifest.books.length, 2, 'archive: manifest books')
+    assert.equal(collected.manifest.skeleton, true, 'archive: skeleton recorded')
+    assert.ok(
+      collected.manifest.warnings.some((warning) => warning.includes('broken-book')),
+      'archive: broken book warned',
+    )
+    const names = collected.entries.map((entry) => entry.name)
+    assert.ok(names.includes('books/b_a/book.json'), 'archive: book.json included')
+    assert.ok(names.includes('books/b_a/chapters/vol-01/ch-0001-开头.md'), 'archive: chapter included')
+    assert.ok(names.includes('books/b_a/world/rules.md'), 'archive: world included')
+    assert.ok(names.includes('books/b_a/publish.json'), 'archive: publish included')
+    assert.ok(names.includes('library/skeleton/README.md'), 'archive: skeleton included')
+    assert.ok(!names.some((name) => name.includes('/.git/')), 'archive: git excluded')
+    assert.ok(!names.some((name) => name.includes('/.motai/')), 'archive: derived excluded')
+    assert.ok(!names.includes('books/b_a/.DS_Store'), 'archive: system junk excluded')
+
+    const packaged = zip.writeZip(collected.entries, { deflate: archive.shouldDeflate })
+    const parsed = archive.parseLibraryPackage(packaged)
+    assert.equal(parsed.books.length, 2, 'archive: parsed two books')
+    const parsedA = parsed.books.find((book) => book.id === 'b_a')
+    assert.equal(parsedA?.title, '甲书', 'archive: title from book.json')
+    assert.equal(parsedA?.chapters, 1, 'archive: chapter count from manifest')
+    assert.equal(parsed.skeleton, true, 'archive: parsed skeleton')
+
+    await archive.extractBook({
+      repo: nodeBookRepo,
+      entries: parsed.entries,
+      id: 'b_a',
+      destDir: join(rootB, 'b_a'),
+    })
+    await archive.extractSkeleton({
+      repo: nodeBookRepo,
+      entries: parsed.entries,
+      destDir: join(rootB, '.motai', 'skeleton'),
+    })
+    assert.equal(
+      await readFile(join(rootB, 'b_a', 'chapters', 'vol-01', 'ch-0001-开头.md'), 'utf8'),
+      '# 开头\n\n正文。\n',
+      'archive: extracted chapter matches',
+    )
+    assert.deepEqual(
+      [...(await readFile(join(rootB, 'b_a', 'cover.png')))],
+      [...png],
+      'archive: extracted image bytes match',
+    )
+    assert.equal(await readFile(join(rootB, '.motai', 'skeleton', 'README.md'), 'utf8'), '# 骨架\n', 'archive: extracted skeleton')
+
+    const manifest = (version) => zip.utf8(JSON.stringify({
+      format: 'motai-library',
+      formatVersion: version,
+      books: [],
+      skeleton: false,
+    }))
+    assert.throws(
+      () => archive.parseLibraryPackage(zip.writeZip([{ name: 'other.json', bytes: zip.utf8('{}') }])),
+      (cause) => cause.code === 'unsupported_format',
+      'archive: missing manifest refused',
+    )
+    assert.throws(
+      () => archive.parseLibraryPackage(zip.writeZip([{ name: 'motai-library.json', bytes: manifest(2) }])),
+      (cause) => cause.code === 'unsupported_format',
+      'archive: newer format refused',
+    )
+    assert.throws(
+      () => archive.parseLibraryPackage(zip.writeZip([
+        { name: 'motai-library.json', bytes: manifest(1) },
+        { name: 'books/b_x/book.json', bytes: zip.utf8(JSON.stringify({ id: 'b_y', title: '错位' })) },
+      ])),
+      (cause) => cause.code === 'archive_corrupt',
+      'archive: id mismatch refused',
+    )
+
+    const withGit = archive.parseLibraryPackage(zip.writeZip([
+      { name: 'motai-library.json', bytes: manifest(1) },
+      { name: 'books/b_x/book.json', bytes: zip.utf8(JSON.stringify({ id: 'b_x', title: '带历史' })) },
+      { name: 'books/b_x/.git/HEAD', bytes: zip.utf8('ref: refs/heads/main') },
+    ]))
+    assert.equal(withGit.books.length, 1, 'archive: book survives ignored entries')
+    assert.ok(
+      withGit.entries.every((entry) => !entry.name.includes('/.git/')),
+      'archive: git entry ignored on import',
+    )
+
+    await assert.rejects(
+      () => archive.collectLibrary({
+        repo: nodeBookRepo,
+        libraryRoot: rootA,
+        books: [{ id: 'b_a', title: '甲书', author: '墨客', chapterCount: 1, words: 4 }],
+        broken: [],
+        appVersion: 'test',
+        limits: { ...archive.LIBRARY_LIMITS, maxEntryBytes: 1 },
+      }),
+      (cause) => cause.code === 'archive_too_large',
+      'archive: per-file limit',
+    )
+  } finally {
+    await rm(rootA, { recursive: true, force: true })
+    await rm(rootB, { recursive: true, force: true })
+  }
+}
 
 /**
  * Two writes to one path in the same millisecond used to share a temp name: the

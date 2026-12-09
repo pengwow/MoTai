@@ -26,7 +26,11 @@ export const nodeBookRepo: BookRepo = {
     return entries
       .map((entry) => ({
         name: entry.name,
-        type: entry.isDirectory() ? ('directory' as const) : ('file' as const),
+        type: entry.isSymbolicLink()
+          ? ('symlink' as const)
+          : entry.isDirectory()
+            ? ('directory' as const)
+            : ('file' as const),
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
   },
@@ -48,6 +52,10 @@ export const nodeBookRepo: BookRepo = {
       if (isMissing(cause)) return null
       throw cause
     }
+  },
+
+  async writeBytes(path: string, content: Uint8Array): Promise<void> {
+    await writeFile(path, content)
   },
 
   async writeText(path: string, content: string): Promise<void> {

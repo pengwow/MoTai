@@ -4,10 +4,11 @@
  * An EPUB is a ZIP with a fixed layout: an uncompressed `mimetype` entry first,
  * then `META-INF/container.xml`, then OPF/NCX plus one XHTML file per chapter. Node
  * ships no ZIP writer, and pulling a dependency into this bundle is not an option
- * (the Host half is bundled to a dependency-free ESM), so the writer below emits
+ * (the Host half is bundled to a dependency-free ESM), so the `zip.ts` emits
  * stored (uncompressed) entries by hand — a novel is a few hundred KB, so the size
  * cost is irrelevant next to the dependency cost.
  */
+import { utf8, zipStored, type ZipEntry } from './zip'
 import { countWords } from './words'
 
 export interface EpubChapter {
@@ -33,112 +34,6 @@ export interface EpubInput {
   images?: EpubImage[]
   /** `null` leaves the Markdown link as literal text (missing file, remote URL). */
   resolveImage?: (src: string, chapter: EpubChapter, index: number) => string | null
-}
-
-/* ---------------------------------- ZIP ----------------------------------- */
-
-const CRC_TABLE = ((): Uint32Array => {
-  const table = new Uint32Array(256)
-  for (let index = 0; index < 256; index += 1) {
-    let value = index
-    for (let bit = 0; bit < 8; bit += 1) {
-      value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
-    }
-    table[index] = value >>> 0
-  }
-  return table
-})()
-
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff
-  for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8)
-  return (crc ^ 0xffffffff) >>> 0
-}
-
-function utf8(text: string): Uint8Array {
-  return new TextEncoder().encode(text)
-}
-
-/** MS-DOS date/time pair for the ZIP local header. */
-function dosStamp(date: Date): { time: number; day: number } {
-  return {
-    time: (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1),
-    day: ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
-  }
-}
-
-interface ZipEntry {
-  name: string
-  bytes: Uint8Array
-}
-
-/** Stored ZIP: no compression, so no deflate dependency and no writer bugs to chase. */
-export function zipStored(entries: ZipEntry[], now: Date = new Date()): Uint8Array {
-  const stamp = dosStamp(now)
-  const locals: Uint8Array[] = []
-  const centrals: Uint8Array[] = []
-  let offset = 0
-  for (const entry of entries) {
-    const name = utf8(entry.name)
-    const crc = crc32(entry.bytes)
-    const local = new Uint8Array(30 + name.length + entry.bytes.length)
-    const view = new DataView(local.buffer)
-    view.setUint32(0, 0x04034b50, true)
-    view.setUint16(4, 20, true) // version needed
-    view.setUint16(6, 0x0800, true) // UTF-8 names
-    view.setUint16(8, 0, true) // stored
-    view.setUint16(10, stamp.time, true)
-    view.setUint16(12, stamp.day, true)
-    view.setUint32(14, crc, true)
-    view.setUint32(18, entry.bytes.length, true)
-    view.setUint32(22, entry.bytes.length, true)
-    view.setUint16(26, name.length, true)
-    view.setUint16(28, 0, true)
-    local.set(name, 30)
-    local.set(entry.bytes, 30 + name.length)
-    locals.push(local)
-
-    const central = new Uint8Array(46 + name.length)
-    const centralView = new DataView(central.buffer)
-    centralView.setUint32(0, 0x02014b50, true)
-    centralView.setUint16(4, 20, true) // version made by
-    centralView.setUint16(6, 20, true) // version needed
-    centralView.setUint16(8, 0x0800, true)
-    centralView.setUint16(10, 0, true)
-    centralView.setUint16(12, stamp.time, true)
-    centralView.setUint16(14, stamp.day, true)
-    centralView.setUint32(16, crc, true)
-    centralView.setUint32(20, entry.bytes.length, true)
-    centralView.setUint32(24, entry.bytes.length, true)
-    centralView.setUint16(28, name.length, true)
-    centralView.setUint16(30, 0, true) // extra
-    centralView.setUint16(32, 0, true) // comment
-    centralView.setUint16(34, 0, true) // disk
-    centralView.setUint16(36, 0, true) // internal attrs
-    centralView.setUint32(38, 0, true) // external attrs
-    centralView.setUint32(42, offset, true)
-    central.set(name, 46)
-    centrals.push(central)
-
-    offset += local.length
-  }
-  const centralSize = centrals.reduce((sum, part) => sum + part.length, 0)
-  const end = new Uint8Array(22)
-  const endView = new DataView(end.buffer)
-  endView.setUint32(0, 0x06054b50, true)
-  endView.setUint16(8, entries.length, true)
-  endView.setUint16(10, entries.length, true)
-  endView.setUint32(12, centralSize, true)
-  endView.setUint32(16, offset, true)
-
-  const total = offset + centralSize + end.length
-  const out = new Uint8Array(total)
-  let cursor = 0
-  for (const part of [...locals, ...centrals, end]) {
-    out.set(part, cursor)
-    cursor += part.length
-  }
-  return out
 }
 
 /* ------------------------------- XHTML ------------------------------------ */
