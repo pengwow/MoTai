@@ -265,6 +265,19 @@ if (host) {
     }, 1150)
   }
 
+  // `queue=1`: 点两条动作（配合 stub 的 `hold=1`，第一条的回答不放行），
+  // 让输入栏上出现「在跑 / 等待中」的队列条——排队这件事要能被拍下来。
+  if (params.get('view') === 'project' && params.get('queue') === '1') {
+    const press = (label: string): void => {
+      const button = Array.from(document.querySelectorAll('.motai-composer button')).find(
+        (node) => (node.textContent ?? '').trim() === label,
+      ) as HTMLElement | undefined
+      button?.click()
+    }
+    window.setTimeout(() => press('审稿'), 1250)
+    window.setTimeout(() => press('拟细纲'), 1450)
+  }
+
   // `compose=…`: 往输入栏里打字。发送按钮随之从灰变亮，这就是那张要拍的图。
   if (params.get('view') === 'project' && params.get('compose')) {
     window.setTimeout(() => {

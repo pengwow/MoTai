@@ -88,6 +88,7 @@ const expectedRoutes = [
   '/api/motai/chapter/status',
   '/api/motai/health',
   '/api/motai/session/open',
+  '/api/motai/session/state',
   '/api/motai/state',
   '/api/motai/lore/list',
   '/api/motai/lore',
@@ -4060,6 +4061,8 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
   let sessionModel = null
   /** A live Session stand-in: the receipt route reads only `deriveMessages()`. */
   const liveSession = { messages: [], deriveMessages() { return this.messages } }
+  /** What the fake controller reports as the session's passive state. */
+  let sessionState = { running: false, queue: [], pendingInput: [] }
   const ctx = {
     connection: {
       fetch: {
@@ -4108,7 +4111,17 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
           },
           async prompt(request) {
             prompts.push(request)
+            // The real Host records the id on the user message; the receipt route
+            // finds a request's answer by it.
+            liveSession.messages.push({
+              role: 'user',
+              content: request.content,
+              source: { kind: 'user', rpcId: request.requestId },
+            })
             return { accepted: true }
+          },
+          async state() {
+            return sessionState
           },
           // One provider that works and one that fails, so the picker can be checked
           // for what it shows as well as what it offers.
@@ -4311,7 +4324,18 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
     await post('/api/motai/write-request', { bookId, chapterId, mode: 'review' })
   ).json()
   assert.equal(reviewed.data.mode, 'review', 'write-request: review mode round-trips')
-  assert.ok(prompts[1].content[0].text.includes('问题清单'), 'write-request: review wording')
+  const reviewText = prompts[1].content[0].text
+  assert.ok(reviewText.includes('问题清单'), 'write-request: review wording')
+  assert.ok(reviewText.includes('只交清单'), 'write-request: review says it only reports')
+  // 审稿是「先听意见」：提示词里不能再有一句叫它去改稿。
+  assert.ok(
+    !reviewText.includes('正文用文件工具直接改'),
+    'write-request: review prompt does not tell the agent to edit the chapter',
+  )
+  assert.ok(
+    !reviewText.includes('本章落定后'),
+    'write-request: review prompt adds no state write-back step',
+  )
 
   /* ---- the session's answer, so a review is visible without leaving the panel ---- */
   const receiptOf = async (target) =>
@@ -4348,6 +4372,57 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
   liveSession.messages = [{ role: 'user', content: [{ type: 'text', text: '审稿' }] }]
   const pending = await receiptOf(bookId)
   assert.equal(pending.data.text, '', 'receipt: a question with no answer is empty')
+
+  /* ---- one request, one answer: the fix for 「点审稿却显示改写」 ---- */
+  const receiptFor = async (target, requestId) =>
+    (
+      await byPath.get('/api/motai/session/receipt').fetch(
+        new Request(
+          `http://local/api/motai/session/receipt?bookId=${target}&requestId=${encodeURIComponent(requestId)}`,
+        ),
+      )
+    ).json()
+  liveSession.messages = [
+    { role: 'user', content: [{ type: 'text', text: '续写' }], source: { kind: 'user', rpcId: 'req-a' } },
+    { role: 'assistant', content: [{ type: 'text', text: '续写好了。' }] },
+    { role: 'user', content: [{ type: 'text', text: '审稿' }], source: { kind: 'user', rpcId: 'req-b' } },
+    { role: 'assistant', content: [{ type: 'text', text: '问题 1：视角跳了。' }] },
+  ]
+  const answerA = await receiptFor(bookId, 'req-a')
+  assert.equal(answerA.data.accepted, true, 'receipt: the ask is in the session log')
+  assert.equal(answerA.data.text, '续写好了。', 'receipt: the answer belongs to its own request')
+  const answerB = await receiptFor(bookId, 'req-b')
+  assert.equal(answerB.data.text, '问题 1：视角跳了。', 'receipt: the second answer is its own too')
+  const unknown = await receiptFor(bookId, 'req-never-sent')
+  assert.equal(unknown.data.accepted, false, 'receipt: an unknown request is not "accepted"')
+  assert.equal(unknown.data.text, '', 'receipt: an unknown request never borrows an answer')
+
+  // A request still waiting in the session's inbox: state says who is queued/running.
+  const idleState = await (
+    await byPath.get('/api/motai/session/state').fetch(
+      new Request(`http://local/api/motai/session/state?bookId=${bookId}`),
+    )
+  ).json()
+  assert.equal(idleState.data.running, false, 'session state: idle session reads as not running')
+  assert.equal(idleState.data.queue.length, 0, 'session state: nothing queued')
+  sessionState = {
+    running: true,
+    queue: [
+      { rpcId: 'req-b', placement: 'queued' },
+      { placement: 'steering' },
+    ],
+    pendingInput: ['approval'],
+  }
+  const busyState = await (
+    await byPath.get('/api/motai/session/state').fetch(
+      new Request(`http://local/api/motai/session/state?bookId=${bookId}`),
+    )
+  ).json()
+  assert.equal(busyState.data.running, true, 'session state: a running turn is reported')
+  assert.equal(busyState.data.queue[0].requestId, 'req-b', 'session state: queued request keeps its id')
+  assert.equal(busyState.data.queue[1].requestId, null, 'session state: an id-less item is still listed')
+  assert.deepEqual(busyState.data.pendingInput, ['approval'], 'session state: pending input is passed through')
+  sessionState = { running: false, queue: [], pendingInput: [] }
 
   // Beats are injected into the prompt once they exist, and the beats task only plans.
   await seed.saveBeats({ bookId, chapterId, content: '- beat 1：夜里下雨' })

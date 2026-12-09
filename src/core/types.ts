@@ -609,6 +609,32 @@ export interface SessionReceipt {
   sessionId: string | null
   text: string
   truncated: boolean
+  /**
+   * True when the session has already taken this request in. Absent on the
+   * legacy "whatever was answered last" form of the route.
+   */
+  accepted?: boolean
+}
+
+/** One request the writing session has taken but not started yet. */
+export interface SessionQueueItem {
+  /** The `requestId` the panel sent with the prompt, when the session kept it. */
+  requestId: string | null
+  placement: string
+}
+
+/**
+ * Whether the book's writing session is busy, and what is waiting behind it.
+ *
+ * The panel serialises its own action queue, so a session-side queue only grows
+ * when something else (a chat turn) holds the session. Seeing it is still the
+ * point: a request that is waiting must not look like a request that is running.
+ */
+export interface SessionStateView {
+  sessionId: string | null
+  running: boolean
+  queue: SessionQueueItem[]
+  pendingInput: string[]
 }
 
 /**

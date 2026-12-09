@@ -10,6 +10,7 @@
 - 选中文字与浮条：[浅色](../assets/light-select.png) · [深色](../assets/dark-select.png)
 - 选区动作：[就地编辑](../assets/light-select-edit.png)（划选 → 编辑 → 指令框） · [引用](../assets/light-select-quote.png)（原文进输入栏当上下文）
 - 输入栏：[写了要求、发送按钮亮起](../assets/2026-12-09-composer-send.png) · [定稿章的按钮是「写下一章」](../assets/2026-12-09-composer-next.png)
+  · [排队：在跑 + 等待中](../assets/2026-12-09-composer-queue.png)
 - 首次打开：[空书架](../assets/light-shelf-empty.png) · [深色空书架](../assets/dark-shelf-empty.png)
 - 目录修复：[打不开的书目录](../assets/light-shelf-broken.png)
 

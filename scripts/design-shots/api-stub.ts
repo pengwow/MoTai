@@ -330,6 +330,33 @@ export const calls: {
 
 /** Last write mode asked for; the fake session answers accordingly. */
 let lastMode = 'continue'
+/** Mode of each request id, so an answer can match its own action. */
+const modeOfRequest = new Map<string, string>()
+/** `hold=1`: answers wait until the case calls `releaseAnswer()`. */
+const holdAnswers = params.get('hold') === '1'
+const answered = new Set<string>()
+/** `busy=1`: the session reports the pending request as still queued (a chat turn holds it). */
+const busyHeld = params.get('busy') === '1'
+/** The oldest request the fake session has taken but not answered. */
+function pendingId(): string | undefined {
+  for (let index = 1; index <= calls.writeRequest.length; index += 1) {
+    const id = `req-${index}`
+    if (!answered.has(id)) return id
+  }
+  return undefined
+}
+
+/** Test hook: let the session answer the oldest pending request. */
+export function releaseAnswer(): string | undefined {
+  const id = pendingId()
+  if (id !== undefined) answered.add(id)
+  return id
+}
+
+/** Test hook: the id of the oldest pending request. */
+export function waitingRequest(): string | undefined {
+  return pendingId()
+}
 
 /**
  * `sync=1`: the fake Agent leaves a changed chapter behind when it is asked to
@@ -1010,20 +1037,43 @@ const base = {
       liveEtag = 'e-agent'
       if (typeof input.chapterId === 'string') statusOf.set(input.chapterId, 'draft')
     }
-    return { sessionId: 's1', requestId: 'req-1', mode: lastMode }
+    // One id per request: the panel now asks for the answer *of a request*, so a
+    // fixed id would let one prompt's reply answer another's.
+    const requestId = `req-${calls.writeRequest.length}`
+    modeOfRequest.set(requestId, lastMode)
+    return { sessionId: 's1', requestId, mode: lastMode }
   },
   /**
    * The answer a real session would eventually give: a review paragraph for review
    * modes, and a marked fragment for a selection rewrite (which is what the panel
    * turns into the before/after bar).
+   *
+   * `hold=1` keeps the answers back until the case releases them one at a time,
+   * which is how the panel's own queue is exercised.
    */
-  sessionReceipt: async () => ({
+  sessionReceipt: async (_bookId: string, requestId?: string) => {
+    const mode = requestId === undefined ? lastMode : modeOfRequest.get(requestId) ?? 'continue'
+    if (holdAnswers && requestId !== undefined && !answered.has(requestId)) {
+      return { sessionId: 's1', truncated: false, text: '', accepted: true }
+    }
+    return {
+      sessionId: 's1',
+      truncated: false,
+      accepted: true,
+      text:
+        mode === 'rewrite'
+          ? '<<<改写\n雨停了七天，江烬指缝里的黑泥仍旧洗不干净。\n>>>'
+          : '节奏可以，但第七段的信息给得太满；建议把「十七斤灯渣」挪到下一段再用。',
+    }
+  },
+  /** Passive session state; `busy=1` makes even a fresh request look queued. */
+  sessionState: async () => ({
     sessionId: 's1',
-    truncated: false,
-    text:
-      lastMode === 'rewrite'
-        ? '<<<改写\n雨停了七天，江烬指缝里的黑泥仍旧洗不干净。\n>>>'
-        : '节奏可以，但第七段的信息给得太满；建议把「十七斤灯渣」挪到下一段再用。',
+    running: pendingId() !== undefined,
+    queue: pendingId() === undefined
+      ? []
+      : [{ requestId: busyHeld ? pendingId()! : null, placement: 'queued' }],
+    pendingInput: [],
   }),
   /**
    * Mirrors the real seam: the agent leaves a file, the editor polls for it.

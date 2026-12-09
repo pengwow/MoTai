@@ -7855,9 +7855,9 @@ ${lore}` : "",
         `\u628A\u6539\u5199\u7ED3\u679C\u7528\u4E24\u884C\u6807\u8BB0\u5305\u8D77\u6765\u539F\u6837\u8F93\u51FA\uFF1A\u5148\u5355\u72EC\u4E00\u884C ${REWRITE_OPEN}\uFF0C\u63A5\u7740\u5199\u6539\u5199\u540E\u7684\u6587\u5B57\uFF08\u4FDD\u7559\u539F\u6709\u5206\u6BB5\uFF09\uFF0C\u6700\u540E\u5355\u72EC\u4E00\u884C ${REWRITE_CLOSE}\u3002`,
         "\u6807\u8BB0\u4E4B\u5916\u6700\u591A\u4E00\u53E5\u8BDD\u8BF4\u660E\u6539\u4E86\u4EC0\u4E48\uFF1B\u4E0D\u8981\u8F93\u51FA\u6574\u7AE0\uFF0C\u4E5F\u4E0D\u8981\u89E3\u91CA\u5199\u4F5C\u601D\u8DEF\u3002"
       ].join("\n") : "",
-      input.mode === "beats" ? `\u53EA\u505A\u7EC6\u7EB2\uFF1A\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${beats?.path ?? (layered ? "plot/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md" : "setting/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md")}\uFF08\u6BCF\u884C \`- beat\uFF1A\u76EE\u6807 / \u51B2\u7A81 / \u8F6C\u6298 / \u7ED3\u5C3E\u94A9\u5B50\`\uFF09\uFF0C\u4E0D\u8981\u52A8\u6B63\u6587\uFF0C\u5199\u5B8C\u505C\u624B\u7B49\u4F5C\u8005\u786E\u8BA4\u3002` : input.mode === "rewrite" ? "\u53EA\u4EA4\u8FD9\u4E00\u4E2A\u7247\u6BB5\uFF1A\u4E0D\u5199\u6587\u4EF6\u3001\u4E0D\u8FFD\u52A0\u8FDB\u5EA6\u3001\u4E0D\u6539\u89D2\u8272\u72B6\u6001\u3002" : "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
+      input.mode === "beats" ? `\u53EA\u505A\u7EC6\u7EB2\uFF1A\u628A 5\u20138 \u4E2A beat \u5199\u8FDB ${beats?.path ?? (layered ? "plot/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md" : "setting/beats/<\u5377>/<\u7AE0\u6587\u4EF6\u540D>.md")}\uFF08\u6BCF\u884C \`- beat\uFF1A\u76EE\u6807 / \u51B2\u7A81 / \u8F6C\u6298 / \u7ED3\u5C3E\u94A9\u5B50\`\uFF09\uFF0C\u4E0D\u8981\u52A8\u6B63\u6587\uFF0C\u5199\u5B8C\u505C\u624B\u7B49\u4F5C\u8005\u786E\u8BA4\u3002` : input.mode === "rewrite" ? "\u53EA\u4EA4\u8FD9\u4E00\u4E2A\u7247\u6BB5\uFF1A\u4E0D\u5199\u6587\u4EF6\u3001\u4E0D\u8FFD\u52A0\u8FDB\u5EA6\u3001\u4E0D\u6539\u89D2\u8272\u72B6\u6001\u3002" : input.mode === "review" ? "\u8FD9\u6B21\u53EA\u4EA4\u6E05\u5355\uFF1A\u4E0D\u5199\u6587\u4EF6\u3001\u4E0D\u8FFD\u52A0\u8FDB\u5EA6\u3001\u4E0D\u6539\u89D2\u8272\u72B6\u6001\u3002\u4F5C\u8005\u770B\u5B8C\u518D\u51B3\u5B9A\u6539\u54EA\u51E0\u5904\u3002" : "\u6309 motai-workflow \u7684\u6B65\u9AA4\u505A\uFF1A\u5148\u7528 motai_context \u8BFB\u9700\u8981\u7684\u5927\u7EB2/\u8FDB\u5EA6/\u89D2\u8272\u72B6\u6001\uFF0C\u6B63\u6587\u7528\u6587\u4EF6\u5DE5\u5177\u76F4\u63A5\u6539\u5F53\u524D\u7AE0\u7684 .md\uFF0C",
       input.mode === "state" ? "\u8FD9\u6B21\u53EA\u6574\u7406\u72B6\u6001\u3001\u4E0D\u6539\u6B63\u6587\uFF1A\u6309\u5F53\u524D\u7AE0\u6838\u5BF9 state/ \u4E0B\u7684\u4E94\u4EFD\u6587\u4EF6\uFF08facts / cast-state / foreshadowing / hooks / tropes\uFF09\uFF0C\u7F3A\u7684\u7528 motai_context append \u8865\u4E0A\uFF0C\u5199\u9519\u7684\u76F4\u63A5\u6539\u6587\u4EF6\uFF1B\u62FF\u4E0D\u51C6\u7684\u6807 TODO\uFF0C\u4E0D\u8981\u7F16\u4E00\u6761\u4E8B\u5B9E\u3002" : "",
-      input.mode === "beats" || input.mode === "rewrite" ? "" : layered ? "\u672C\u7AE0\u843D\u5B9A\u540E\u7528 motai_context append \u66F4\u65B0\uFF1Astate.facts\uFF08\u65B0\u4E8B\u5B9E\u5E26 [ch-\u5E8F\u53F7] \u951A\u70B9\uFF09\u3001state.cast\uFF08\u53EA\u6539\u53D8\u4E86\u7684\u884C\uFF09\u3001state.foreshadowing \u6216 state.hooks\uFF08\u65B0\u57CB\u7684\u4F0F\u7B14 / \u94A9\u5B50\uFF0C\u6216\u6807\u8BB0\u7ED3\u7B97\uFF09\u3001state.tropes\uFF08\u8FD9\u4E00\u7AE0\u7528\u4E86\u54EA\u6761\u6865\u6BB5\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002" : "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
+      input.mode === "beats" || input.mode === "rewrite" || input.mode === "review" ? "" : layered ? "\u672C\u7AE0\u843D\u5B9A\u540E\u7528 motai_context append \u66F4\u65B0\uFF1Astate.facts\uFF08\u65B0\u4E8B\u5B9E\u5E26 [ch-\u5E8F\u53F7] \u951A\u70B9\uFF09\u3001state.cast\uFF08\u53EA\u6539\u53D8\u4E86\u7684\u884C\uFF09\u3001state.foreshadowing \u6216 state.hooks\uFF08\u65B0\u57CB\u7684\u4F0F\u7B14 / \u94A9\u5B50\uFF0C\u6216\u6807\u8BB0\u7ED3\u7B97\uFF09\u3001state.tropes\uFF08\u8FD9\u4E00\u7AE0\u7528\u4E86\u54EA\u6761\u6865\u6BB5\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002" : "\u6539\u5B8C\u7528 motai_context append \u5F80 progress \u8FFD\u52A0\u4E00\u884C\u8FDB\u5C55\uFF08\u4EBA\u7269\u6709\u53D8\u5316\u65F6\u4E5F\u8FFD\u52A0 characterStates\uFF09\uFF1B\u53EA\u52A8\u5F53\u524D\u7AE0\u3002"
     ];
     return lines.filter((line) => line !== "").join("\n");
   };
@@ -8030,6 +8030,60 @@ ${lore}` : "",
       return { text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)), truncated: true };
     }
     return { text: "", truncated: false };
+  };
+  const rpcIdOf = (message) => {
+    const source = message.source;
+    return typeof source?.rpcId === "string" ? source.rpcId : "";
+  };
+  const answerOf = (sessionId, requestId) => {
+    const sessions = serviceOf("sessions");
+    const session = sessions?.get?.(sessionId);
+    const messages = typeof session?.deriveMessages === "function" ? session.deriveMessages() : [];
+    let at = -1;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index]?.role === "user" && rpcIdOf(messages[index]) === requestId) {
+        at = index;
+        break;
+      }
+    }
+    if (at < 0) return { accepted: false, text: "", truncated: false };
+    let text2 = "";
+    for (let index = at + 1; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (message.role === "user" && rpcIdOf(message).length > 0) break;
+      if (message.role !== "assistant") continue;
+      const body = textOfMessage(message).trim();
+      if (body.length > 0) text2 = body;
+    }
+    const bytes = new TextEncoder().encode(text2);
+    if (bytes.length <= RECEIPT_MAX_BYTES) return { accepted: true, text: text2, truncated: false };
+    return {
+      accepted: true,
+      text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)),
+      truncated: true
+    };
+  };
+  const sessionStateOf = async (bookId) => {
+    const sessionId = await service.sessionFor(bookId);
+    if (!sessionId) return { sessionId: null, running: false, queue: [], pendingInput: [] };
+    const controller = serviceOf("sessionController");
+    if (typeof controller?.state !== "function") {
+      return { sessionId, running: false, queue: [], pendingInput: [] };
+    }
+    try {
+      const state = await controller.state({ sessionId }, AbortSignal.timeout(5e3));
+      return {
+        sessionId,
+        running: state.running === true,
+        queue: (state.queue ?? []).map((item) => ({
+          requestId: typeof item.rpcId === "string" ? item.rpcId : null,
+          placement: typeof item.placement === "string" ? item.placement : "queued"
+        })),
+        pendingInput: (state.pendingInput ?? []).filter((item) => typeof item === "string")
+      };
+    } catch {
+      return { sessionId, running: false, queue: [], pendingInput: [] };
+    }
   };
   const pathInside = (child, parent) => {
     const left = child.replace(/[\\/]+$/, "");
@@ -9316,8 +9370,16 @@ ${lore}` : "",
       await service.readBook(bookId);
       const sessionId = await service.sessionFor(bookId);
       if (!sessionId) return { sessionId: null, text: "", truncated: false };
+      const requestId = url.searchParams.get("requestId") ?? "";
+      if (requestId) return { sessionId, ...answerOf(sessionId, requestId) };
       return { sessionId, ...lastAnswer(sessionId) };
     }),
+    /** Whether the writing session is busy, so the panel can say "queued" honestly. */
+    route(
+      "GET",
+      "/session/state",
+      async (_request, url) => sessionStateOf(query(url, "bookId"))
+    ),
     /* ----------------------------- analysis pass ---------------------------- */
     route(
       "GET",
