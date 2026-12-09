@@ -363,6 +363,17 @@ export interface OpenSessionResult {
  */
 export type WriteMode = 'continue' | 'review' | 'rewrite' | 'beats' | 'state' | 'cover'
 
+/**
+ * One passage the author pulled into the composer as context.
+ *
+ * Quotes are *reference*, not a target: they travel with whatever action the
+ * author picks next, and the prompt says the agent must not rewrite them.
+ */
+export interface WriteQuote {
+  chapterId: string
+  text: string
+}
+
 export interface WriteRequestInput {
   bookId: string
   chapterId?: string
@@ -371,6 +382,8 @@ export interface WriteRequestInput {
   instruction?: string
   /** Selected text, for `rewrite`. */
   selection?: string
+  /** Passages quoted into the composer; unknown chapters are dropped by the Host. */
+  quotes?: WriteQuote[]
   /** Explicit session; omitted means "the book's bound writing session". */
   sessionId?: string
 }

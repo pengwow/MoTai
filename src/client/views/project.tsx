@@ -41,7 +41,9 @@ import {
   primary,
   spacer,
 } from '../styles'
-import { MarkdownEditor } from '../editor'
+import { MarkdownEditor, type EditorSelection, type SelectionRect } from '../editor'
+import { QuoteList, type Quote } from '../quotes'
+import { SelectionTools } from '../selection-tools'
 import { RewriteReview } from '../rewrite'
 import { ModelCapsule } from '../model'
 import { PaneResizer } from './resizer'
@@ -282,6 +284,14 @@ const stripButton = (active: boolean): React.CSSProperties => ({
   cursor: 'pointer',
 })
 const editorWrap: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }
+/**
+ * How many passages may be quoted at once.
+ *
+ * Mirrors the Host's own cap: the UI must never accept a quote the prompt will
+ * then silently drop. Kept here rather than imported because the panel and the
+ * prompt disagree on nothing else about quotes.
+ */
+const QUOTE_LIMIT = 6
 const previewWrap: React.CSSProperties = {
   flex: '1 1 auto',
   minHeight: 0,
@@ -512,6 +522,21 @@ export function Project({
   const [notice, setNotice] = React.useState<string | null>(null)
   const [receiptOpen, setReceiptOpen] = React.useState(true)
   const [selection, setSelection] = React.useState('')
+  /**
+   * Floating tools over the selection.
+   *
+   * `rect` is where the selection ends on screen (the editor measures it, because
+   * only the editor has a CodeMirror view); `mode` is which state the little box
+   * is in. Both go away together: no selection, no box.
+   */
+  const [selectionRect, setSelectionRect] = React.useState<SelectionRect | null>(null)
+  const [toolsMode, setToolsMode] = React.useState<'bar' | 'edit' | null>(null)
+  /** Instruction typed in the floating card; separate from the composer's box. */
+  const [editText, setEditText] = React.useState('')
+  const [editError, setEditError] = React.useState<string | undefined>(undefined)
+  const [toolsBounds, setToolsBounds] = React.useState({ width: 0, height: 0 })
+  /** Passages quoted into the composer; context for the next action, never a target. */
+  const [quotes, setQuotes] = React.useState<Quote[]>([])
   const [instruction, setInstruction] = React.useState('')
   const [railOpen, setRailOpen] = React.useState(false)
   /** 2 = the layered book (six layers); 1 = the pre-v2 `setting/` tree. */
@@ -770,9 +795,13 @@ export function Project({
    * "open the session" button, and the effect of the answer shows up in place.
    */
   const requestWriting = React.useCallback(
-    async (mode: WriteMode): Promise<void> => {
+    async (
+      mode: WriteMode,
+      /** Instruction from the floating edit card; the composer's box is the default. */
+      fromCard?: string,
+    ): Promise<string | null> => {
       const target = chapterRef.current
-      if (!target) return
+      if (!target) return null
       setAiBusy(mode)
       setSynced(false)
       setSyncedReopen(false)
@@ -791,13 +820,16 @@ export function Project({
                 : mode === 'state'
                   ? '只整理状态，不改正文：按这一章核对 state/ 下的五份文件，缺的补上、错的改掉，拿不准标 TODO。'
                   : '按审稿意见改写选中的片段，只改这一段。'
-        const extra = instruction.trim()
+        const extra = (fromCard ?? instruction).trim()
         const result = await api.writeRequest({
           bookId,
           chapterId: target,
           mode,
           instruction: extra.length > 0 ? `${base}\n${extra}` : base,
           ...(mode === 'rewrite' && selection.trim().length > 0 ? { selection } : {}),
+          ...(quotes.length > 0
+            ? { quotes: quotes.map((quote) => ({ chapterId: quote.chapterId, text: quote.text })) }
+            : {}),
         })
         setInstruction('')
         setHandoff({ sessionId: result.sessionId, mode, chapterId: target })
@@ -814,14 +846,104 @@ export function Project({
         }
         setReview(null)
         setReviewError(undefined)
+        return null
       } catch (cause) {
-        onError(messageOf(cause))
+        const message = messageOf(cause)
+        onError(message)
+        return message
       } finally {
         setAiBusy(null)
       }
     },
-    [bookId, instruction, onError, save, selection],
+    [bookId, instruction, onError, quotes, save, selection],
   )
+
+  /** The editor shell: the floating tools are clamped to its box. */
+  const editorShell = React.useRef<HTMLDivElement | null>(null)
+  const composerInputRef = React.useRef<HTMLInputElement | null>(null)
+
+  /**
+   * Selection changed: park the tools next to it, or take them away.
+   *
+   * The rect comes from the editor (it owns the CodeMirror view); everything else
+   * here is just "does the box still belong on screen".
+   */
+  const onEditorSelection = React.useCallback((next: EditorSelection): void => {
+    setSelection(next.text)
+    selectionRange.current = next.text.length > 0 ? { from: next.from, to: next.to } : null
+    const shell = editorShell.current
+    if (shell !== null) {
+      const box = shell.getBoundingClientRect()
+      const width = Math.round(box.width)
+      const height = Math.round(box.height)
+      setToolsBounds((prev) => (prev.width === width && prev.height === height ? prev : { width, height }))
+    }
+    setSelectionRect((prev) => {
+      const rect = next.rect
+      if (prev === null || rect === null) return rect
+      return prev.top === rect.top && prev.bottom === rect.bottom
+        && prev.left === rect.left && prev.right === rect.right
+        ? prev
+        : rect
+    })
+    setToolsMode((prev) => (next.text.length === 0 ? null : prev === 'edit' ? 'edit' : 'bar'))
+  }, [])
+
+  /** Put the box away without touching the selection or the manuscript. */
+  const closeTools = React.useCallback((): void => {
+    setToolsMode(null)
+    setEditError(undefined)
+  }, [])
+
+  // Clicking anywhere but the toolbar or the editor puts it away. The editor is part
+  // of the allowed area because selecting more text happens by clicking in it.
+  useDismissOnOutside(toolsMode !== null, closeTools, '.motai-sel-tools, .cm-editor')
+
+  /**
+   * Send the floating card's instruction through the ordinary rewrite channel.
+   *
+   * The card stays open on failure (the message lands inside it) so the author can
+   * fix the wording instead of retyping the passage selection.
+   */
+  const submitEdit = React.useCallback(async (): Promise<void> => {
+    if (selection.trim().length === 0 || aiBusy !== null) return
+    setEditError(undefined)
+    const failure = await requestWriting('rewrite', editText)
+    if (failure === null) {
+      setToolsMode(null)
+      setEditText('')
+      return
+    }
+    setEditError(failure)
+  }, [aiBusy, editText, requestWriting, selection])
+
+  /** Quoting: the passage becomes context for the next action, not its target. */
+  const addQuote = React.useCallback((): void => {
+    const target = chapterRef.current
+    const text = selection.trim()
+    if (target === null || text.length === 0) return
+    const node = tree === null ? undefined : findChapter(tree, target)
+    setQuotes((current) => {
+      if (current.length >= QUOTE_LIMIT) return current
+      if (current.some((quote) => quote.text === text)) return current
+      return [
+        ...current,
+        {
+          id: `${target}-${Date.now().toString(36)}-${current.length}`,
+          chapterId: target,
+          chapterTitle: node?.title ?? '',
+          words: countWords(text),
+          text,
+        },
+      ]
+    })
+    setToolsMode(null)
+    composerInputRef.current?.focus()
+  }, [selection, tree])
+
+  const removeQuote = React.useCallback((id: string): void => {
+    setQuotes((current) => current.filter((quote) => quote.id !== id))
+  }, [])
 
   /** The explicit jump: only a click here leaves the panel for the conversation. */
   const openHandoff = React.useCallback((): void => {
@@ -1089,6 +1211,11 @@ export function Project({
     setChapterId(next)
     setMenuChapter(null)
     setConfirmDelete(false)
+    // Quotes point into one chapter, so they cannot survive a switch: a quote that
+    // silently belonged to the previous chapter would be a lie in the prompt.
+    setQuotes([])
+    setToolsMode(null)
+    setSelectionRect(null)
   }
 
   const addChapter = async (volumeId?: string): Promise<void> => {
@@ -1781,17 +1908,13 @@ export function Project({
             />
           </div>
         ) : (
-          <div style={{ ...editorWrap, paddingBottom: 110 }}>
+          <div ref={editorShell} style={{ ...editorWrap, paddingBottom: 110, position: 'relative' }}>
             {chapterId ? (
               <MarkdownEditor
                 value={content}
                 placeholderText={t('untitledChapter')}
                 onChange={handleChange}
-                onSelectionChange={(next) => {
-                  setSelection(next.text)
-                  selectionRange.current =
-                    next.text.length > 0 ? { from: next.from, to: next.to } : null
-                }}
+                onSelectionChange={onEditorSelection}
                 onCompositionChange={(composingNow) => {
                   composing.current = composingNow
                 }}
@@ -1814,6 +1937,28 @@ export function Project({
                 </button>
               </div>
             )}
+            {/* 浮条只在编辑态存在：预览是只读的，没有"选中"这回事。 */}
+            {!preview && selectionRect !== null && toolsMode !== null && chapterId !== null ? (
+              <SelectionTools
+                rect={selectionRect}
+                bounds={toolsBounds}
+                mode={toolsMode}
+                chars={countWords(selection)}
+                chapterTitle={tree === null ? '' : findChapter(tree, chapterId)?.title ?? ''}
+                instruction={editText}
+                busy={aiBusy !== null}
+                {...(editError === undefined ? {} : { error: editError })}
+                onInstruction={setEditText}
+                onEdit={() => {
+                  setEditError(undefined)
+                  setToolsMode('edit')
+                }}
+                onQuote={addQuote}
+                onSend={() => void submitEdit()}
+                onClose={closeTools}
+                t={t}
+              />
+            ) : null}
           </div>
         )}
 
@@ -1871,7 +2016,10 @@ export function Project({
                 {receipt !== null && receiptOpen ? <pre style={receiptBody}>{receipt.text}</pre> : null}
               </div>
             )}
+            {/* 引用的位置在输入栏之上：它是给"下一次动作"的上下文，不是动作本身。 */}
+            <QuoteList quotes={quotes} onRemove={removeQuote} t={t} />
             <input
+              ref={composerInputRef}
               style={composerInput}
               value={instruction}
               placeholder={t('composerPlaceholder')}
@@ -1879,6 +2027,11 @@ export function Project({
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                   void requestWriting('continue')
+                }
+                // 空输入框里退格 = 删掉最后一条引用（不用去瞄准那个 ✕）。
+                if (event.key === 'Backspace' && instruction.length === 0 && quotes.length > 0) {
+                  event.preventDefault()
+                  removeQuote(quotes[quotes.length - 1].id)
                 }
               }}
             />
@@ -1903,14 +2056,6 @@ export function Project({
                 onClick={() => void requestWriting('beats')}
               >
                 {aiBusy === 'beats' ? t('aiSending') : t('aiBeats')}
-              </button>
-              <button
-                style={pill}
-                disabled={aiBusy !== null || selection.trim().length === 0}
-                title={selection.trim().length === 0 ? t('aiRewriteHint') : undefined}
-                onClick={() => void requestWriting('rewrite')}
-              >
-                {aiBusy === 'rewrite' ? t('aiSending') : t('aiRewrite')}
               </button>
               <span style={{ ...hint, marginLeft: 'auto' }}>⌘J {t('aiContinue')} · ⌘S {t('save')}</span>
               {/* The model belongs to this book, not to the panel: switching it

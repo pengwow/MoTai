@@ -485,13 +485,24 @@ const cases: Record<string, Case> = {
     key('Home')
     key('Home', true)
     for (let index = 0; index < 16; index += 1) key('ArrowRight', true)
-    await until(() => {
-      const node = byText('改写选区')
-      return node !== undefined && !node.disabled
-    }, '选中后「改写选区」可用')
-    expect('选中正文后「改写选区」可点', true)
+    await until(() => document.querySelector('.motai-sel-tools') !== null, '选区浮条')
+    const bar = document.querySelector('.motai-sel-tools') as HTMLElement
+    expect('选中后在选区旁出现浮条', true)
+    expect('浮条上是编辑 / 引用两个动作', (bar.textContent ?? '').includes('编辑') && (bar.textContent ?? '').includes('引用'))
 
-    await press('改写选区')
+    await press('编辑')
+    await until(() => document.querySelector('.motai-sel-tools.edit input') !== null, '就地编辑卡')
+    expect('点编辑就地给出指令框', true)
+    const cardInput = document.querySelector('.motai-sel-tools.edit input') as HTMLInputElement
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setValue?.call(cardInput, '让这段更冷一点，别点破')
+    cardInput.dispatchEvent(new Event('input', { bubbles: true }))
+    cardInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await until(() => calls.writeRequest.length === 1, '就地指令发出去')
+    const request = calls.writeRequest[0] as Record<string, unknown>
+    expect('就地指令走改写通道', request.mode === 'rewrite')
+    expect('请求带着就地写的指令', String(request.instruction).includes('别点破'))
+    expect('请求带着选中的原文', String(request.selection).length > 0)
     await until(() => document.querySelector('.motai-review') !== null, '改写建议卡片')
     expect('出现改写建议卡片', text().includes('改写建议'))
     expect('卡片有改写前 / 改写后两栏', text().includes('改写前') && text().includes('改写后'))
@@ -519,6 +530,65 @@ const cases: Record<string, Case> = {
     // 正文变了就不该还挂着「完成」：编辑器上面那一格自动变回「标记完成」。
     await until(() => byExact('标记完成') !== undefined, '采纳后这一章退回草稿')
     expect('采纳改写后这一章自动退回草稿', true)
+  },
+
+  /**
+   * 引用：选中的原文进输入栏当上下文，✕ 能删，发送时随请求一起走。
+   *
+   * 引用不是改写对象——它跟着下一次动作交给会话，所以测试盯着 payload 里的 quotes，
+   * 而不是正文有没有被改。
+   */
+  quote: async () => {
+    await openFirstBook()
+    const editor = document.querySelector('.cm-content') as HTMLElement
+    editor.focus()
+    const key = (name: string, shift = false, meta = false): void => {
+      editor.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: name,
+          shiftKey: shift,
+          metaKey: meta,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    }
+    /** 从文档开头数起，兜住 skip 个字符后选 take 个：两次调用一定是同一段文字。 */
+    const selectRange = async (skip: number, take: number): Promise<void> => {
+      key('Home', false, true)
+      for (let index = 0; index < skip; index += 1) key('ArrowRight')
+      for (let index = 0; index < take; index += 1) key('ArrowRight', true)
+      await until(() => document.querySelector('.motai-sel-tools') !== null, '选区浮条')
+    }
+
+    await selectRange(12, 12)
+    await press('引用')
+    await until(() => document.querySelectorAll('.motai-quotes-row').length === 1, '引用条')
+    expect('点引用把原文放进输入栏', true)
+    expect('输入栏标着已引用 1 段', text().includes('已引用 1 段'))
+
+    // 同一段再引一次不该出现两条。
+    await selectRange(12, 12)
+    await press('引用')
+    await until(() => document.querySelectorAll('.motai-quotes-row').length === 1, '去重后的引用条')
+    expect('同一段重复引用只算一条', true)
+
+    await press('续写')
+    await until(() => calls.writeRequest.length === 1, '带引用的续写请求')
+    const first = calls.writeRequest[0] as Record<string, unknown>
+    const quoted = first.quotes as Array<{ chapterId: string; text: string }> | undefined
+    expect('请求带着引用片段', Array.isArray(quoted) && quoted.length === 1)
+    expect('引用的章节对得上', String(quoted?.[0]?.chapterId).includes('ch-0001'))
+    expect('引用的原文就是选中的那段', String(quoted?.[0]?.text).includes('雨'))
+
+    // 换一段再引一条，然后 ✕ 掉第一条。
+    await selectRange(30, 6)
+    await press('引用')
+    await until(() => document.querySelectorAll('.motai-quotes-row').length === 2, '两条引用')
+    expect('可以再引一段', true)
+    ;(document.querySelector('.motai-quotes-x') as HTMLButtonElement).click()
+    await until(() => document.querySelectorAll('.motai-quotes-row').length === 1, '删掉一条引用')
+    expect('✕ 删掉那一条', true)
   },
 
   /**

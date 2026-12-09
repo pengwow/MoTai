@@ -2677,6 +2677,37 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
   assert.ok(settledPrompt.includes('已标记完成（定稿）'), 'write-request: 定稿约定进入提示词')
   assert.ok(settledPrompt.includes('自动退回草稿'), 'write-request: 提示词说明了自动退回')
 
+  /* ---- quotes: 作者引用进来的原文是上下文，不是改写对象 ---- */
+  const quotedRequest = await (
+    await post('/api/motai/write-request', {
+      bookId,
+      chapterId,
+      mode: 'continue',
+      quotes: [
+        { chapterId, text: '雨停了七天，江烬指甲缝里的黑泥洗不干净了。' },
+        { chapterId: 'ch_不存在的章', text: '这一段应该被丢掉' },
+        { chapterId, text: '   ' },
+      ],
+    })
+  ).json()
+  assert.equal(quotedRequest.data.mode, 'continue', 'write-request: quoted request still delivers')
+  const quotedPrompt = prompts[prompts.length - 1].content[0].text
+  assert.ok(quotedPrompt.includes('作者引用的片段'), 'write-request: 引用段进入提示词')
+  assert.ok(quotedPrompt.includes('只作参照，不要改写它们'), 'write-request: 引用说明了用途')
+  assert.ok(quotedPrompt.includes('雨停了七天'), 'write-request: 引用原文进了提示词')
+  assert.ok(!quotedPrompt.includes('这一段应该被丢掉'), 'write-request: 不属于本书的引用被丢掉')
+  assert.ok(
+    (quotedPrompt.match(/<<</g) ?? []).length === 1,
+    'write-request: 只留下一条合法的引用',
+  )
+
+  // 超预算时按预算截断，并且明确写出来，而不是悄悄少一段。
+  const longQuote = '这是一段很长的引用。'.repeat(600)
+  await post('/api/motai/write-request', { bookId, chapterId, mode: 'continue', quotes: [{ chapterId, text: longQuote }] })
+  const cutPrompt = prompts[prompts.length - 1].content[0].text
+  assert.ok(cutPrompt.includes('引用过长，已截断'), 'write-request: 超长引用被截断并标注')
+  assert.ok(cutPrompt.length < 4000 + 8000, 'write-request: 截断后提示词没有失控')
+
   /* ---- models: one default for new books, one pin per book ---- */
   const catalogOf = async (target) =>
     (
