@@ -371,6 +371,7 @@ await build({
     layout: join(repoRoot, 'src/core/layout.ts'),
     analysis: join(repoRoot, 'src/core/analysis.ts'),
     docRender: join(repoRoot, 'src/client/doc-render.ts'),
+    panes: join(repoRoot, 'src/client/panes.ts'),
     repo: join(repoRoot, 'src/host/repo.ts'),
     state: join(repoRoot, 'src/host/state.ts'),
     git: join(repoRoot, 'src/host/git.ts'),
@@ -658,6 +659,94 @@ const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).
 
   const raw = renderDocMarkdown('# T\n\n<script>alert(1)</script>\n', { autoLabel: label })
   assert.ok(raw.includes('&lt;script&gt;'), 'doc: raw HTML is escaped, not executed')
+}
+
+/* ------------------------------ Pane sizes ------------------------------- */
+
+/**
+ * The three-pane arithmetic: bounds are a design decision, so they are asserted, and
+ * the squeeze order is a promise, so it is asserted too.
+ */
+{
+  const { PANE_BOUNDS, MANUSCRIPT_MIN, NUDGE, fitPanes, storedWidth, clampPane } = await import(
+    pathToFileURL(join(bundleDir, 'panes.js')).href + stamp
+  )
+
+  assert.deepEqual(
+    { ...PANE_BOUNDS.tree },
+    { min: 180, max: 420, default: 234 },
+    'panes: the chapter tree keeps 180–420px',
+  )
+  assert.deepEqual(
+    { ...PANE_BOUNDS.rail },
+    { min: 260, max: 440, default: 300 },
+    'panes: the right rail keeps 260–440px',
+  )
+  assert.equal(MANUSCRIPT_MIN, 420, 'panes: the manuscript floor is 420px')
+  assert.equal(NUDGE, 16, 'panes: one arrow press is 16px')
+
+  // A remembered width from an older build, a hand-edited config or a broken value.
+  assert.equal(storedWidth('tree', undefined), 234, 'panes: a missing width falls back to the default')
+  assert.equal(storedWidth('tree', Number.NaN), 234, 'panes: NaN falls back to the default')
+  assert.equal(storedWidth('tree', 9999), 420, 'panes: a stored width is capped at the maximum')
+  assert.equal(storedWidth('rail', 10), 260, 'panes: a stored width is lifted to the minimum')
+  assert.equal(clampPane('tree', 1000, 5000), 420, 'panes: a drag stops at the static maximum')
+
+  // Room to spare: whatever was dragged is what is shown.
+  assert.deepEqual(
+    fitPanes({ tree: 420, rail: 440, total: 1600, right: 440, railInline: true }),
+    { tree: 420, rail: 440 },
+    'panes: a wide window honours both widths',
+  )
+
+  // 1200px: the rail gives up 80 before the tree gives up anything.
+  assert.deepEqual(
+    fitPanes({ tree: 420, rail: 440, total: 1200, right: 440, railInline: true }),
+    { tree: 420, rail: 360 },
+    'panes: the rail yields first',
+  )
+
+  // 1081px (the narrowest window with an inline rail): the rail is at its floor, so
+  // the tree gives up the last 19, never the manuscript.
+  assert.deepEqual(
+    fitPanes({ tree: 420, rail: 440, total: 1081, right: 440, railInline: true }),
+    { tree: 401, rail: 260 },
+    'panes: the tree yields only once the rail is at its floor',
+  )
+
+  // Dragging one pane never moves the other.
+  assert.deepEqual(
+    fitPanes({ tree: 234, rail: 440, total: 1200, right: 440, railInline: true }),
+    { tree: 234, rail: 440 },
+    'panes: widening the rail leaves the tree alone',
+  )
+  assert.deepEqual(
+    fitPanes({ tree: 420, rail: 300, total: 1200, right: 300, railInline: true }),
+    { tree: 420, rail: 300 },
+    'panes: widening the tree leaves the rail alone',
+  )
+
+  // The rail as a 48px strip takes no room from the tree's bounds.
+  assert.equal(
+    fitPanes({ tree: 420, rail: 300, total: 1200, right: 48, railInline: false }).tree,
+    420,
+    'panes: a collapsed rail gives the tree the full maximum',
+  )
+
+  // The invariant, over the whole plausible range: the manuscript floor holds.
+  for (let total = 1081; total <= 1800; total += 37) {
+    const fit = fitPanes({ tree: 420, rail: 440, total, right: 440, railInline: true })
+    assert.ok(
+      fit.tree + fit.rail <= total - MANUSCRIPT_MIN,
+      `panes: tree + rail leaves the manuscript 420px at ${total}`,
+    )
+    assert.ok(fit.tree >= PANE_BOUNDS.tree.min, `panes: the tree stays at least 180px at ${total}`)
+    assert.ok(fit.rail >= PANE_BOUNDS.rail.min, `panes: the rail stays at least 260px at ${total}`)
+  }
+
+  // A panel narrower than the three minimums must still produce usable widths.
+  const tiny = fitPanes({ tree: 420, rail: 440, total: 700, right: 440, railInline: true })
+  assert.ok(tiny.tree >= 180 && tiny.rail >= 260, 'panes: minimums win over a too-small window')
 }
 
 {

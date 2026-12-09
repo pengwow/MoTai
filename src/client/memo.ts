@@ -25,6 +25,10 @@ export interface PanelMemory {
   chapterId?: string
   /** Right rail tab id (`lore`, `outline`, …). */
   railTab?: string
+  /** Width of the chapter tree, in px (`panes.ts` clamps it on read). */
+  treeWidth?: number
+  /** Width of the right rail, in px (`panes.ts` clamps it on read). */
+  railWidth?: number
   /** `true` when the manuscript was in preview mode. */
   preview?: boolean
 }
@@ -35,6 +39,11 @@ const SCREENS: readonly PanelScreen[] = ['shelf', 'project', 'settings']
 /** Read one non-empty string field, or undefined. */
 function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
+}
+
+/** Read one positive pixel count, or undefined. Out-of-range values are clamped later. */
+function pixels(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : undefined
 }
 
 /**
@@ -49,11 +58,15 @@ export function parseMemory(raw: unknown): PanelMemory {
   if (screen === 'project' && bookId === undefined) return { screen: 'shelf' }
   const chapterId = text(source.chapterId)
   const railTab = text(source.railTab)
+  const treeWidth = pixels(source.treeWidth)
+  const railWidth = pixels(source.railWidth)
   return {
     screen,
     ...(bookId === undefined ? {} : { bookId }),
     ...(chapterId === undefined ? {} : { chapterId }),
     ...(railTab === undefined ? {} : { railTab }),
+    ...(treeWidth === undefined ? {} : { treeWidth }),
+    ...(railWidth === undefined ? {} : { railWidth }),
     ...(source.preview === true ? { preview: true } : {}),
   }
 }

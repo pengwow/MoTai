@@ -25,6 +25,20 @@ try {
 const params = new URLSearchParams(query)
 if (params.get('dark') === '1') document.body.setAttribute('data-ds-dark-theme', '')
 
+// `tree=380&railWidth=420`: shot the pane proportions the writer dragged out, instead
+// of the defaults the fresh-page reset always produces.
+const seeded = {
+  ...(params.get('tree') ? { treeWidth: Number(params.get('tree')) } : {}),
+  ...(params.get('railWidth') ? { railWidth: Number(params.get('railWidth')) } : {}),
+}
+if (Object.keys(seeded).length > 0) {
+  try {
+    localStorage.setItem('motai.memory.v1', JSON.stringify({ screen: 'shelf', ...seeded }))
+  } catch {
+    // A harness page does not need storage at all.
+  }
+}
+
 const translate = (key: string): string => zh[key] ?? key
 
 const ctx = {
