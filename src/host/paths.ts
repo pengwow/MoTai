@@ -57,6 +57,17 @@ function absolute(value: string): string {
 }
 
 /**
+ * Resolve a user-entered path and report whether it was absolute *before*
+ * resolution. The switch dialog uses that to reject relative input instead of
+ * silently picking a directory under the process's cwd.
+ */
+export function libraryPath(raw: string): { path: string; absolute: boolean } {
+  const value = raw.trim()
+  const expanded = expandHome(value)
+  return { path: resolve(process.cwd(), expanded), absolute: isAbsolute(expanded) }
+}
+
+/**
  * Parse the bootstrap file. A broken or newer-versioned file is reported, not
  * rewritten: the author may have edited it by hand, and silently replacing it
  * would be the one change they cannot see.

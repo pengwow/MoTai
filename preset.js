@@ -2782,10 +2782,10 @@ function outlineFromImport(title, chapters, locale) {
 `;
 }
 var MotaiService = class {
-  constructor(repo, statePort, libraryRoot2) {
+  constructor(repo, statePort, libraryRoot) {
     this.repo = repo;
     this.statePort = statePort;
-    this.libraryRoot = libraryRoot2;
+    this.libraryRoot = libraryRoot;
   }
   repo;
   statePort;
@@ -6349,8 +6349,8 @@ function normalize(parsed) {
     settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0
   };
 }
-function createStatePort(repo, libraryRoot2) {
-  const file = join2(libraryRoot2, PLUGIN_STATE_FILE);
+function createStatePort(repo, libraryRoot) {
+  const file = join2(libraryRoot, PLUGIN_STATE_FILE);
   return {
     async read() {
       const raw = await repo.readText(file);
@@ -6466,8 +6466,12 @@ function resolveLibraryRoot() {
     ...configured.warning ? { warning: configured.warning } : {}
   };
 }
-function libraryRoot() {
-  return resolveLibraryRoot().root;
+async function libraryOfCwd(repo, cwd) {
+  if (!cwd) return null;
+  const normalized = cwd.replace(/[\\/]+$/, "");
+  if (normalized.length === 0) return null;
+  const info = await repo.stat(join3(normalized, "book.json")).catch(() => null);
+  return info && info.type === "file" ? dirname3(normalized) : null;
 }
 
 // src/preset/tools.ts
@@ -6501,8 +6505,8 @@ function enumArg(args, key, allowed) {
   }
   return value;
 }
-function registerMotaiTools(register, service) {
-  const bookOf = async (args, exec) => {
+function registerMotaiTools(register, getService) {
+  const bookOf = async (args, exec, service) => {
     const explicit = stringArg(args, "bookId").trim();
     if (explicit.length > 0) return explicit;
     const cwd = exec.agent?.session?.header?.cwd;
@@ -6542,6 +6546,7 @@ function registerMotaiTools(register, service) {
     },
     async execute(args, exec) {
       guard(exec);
+      const service = await getService(exec.agent?.session?.header?.cwd);
       const input = args ?? {};
       const action = enumArg(input, "action", ["list", "read", "update"]);
       try {
@@ -6558,7 +6563,7 @@ function registerMotaiTools(register, service) {
             }))
           };
         }
-        const bookId = await bookOf(input, exec);
+        const bookId = await bookOf(input, exec, service);
         if (action === "read") {
           const [book2, tree] = await Promise.all([
             service.readBook(bookId),
@@ -6637,6 +6642,7 @@ function registerMotaiTools(register, service) {
     },
     async execute(args, exec) {
       guard(exec);
+      const service = await getService(exec.agent?.session?.header?.cwd);
       const input = args ?? {};
       const action = enumArg(input, "action", [
         "tree",
@@ -6650,7 +6656,7 @@ function registerMotaiTools(register, service) {
         "place"
       ]);
       try {
-        const bookId = await bookOf(input, exec);
+        const bookId = await bookOf(input, exec, service);
         const chapter = stringArg(input, "chapter").trim();
         if (action === "tree") {
           const [tree, withBeats] = await Promise.all([
@@ -6810,6 +6816,7 @@ function registerMotaiTools(register, service) {
     },
     async execute(args, exec) {
       guard(exec);
+      const service = await getService(exec.agent?.session?.header?.cwd);
       const input = args ?? {};
       const action = enumArg(input, "action", [
         "list",
@@ -6820,7 +6827,7 @@ function registerMotaiTools(register, service) {
         "import"
       ]);
       try {
-        const bookId = await bookOf(input, exec);
+        const bookId = await bookOf(input, exec, service);
         if (action === "list") return { bookId, entries: await service.listLore(bookId) };
         if (action === "search") {
           return {
@@ -6892,11 +6899,12 @@ function registerMotaiTools(register, service) {
     },
     async execute(args, exec) {
       guard(exec);
+      const service = await getService(exec.agent?.session?.header?.cwd);
       const input = args ?? {};
       const action = enumArg(input, "action", ["read", "append"]);
       const doc = requireString(input, "doc", "the document to read");
       try {
-        const bookId = await bookOf(input, exec);
+        const bookId = await bookOf(input, exec, service);
         if (action === "read") {
           const found = await service.readContextDoc(bookId, doc);
           if (!found) return { bookId, found: false, path: doc, content: "" };
@@ -6951,8 +6959,27 @@ var PROTOCOL = `\u4F60\u662F\u300C\u58A8\u53F0\u300D\u7684\u5C0F\u8BF4\u5199\u4F
   \u7136\u540E\u505C\u624B\u7B49\u4F5C\u8005\u70B9\u300C\u5E94\u7528\u300D\u2014\u2014\u5361\u7247\u5E94\u7528\u624D\u4F1A\u843D\u76D8\u3002\u5C0F\u4FEE\u5C0F\u8865\u76F4\u63A5\u7528\u6587\u4EF6\u5DE5\u5177\u6539\u3002
 - \u6C47\u62A5\u65F6\u7ED9\u300C\u6539\u4E86\u54EA\u4E00\u7AE0\u3001\u6539\u4E86\u4EC0\u4E48\u3001\u4E0B\u4E00\u6B65\u5EFA\u8BAE\u300D\uFF0C\u4E0D\u8981\u590D\u8FF0\u5168\u6587\u3002`;
 function apply(ctx) {
-  const library = libraryRoot();
-  const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, library), library);
+  const services = /* @__PURE__ */ new Map();
+  const serviceFor = (root) => {
+    const known = services.get(root);
+    if (known) {
+      services.delete(root);
+      services.set(root, known);
+      return known;
+    }
+    const created = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root);
+    services.set(root, created);
+    while (services.size > 8) {
+      const oldest = services.keys().next().value;
+      if (oldest === void 0) break;
+      services.delete(oldest);
+    }
+    return created;
+  };
+  const serviceOfSession = async (cwd) => {
+    const root = await libraryOfCwd(nodeBookRepo, cwd) ?? resolveLibraryRoot().root;
+    return serviceFor(root);
+  };
   ctx.effect(
     () => ctx.systemPrompt.section({
       name: PROTOCOL_SECTION,
@@ -6965,7 +6992,7 @@ function apply(ctx) {
   );
   registerMotaiTools((tool) => {
     ctx.effect(() => ctx.tools.register(tool), `motai.tool(${tool.name})`);
-  }, service);
+  }, serviceOfSession);
 }
 export {
   apply,

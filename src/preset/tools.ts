@@ -98,10 +98,15 @@ function enumArg<T extends string>(
 
 export function registerMotaiTools(
   register: (tool: PresetTool) => void,
-  service: MotaiService,
+  /** The service for the library the session's cwd belongs to (or the active one). */
+  getService: (cwd?: string) => Promise<MotaiService>,
 ): void {
   /** Resolve the book from an explicit id first, then from the session working directory. */
-  const bookOf = async (args: Record<string, unknown>, exec: ToolExec): Promise<string> => {
+  const bookOf = async (
+    args: Record<string, unknown>,
+    exec: ToolExec,
+    service: MotaiService,
+  ): Promise<string> => {
     const explicit = stringArg(args, 'bookId').trim()
     if (explicit.length > 0) return explicit
     const cwd = exec.agent?.session?.header?.cwd
@@ -144,6 +149,7 @@ export function registerMotaiTools(
     },
     async execute(args, exec) {
       guard(exec)
+      const service = await getService(exec.agent?.session?.header?.cwd)
       const input = (args ?? {}) as Record<string, unknown>
       const action = enumArg(input, 'action', ['list', 'read', 'update'] as const)
       try {
@@ -160,7 +166,7 @@ export function registerMotaiTools(
             })),
           }
         }
-        const bookId = await bookOf(input, exec)
+        const bookId = await bookOf(input, exec, service)
         if (action === 'read') {
           const [book, tree] = await Promise.all([
             service.readBook(bookId),
@@ -245,6 +251,7 @@ export function registerMotaiTools(
     },
     async execute(args, exec) {
       guard(exec)
+      const service = await getService(exec.agent?.session?.header?.cwd)
       const input = (args ?? {}) as Record<string, unknown>
       const action = enumArg(input, 'action', [
         'tree',
@@ -258,7 +265,7 @@ export function registerMotaiTools(
         'place',
       ] as const)
       try {
-        const bookId = await bookOf(input, exec)
+        const bookId = await bookOf(input, exec, service)
         const chapter = stringArg(input, 'chapter').trim()
         if (action === 'tree') {
           const [tree, withBeats] = await Promise.all([
@@ -420,6 +427,7 @@ export function registerMotaiTools(
     },
     async execute(args, exec) {
       guard(exec)
+      const service = await getService(exec.agent?.session?.header?.cwd)
       const input = (args ?? {}) as Record<string, unknown>
       const action = enumArg(input, 'action', [
         'list',
@@ -430,7 +438,7 @@ export function registerMotaiTools(
         'import',
       ] as const)
       try {
-        const bookId = await bookOf(input, exec)
+        const bookId = await bookOf(input, exec, service)
         if (action === 'list') return { bookId, entries: await service.listLore(bookId) }
         if (action === 'search') {
           return {
@@ -512,13 +520,14 @@ export function registerMotaiTools(
     },
     async execute(args, exec) {
       guard(exec)
+      const service = await getService(exec.agent?.session?.header?.cwd)
       const input = (args ?? {}) as Record<string, unknown>
       const action = enumArg(input, 'action', ['read', 'append'] as const)
       // Not `enumArg`: the accepted set depends on the book's layout, and the service
       // is where that is known.
       const doc = requireString(input, 'doc', 'the document to read')
       try {
-        const bookId = await bookOf(input, exec)
+        const bookId = await bookOf(input, exec, service)
         if (action === 'read') {
           const found = await service.readContextDoc(bookId, doc)
           if (!found) return { bookId, found: false, path: doc, content: '' }

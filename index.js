@@ -1,6 +1,9 @@
 // src/host/index.ts
 import { Buffer as Buffer2 } from "node:buffer";
-import { basename as basename2, join as join6 } from "node:path";
+import { statSync as statSync2 } from "node:fs";
+import { realpath } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import { basename as basename2, dirname as dirname4, join as join6, resolve as resolve2, sep } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -1411,9 +1414,9 @@ function buildEpub(input) {
     const file = `ch${String(index + 1).padStart(4, "0")}.xhtml`;
     const id = `ch${index + 1}`;
     const heading = chapter.title.trim().length > 0 ? chapter.title.trim() : `#${index + 1}`;
-    const resolve2 = input.resolveImage ? (src) => input.resolveImage(src, chapter, index) : void 0;
+    const resolve3 = input.resolveImage ? (src) => input.resolveImage(src, chapter, index) : void 0;
     const body = `<h2>${escapeXml(heading)}</h2>
-${markdownToXhtml(chapter.markdown, resolve2)}`;
+${markdownToXhtml(chapter.markdown, resolve3)}`;
     entries.push({ name: `OEBPS/${file}`, bytes: utf8(xhtmlDocument(heading, lang, body)) });
     items.push(
       `<item id="${id}" href="${file}" media-type="application/xhtml+xml"/>`
@@ -2875,10 +2878,10 @@ function outlineFromImport(title, chapters, locale) {
 `;
 }
 var MotaiService = class {
-  constructor(repo, statePort, libraryRoot2) {
+  constructor(repo, statePort, libraryRoot) {
     this.repo = repo;
     this.statePort = statePort;
-    this.libraryRoot = libraryRoot2;
+    this.libraryRoot = libraryRoot;
   }
   repo;
   statePort;
@@ -6442,8 +6445,8 @@ function normalize(parsed) {
     settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0
   };
 }
-function createStatePort(repo, libraryRoot2) {
-  const file = join2(libraryRoot2, PLUGIN_STATE_FILE);
+function createStatePort(repo, libraryRoot) {
+  const file = join2(libraryRoot, PLUGIN_STATE_FILE);
   return {
     async read() {
       const raw = await repo.readText(file);
@@ -6493,6 +6496,11 @@ function expandHome(value) {
 }
 function absolute(value) {
   return resolve(process.cwd(), expandHome(value));
+}
+function libraryPath(raw) {
+  const value = raw.trim();
+  const expanded = expandHome(value);
+  return { path: resolve(process.cwd(), expanded), absolute: isAbsolute(expanded) };
 }
 function readConfig() {
   const file = configFilePath();
@@ -6559,8 +6567,42 @@ function resolveLibraryRoot() {
     ...configured.warning ? { warning: configured.warning } : {}
   };
 }
-function libraryRoot() {
-  return resolveLibraryRoot().root;
+function writeLibraryRoot(root) {
+  const target = configFilePath();
+  const body = `${JSON.stringify(
+    { version: CONFIG_VERSION, libraryRoot: resolve(expandHome(root)) },
+    null,
+    2
+  )}
+`;
+  const temporary = `${target}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`;
+  try {
+    mkdirSync(dirname3(target), { recursive: true });
+    writeFileSync(temporary, body, { encoding: "utf8", mode: 384 });
+    try {
+      renameSync(temporary, target);
+    } catch (cause) {
+      const code = cause.code;
+      if (code !== "EEXIST" && code !== "EPERM") throw cause;
+      rmSync(target, { force: true });
+      renameSync(temporary, target);
+    }
+  } catch (cause) {
+    rmSync(temporary, { force: true });
+    throw new MotaiError(
+      "not_writable",
+      `could not save library root to ${target}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      409
+    );
+  }
+  configCache = null;
+}
+async function libraryOfCwd(repo, cwd) {
+  if (!cwd) return null;
+  const normalized = cwd.replace(/[\\/]+$/, "");
+  if (normalized.length === 0) return null;
+  const info = await repo.stat(join3(normalized, "book.json")).catch(() => null);
+  return info && info.type === "file" ? dirname3(normalized) : null;
 }
 
 // src/host/git.ts
@@ -6636,21 +6678,21 @@ import { appendFile, mkdir as mkdir2, readFile as readFile2, readdir as readdir2
 import { join as join5 } from "node:path";
 var UPLOAD_ID = /^[a-z0-9]{8,40}$/;
 var UPLOAD_TTL_MS = 60 * 60 * 1e3;
-function stagingDir(libraryRoot2) {
-  return join5(libraryRoot2, PRIVATE_DIR, "uploads");
+function stagingDir(libraryRoot) {
+  return join5(libraryRoot, PRIVATE_DIR, "uploads");
 }
-function stagingPath(libraryRoot2, uploadId) {
+function stagingPath(libraryRoot, uploadId) {
   const id = uploadId.trim().toLowerCase();
   if (!UPLOAD_ID.test(id)) throw invalid(`invalid uploadId: ${uploadId}`);
-  return join5(stagingDir(libraryRoot2), `${id}.bin`);
+  return join5(stagingDir(libraryRoot), `${id}.bin`);
 }
 async function sizeOf(path) {
   const info = await stat3(path).catch(() => null);
   return info && info.isFile() ? info.size : 0;
 }
-async function appendChunk(libraryRoot2, uploadId, index, bytes) {
-  const path = stagingPath(libraryRoot2, uploadId);
-  await mkdir2(stagingDir(libraryRoot2), { recursive: true });
+async function appendChunk(libraryRoot, uploadId, index, bytes) {
+  const path = stagingPath(libraryRoot, uploadId);
+  await mkdir2(stagingDir(libraryRoot), { recursive: true });
   const current = await sizeOf(path);
   if (current + bytes.length > IMPORT_MAX_BYTES) {
     throw limitExceeded(`import is larger than ${IMPORT_MAX_BYTES} bytes`);
@@ -6662,19 +6704,19 @@ async function appendChunk(libraryRoot2, uploadId, index, bytes) {
   await appendFile(path, bytes);
   return { uploadId, size: current + bytes.length };
 }
-async function readStaged(libraryRoot2, uploadId) {
-  const path = stagingPath(libraryRoot2, uploadId);
+async function readStaged(libraryRoot, uploadId) {
+  const path = stagingPath(libraryRoot, uploadId);
   const bytes = await readFile2(path).catch(() => null);
   if (bytes === null) {
     throw notFound(`upload not found: ${uploadId} (it may have expired)`);
   }
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
-async function dropStaged(libraryRoot2, uploadId) {
-  await rm3(stagingPath(libraryRoot2, uploadId), { force: true });
+async function dropStaged(libraryRoot, uploadId) {
+  await rm3(stagingPath(libraryRoot, uploadId), { force: true });
 }
-async function sweepStaged(libraryRoot2) {
-  const dir = stagingDir(libraryRoot2);
+async function sweepStaged(libraryRoot) {
+  const dir = stagingDir(libraryRoot);
   const names = await readdir2(dir).catch(() => []);
   const now = Date.now();
   let swept = 0;
@@ -6725,8 +6767,11 @@ function registerWriteProposal(deps) {
   const bookOf = async (agent) => {
     const cwd = agent?.session?.header?.cwd;
     if (typeof cwd !== "string" || cwd.length === 0) return null;
-    const book = await deps.service.bookFromDir(cwd);
-    return book?.id ?? null;
+    const root = await deps.libraryOfCwd(cwd);
+    if (!root) return null;
+    const service = deps.serviceFor(root);
+    const book = await service.bookFromDir(cwd);
+    return book ? { service, root, bookId: book.id } : null;
   };
   const kind = {
     action: PROPOSAL_ACTION,
@@ -6739,9 +6784,9 @@ function registerWriteProposal(deps) {
      * was proposed is refused instead of overwritten. Throwing becomes a refusal.
      */
     async reconcile(agent, proposal) {
-      const bookId = await bookOf(agent);
-      if (!bookId) throw new Error("this session is not inside a book directory");
-      const content = await deps.service.readChapter(bookId, proposal.details.chapterId);
+      const target = await bookOf(agent);
+      if (!target) throw new Error("this session is not inside a book directory");
+      const content = await target.service.readChapter(target.bookId, proposal.details.chapterId);
       const expected = proposal.details.etag;
       if (expected && expected !== content.etag) {
         throw new Error("chapter changed since the card was proposed");
@@ -6749,19 +6794,19 @@ function registerWriteProposal(deps) {
     },
     async act(agent, proposal, verb) {
       if (verb !== "apply") return { status: "refused", reason: "unknown-verb" };
-      const bookId = await bookOf(agent);
-      if (!bookId) return { status: "refused", reason: "no-book" };
+      const target = await bookOf(agent);
+      if (!target) return { status: "refused", reason: "no-book" };
       const { chapterId, proposed, summary } = proposal.details;
       try {
-        const saved = await deps.service.saveChapter({
-          bookId,
+        const saved = await target.service.saveChapter({
+          bookId: target.bookId,
           chapterId,
           content: proposed,
           force: true
         });
         const subject = summary && summary.length > 0 ? `\u63A5\u53D7\u6539\u5199\u5EFA\u8BAE\uFF1A${summary}` : "\u63A5\u53D7\u6539\u5199\u5EFA\u8BAE";
         try {
-          await snapshot(deps.bookDir(bookId), subject);
+          await snapshot(deps.bookDir(target.root, target.bookId), subject);
         } catch {
         }
         const decision = {
@@ -6971,15 +7016,52 @@ function scopeOf(body) {
   return body.scope === "volume" || body.scope === "chapter" ? body.scope : "book";
 }
 function apply(ctx) {
-  const library = libraryRoot();
-  const service = new MotaiService(
-    nodeBookRepo,
-    createStatePort(nodeBookRepo, library),
-    library
-  );
+  const initialRoot = resolveLibraryRoot();
+  let library = initialRoot.root;
+  let rootSource = initialRoot.source;
+  let rootWarning = initialRoot.warning;
+  const createService = (root) => new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root);
+  const services = /* @__PURE__ */ new Map();
+  const serviceFor = (root) => {
+    const known = services.get(root);
+    if (known) {
+      services.delete(root);
+      services.set(root, known);
+      return known;
+    }
+    const created = createService(root);
+    services.set(root, created);
+    while (services.size > 8) {
+      const oldest = [...services.keys()].find((key) => key !== library);
+      if (oldest === void 0) break;
+      services.delete(oldest);
+    }
+    return created;
+  };
+  let service = serviceFor(library);
+  const ensureLibrary = () => {
+    let next;
+    try {
+      next = resolveLibraryRoot();
+    } catch {
+      return;
+    }
+    rootSource = next.source;
+    rootWarning = next.warning;
+    if (next.root === library) return;
+    library = next.root;
+    service = serviceFor(library);
+  };
   const hasService = (name) => {
     try {
       return typeof ctx.get === "function" ? Boolean(ctx.get(name)) : false;
+    } catch {
+      return false;
+    }
+  };
+  const libraryExists = () => {
+    try {
+      return statSync2(library).isDirectory();
     } catch {
       return false;
     }
@@ -6991,6 +7073,11 @@ function apply(ctx) {
       CAPABILITIES.map((name) => [name, hasService(name)])
     ),
     libraryRoot: library,
+    libraryRootSource: rootSource,
+    libraryRootEditable: rootSource !== "env",
+    libraryRootDefault: defaultLibraryRoot(),
+    libraryExists: libraryExists(),
+    ...rootWarning ? { libraryRootWarning: rootWarning } : {},
     spikes: {
       S1: "unverified",
       S2: "unverified",
@@ -7125,11 +7212,11 @@ function apply(ctx) {
   };
   const appliedModels = /* @__PURE__ */ new Map();
   const modelSignature = (selection) => `${selection.provider}\0${selection.model}\0${selection.reasoningEffort ?? ""}`;
-  const trySnapshot = async (bookId, subject) => {
+  const trySnapshot = async (bookDir, subject) => {
     try {
-      await commitSnapshot(bookDirOf(bookId), subject);
+      await commitSnapshot(bookDir, subject);
     } catch (cause) {
-      console.warn(`[motai] snapshot failed for ${bookId}:`, cause instanceof Error ? cause.message : cause);
+      console.warn(`[motai] snapshot failed for ${bookDir}:`, cause instanceof Error ? cause.message : cause);
     }
   };
   const bindTurnSnapshots = () => {
@@ -7138,16 +7225,18 @@ function apply(ctx) {
       try {
         const cwd = payload?.agent?.session?.header?.cwd;
         if (typeof cwd !== "string" || cwd.length === 0) return;
-        const book = await service.bookFromDir(cwd);
+        const root = await libraryOfCwd(nodeBookRepo, cwd) ?? library;
+        const sessionService = serviceFor(root);
+        const book = await sessionService.bookFromDir(cwd);
         if (!book) return;
         const session = payload?.agent?.session;
         const sessionId = typeof session?.id === "string" ? session.id : payload?.agent?.id ?? "";
-        if (sessionId.length > 0 && await service.markAnalysisTurnEnded(book.id, sessionId)) {
+        if (sessionId.length > 0 && await sessionService.markAnalysisTurnEnded(book.id, sessionId)) {
           return;
         }
-        if (!(await service.readSettings()).snapshotPerTurn) return;
+        if (!(await sessionService.readSettings()).snapshotPerTurn) return;
         const turn = typeof payload.turn === "number" ? payload.turn : 0;
-        await trySnapshot(book.id, `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
+        await trySnapshot(join6(root, book.id), `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
       } catch (cause) {
         console.warn("[motai] turn snapshot skipped:", cause instanceof Error ? cause.message : cause);
       }
@@ -7571,9 +7660,217 @@ ${lore}` : "",
     }
     return { text: "", truncated: false };
   };
+  const pathInside = (child, parent) => {
+    const left = child.replace(/[\\/]+$/, "");
+    const right = parent.replace(/[\\/]+$/, "");
+    return left !== right && left.startsWith(`${right}${sep}`);
+  };
+  const realOrResolved = async (value) => {
+    const missing = [];
+    let current = resolve2(value);
+    for (; ; ) {
+      try {
+        const real = await realpath(current);
+        return missing.length === 0 ? real : join6(real, ...missing.reverse());
+      } catch {
+        const parent = dirname4(current);
+        if (parent === current) return resolve2(value);
+        missing.push(basename2(current));
+        current = parent;
+      }
+    }
+  };
+  const countBooks = async (root) => {
+    const entries = await nodeBookRepo.listDir(root).catch(() => null);
+    if (!entries) return 0;
+    let count2 = 0;
+    for (const entry of entries) {
+      if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
+      const raw = await nodeBookRepo.readText(join6(root, entry.name, "book.json")).catch(() => null);
+      if (!raw) continue;
+      try {
+        const meta = JSON.parse(raw);
+        if (meta.id === entry.name) count2 += 1;
+      } catch {
+      }
+    }
+    return count2;
+  };
+  const canWrite = async (path) => {
+    const probe = join6(path, `.motai-write-test-${process.pid.toString(36)}-${Date.now().toString(36)}`);
+    try {
+      await nodeBookRepo.writeText(probe, "ok");
+      await nodeBookRepo.remove(probe);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const checkLibrary = async (raw) => {
+    const resolved = resolveLibraryRoot();
+    const { path, absolute: absolute2 } = libraryPath(raw);
+    const realTarget = await realOrResolved(path);
+    const realCurrent = await realOrResolved(library);
+    const home = homedir2();
+    const configDir = dirname4(configFilePath());
+    const dshHome = process.env.DSH_HOME?.trim() ? resolve2(process.env.DSH_HOME.trim()) : "";
+    const volumeRoot = dirname4(path) === path;
+    const unsafe = !absolute2 || volumeRoot || path === resolve2(home) || path === configDir || dshHome.length > 0 && path === dshHome;
+    const sameRoot = realTarget === realCurrent;
+    const insideCurrent = pathInside(realTarget, realCurrent);
+    const containsCurrent = pathInside(realCurrent, realTarget);
+    const inspect = absolute2 && !unsafe;
+    const info = await nodeBookRepo.stat(path).catch(() => null);
+    const exists = info !== null;
+    const isDirectory = info?.type === "directory";
+    let entryCount = 0;
+    let isEmpty = false;
+    let isLibrary = false;
+    let bookCount = 0;
+    if (isDirectory && inspect) {
+      const entries = await nodeBookRepo.listDir(path).catch(() => []);
+      entryCount = entries.length;
+      isEmpty = entryCount === 0;
+      bookCount = await countBooks(path);
+      const privateDir = await nodeBookRepo.stat(join6(path, ".motai")).catch(() => null);
+      isLibrary = privateDir?.type === "directory" || bookCount > 0;
+    }
+    const parentInfo = await nodeBookRepo.stat(dirname4(path)).catch(() => null);
+    const parentExists = parentInfo?.type === "directory";
+    const writable = !inspect ? false : isDirectory ? await canWrite(path) : parentExists ? await canWrite(dirname4(path)) : false;
+    const needsConfirm = exists && isDirectory && !isEmpty && !isLibrary;
+    const canUse = absolute2 && !unsafe && !insideCurrent && !sameRoot && isDirectory && writable;
+    return {
+      path,
+      editable: resolved.source !== "env",
+      absolute: absolute2,
+      unsafe,
+      insideCurrent,
+      containsCurrent,
+      sameRoot,
+      exists,
+      isDirectory,
+      isEmpty,
+      isLibrary,
+      parentExists,
+      writable,
+      bookCount,
+      entryCount,
+      needsConfirm,
+      canUse
+    };
+  };
+  const copyTree = async (repo, from, to) => {
+    await repo.ensureDir(to);
+    const entries = await repo.listDir(from);
+    for (const entry of entries) {
+      if (entry.type === "symlink") continue;
+      const source = join6(from, entry.name);
+      const target = join6(to, entry.name);
+      if (entry.type === "directory") {
+        await copyTree(repo, source, target);
+      } else {
+        const bytes = await repo.readBytes(source);
+        if (bytes) await repo.writeBytes(target, bytes);
+      }
+    }
+  };
+  const switchLibrary = async (raw, confirm, create) => {
+    const checked = await checkLibrary(raw);
+    if (!checked.editable) {
+      throw new MotaiError("env_override", "library root is pinned by MOTAI_LIBRARY", 409);
+    }
+    if (!checked.absolute || checked.unsafe) {
+      throw new MotaiError("unsafe_path", `not a usable library path: ${checked.path}`, 400);
+    }
+    if (checked.sameRoot) {
+      throw new MotaiError("same_root", "this is already the active library", 409);
+    }
+    if (checked.insideCurrent) {
+      throw new MotaiError("inside_library", "the new library cannot live inside the current one", 400);
+    }
+    if (checked.exists && !checked.isDirectory) {
+      throw new MotaiError("not_directory", `not a directory: ${checked.path}`, 400);
+    }
+    if (!checked.exists && !checked.parentExists && !create) {
+      throw new MotaiError(
+        "library_missing",
+        `parent folder does not exist: ${dirname4(checked.path)}`,
+        409
+      );
+    }
+    if (checked.needsConfirm && !confirm) {
+      throw new MotaiError(
+        "needs_confirm",
+        "the folder is not empty and does not look like a library",
+        409
+      );
+    }
+    if (checked.exists && !checked.writable) {
+      throw new MotaiError("not_writable", `not writable: ${checked.path}`, 400);
+    }
+    const warnings = [];
+    if (!checked.exists) {
+      try {
+        await nodeBookRepo.ensureDir(checked.path);
+      } catch (cause) {
+        throw new MotaiError(
+          "not_writable",
+          `could not create ${checked.path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          400
+        );
+      }
+    }
+    let previousSettings = null;
+    try {
+      previousSettings = await service.readSettings();
+    } catch (cause) {
+      warnings.push(`previous settings could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+    const seeded = { settings: false, skeleton: false };
+    const nextStateFile = join6(checked.path, ".motai", "state.json");
+    const nextStateInfo = await nodeBookRepo.stat(nextStateFile).catch(() => null);
+    if (!nextStateInfo && previousSettings) {
+      await createStatePort(nodeBookRepo, checked.path).write({
+        lastBookId: null,
+        sessions: {},
+        settings: previousSettings
+      });
+      seeded.settings = true;
+    }
+    const previousSkeleton = join6(library, ".motai", "skeleton");
+    const nextSkeleton = join6(checked.path, ".motai", "skeleton");
+    const skeletonInfo = await nodeBookRepo.stat(previousSkeleton).catch(() => null);
+    const nextSkeletonInfo = await nodeBookRepo.stat(nextSkeleton).catch(() => null);
+    if (skeletonInfo?.type === "directory" && !nextSkeletonInfo) {
+      try {
+        await copyTree(nodeBookRepo, previousSkeleton, nextSkeleton);
+        seeded.skeleton = true;
+      } catch (cause) {
+        warnings.push(`skeleton could not be copied: ${cause instanceof Error ? cause.message : String(cause)}`);
+      }
+    }
+    const candidate = serviceFor(checked.path);
+    const state = await candidate.state();
+    writeLibraryRoot(checked.path);
+    ensureLibrary();
+    return { health: health(), state, seeded, warnings };
+  };
   const routes = [
     route("GET", "/health", async () => health()),
     route("GET", "/state", async () => service.state()),
+    route("POST", "/library/check", async (request) => {
+      const body = await readJson(request);
+      return checkLibrary(requiredString(body, "path", 4096));
+    }),
+    route("POST", "/library/switch", async (request) => {
+      const body = await readJson(request);
+      return switchLibrary(
+        requiredString(body, "path", 4096),
+        body.confirm === true,
+        body.create === true
+      );
+    }),
     route("POST", "/settings/save", async (request) => {
       const body = await readJson(request);
       const rawDefault = body.defaultModel;
@@ -8383,15 +8680,28 @@ ${lore}` : "",
     ctx.effect(() => {
       const dispose = registerWriteProposal({
         cards,
-        service,
-        bookDir: bookDirOf,
+        serviceFor,
+        libraryOfCwd: (cwd) => libraryOfCwd(nodeBookRepo, cwd),
+        bookDir: (root, bookId) => join6(root, bookId),
         snapshot: commitSnapshot
       });
       return () => dispose?.();
     });
   }
   ctx.effect(() => {
-    const dispose = routes.map((entry) => ctx.connection.fetch.register(entry));
+    const dispose = routes.map(
+      (entry) => ctx.connection.fetch.register({
+        ...entry,
+        async fetch(request) {
+          try {
+            ensureLibrary();
+          } catch (cause) {
+            console.warn("[motai] library refresh failed:", cause instanceof Error ? cause.message : cause);
+          }
+          return entry.fetch(request);
+        }
+      })
+    );
     return () => {
       for (const release of dispose) release();
     };
