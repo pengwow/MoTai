@@ -178,10 +178,16 @@ const bookTitle: React.CSSProperties = {
   whiteSpace: 'nowrap',
 }
 
+/**
+ * A volume reads as a section heading, not as one more row: hairline under it,
+ * letter-spaced small caps, and the chapter list hanging from a guide line below.
+ */
 const volumeTitle: React.CSSProperties = {
-  margin: '8px 0 2px',
+  margin: '14px 4px 4px',
+  padding: '0 0 5px',
+  borderBottom: '1px solid var(--mt-line)',
   fontSize: uiFont(10.5),
-  fontWeight: 500,
+  fontWeight: 600,
   letterSpacing: '0.16em',
   color: 'var(--mt-text-3)',
   display: 'flex',
@@ -190,11 +196,12 @@ const volumeTitle: React.CSSProperties = {
 }
 const chapterList: React.CSSProperties = {
   listStyle: 'none',
-  margin: 0,
-  padding: 0,
+  margin: '3px 0 0',
+  padding: '0 2px 0 16px',
   display: 'flex',
   flexDirection: 'column',
   gap: 1,
+  position: 'relative',
 }
 const chapterRow = (active: boolean): React.CSSProperties => ({
   width: '100%',
@@ -202,8 +209,8 @@ const chapterRow = (active: boolean): React.CSSProperties => ({
   alignItems: 'center',
   gap: 8,
   height: 29,
-  padding: '0 9px',
-  borderRadius: 6,
+  padding: '0 7px 0 9px',
+  borderRadius: 4,
   border: 'none',
   textAlign: 'left',
   fontSize: uiFont(12.5),
@@ -211,35 +218,20 @@ const chapterRow = (active: boolean): React.CSSProperties => ({
   position: 'relative',
   cursor: 'pointer',
   color: active ? 'var(--mt-text)' : 'var(--mt-text-2)',
-  background: active ? 'var(--mt-surface-3)' : 'transparent',
+  background: active ? 'color-mix(in srgb, var(--mt-accent) 7%, transparent)' : 'transparent',
 })
-
-/** The seal-coloured mark that tells you which chapter you are in. */
-const chapterActiveBar: React.CSSProperties = {
-  position: 'absolute',
-  left: 0,
-  top: 7,
-  bottom: 7,
-  width: 2,
-  borderRadius: 2,
-  background: 'var(--mt-accent)',
-}
+/** A chapter title is prose, so it is set in the reading face. */
 const chapterName: React.CSSProperties = {
   flex: '1 1 auto',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
+  fontFamily: 'var(--mt-serif)',
+  fontSize: uiFont(13),
 }
 const chapterWords: React.CSSProperties = {
   fontSize: uiFont(11),
   color: 'var(--mt-text-3)',
-  flex: '0 0 auto',
-}
-const doneDot: React.CSSProperties = {
-  width: 6,
-  height: 6,
-  borderRadius: 999,
-  background: 'var(--mt-ok)',
   flex: '0 0 auto',
 }
 const rowMenu: React.CSSProperties = {
@@ -629,6 +621,33 @@ const PREVIEW_CSS = `
 .motai-row .motai-row-more { opacity: 0; transition: opacity .12s ease; }
 .motai-row:hover .motai-row-more, .motai-row-more:focus-visible { opacity: 1; }
 .motai-row { display: flex; align-items: center; gap: 2px; }
+`
+
+/**
+ * The chapter tree's own rules: the guide line and its status dots, and the word
+ * count that only shows on the row you point at.
+ *
+ * Kept as CSS because these are pseudo-elements and hover states — neither can be
+ * an inline style. Everything that *can* be inline (fonts, paddings, colours) stays
+ * next to the component above.
+ */
+const TREE_CSS = `
+.motai-volume:first-of-type .motai-volume-head { margin-top: 2px; }
+.motai-chapters::before {
+  content: ''; position: absolute; left: 7px; top: 6px; bottom: 6px;
+  width: 1px; background: var(--mt-line-2);
+}
+.motai-row { position: relative; }
+.motai-row::before {
+  content: ''; position: absolute; left: 5px; top: calc(50% - 2px);
+  width: 4px; height: 4px; border-radius: 50%; background: var(--mt-line-3);
+}
+.motai-row[data-status="done"]::before { background: var(--mt-ok); }
+.motai-row[data-active="1"]::before { background: var(--mt-accent); }
+.motai-row > button:first-child:hover { background: var(--mt-surface-2); }
+.motai-chapter-words { opacity: 0; transition: opacity .12s ease; }
+.motai-row:hover .motai-chapter-words,
+.motai-row[data-active="1"] .motai-chapter-words { opacity: .75; }
 `
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
@@ -2246,8 +2265,7 @@ export function Project({
               aria-expanded
               onClick={() => setTreeCollapsed(true)}
             >
-              <span aria-hidden>«</span>
-              {t('treeSpine')}
+              {t('treeFold')}
             </button>
           )}
         </div>
@@ -2490,15 +2508,9 @@ export function Project({
                             onClick={() => void switchChapter(chapter.id)}
                             title={chapter.title}
                           >
-                            {chapter.id === chapterId ? (
-                              <span className="motai-chapter-active" style={chapterActiveBar} />
-                            ) : null}
                             <span className="motai-chapter-title" style={chapterName}>
                               {chapter.title}
                             </span>
-                            {chapter.status === 'done' ? (
-                              <span className="motai-chapter-done" style={doneDot} />
-                            ) : null}
                             <span className="motai-chapter-words" style={chapterWords}>
                               {chapter.words || ''}
                             </span>
@@ -2606,10 +2618,11 @@ export function Project({
   return (
     <div ref={pageRef} style={page}>
       <style>{PREVIEW_CSS}</style>
+      <style>{TREE_CSS}</style>
       {narrow ? null : treeCollapsed ? (
         <div className="motai-pane-tree motai-tree-spine" style={treeSpine}>
           {/* The list is gone, so the way back has to be a labelled target, not a
-              thin divider: chevron on top, 目录 written vertically under it. */}
+              thin divider: 展开目录 written vertically, the book name down the spine. */}
           <button
             style={treeSpineButton}
             title={t('treeUnfold')}
@@ -2617,9 +2630,8 @@ export function Project({
             aria-expanded={false}
             onClick={() => setTreeCollapsed(false)}
           >
-            <span style={{ fontSize: 13 }}>»</span>
             <span data-tree-spine-label="" style={treeSpineLabel}>
-              {t('treeSpine')}
+              {t('treeUnfold')}
             </span>
           </button>
           {tree === null ? null : (

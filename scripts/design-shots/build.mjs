@@ -88,10 +88,10 @@ const variants = [
   { id: 'light-shelf', query: 'view=shelf' },
   // v2 layered layout: the same book rendered as a six-layer one, one shot per
   // tab that changed (设置 / 人物 / 情节 / 状态).
-  { id: 'light-layer-world', query: 'view=project&layout=2&rail=world' },
-  { id: 'light-layer-cast', query: 'view=project&layout=2&rail=cast' },
-  { id: 'light-layer-state', query: 'view=project&layout=2&rail=state' },
-  { id: 'light-layer-doc', query: 'view=project&layout=2&rail=world&doc=1&dark=1' },
+  { id: 'light-layer-world', query: 'view=project&layout=2&rail=world', demo: true },
+  { id: 'light-layer-cast', query: 'view=project&layout=2&rail=cast', demo: true },
+  { id: 'light-layer-state', query: 'view=project&layout=2&rail=state', demo: true },
+  { id: 'light-layer-doc', query: 'view=project&layout=2&rail=world&doc=1&dark=1', demo: true },
   // 章号锚点：资料里写 ch-0002，读出来是「第 2 章」，悬浮带标题，点了切章。
   { id: 'light-layer-citations', query: 'view=project&layout=2&rail=plot&doc=plot' },
   { id: 'light-layer-citations-hover', query: 'view=project&layout=2&rail=plot&doc=plot&hover=1' },
@@ -111,7 +111,7 @@ const variants = [
   { id: 'light-preview', query: 'view=project&preview=1' },
   { id: 'dark-preview', query: 'view=project&preview=1&dark=1' },
   { id: 'light-book', query: 'view=shelf&dialog=edit' },
-  { id: 'dark-book', query: 'view=shelf&dialog=edit&dark=1' },
+  { id: 'dark-book', query: 'view=shelf&dialog=edit&dark=1', demo: true },
   // Layout regression shots: menus open, rail expanded, squeezed panel.
   { id: 'light-shelf-menu', query: 'view=shelf&menu=1', width: 1180, height: 720 },
   { id: 'light-rail-open', query: 'view=project&rail=1', width: 1180, height: 720 },
@@ -147,7 +147,7 @@ const variants = [
   { id: 'light-pending-question', query: 'view=project&pending=writing' },
   { id: 'light-analysis-pending', query: 'view=project&layout=2&rail=cast&analysis=1&pending=analysis' },
   // 输入栏：引了一条原文、打了要求，发送按钮亮起来（定稿章先改回草稿，看到的是续写）。
-  { id: 'light-composer-send', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点' },
+  { id: 'light-composer-send', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点', demo: true },
   // 输入栏本身：窄而矮的窗口只留下这一条卡片（进 .tmp，裁好再放进文档）。
   { id: 'light-composer-send-card', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点', width: 760, height: 300 },
   { id: 'light-composer-next-card', query: 'view=project', width: 760, height: 300 },

@@ -1779,18 +1779,21 @@ const cases: Record<string, Case> = {
 
     const foldTree = async (): Promise<void> => {
       await until(
-        () => document.querySelector('button[aria-label="收起目录"]') !== null,
+        () => document.querySelector('button[aria-label="折叠目录"]') !== null,
         '收回目录的按钮',
       )
-      ;(document.querySelector('button[aria-label="收起目录"]') as HTMLButtonElement).click()
+      ;(document.querySelector('button[aria-label="折叠目录"]') as HTMLButtonElement).click()
     }
+    const foldLabel = (): string =>
+      document.querySelector('button[aria-label="折叠目录"]')?.textContent ?? ''
+    expect('折叠入口写着「折叠目录」', foldLabel().includes('折叠目录'))
     await foldTree()
     await until(() => document.querySelector('.motai-tree-spine') !== null, '目录收成书脊')
     expect('收起后章节列表不在了', chapterRows() === 0)
     const spine = document.querySelector<HTMLButtonElement>('.motai-tree-spine button')
     expect('书脊上有展开按钮', spine !== undefined)
     expect('按钮写着「展开目录」', (spine?.getAttribute('aria-label') ?? '') === '展开目录')
-    expect('书脊写着「目录」', (document.querySelector('.motai-tree-spine')?.textContent ?? '').includes('目录'))
+    expect('书脊写着「展开目录」', (document.querySelector('.motai-tree-spine')?.textContent ?? '').includes('展开目录'))
     spine?.click()
     await until(() => document.querySelector('.motai-tree-spine') === null, '目录展开回来')
     expect('展开后章节回来', chapterRows() === 3)
@@ -1852,7 +1855,7 @@ const cases: Record<string, Case> = {
       clippedButtons().length === 0,
       clippedButtons().join(' / '),
     )
-    ;(document.querySelector('button[aria-label="收起目录"]') as HTMLButtonElement).click()
+    ;(document.querySelector('button[aria-label="折叠目录"]') as HTMLButtonElement).click()
     await until(() => document.querySelector('.motai-tree-spine') !== null, '特大档的书脊')
     const label = document.querySelector<HTMLElement>('[data-tree-spine-label]')
     expect('书脊上写着「目录」', label !== null)
