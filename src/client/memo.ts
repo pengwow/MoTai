@@ -33,6 +33,10 @@ export interface PanelMemory {
   preview?: boolean
   /** `true` when the right rail was expanded (not just the bookmark strip). */
   railOpen?: boolean
+  /** `true` when the whole chapter list was folded to its spine strip. */
+  treeCollapsed?: boolean
+  /** Volumes folded shut, per book: a volume id means the same thing in every book. */
+  foldedVolumes?: { bookId: string; ids: string[] }
   /** The document open in the right rail, so coming back lands on it again. */
   railDoc?: { path: string }
 }
@@ -68,6 +72,15 @@ export function parseMemory(raw: unknown): PanelMemory {
     source.railDoc !== null && typeof source.railDoc === 'object'
       ? text((source.railDoc as { path?: unknown }).path)
       : undefined
+  const folded =
+    source.foldedVolumes !== null && typeof source.foldedVolumes === 'object'
+      ? (source.foldedVolumes as { bookId?: unknown; ids?: unknown })
+      : null
+  const foldedBookId = folded === null ? undefined : text(folded.bookId)
+  const foldedIds =
+    folded === null || !Array.isArray(folded.ids)
+      ? []
+      : folded.ids.filter((id): id is string => typeof id === 'string' && id.length > 0)
   return {
     screen,
     ...(bookId === undefined ? {} : { bookId }),
@@ -77,6 +90,10 @@ export function parseMemory(raw: unknown): PanelMemory {
     ...(railWidth === undefined ? {} : { railWidth }),
     ...(source.preview === true ? { preview: true } : {}),
     ...(source.railOpen === true ? { railOpen: true } : {}),
+    ...(source.treeCollapsed === true ? { treeCollapsed: true } : {}),
+    ...(foldedBookId === undefined || foldedIds.length === 0
+      ? {}
+      : { foldedVolumes: { bookId: foldedBookId, ids: foldedIds } }),
     ...(railDocPath === undefined ? {} : { railDoc: { path: railDocPath } }),
   }
 }

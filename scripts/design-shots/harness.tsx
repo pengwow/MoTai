@@ -31,6 +31,7 @@ if (params.get('dark') === '1') document.body.setAttribute('data-ds-dark-theme',
 const seeded = {
   ...(params.get('tree') ? { treeWidth: Number(params.get('tree')) } : {}),
   ...(params.get('railWidth') ? { railWidth: Number(params.get('railWidth')) } : {}),
+  ...(params.get('treeCollapsed') === '1' ? { treeCollapsed: true } : {}),
 }
 if (Object.keys(seeded).length > 0) {
   try {
@@ -410,6 +411,12 @@ if (host) {
           (node) => node.getAttribute('aria-label') === '导出' || node.textContent?.includes('导出'),
         )
         ;(exportButton as HTMLElement | undefined)?.click()
+      }
+      if (params.get('foldVolume') === '1') {
+        const fold = Array.from(document.querySelectorAll('button')).find(
+          (node) => node.getAttribute('aria-label') === '收起本卷',
+        )
+        ;(fold as HTMLElement | undefined)?.click()
       }
       if (params.get('preview') === '1') {
         const toggle = Array.from(document.querySelectorAll('button')).find(

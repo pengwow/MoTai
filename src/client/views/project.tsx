@@ -295,6 +295,105 @@ const stripButton = (active: boolean): React.CSSProperties => ({
   cursor: 'pointer',
 })
 const editorWrap: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }
+
+/**
+ * The folded chapter list: a spine strip instead of the tree.
+ *
+ * It is a *button*, not a decoration: the only way back must be findable after the
+ * list disappears, so the strip keeps a bordered chevron at the top plus the vertical
+ * 目录 label. The width is also a layout input, like `RAIL_STRIP_W`.
+ */
+const TREE_SPINE_W = 40
+const treeSpine: React.CSSProperties = {
+  boxSizing: 'border-box',
+  width: TREE_SPINE_W,
+  flex: '0 0 auto',
+  borderRight: '1px solid var(--mt-line)',
+  background: 'var(--mt-tree-bg)',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  padding: '6px 0',
+  minHeight: 0,
+}
+const treeSpineButton: React.CSSProperties = {
+  width: 28,
+  height: 64,
+  flex: '0 0 auto',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  gap: 8,
+  padding: '8px 0',
+  borderRadius: 7,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text-2)',
+  font: 'inherit',
+  fontSize: uiFont(12),
+  cursor: 'pointer',
+}
+const treeSpineLabel: React.CSSProperties = {
+  writingMode: 'vertical-rl',
+  textOrientation: 'upright',
+  letterSpacing: '0.22em',
+  fontSize: uiFont(11.5),
+  color: 'var(--mt-text-3)',
+}
+/** Which book this list belongs to, written down the spine so the strip says something. */
+const treeSpineBook: React.CSSProperties = {
+  writingMode: 'vertical-rl',
+  textOrientation: 'upright',
+  flex: '1 1 auto',
+  minHeight: 0,
+  overflow: 'hidden',
+  marginTop: 10,
+  fontSize: uiFont(11),
+  letterSpacing: '0.16em',
+  color: 'var(--mt-text-3)',
+}
+/**
+ * The way into the folded state: a labelled control in the tree's sticky header.
+ * Icon-only would be cheaper, but this is the thing that must not be missed.
+ */
+const treeFoldButton: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  flex: '0 0 auto',
+  padding: '2px 7px',
+  borderRadius: 5,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text-2)',
+  font: 'inherit',
+  fontSize: uiFont(11),
+  cursor: 'pointer',
+}
+/** A volume's disclosure triangle: the affordance, so it reads as a control. */
+const volumeFold: React.CSSProperties = {
+  flex: '0 0 auto',
+  width: 18,
+  height: 18,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: 0,
+  borderRadius: 4,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text-3)',
+  font: 'inherit',
+  fontSize: 9,
+  lineHeight: 1,
+  cursor: 'pointer',
+}
+const volumeClosedCount: React.CSSProperties = {
+  flex: '0 0 auto',
+  fontSize: uiFont(10),
+  color: 'var(--mt-text-3)',
+  whiteSpace: 'nowrap',
+}
 /**
  * How many passages may be quoted at once.
  *
@@ -723,6 +822,40 @@ export function Project({
    * saved by an older build cannot leave a pane unusable.
    */
   const [treeWidth, setTreeWidth] = React.useState(() => storedWidth('tree', memory.treeWidth))
+  /**
+   * The whole chapter list folded to a spine strip, and the volumes folded shut.
+   *
+   * Both are the author's own state, so they outlive the mount: a 900-chapter book
+   * has volumes nobody wants to scroll past, and a writer who folded the tree away
+   * to get manuscript width back should not find it reopened on the next click.
+   */
+  const [treeCollapsed, setTreeCollapsed] = React.useState(() => memory.treeCollapsed === true)
+  const [foldedVolumes, setFoldedVolumes] = React.useState<ReadonlySet<string>>(
+    () =>
+      new Set(
+        memory.foldedVolumes !== undefined && memory.foldedVolumes.bookId === bookId
+          ? memory.foldedVolumes.ids
+          : [],
+      ),
+  )
+  React.useEffect(() => {
+    remember({ treeCollapsed })
+  }, [treeCollapsed])
+  React.useEffect(() => {
+    remember({
+      foldedVolumes:
+        foldedVolumes.size === 0 ? undefined : { bookId, ids: [...foldedVolumes].sort() },
+    })
+  }, [bookId, foldedVolumes])
+
+  const toggleVolume = React.useCallback((volumeId: string): void => {
+    setFoldedVolumes((current) => {
+      const next = new Set(current)
+      if (next.has(volumeId)) next.delete(volumeId)
+      else next.add(volumeId)
+      return next
+    })
+  }, [])
   const [railWidth, setRailWidth] = React.useState(() => storedWidth('rail', memory.railWidth))
   /** Width of the row itself, so the panes can be squeezed against it. 0 until measured. */
   const [rowWidth, setRowWidth] = React.useState(0)
@@ -762,7 +895,20 @@ export function Project({
   const railInline = railOpen && !narrowRail
   const rightSpace = railInline ? railWidth : railOpen ? 0 : RAIL_STRIP_W
   const rowRoom = rowWidth > 0 ? rowWidth : Number.POSITIVE_INFINITY
-  const fit = fitPanes({ tree: treeWidth, rail: railWidth, total: rowRoom, right: rightSpace, railInline })
+  /**
+   * The folded tree still takes a strip, and a narrow window ignores the fold
+   * entirely: there the list is a drawer, opened with ☰ when wanted.
+   */
+  const treeInline = !narrow && !treeCollapsed
+  const fit = fitPanes({
+    tree: treeWidth,
+    rail: railWidth,
+    total: rowRoom,
+    left: treeInline ? 0 : TREE_SPINE_W,
+    right: rightSpace,
+    railInline,
+    treeInline: narrow || treeInline,
+  })
   /**
    * How far each divider may travel *right now*: the neighbour keeps its width, so
    * the only thing a drag may eat is the manuscript, down to its floor.
@@ -2081,9 +2227,26 @@ export function Project({
           boxShadow: '0 1px 0 var(--mt-line)',
         }}
       >
-        <button style={linkButton} onClick={onBack}>
-          ← {t('backToShelf')}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button style={linkButton} onClick={onBack}>
+            ← {t('backToShelf')}
+          </button>
+          <span style={{ flex: '1 1 auto' }} />
+          {/* Narrow screens use the ☰ drawer instead: there is no pane to fold, and a
+              button that visibly did nothing would be worse than no button. */}
+          {narrow ? null : (
+            <button
+              style={treeFoldButton}
+              title={t('treeFold')}
+              aria-label={t('treeFold')}
+              aria-expanded
+              onClick={() => setTreeCollapsed(true)}
+            >
+              <span aria-hidden>«</span>
+              {t('treeSpine')}
+            </button>
+          )}
+        </div>
         {tree ? (
           <div style={{ padding: '2px 0 8px' }}>
             {/* 书名占左边，导出的 ⋯ 占右边——和卷行、章行同一列，一行里
@@ -2187,9 +2350,31 @@ export function Project({
                   }}
                   onDrop={() => void dropOnVolume(volume)}
                 >
+                  <button
+                    style={volumeFold}
+                    aria-expanded={!foldedVolumes.has(volume.id)}
+                    aria-label={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
+                    title={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
+                    onClick={() => toggleVolume(volume.id)}
+                  >
+                    {foldedVolumes.has(volume.id) ? '▸' : '▾'}
+                  </button>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {volume.title === volume.id ? volumeLabel(volume) : volume.title}
                   </span>
+                  {foldedVolumes.has(volume.id) ? (
+                    <span style={volumeClosedCount}>
+                      {volume.chapters.some((chapter) => chapter.id === chapterId) ? (
+                        <span
+                          title={t('chapterRefCurrent')}
+                          style={{ color: 'var(--mt-accent)', marginRight: 4 }}
+                        >
+                          ●
+                        </span>
+                      ) : null}
+                      {volume.chapters.length} {t('chaptersUnit')}
+                    </span>
+                  ) : null}
                   <button
                     style={{ ...linkButton, padding: '0 4px' }}
                     title={t('newChapter')}
@@ -2248,75 +2433,79 @@ export function Project({
                     )}
                   </div>
                 ) : null}
-                <ul style={chapterList} title={t('dragHint')}>
-                  {volume.chapters.map((chapter) => (
-                    <li
-                      key={chapter.id}
-                      className="motai-row"
-                      draggable
-                      onDragStart={(event) => {
-                        dragging.current = chapter.id
-                        setDropHint(null)
-                        event.dataTransfer.effectAllowed = 'move'
-                        event.dataTransfer.setData('text/plain', chapter.id)
-                      }}
-                      onDragEnd={() => {
-                        dragging.current = null
-                        setDropHint(null)
-                      }}
-                      onDragOver={(event) => {
-                        if (!dragging.current) return
-                        event.preventDefault()
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        const after = event.clientY > rect.top + rect.height / 2
-                        setDropHint({ chapterId: chapter.id, volume: volume.id, after })
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        const after = event.clientY > rect.top + rect.height / 2
-                        void dropOnChapter(volume, chapter.id, after)
-                      }}
-                      style={
-                        dropHint && dropHint.chapterId === chapter.id
-                          ? {
-                              borderTop: dropHint.after ? 'none' : '2px solid var(--mt-line-3)',
-                              borderBottom: dropHint.after ? '2px solid var(--mt-line-3)' : 'none',
-                              borderRadius: 4,
-                            }
-                          : undefined
-                      }
-                    >
-                      <button
-                        style={chapterRow(chapter.id === chapterId)}
-                        onClick={() => void switchChapter(chapter.id)}
-                        title={chapter.title}
-                      >
-                        {chapter.id === chapterId ? <span style={chapterActiveBar} /> : null}
-                        <span style={chapterName}>{chapter.title}</span>
-                        {chapter.status === 'done' ? <span style={doneDot} /> : null}
-                        <span style={chapterWords}>{chapter.words || ''}</span>
-                      </button>
-                      <button
-                        className="motai-row-more motai-menu-trigger"
-                        style={{ ...linkButton, padding: '2px 4px' }}
-                        aria-label={t('more')}
-                        aria-expanded={menuChapter === chapter.id}
-                        onClick={() => {
-                          setMenuChapter(menuChapter === chapter.id ? null : chapter.id)
-                          // A fresh menu must not inherit the previous "delete armed" state.
-                          setConfirmDelete(false)
-                        }}
-                      >
-                        ⋯
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter)
-                  ? chapterMenu(menuChapter)
-                  : null}
+                {foldedVolumes.has(volume.id) ? null : (
+                <>
+                    <ul style={chapterList} title={t('dragHint')}>
+                      {volume.chapters.map((chapter) => (
+                        <li
+                          key={chapter.id}
+                          className="motai-row"
+                          draggable
+                          onDragStart={(event) => {
+                            dragging.current = chapter.id
+                            setDropHint(null)
+                            event.dataTransfer.effectAllowed = 'move'
+                            event.dataTransfer.setData('text/plain', chapter.id)
+                          }}
+                          onDragEnd={() => {
+                            dragging.current = null
+                            setDropHint(null)
+                          }}
+                          onDragOver={(event) => {
+                            if (!dragging.current) return
+                            event.preventDefault()
+                            const rect = event.currentTarget.getBoundingClientRect()
+                            const after = event.clientY > rect.top + rect.height / 2
+                            setDropHint({ chapterId: chapter.id, volume: volume.id, after })
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            const rect = event.currentTarget.getBoundingClientRect()
+                            const after = event.clientY > rect.top + rect.height / 2
+                            void dropOnChapter(volume, chapter.id, after)
+                          }}
+                          style={
+                            dropHint && dropHint.chapterId === chapter.id
+                              ? {
+                                  borderTop: dropHint.after ? 'none' : '2px solid var(--mt-line-3)',
+                                  borderBottom: dropHint.after ? '2px solid var(--mt-line-3)' : 'none',
+                                  borderRadius: 4,
+                                }
+                              : undefined
+                          }
+                        >
+                          <button
+                            style={chapterRow(chapter.id === chapterId)}
+                            onClick={() => void switchChapter(chapter.id)}
+                            title={chapter.title}
+                          >
+                            {chapter.id === chapterId ? <span style={chapterActiveBar} /> : null}
+                            <span style={chapterName}>{chapter.title}</span>
+                            {chapter.status === 'done' ? <span style={doneDot} /> : null}
+                            <span style={chapterWords}>{chapter.words || ''}</span>
+                          </button>
+                          <button
+                            className="motai-row-more motai-menu-trigger"
+                            style={{ ...linkButton, padding: '2px 4px' }}
+                            aria-label={t('more')}
+                            aria-expanded={menuChapter === chapter.id}
+                            onClick={() => {
+                              setMenuChapter(menuChapter === chapter.id ? null : chapter.id)
+                              // A fresh menu must not inherit the previous "delete armed" state.
+                              setConfirmDelete(false)
+                            }}
+                          >
+                            ⋯
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter)
+                      ? chapterMenu(menuChapter)
+                      : null}
+                </>
+                )}
               </section>
             ))}
             <div style={{ display: 'flex', gap: 4, marginTop: 8 }}>
@@ -2399,7 +2588,27 @@ export function Project({
   return (
     <div ref={pageRef} style={page}>
       <style>{PREVIEW_CSS}</style>
-      {narrow ? null : (
+      {narrow ? null : treeCollapsed ? (
+        <div className="motai-pane-tree motai-tree-spine" style={treeSpine}>
+          {/* The list is gone, so the way back has to be a labelled target, not a
+              thin divider: chevron on top, 目录 written vertically under it. */}
+          <button
+            style={treeSpineButton}
+            title={t('treeUnfold')}
+            aria-label={t('treeUnfold')}
+            aria-expanded={false}
+            onClick={() => setTreeCollapsed(false)}
+          >
+            <span style={{ fontSize: 13 }}>»</span>
+            <span style={treeSpineLabel}>{t('treeSpine')}</span>
+          </button>
+          {tree === null ? null : (
+            <span style={treeSpineBook} title={tree.book.title}>
+              {tree.book.title}
+            </span>
+          )}
+        </div>
+      ) : (
         <div className="motai-pane-tree" style={{ ...paneSlot, width: fit.tree }}>
           <aside style={treePane}>{treeBody}</aside>
           <PaneResizer

@@ -90,10 +90,14 @@ export interface PaneFitInput {
   rail: number
   /** Width of the row that holds all three panes. */
   total: number
+  /** Pixels the left-hand edge already takes (the folded tree's spine strip, else 0). */
+  left?: number
   /** Pixels the right-hand edge already takes (strip 48 / drawer 0 / rail width). */
   right: number
   /** `false` when the rail is a strip or an overlay drawer — then it is not squeezed. */
   railInline: boolean
+  /** `false` when the whole chapter list is folded away — then the tree is not laid out. */
+  treeInline?: boolean
 }
 
 export interface PaneFit {
@@ -113,17 +117,18 @@ export interface PaneFit {
  * so dragging and window resizing cannot make a pane jitter.
  */
 export function fitPanes(input: PaneFitInput): PaneFit {
-  const available = input.total - MANUSCRIPT_MIN
+  const available = input.total - MANUSCRIPT_MIN - (input.left ?? 0)
+  const treeInline = input.treeInline !== false
   if (!input.railInline) {
     return {
-      tree: clampPane('tree', input.tree, available - input.right),
+      tree: treeInline ? clampPane('tree', input.tree, available - input.right) : 0,
       rail: storedWidth('rail', input.rail),
     }
   }
   // 1. The rail gives way first, measured against the tree's request.
-  const railFirst = clampPane('rail', input.rail, available - input.tree)
+  const railFirst = clampPane('rail', input.rail, available - (treeInline ? input.tree : 0))
   // 2. Then the tree, if the rail at its own floor (or already small) is not enough.
-  const tree = clampPane('tree', input.tree, available - railFirst)
+  const tree = treeInline ? clampPane('tree', input.tree, available - railFirst) : 0
   // 3. Re-check the rail: the tree may have given up a few pixels in step 2.
   const rail = clampPane('rail', input.rail, available - tree)
   return { tree, rail }

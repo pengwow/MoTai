@@ -1766,6 +1766,78 @@ const cases: Record<string, Case> = {
     expect('开着的那篇也写回记忆', (memo.railDoc as { path?: string } | undefined)?.path === 'cast/lu-chen.md')
   },
 
+  /**
+   * 目录折叠：整列能收成一条书脊，每卷能单独收起。
+   *
+   * 两处都断言「收起来以后还能找到回来的路」：书脊本身是按钮、卷头留着章数，
+   * 这正是折叠最容易弄丢的两个地方。
+   */
+  treeFold: async () => {
+    await openFirstBook()
+    const chapterRows = (): number => document.querySelectorAll('.motai-pane-tree li').length
+    expect('目录一开始展开着三章', chapterRows() === 3)
+
+    const foldTree = async (): Promise<void> => {
+      await until(
+        () => document.querySelector('button[aria-label="收起目录"]') !== null,
+        '收回目录的按钮',
+      )
+      ;(document.querySelector('button[aria-label="收起目录"]') as HTMLButtonElement).click()
+    }
+    await foldTree()
+    await until(() => document.querySelector('.motai-tree-spine') !== null, '目录收成书脊')
+    expect('收起后章节列表不在了', chapterRows() === 0)
+    const spine = document.querySelector<HTMLButtonElement>('.motai-tree-spine button')
+    expect('书脊上有展开按钮', spine !== undefined)
+    expect('按钮写着「展开目录」', (spine?.getAttribute('aria-label') ?? '') === '展开目录')
+    expect('书脊写着「目录」', (document.querySelector('.motai-tree-spine')?.textContent ?? '').includes('目录'))
+    spine?.click()
+    await until(() => document.querySelector('.motai-tree-spine') === null, '目录展开回来')
+    expect('展开后章节回来', chapterRows() === 3)
+
+    const foldOf = (label: string): HTMLButtonElement | undefined =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.motai-pane-tree h3 button')).find(
+        (node) => node.getAttribute('aria-label') === label,
+      )
+    expect('卷头有「收起本卷」', foldOf('收起本卷') !== undefined)
+    foldOf('收起本卷')?.click()
+    await until(() => foldOf('展开本卷') !== undefined, '第一卷收起')
+    expect('收起后它的章节不显示', chapterRows() === 0)
+    expect(
+      '收起后卷头写着这一卷几章',
+      Array.from(document.querySelectorAll('.motai-pane-tree h3')).some((node) =>
+        (node.textContent ?? '').includes('3 章'),
+      ),
+    )
+    expect(
+      '当前章在这一卷，收起也看得出来',
+      Array.from(document.querySelectorAll('.motai-pane-tree h3')).some((node) =>
+        (node.textContent ?? '').includes('●'),
+      ),
+    )
+    foldOf('展开本卷')?.click()
+    await until(() => chapterRows() === 3, '第一卷展开回来')
+
+    // 两个状态都跟着面板记忆走，不随挂载丢掉。
+    foldOf('收起本卷')?.click()
+    await until(() => foldOf('展开本卷') !== undefined, '再次收起')
+    await foldTree()
+    await until(() => document.querySelector('.motai-tree-spine') !== null, '再次收成书脊')
+    const readMemo = (): Record<string, unknown> => {
+      try {
+        return JSON.parse(localStorage.getItem('motai.memory.v1') ?? '{}') as Record<string, unknown>
+      } catch {
+        return {}
+      }
+    }
+    await until(() => readMemo().treeCollapsed === true, '整列折叠写回记忆')
+    await until(() => {
+      const folded = readMemo().foldedVolumes as { ids?: string[] } | undefined
+      return folded?.ids?.includes('vol-01') === true
+    }, '卷的折叠写回记忆')
+    expect('两个折叠状态都记住了', true)
+  },
+
   /** First run: an empty library explains itself instead of showing an empty grid. */
   empty: async () => {
     await until(() => document.querySelector('.motai-onboard') !== null, '首次上手卡片')

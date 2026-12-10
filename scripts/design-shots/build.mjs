@@ -108,6 +108,9 @@ const variants = [
   // Layout regression shots: menus open, rail expanded, squeezed panel.
   { id: 'light-shelf-menu', query: 'view=shelf&menu=1', width: 1180, height: 720 },
   { id: 'light-rail-open', query: 'view=project&rail=1', width: 1180, height: 720 },
+  // 目录折叠：整列收成书脊，和收起一卷的样子（入口都要一眼看到）。
+  { id: 'light-tree-spine', query: 'view=project&treeCollapsed=1' },
+  { id: 'light-volume-folded', query: 'view=project&foldVolume=1' },
   { id: 'light-export-menu', query: 'view=project&export=1', width: 1180, height: 720 },
   { id: 'light-shelf-dismissed', query: 'view=shelf&menu=1&dismiss=1', width: 1180, height: 720 },
   { id: 'light-settings', query: 'view=settings', width: 1180, height: 720 },

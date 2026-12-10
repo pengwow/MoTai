@@ -2265,6 +2265,18 @@ const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).
     'panes: a collapsed rail gives the tree the full maximum',
   )
 
+  // A folded tree takes no draggable width, but its spine strip still costs 40px.
+  assert.deepEqual(
+    fitPanes({ tree: 234, rail: 640, total: 1200, left: 40, right: 0, railInline: true, treeInline: false }),
+    { tree: 0, rail: 640 },
+    'panes: a folded tree frees the row for the rail',
+  )
+  assert.equal(
+    fitPanes({ tree: 234, rail: 300, total: 1200, left: 40, right: 48, railInline: false, treeInline: false }).tree,
+    0,
+    'panes: a folded tree reports no width even without an inline rail',
+  )
+
   // The invariant, over the whole plausible range: the manuscript floor holds.
   for (let total = 1081; total <= 1800; total += 37) {
     const fit = fitPanes({ tree: 420, rail: 640, total, right: 640, railInline: true })
@@ -5682,6 +5694,33 @@ memo.remember({ screen: 'project', bookId: 'b2' })
 assert.equal(memo.readMemory().chapterId, 'c9', 'memo: re-entering the same book keeps its chapter')
 memo.remember({ chapterId: undefined })
 assert.equal(memo.readMemory().chapterId, undefined, 'memo: an explicit undefined forgets a field')
+assert.equal(
+  memo.parseMemory({ screen: 'project', bookId: 'b1', treeCollapsed: true }).treeCollapsed,
+  true,
+  'memo: a folded chapter list is remembered',
+)
+assert.equal(
+  memo.parseMemory({ screen: 'project', bookId: 'b1', treeCollapsed: false }).treeCollapsed,
+  undefined,
+  'memo: only a real `true` folds the tree',
+)
+assert.deepEqual(
+  memo
+    .parseMemory({
+      screen: 'project',
+      bookId: 'b1',
+      foldedVolumes: { bookId: 'b1', ids: ['vol-02', 'vol-01', 3, ''] },
+    })
+    .foldedVolumes,
+  { bookId: 'b1', ids: ['vol-02', 'vol-01'] },
+  'memo: folded volumes round-trip and junk ids drop',
+)
+assert.equal(
+  memo.parseMemory({ screen: 'project', bookId: 'b1', foldedVolumes: { bookId: 'b1', ids: [] } })
+    .foldedVolumes,
+  undefined,
+  'memo: an empty fold list is not stored',
+)
 assert.equal(memo.tabOr('beats', ['lore', 'beats']), 'beats', 'memo: a known rail tab is restored')
 assert.equal(memo.tabOr('gone', ['lore', 'beats']), 'lore', 'memo: an unknown rail tab falls back to lore')
 
