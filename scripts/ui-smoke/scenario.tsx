@@ -1118,6 +1118,17 @@ const cases: Record<string, Case> = {
     expect('从书架进入设置', true)
     expect('设置页有返回书架的入口', byExact('← 书架') !== undefined)
 
+    // Wide panel: the cards use the whole page in two columns instead of a narrow strip.
+    const rect = (selector: string): DOMRect | null =>
+      document.querySelector(selector)?.getBoundingClientRect() ?? null
+    const general = rect('.motai-settings-general')
+    const model = rect('.motai-settings-model')
+    const grid = document.querySelector('.motai-settings-grid') as HTMLElement | null
+    expect('通用与模型设置并排', general !== null && model !== null && Math.abs(general.top - model.top) <= 2)
+    expect('两栏一左一右', general !== null && model !== null && model.left >= general.right - 0.5)
+    expect('设置内容用上页面宽度', grid !== null && grid.clientWidth > 900, `${grid?.clientWidth ?? 0}`)
+    expect('恢复默认之类的控件仍可见', byExact('恢复默认') !== undefined)
+
     await press('保存设置')
     await until(() => text().includes('已保存'), '保存反馈')
     expect('保存设置给出反馈', true)
@@ -1367,6 +1378,31 @@ const cases: Record<string, Case> = {
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架')
     expect('通用设置页能正常离开', true)
+  },
+
+  /**
+   * 900px panel: the two-column grid must fall back to one column in DOM order, and
+   * the full-width card must not start scrolling sideways.
+   */
+  settingsNarrow: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('设置')
+    await until(() => byExact('保存设置') !== undefined, '设置页')
+
+    const rect = (selector: string): DOMRect | null =>
+      document.querySelector(selector)?.getBoundingClientRect() ?? null
+    const general = rect('.motai-settings-general')
+    const model = rect('.motai-settings-model')
+    expect('窄屏仍是同一张设置页', byExact('恢复默认') !== undefined)
+    expect('窄屏改回单栏', general !== null && model !== null && model.top >= general.bottom - 0.5)
+    expect('窄屏两卡同宽', general !== null && model !== null && Math.abs(general.width - model.width) <= 1)
+    expectNoOverflow('窄屏设置页')
+    const fields = Array.from(document.querySelectorAll<HTMLElement>('.motai-settings-grid .motai-set-field'))
+    expect(
+      '窄屏字段行不溢出',
+      fields.every((node) => node.scrollWidth <= node.clientWidth + 1),
+      `${fields.filter((node) => node.scrollWidth > node.clientWidth + 1).length}`,
+    )
   },
 
   /**

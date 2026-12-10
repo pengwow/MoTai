@@ -37,7 +37,7 @@ const SEG_ON: CSSProperties = {
 const APPEARANCE_CSS = `
 .motai-appearance-seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .motai-appearance-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.motai-appearance-range input { width: 210px; accent-color: var(--mt-accent); }
+.motai-appearance-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
 .motai-appearance-sample {
   margin: 0;
   padding: 14px 16px;
