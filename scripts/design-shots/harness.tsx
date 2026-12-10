@@ -213,6 +213,14 @@ if (host) {
     }, 1700)
   }
 
+  // `hover=1`: the citation's card is drawn on demand, so the shot has to hover it.
+  if (params.get('hover') === '1') {
+    window.setTimeout(() => {
+      const cite = document.querySelector('.motai-doc .motai-ch-ref') as HTMLElement | null
+      cite?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    }, 2600)
+  }
+
   // Book editor: opened either from the header button or the card's ⋯ menu.
   if (params.get('view') === 'shelf' && params.get('dialog')) {
     window.setTimeout(() => {

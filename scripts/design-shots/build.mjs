@@ -87,6 +87,7 @@ const variants = [
   { id: 'light-layer-doc', query: 'view=project&layout=2&rail=world&doc=1&dark=1' },
   // 章号锚点：资料里写 ch-0002，读出来是「第 2 章」，悬浮带标题，点了切章。
   { id: 'light-layer-citations', query: 'view=project&layout=2&rail=plot&doc=plot' },
+  { id: 'light-layer-citations-hover', query: 'view=project&layout=2&rail=plot&doc=plot&hover=1' },
   // The document pane's two modes, and the table rule (3 columns keep, 4 become cards).
   { id: 'light-doc-cards', query: 'view=project&layout=2&rail=plot&doc=plot', width: 1180, height: 860 },
   { id: 'light-doc-edit', query: 'view=project&layout=2&rail=world&doc=1&edit=1', width: 1180, height: 860 },

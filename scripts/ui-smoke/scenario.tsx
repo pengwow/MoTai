@@ -380,10 +380,29 @@ const cases: Record<string, Case> = {
     expect('锚点渲染成「第 1 章」', cites().some((node) => node.textContent === '第 1 章'))
     expect('不再露出原始章号', !text().includes('[ch-0001]'))
     expect('当前章有标记', cites().some((node) => node.getAttribute('data-current') === '1'))
+    const firstCite = cites().find((node) => node.textContent === '第 1 章')
+    expect('锚点不再靠原生 title（那要等一秒）', firstCite?.getAttribute('title') === null)
+    firstCite?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-ch-tip') !== null, '悬浮卡立即出现')
     expect(
-      '悬浮文案带章节名',
-      (cites().find((node) => node.textContent === '第 1 章')?.getAttribute('title') ?? '').includes('无籍'),
+      '悬浮卡写着章节名与字数',
+      (document.querySelector('.motai-ch-tip')?.textContent ?? '').includes('无籍') &&
+        (document.querySelector('.motai-ch-tip')?.textContent ?? '').includes('字'),
     )
+    const tipRect = document.querySelector('.motai-ch-tip')?.getBoundingClientRect()
+    const citeRect = firstCite?.getBoundingClientRect()
+    expect(
+      '悬浮卡画在章节号正上方',
+      tipRect !== undefined && citeRect !== undefined && tipRect.bottom <= citeRect.top,
+    )
+    expect(
+      '悬浮卡没有越出窗口',
+      tipRect !== undefined && tipRect.left >= 0 && tipRect.right <= window.innerWidth,
+    )
+    firstCite?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-ch-tip') === null, '移开就收起')
     const secondCite = cites().find((node) => node.textContent === '第 2 章')
     expect('第二条锚点指向第 2 章', secondCite !== undefined)
     secondCite?.click()

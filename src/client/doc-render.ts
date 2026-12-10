@@ -166,7 +166,9 @@ function chapterRefTokens(
         out.push(
           make(
             'html_inline',
-            `<span class="motai-ch-ref motai-ch-missing" title="${escapeHtml(chapters.missingTip)}">`,
+            `<span class="motai-ch-ref motai-ch-missing" data-chapter-tip="${escapeHtml(
+              chapters.missingTip,
+            )}" aria-label="${escapeHtml(chapters.missingTip)}">`,
           ),
         )
         out.push(make('text', match[0]))
@@ -176,9 +178,9 @@ function chapterRefTokens(
         out.push(
           make(
             'html_inline',
-            `<a class="motai-ch-ref" data-chapter-id="${escapeHtml(hit.id)}" title="${escapeHtml(
+            `<a class="motai-ch-ref" data-chapter-id="${escapeHtml(hit.id)}" data-chapter-tip="${escapeHtml(
               hit.tip,
-            )}"${current}>`,
+            )}" aria-label="${escapeHtml(hit.tip)}"${current}>`,
           ),
         )
         out.push(make('text', chapters.label(single)))

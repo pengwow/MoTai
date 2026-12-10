@@ -59,6 +59,46 @@ export function DocReader({
     [content, autoLabel, chapters],
   )
   /**
+   * The citation's hover card, placed once and drawn `fixed`.
+   *
+   * The browser's own `title` needs about a second before it appears and cannot be
+   * styled or kept inside a 300px rail; this shows on `mouseover` instead, above the
+   * citation when there is room and below it otherwise.
+   */
+  const [hint, setHint] = React.useState<{ text: string; left: number; top: number; above: boolean } | null>(
+    null,
+  )
+
+  // A re-render means the document or the chapter under it changed: the old card's
+  // position no longer belongs to anything.
+  React.useEffect(() => {
+    setHint(null)
+  }, [html])
+
+  const showHint = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-chapter-tip]')
+    if (target === null) return
+    const text = target.getAttribute('data-chapter-tip') ?? ''
+    if (text.length === 0) return
+    const rect = target.getBoundingClientRect()
+    const width = Math.min(280, window.innerWidth - 16)
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
+    // Above the citation, unless the citation is too close to the top. `top` plus a
+    // `translateY(-100%)` says "grow upwards" without measuring the card first, and
+    // it never consults `innerHeight` — which a screenshot viewport can disagree with.
+    if (rect.top > 96) setHint({ text, left, top: rect.top - 6, above: true })
+    else setHint({ text, left, top: rect.bottom + 6, above: false })
+  }
+
+  const hideHint = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-chapter-tip]')
+    if (target === null) return
+    const next = event.relatedTarget
+    if (next instanceof Node && target.contains(next)) return
+    setHint(null)
+  }
+
+  /**
    * A citation is a jump inside the panel, not a link out: the document stays where
    * the author reads it, and the manuscript moves behind it.
    */
@@ -71,11 +111,30 @@ export function DocReader({
     onOpenChapter(id)
   }
   return (
-    <div style={reader}>
+    <div style={reader} onScroll={() => setHint(null)}>
       {content.trim().length === 0 ? (
         <span style={emptyStyle}>{emptyText}</span>
       ) : (
-        <div className="motai-doc" onClick={follow} dangerouslySetInnerHTML={{ __html: html }} />
+        <div
+          className="motai-doc"
+          onClick={follow}
+          onMouseOver={showHint}
+          onMouseOut={hideHint}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      )}
+      {hint === null ? null : (
+        <div
+          className="motai-ch-tip"
+          style={{
+            ...chTip,
+            left: hint.left,
+            top: hint.top,
+            ...(hint.above ? { transform: 'translateY(-100%)' } : {}),
+          }}
+        >
+          {hint.text}
+        </div>
       )}
     </div>
   )
@@ -92,6 +151,29 @@ const emptyStyle: React.CSSProperties = {
   fontSize: uiFont(12),
   color: 'var(--mt-text-3)',
   lineHeight: 1.8,
+}
+
+/**
+ * The citation's card: a plain box that never takes the pointer.
+ *
+ * No fade-in on purpose — the complaint was the wait, and a 120ms animation would
+ * reintroduce it. `pointer-events: none` keeps it from stealing the `mouseout` that
+ * hides it when the pointer leaves the citation.
+ */
+const chTip: React.CSSProperties = {
+  position: 'fixed',
+  zIndex: 60,
+  maxWidth: 280,
+  padding: '6px 9px',
+  borderRadius: 8,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  boxShadow: 'var(--mt-shadow-lift)',
+  color: 'var(--mt-text-2)',
+  fontSize: uiFont(11.5),
+  lineHeight: 1.55,
+  pointerEvents: 'none',
+  whiteSpace: 'normal',
 }
 
 /* -------------------------------- editing -------------------------------- */

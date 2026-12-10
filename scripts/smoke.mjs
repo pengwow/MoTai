@@ -2155,11 +2155,16 @@ const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).
   ].join('\n')
 
   const html = renderDocMarkdown(doc, { autoLabel: '墨台维护', chapters })
+  const tip = '第 1 章 · 无籍 · 已完成 · 3,388 字'
   assert.ok(
     html.includes(
-      '<a class="motai-ch-ref" data-chapter-id="chapters/vol-01/ch-0001-无籍.md" title="第 1 章 · 无籍 · 已完成 · 3,388 字" data-current="1">第 1 章</a>',
+      `<a class="motai-ch-ref" data-chapter-id="chapters/vol-01/ch-0001-无籍.md" data-chapter-tip="${tip}" aria-label="${tip}" data-current="1">第 1 章</a>`,
     ),
     'doc: a citation becomes an anchor named after the chapter, marked current',
+  )
+  assert.ok(
+    !html.includes('title="第 1 章') && !html.includes('title="这一章'),
+    'doc: no native title on a citation — the panel draws the card itself, instantly',
   )
   assert.ok(html.includes('（<a class="motai-ch-ref"'), 'doc: a bare number in prose links too')
   assert.ok(html.includes('区间 第 31–58 章'), 'doc: a range reads as one span')
