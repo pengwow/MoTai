@@ -1658,8 +1658,18 @@ const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).
 
 {
   const analysis = await import(pathToFileURL(join(bundleDir, 'analysis.js')).href + stamp)
-  const { AUTO_BEGIN, AUTO_END, scanAutoRegion, spliceAutoRegion, lineChanges, scopeBatch, coverageOf } =
-    analysis
+  const {
+    AUTO_BEGIN,
+    AUTO_END,
+    scanAutoRegion,
+    spliceAutoRegion,
+    lineChanges,
+    scopeBatch,
+    coverageOf,
+    chapterKey,
+    EMPTY_LIVE,
+    applyAnalysisEvent,
+  } = analysis
 
   const plain = '# 世界观规则\n\n- 灵气按境界分九层。\n'
   assert.equal(scanAutoRegion(plain).kind, 'none', 'analysis: a template has no auto block')
@@ -1788,6 +1798,79 @@ const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).
     20,
     'analysis: overwrite re-queues chapters that already have beats',
   )
+
+  /* Live progress: the pane's numbers come from these events, not from guesses. */
+  {
+    const liveRun = {
+      runId: '20261210-live1',
+      chapters: [
+        { id: 'chapters/vol-02/ch-0001-第1章.md', title: '第1章' },
+        { id: 'chapters/vol-02/ch-0002-第2章.md', title: '第2章' },
+      ],
+    }
+    const dir = `.motai/analysis/runs/${liveRun.runId}`
+    const at = (type, data, time) => ({ type, time, data })
+    const read = (id, time) =>
+      at('tool/call', {
+        name: 'read',
+        arguments: JSON.stringify({ file_path: `/.book/${dir}/chapters/${chapterKey(id)}` }),
+      }, time)
+    const write = (path, time) =>
+      at('tool/call', { name: 'write', arguments: JSON.stringify({ file_path: path }) }, time)
+
+    let live = { ...EMPTY_LIVE }
+    live = applyAnalysisEvent(live, read(liveRun.chapters[0].id, 1000), liveRun)
+    assert.equal(live.reads.length, 1, 'analysis live: a snapshot read counts once')
+    assert.equal(live.readNow, '第1章', 'analysis live: the read chapter is named')
+    live = applyAnalysisEvent(live, read(liveRun.chapters[0].id, 1100), liveRun)
+    assert.equal(live.reads.length, 1, 'analysis live: reading the same chapter twice still counts one')
+    live = applyAnalysisEvent(live, read(liveRun.chapters[1].id, 1200), liveRun)
+    assert.equal(live.reads.length, 2, 'analysis live: a second chapter adds to the count')
+    assert.equal(live.updatedAt, 1200, 'analysis live: the clock follows the last event')
+
+    live = applyAnalysisEvent(
+      live,
+      write(`/.book/.motai/analysis/extract/${chapterKey(liveRun.chapters[0].id)}`, 1300),
+      liveRun,
+    )
+    assert.equal(live.cards.length, 1, 'analysis live: a card write counts for this run')
+    assert.equal(live.readNow, '第2章', 'analysis live: writing a card does not clear the read chapter')
+
+    live = applyAnalysisEvent(live, write(`/.book/${dir}/files/cast/char-0001.md`, 1400), liveRun)
+    assert.equal(live.staged.length, 1, 'analysis live: a staged write is counted')
+    assert.equal(live.writingNow, 'cast/char-0001.md', 'analysis live: the staged path stays book-relative')
+    live = applyAnalysisEvent(live, write(`/.book/${dir}/files/cast/char-0001.md`, 1450), liveRun)
+    assert.equal(live.staged.length, 1, 'analysis live: rewriting one staged file does not double count')
+
+    live = applyAnalysisEvent(live, write(`/.book/${dir}/report.md`, 1500), liveRun)
+    assert.equal(live.report, true, 'analysis live: the report is recognised')
+
+    live = applyAnalysisEvent(
+      live,
+      at('assistant/message', { message: { role: 'assistant', content: [
+        { type: 'text', text: '已读完全部 20 章。现在写章节底稿。' },
+        { type: 'tool-call', id: 'c1', name: 'bash', arguments: '{}' },
+      ] } }, 1600),
+      liveRun,
+    )
+    assert.equal(live.line, '已读完全部 20 章。现在写章节底稿。', 'analysis live: the Agent line is kept')
+
+    live = applyAnalysisEvent(live, write('/.book/cast/char-0001.md', 1700), liveRun)
+    assert.equal(live.staged.length, 1, 'analysis live: a write outside the run does not count')
+    assert.equal(live.updatedAt, 1700, 'analysis live: any tool call is still activity')
+
+    const windows = applyAnalysisEvent(
+      { ...EMPTY_LIVE },
+      at('tool/call', {
+        name: 'read',
+        arguments: JSON.stringify({
+          file_path: `C:\\book\\${dir.replaceAll('/', '\\')}\\chapters\\${chapterKey(liveRun.chapters[0].id).replaceAll('/', '\\')}`,
+        }),
+      }, 1800),
+      liveRun,
+    )
+    assert.equal(windows.reads.length, 1, 'analysis live: windows separators are normalised')
+  }
 
   const manifest = { version: 1, chapters: {}, coverage: { cast: { chapters: allCovered, updatedAt: 'now' } } }
   assert.deepEqual(coverageOf(chapters, manifest, 'cast'), { covered: 25, pending: 0, total: 25 }, 'analysis: coverage counts applied chapters')

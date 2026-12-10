@@ -12,6 +12,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type {
   AnalysisLayer,
+  AnalysisLive,
   ApiResult,
   ApiVerb,
   BeatsContent,
@@ -47,7 +48,13 @@ import { previewManuscript } from '../core/import'
 import { REWRITE_CLOSE, REWRITE_OPEN } from '../core/rewrite'
 import { countWords } from '../core/words'
 import { paletteHints } from '../core/palette'
-import { isAnalysisLayer } from '../core/analysis'
+import {
+  applyAnalysisEvent,
+  EMPTY_LIVE,
+  isAnalysisLayer,
+  type AnalysisEventLike,
+  type AnalysisLiveState,
+} from '../core/analysis'
 import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
 import { describeLayers } from '../core/layers'
 import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
@@ -178,6 +185,13 @@ interface SessionControllerLike {
     request: { sessionId: string },
     signal: AbortSignal,
   ): Promise<{ values?: Record<string, unknown> } | null>
+  /**
+   * End the Session's running turn. 「停止」 on the analysis pane must stop the
+   * Agent, not only mark the run: otherwise it keeps writing staged files behind
+   * a pane that already says "stopped". Optional — a profile without it still
+   * marks the run cancelled.
+   */
+  cancel?(request: { sessionId: string }): unknown | Promise<unknown>
 }
 
 /** The catalog as the Host describes it; only the displayed fields are read. */
@@ -237,11 +251,21 @@ interface ScheduleLike {
 /** How much of an answer the panel receives; a review is long but bounded. */
 const RECEIPT_MAX_BYTES = 24 * 1024
 
+/** The Session-event feed carries two arguments; `on` stays a single-payload generic otherwise. */
+interface HostContextOn {
+  (name: 'session/event', listener: (session: { id?: string }, event: AnalysisEventLike) => unknown): unknown
+  (
+    name: 'agent/assistant-stream',
+    listener: (payload: { agent?: { id?: string }; frame?: { type?: string } }) => unknown,
+  ): unknown
+  <T>(name: string, listener: (payload: T) => unknown): unknown
+}
+
 interface HostContext {
   connection: { fetch: { register(route: FetchRoute): () => void } }
   effect(run: () => (() => void) | void): () => void
   get?(name: string): unknown
-  on?<T>(name: string, listener: (payload: T) => unknown): unknown
+  on?: HostContextOn
 }
 
 /** Payload of `agent/turn-stopping` as far as snapshots need it. */
@@ -1284,6 +1308,92 @@ export function apply(ctx: HostContext) {
     })
   }
 
+  /* -------------------------- analysis live progress ------------------------- */
+
+  /**
+   * Runs whose Session events this Host folds into live progress, keyed by Session.
+   *
+   * One book has one analysis Session, but events arrive per Session, so the key is
+   * the Session and the run id is checked before answering. Registration happens
+   * *before* the prompt goes out (start / continue). A run that began before this
+   * Host started has no watch and therefore no live block: the panel then says so
+   * instead of attaching mid-way and reporting a 0 it cannot vouch for.
+   */
+  interface AnalysisWatch {
+    bookId: string
+    runId: string
+    chapters: Array<{ id: string; title: string }>
+    state: AnalysisLiveState
+  }
+
+  const analysisWatches = new Map<string, AnalysisWatch>()
+
+  const watchAnalysis = async (bookId: string, runId: string, sessionId: string): Promise<void> => {
+    const known = analysisWatches.get(sessionId)
+    if (known !== undefined && known.runId === runId) return
+    const run = await service.analysisRun(bookId, runId)
+    if (run === null) return
+    // `run.json` freezes ids and hashes, not titles: the tree still owns the name
+    // the panel shows while reading.
+    const titles = new Map<string, string>()
+    const tree = await service.readTree(bookId)
+    for (const volume of tree.volumes) {
+      for (const chapter of volume.chapters) titles.set(chapter.id, chapter.title)
+    }
+    analysisWatches.set(sessionId, {
+      bookId,
+      runId,
+      chapters: run.chapters.map((chapter) => ({
+        id: chapter.id,
+        title: titles.get(chapter.id) ?? chapter.id,
+      })),
+      state: { ...EMPTY_LIVE },
+    })
+  }
+
+  /** The pane's live block for one run; null when this Host is not watching it. */
+  const liveOf = (sessionId: string, runId: string): AnalysisLive | null => {
+    const watch = analysisWatches.get(sessionId)
+    if (watch === undefined || watch.runId !== runId) return null
+    const state = watch.state
+    return {
+      updatedAt: state.updatedAt === 0 ? null : new Date(state.updatedAt).toISOString(),
+      streamingAt: state.streamingAt === 0 ? null : new Date(state.streamingAt).toISOString(),
+      reads: state.reads.length,
+      readNow: state.readNow,
+      cards: state.cards.length,
+      staged: state.staged.length,
+      writingNow: state.writingNow,
+      line: state.line,
+      report: state.report,
+    }
+  }
+
+  /**
+   * Two feeds: committed Session events say what happened; the process-local
+   * assistant stream says the model is still generating — the difference between
+   * "writing cards" and "stuck", which a card count cannot tell apart.
+   */
+  const bindAnalysisLive = (): void => {
+    if (typeof ctx.on !== 'function') return
+    ctx.on('session/event', (session, event) => {
+      const sessionId = typeof session?.id === 'string' ? session.id : ''
+      const watch = analysisWatches.get(sessionId)
+      if (watch === undefined) return
+      watch.state = applyAnalysisEvent(watch.state, event, {
+        runId: watch.runId,
+        chapters: watch.chapters,
+      })
+    })
+    ctx.on('agent/assistant-stream', (payload) => {
+      const sessionId = typeof payload?.agent?.id === 'string' ? payload.agent.id : ''
+      const watch = analysisWatches.get(sessionId)
+      if (watch === undefined) return
+      const type = payload?.frame?.type
+      if (type === 'start' || type === 'chunk') watch.state.streamingAt = Date.now()
+    })
+  }
+
   /* ------------------------------ analysis pass ----------------------------- */
 
   /** Display names for the five layers, used in prompts and commit subjects. */
@@ -1412,11 +1522,14 @@ export function apply(ctx: HostContext) {
       overwriteBeats,
       sessionId: session.sessionId,
     })
+    // Watch before the prompt: the first `read` can land before the first status poll.
+    await watchAnalysis(bookId, run.runId, session.sessionId)
     try {
       await sendAnalysisPrompt(bookId, session.sessionId, run, extract, reuse)
     } catch (cause) {
       // Nothing was read yet: drop the run so the panel does not show a live
       // progress bar for a request that never reached the Session.
+      analysisWatches.delete(session.sessionId)
       await service.discardAnalysis(bookId, run.runId).catch(() => undefined)
       throw cause
     }
@@ -1443,6 +1556,7 @@ export function apply(ctx: HostContext) {
       runId,
       session.sessionId,
     )
+    await watchAnalysis(bookId, run.runId, session.sessionId)
     await sendAnalysisPrompt(bookId, session.sessionId, run, extract, reuse)
     return { runId: run.runId, sessionId: session.sessionId }
   }
@@ -3239,9 +3353,19 @@ export function apply(ctx: HostContext) {
 
     /* ----------------------------- analysis pass ---------------------------- */
 
-    route('GET', '/analysis/status', async (_request, url) =>
-      service.analysisStatus(query(url, 'bookId')),
-    ),
+    /**
+     * Disk facts plus the live block. The live block only exists while this Host
+     * watches the run's Session; after a restart it is null and the panel says so
+     * instead of resurrecting a position it no longer knows.
+     */
+    route('GET', '/analysis/status', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      const status = await service.analysisStatus(bookId)
+      if (status.runId === null) return status
+      const run = await service.analysisRun(bookId, status.runId)
+      if (run === null) return status
+      return { ...status, live: liveOf(run.sessionId, run.runId) }
+    }),
 
     route('GET', '/analysis/coverage', async (_request, url) =>
       service.analysisCoverage(query(url, 'bookId')),
@@ -3264,12 +3388,29 @@ export function apply(ctx: HostContext) {
       continueAnalysisRun(await readJson(request)),
     ),
 
+    /**
+     * Stop means stop: mark the run, then end the Session's turn. Without the
+     * second half the Agent keeps writing staged files behind a pane that already
+     * says "stopped". A Session that ended on its own has nothing to cancel, and
+     * that failure must not undo the mark.
+     */
     route('POST', '/analysis/cancel', async (request) => {
       const body = await readJson(request)
-      return service.cancelAnalysis(
-        requiredString(body, 'bookId', 80),
-        requiredString(body, 'runId', 60),
-      )
+      const bookId = requiredString(body, 'bookId', 80)
+      const runId = requiredString(body, 'runId', 60)
+      const run = await service.analysisRun(bookId, runId)
+      const cancelled = await service.cancelAnalysis(bookId, runId)
+      if (run !== null) {
+        try {
+          await sessionControllerOf()?.cancel?.({ sessionId: run.sessionId })
+        } catch (cause) {
+          console.warn(
+            '[motai] analysis cancel could not stop the Session:',
+            cause instanceof Error ? cause.message : cause,
+          )
+        }
+      }
+      return cancelled
     }),
 
     route('GET', '/analysis/staged', async (_request, url) =>
@@ -3319,6 +3460,7 @@ export function apply(ctx: HostContext) {
   ]
 
   bindTurnSnapshots()
+  bindAnalysisLive()
 
   // `motai/write-proposal` cards: a big rewrite is shown before it lands on disk. The
   // action-cards service is optional, so a profile without it keeps working unchanged.

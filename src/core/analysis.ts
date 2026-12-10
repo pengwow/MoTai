@@ -64,14 +64,14 @@ export function isAnalysisLayer(value: unknown): value is AnalysisLayer {
 /* --------------------------------- paths ---------------------------------- */
 
 /** `chapters/vol-01/ch-0007-x.md` → `vol-01/ch-0007-x.md` (kept under the same volume). */
-function underChapters(chapterId: string): string {
+export function chapterKey(chapterId: string): string {
   const prefix = 'chapters/'
   return chapterId.startsWith(prefix) ? chapterId.slice(prefix.length) : chapterId
 }
 
 /** Where one chapter's card lives, mirroring the chapter path. Book-relative. */
 export function analysisExtractRelPath(chapterId: string): string {
-  return `${ANALYSIS_DIR}/extract/${underChapters(chapterId)}`
+  return `${ANALYSIS_DIR}/extract/${chapterKey(chapterId)}`
 }
 
 /** Where a run's own directory lives, relative to the book. */
@@ -82,12 +82,171 @@ export function analysisRunRelPath(runId: string): string {
 
 /** The frozen copy of a chapter that one run reads. */
 export function analysisSnapshotRelPath(runId: string, chapterId: string): string {
-  return `${analysisRunRelPath(runId)}/chapters/${underChapters(chapterId)}`
+  return `${analysisRunRelPath(runId)}/chapters/${chapterKey(chapterId)}`
 }
 
 /** A staged document mirrors its target: `files/cast/char-0001.md`. */
 export function analysisStagedRelPath(runId: string, docPath: string): string {
   return `${analysisRunRelPath(runId)}/files/${docPath}`
+}
+
+/* ------------------------------ live progress ----------------------------- */
+
+/**
+ * In-memory progress of one analysis run, fed by the Session's own events.
+ *
+ * The disk answers "what has landed"; an Agent that writes twenty cards in one
+ * bash script makes that answer jump from 0 to 20, which is why the panel used to
+ * look fake. These fields answer "what did it touch", so the running line can say
+ * "reading chapter 7" or "writing cast/char-0010.md" while it happens.
+ *
+ * Kept pure and out of the Host so the event shapes can be exercised without a
+ * Session: `applyAnalysisEvent` is the whole state machine.
+ */
+export interface AnalysisLiveState {
+  /** Chapter keys (`vol-01/ch-0007-….md`) whose snapshot was read in this run. */
+  reads: string[]
+  /** Chapter keys whose card was written in this run. */
+  cards: string[]
+  /** Staged documents written in this run (`cast/char-0010.md`). */
+  staged: string[]
+  /** Chapter being read now (last `read`), by title. */
+  readNow: string | null
+  /** Staged document written last (book-relative), or null. */
+  writingNow: string | null
+  /** Last thing the Agent said, trimmed to one short line. */
+  line: string | null
+  /** This run has written `report.md`. */
+  report: boolean
+  /** Epoch ms of the last event applied. */
+  updatedAt: number
+  /** Epoch ms of the last model-stream frame (set by the Host, not here). */
+  streamingAt: number
+}
+
+export const EMPTY_LIVE: AnalysisLiveState = {
+  reads: [],
+  cards: [],
+  staged: [],
+  readNow: null,
+  writingNow: null,
+  line: null,
+  report: false,
+  updatedAt: 0,
+  streamingAt: 0,
+}
+
+/** The part of a Session event this reducer reads; structural, no Host types. */
+export interface AnalysisEventLike {
+  type?: string
+  time?: number
+  data?: Record<string, unknown>
+}
+
+export interface AnalysisRunShape {
+  runId: string
+  chapters: ReadonlyArray<{ id: string; title: string }>
+}
+
+const READ_TOOLS = new Set(['read', 'read_file'])
+const WRITE_TOOLS = new Set(['write', 'write_file', 'edit', 'multi_edit'])
+
+/** Flatten the text blocks of a message; tool-call blocks are ignored. */
+function textOfMessage(message: unknown): string {
+  if (message === null || typeof message !== 'object') return ''
+  const content = (message as { content?: unknown }).content
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  let text = ''
+  for (const part of content) {
+    if (part === null || typeof part !== 'object') continue
+    const block = part as { type?: unknown; text?: unknown }
+    if (block.type === 'text' && typeof block.text === 'string') text += block.text
+  }
+  return text
+}
+
+/** Tool arguments arrive as a JSON string; a malformed one must not throw. */
+function argsOf(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== 'string' || raw.length === 0) return {}
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** What follows `marker` in `path` (absolute or book-relative), or null. */
+function tailAfter(path: string, marker: string): string | null {
+  const normalized = path.replaceAll('\\', '/')
+  const at = normalized.indexOf(marker)
+  return at < 0 ? null : normalized.slice(at + marker.length)
+}
+
+function pushOnce(list: readonly string[], value: string): string[] {
+  return list.includes(value) ? list as string[] : [...list, value]
+}
+
+/**
+ * Fold one Session event into the run's live state.
+ *
+ * Only tool calls and what the Agent says are read: bash scripts are recorded as
+ * activity but not parsed — the same command will be written differently next
+ * time, and guessing inside it would be a new lie.
+ */
+export function applyAnalysisEvent(
+  state: AnalysisLiveState,
+  event: AnalysisEventLike,
+  run: AnalysisRunShape,
+): AnalysisLiveState {
+  const type = typeof event.type === 'string' ? event.type : ''
+  const time = typeof event.time === 'number' ? event.time : Date.now()
+  const data = event.data ?? {}
+  if (type === 'tool/call') {
+    const name = typeof data.name === 'string' ? data.name : ''
+    const args = argsOf(data.arguments)
+    const path =
+      typeof args.file_path === 'string'
+        ? args.file_path
+        : typeof args.path === 'string'
+          ? args.path
+          : ''
+    const runDir = analysisRunRelPath(run.runId)
+    if (path.length > 0 && READ_TOOLS.has(name)) {
+      const key = tailAfter(path, `${runDir}/${ANALYSIS_SNAPSHOT_DIR}/`)
+      const chapter = key === null ? undefined : run.chapters.find((entry) => chapterKey(entry.id) === key)
+      if (key !== null && chapter !== undefined) {
+        return { ...state, reads: pushOnce(state.reads, key), readNow: chapter.title, updatedAt: time }
+      }
+    }
+    if (path.length > 0 && WRITE_TOOLS.has(name)) {
+      const card = tailAfter(path, `${ANALYSIS_EXTRACT_DIR}/`)
+      const cardChapter = card === null ? undefined : run.chapters.find((entry) => chapterKey(entry.id) === card)
+      if (card !== null && cardChapter !== undefined) {
+        return { ...state, cards: pushOnce(state.cards, card), updatedAt: time }
+      }
+      if (path.endsWith(`${runDir}/${ANALYSIS_REPORT}`)) {
+        return { ...state, report: true, updatedAt: time }
+      }
+      const staged = tailAfter(path, `${runDir}/${ANALYSIS_STAGED_DIR}/`)
+      if (staged !== null && staged.toLowerCase().endsWith('.md')) {
+        return { ...state, staged: pushOnce(state.staged, staged), writingNow: staged, updatedAt: time }
+      }
+    }
+    // Any other tool call is still evidence that the run is alive.
+    return { ...state, updatedAt: time }
+  }
+  if (type === 'assistant/message') {
+    const said = textOfMessage(data.message).trim()
+    return {
+      ...state,
+      updatedAt: time,
+      line: said.length > 0 ? said.slice(0, 200) : state.line,
+    }
+  }
+  if (type === 'turn/start' || type === 'turn/end') return { ...state, updatedAt: time }
+  return state
 }
 
 /* ------------------------------ auto region ------------------------------- */

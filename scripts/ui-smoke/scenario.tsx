@@ -547,9 +547,16 @@ const cases: Record<string, Case> = {
     await until(() => calls.startAnalysis.length === 1, '识别请求')
     expect('识别按层投递', calls.startAnalysis[0]?.layer === 'cast')
 
-    await until(() => text().includes('识别中 7/20'), '运行中的进度')
-    expect('运行中报出正在读的章', text().includes('正在读：ch-0008'))
-    expect('运行中可以停止', byExact('停止') !== undefined)
+    // The pane must say what the Agent is doing, not where a card count is.
+    await until(() => text().includes('正在写 cast/char-0010.md'), '运行中的当前动作')
+    expect(
+      '四步都在台面上',
+      text().includes('读正文') && text().includes('底稿') && text().includes('装配') && text().includes('汇报'),
+    )
+    expect('读正文用的是本轮读数', text().includes('读正文 20/20'))
+    expect('不再报旧的假分数', !text().includes('识别中 7/20') && !text().includes('正在读：ch-0008'))
+    expect('最后一句来自 Agent', text().includes('章节底稿已完成'))
+    expect('有动静与停止', text().includes('前有动静') && byExact('停止') !== undefined)
   },
 
   /** A finished run: the result list, the block diff and applying the selection. */

@@ -120,6 +120,9 @@ const variants = [
   { id: 'light-search-panel', query: 'view=project&search=1' },
   { id: 'light-search-bar', query: 'view=project&search=1&jump=1' },
   { id: 'light-search-docs', query: 'view=project&search=1&scope=docs' },
+  // 识别运行态：四步 + 当前动作；再过 90 秒没有动静会变琥珀。
+  { id: 'light-analysis-running', query: 'view=project&layout=2&rail=cast&analysis=1' },
+  { id: 'light-analysis-stale', query: 'view=project&layout=2&rail=cast&analysis=1&analysisStale=1' },
   // 输入栏：引了一条原文、打了要求，发送按钮亮起来（定稿章先改回草稿，看到的是续写）。
   { id: 'light-composer-send', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点' },
   // 输入栏本身：窄而矮的窗口只留下这一条卡片（进 .tmp，裁好再放进文档）。

@@ -981,19 +981,19 @@ var ANALYSIS_LAYERS = [
 function isAnalysisLayer(value) {
   return typeof value === "string" && ANALYSIS_LAYERS.includes(value);
 }
-function underChapters(chapterId) {
+function chapterKey(chapterId) {
   const prefix = "chapters/";
   return chapterId.startsWith(prefix) ? chapterId.slice(prefix.length) : chapterId;
 }
 function analysisExtractRelPath(chapterId) {
-  return `${ANALYSIS_DIR}/extract/${underChapters(chapterId)}`;
+  return `${ANALYSIS_DIR}/extract/${chapterKey(chapterId)}`;
 }
 function analysisRunRelPath(runId) {
   if (!RUN_ID_PATTERN.test(runId)) throw new Error(`invalid run id: ${runId}`);
   return `${ANALYSIS_DIR}/runs/${runId}`;
 }
 function analysisSnapshotRelPath(runId, chapterId) {
-  return `${analysisRunRelPath(runId)}/chapters/${underChapters(chapterId)}`;
+  return `${analysisRunRelPath(runId)}/chapters/${chapterKey(chapterId)}`;
 }
 function analysisStagedRelPath(runId, docPath) {
   return `${analysisRunRelPath(runId)}/files/${docPath}`;
@@ -6068,7 +6068,6 @@ ${content.content.trim()}`);
       state: "idle",
       scope: { chapters: 0, words: 0 },
       done: 0,
-      current: null,
       staged: [],
       report: null,
       reportTruncated: false,
@@ -6088,15 +6087,9 @@ ${content.content.trim()}`);
     );
     const state = await this.runState(bookId, run);
     let done = 0;
-    let current = null;
     for (const chapter of run.chapters) {
       const card = manifest.chapters[chapter.id];
-      const valid = card !== void 0 && card.hash === chapter.hash;
-      if (valid) {
-        done += 1;
-      } else if (current === null) {
-        current = parseChapterFileName(basename(chapter.id))?.title ?? chapter.id;
-      }
+      if (card !== void 0 && card.hash === chapter.hash) done += 1;
     }
     const report = await this.readAnalysisReport(bookId, run.runId);
     const state_phase = done < run.chapters.length ? "extract" : report === null ? "assemble" : "done";
@@ -6125,7 +6118,6 @@ ${content.content.trim()}`);
         words: run.chapters.reduce((sum, chapter) => sum + chapter.words, 0)
       },
       done,
-      current,
       staged,
       report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
       reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,
