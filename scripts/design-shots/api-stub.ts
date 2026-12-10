@@ -7,6 +7,7 @@
  */
 import { generatedCover } from '../../src/client/cover'
 import { titleFromContent } from '../../src/core/docs'
+import { searchDocs, type SearchDoc, type SearchScope } from '../../src/core/search'
 import {
   SKELETON_CONTRACT_PATHS,
   SKELETON_OPTIONAL_PATHS,
@@ -326,6 +327,7 @@ export const calls: {
   startDocGeneration: Array<Record<string, unknown>>
   applyDocGeneration: Array<Record<string, unknown>>
   discardDocGeneration: Array<Record<string, unknown>>
+  search: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -347,6 +349,7 @@ export const calls: {
   startDocGeneration: [],
   applyDocGeneration: [],
   discardDocGeneration: [],
+  search: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -471,6 +474,13 @@ function skeletonViewStub() {
  */
 let liveText = content.content
 let liveEtag = 'e1'
+
+/** The neighbouring chapter, quoted inside a hit so the jump has somewhere to go. */
+const secondChapter = tree.volumes[0].chapters[1]!
+const secondText = `${secondChapter.title}\n\n灯市收摊前，她把最后三枚铜板压在灯座下，算是替无籍留了一条后路。\n`
+const firstChapter = tree.volumes[0].chapters[0]!
+/** A document body that shares the manuscript's vocabulary, so a doc hit reads real. */
+const rulesText = `# 世界观规则\n\n灯油按盏计价。灯市收摊前，一枚铜板换一勺灯油，账记在守灯人的木牌上。\n\n铜板不足时，可以替灯主守一夜灯抵账。\n`
 
 /** Set once the editor asks for a cover — until then there is nothing to fetch. */
 let coverAsked = false
@@ -1008,6 +1018,26 @@ const base = {
     revision: publishViewData.revision + 1,
     reminder: { ...publishViewData.reminder, enabled: input.enabled },
   }),
+  /**
+   * A search over the fake manuscript, run through the real matcher so the
+   * snippets, offsets and caps are the ones the product would produce: two hits
+   * in the open chapter, one in the next chapter (the jump has to switch), and
+   * one document (the jump has to open the rail).
+   */
+  search: async (input: { q?: string; scope?: string; caseSensitive?: boolean }) => {
+    calls.search.push(input)
+    const scope = (input.scope as SearchScope | 'all' | undefined) ?? 'body'
+    const docs: SearchDoc[] = [
+      { scope: 'body', id: firstChapter.id, title: firstChapter.title, group: '第一卷 灯芯', text: liveText },
+      { scope: 'body', id: secondChapter.id, title: secondChapter.title, group: '第一卷 灯芯', text: secondText },
+      { scope: 'docs', id: 'world/rules.md', title: '世界观规则', group: '设定', layer: 'world', text: rulesText },
+    ].filter((doc) => scope === 'all' || doc.scope === scope)
+    const result = searchDocs(docs, {
+      query: input.q ?? '',
+      caseSensitive: input.caseSensitive === true,
+    })
+    return { ...result, chapters: 3, scannedDocs: 1 }
+  },
   tree: async () => liveTree(),
   openBook: async () => liveTree(),
   readChapter: async (): Promise<ChapterContent> => ({ ...content, content: liveText, etag: liveEtag }),

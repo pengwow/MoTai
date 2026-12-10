@@ -18,6 +18,7 @@ const query = (window as unknown as { __HARNESS_QUERY__?: string }).__HARNESS_QU
 // or a previous run's click (e.g. into Settings) decides what this one renders.
 try {
   localStorage.removeItem('motai.memory.v1')
+  localStorage.removeItem('motai.appearance.v1')
 } catch {
   // A harness page does not need storage at all.
 }
@@ -34,6 +35,21 @@ const seeded = {
 if (Object.keys(seeded).length > 0) {
   try {
     localStorage.setItem('motai.memory.v1', JSON.stringify({ screen: 'shelf', ...seeded }))
+  } catch {
+    // A harness page does not need storage at all.
+  }
+}
+
+// `ui=xlarge&rfont=kai&rsize=22`: shot the 通用 type controls at a chosen setting.
+const appearance = {
+  ...(params.get('ui') ? { uiSize: params.get('ui') } : {}),
+  ...(params.get('uifont') ? { uiFont: params.get('uifont') } : {}),
+  ...(params.get('rfont') ? { readingFont: params.get('rfont') } : {}),
+  ...(params.get('rsize') ? { readingSize: Number(params.get('rsize')) } : {}),
+}
+if (Object.keys(appearance).length > 0) {
+  try {
+    localStorage.setItem('motai.appearance.v1', JSON.stringify(appearance))
   } catch {
     // A harness page does not need storage at all.
   }
@@ -263,6 +279,38 @@ if (host) {
         (node.textContent ?? '').trim() === '改回草稿')
       ;(back as HTMLElement | undefined)?.click()
     }, 1150)
+  }
+
+  // `search=1`: ⌘⇧F 打开书内搜索并输入一个词；`jump=1` 再回车跳到第二处。
+  if (params.get('view') === 'project' && params.get('search') === '1') {
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'f', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }),
+      )
+    }, 1300)
+    window.setTimeout(() => {
+      const field = document.querySelector('.motai-search-query') as HTMLInputElement | null
+      if (field === null) return
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(field, '铜板')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }, 1550)
+    if (params.get('scope') === 'docs') {
+      window.setTimeout(() => {
+        const tab = Array.from(document.querySelectorAll('.motai-search-tab')).find(
+          (node) => (node.textContent ?? '').trim() === '资料',
+        ) as HTMLElement | undefined
+        tab?.click()
+      }, 1900)
+    }
+    if (params.get('jump') === '1') {
+      window.setTimeout(() => {
+        const field = document.querySelector('.motai-search-query') as HTMLInputElement | null
+        const second = document.querySelectorAll('.motai-search-hit')[1] as HTMLElement | undefined
+        if (second !== undefined) second.click()
+        else field?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      }, 2100)
+    }
   }
 
   // `queue=1`: 点两条动作（配合 stub 的 `hold=1`，第一条的回答不放行），

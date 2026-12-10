@@ -108,6 +108,21 @@ async function pressRail(label: string): Promise<void> {
   railExact(label)?.click()
 }
 
+/** One button inside a named segmented group, i.e. 通用's 界面字体 / 阅读字体 rows. */
+function inGroup(group: string, label: string): HTMLButtonElement | undefined {
+  return Array.from(
+    document.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${group}"] button`),
+  ).find((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === label)
+}
+
+async function pressIn(group: string, label: string): Promise<void> {
+  await until(() => {
+    const node = inGroup(group, label)
+    return node !== undefined && !node.disabled
+  }, `${group} 里的「${label}」`)
+  inGroup(group, label)?.click()
+}
+
 /** Click a control by its label, waiting until React has enabled it. */
 async function press(label: string, exact = false): Promise<void> {
   await until(() => {
@@ -866,6 +881,50 @@ const cases: Record<string, Case> = {
   },
 
   /**
+   * 书内搜索：⌘⇧F 打开、按章分组、回车跳到命中处、跳完收成细条。
+   *
+   * 重点不是「搜到了」，而是「跳准了」：列表里的第 2 处要落到第 2 处，
+   * 跳完正文里那一段带高亮，细条上写着 2 / 3。
+   */
+  search: async () => {
+    await openFirstBook()
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'f', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }),
+    )
+    await until(() => document.querySelector('.motai-search') !== null, '搜索面板')
+    expect('⌘⇧F 打开全书搜索', true)
+
+    setInput('.motai-search-query', '铜板')
+    await until(() => calls.search.length === 1, '搜了一次')
+    expect('查询投到 /search', String(calls.search[0]?.q) === '铜板')
+    expect('默认只搜正文', calls.search[0]?.scope === 'body')
+    await until(() => document.querySelectorAll('.motai-search-hit').length === 3, '三条命中')
+
+    // ↓ 走一处，↵ 跳过去：第 2 条在下一章。
+    const field = document.querySelector('.motai-search-query') as HTMLInputElement
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await sleep(80)
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await until(() => document.querySelector('.motai-search.bar') !== null, '跳完收成细条')
+    expect('跳过去之后面板收成一条细条', true)
+    await until(() => text().includes('2 / 3'), '细条上写着位置')
+    expect('细条写着第 2 / 3 处', true)
+    await until(() => document.querySelectorAll('.cm-content .motai-match').length >= 1, '本章其余命中高亮')
+    expect('正文里其余命中也标出来了', true)
+
+    // 「全部」把列表叫回来，Esc 连高亮一起收掉。
+    ;(document.querySelector('.motai-search-all') as HTMLButtonElement).click()
+    await until(() => document.querySelector('.motai-search-list') !== null, '列表回来')
+    expect('细条上的「全部」能回列表', true)
+    ;(document.querySelector('.motai-search-query') as HTMLInputElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    await until(() => document.querySelector('.motai-search') === null, 'Esc 关掉搜索')
+    await until(() => document.querySelectorAll('.cm-content .motai-match').length === 0, '高亮撤掉')
+    expect('关掉搜索后正文高亮一起撤掉', true)
+  },
+
+  /**
    * 写下一章：定稿章不再被续写追加，而是切到（必要时新建）下一章再写。
    *
    * 原来的坑：定稿章点续写，正文被追加 → 自动退回草稿，等于「完成」被按钮自己推翻。
@@ -1030,6 +1089,122 @@ const cases: Record<string, Case> = {
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
     expect('设置页返回书架', true)
+  },
+
+  /**
+   * Settings → 通用: the device-local typography controls.
+   *
+   * The point of the flow is that a preference *reaches the page*: UI size is a root
+   * font-size multiplier, reading settings are CSS variables on the panel root, the
+   * reading ones also have to reach the editor, everything persists to localStorage,
+   * and 恢复默认 puts both the page and the stored value back.
+   */
+  appearance: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('设置')
+    await until(() => text().includes('这些只影响这台机器上的墨台界面'), '通用设置')
+    expect('设置页最上面是通用', byExact('恢复默认') !== undefined)
+
+    const root = (): HTMLElement => document.querySelector('.motai-root') as HTMLElement
+    const cssVar = (name: string): string => root().style.getPropertyValue(name).trim()
+    const sample = (): HTMLElement =>
+      document.querySelector('.motai-appearance-sample .motai-prose') as HTMLElement
+    const stored = (): Record<string, unknown> =>
+      JSON.parse(localStorage.getItem('motai.appearance.v1') ?? '{}') as Record<string, unknown>
+
+    expect('默认界面字号 14px', cssVar('--mt-ui-size') === '14px', cssVar('--mt-ui-size'))
+    expect('默认正文 17.5px', cssVar('--mt-body') === '17.5px', cssVar('--mt-body'))
+    expect('默认版心 34.5em', cssVar('--mt-measure') === '34.5em', cssVar('--mt-measure'))
+    expect('默认行高 2.05', cssVar('--mt-lh') === '2.05', cssVar('--mt-lh'))
+
+    // 界面字号：只放大界面，正文不动。
+    await pressIn('界面文字', '特大')
+    await until(() => cssVar('--mt-ui-size') === '17px', '根字号跟着变')
+    expect('根元素字号就是界面字号', getComputedStyle(root()).fontSize === '17px', getComputedStyle(root()).fontSize)
+    expect('正文不随界面字号变', cssVar('--mt-body') === '17.5px', cssVar('--mt-body'))
+    const heading = Array.from(document.querySelectorAll('.motai-root span')).find(
+      (node) => (node.textContent ?? '').trim() === '通用',
+    ) as HTMLElement | undefined
+    expect(
+      '界面字号落到标题上',
+      heading !== undefined && getComputedStyle(heading).fontSize === '17px',
+      heading === undefined ? '没有标题' : getComputedStyle(heading).fontSize,
+    )
+    expect('特大不撑破页面', root().scrollWidth <= root().clientWidth + 1, `${root().scrollWidth}/${root().clientWidth}`)
+    expect(
+      '特大不产生横向滚动',
+      document.documentElement.scrollWidth <= window.innerWidth,
+      `${document.documentElement.scrollWidth}/${window.innerWidth}`,
+    )
+
+    // 界面字体：根元素换字体栈。
+    await pressIn('界面字体', '宋体')
+    await until(() => cssVar('--mt-ui-font').includes('Songti'), '界面字体换成宋体')
+    expect(
+      '界面字体真的作用在根上',
+      getComputedStyle(root()).fontFamily.includes('Songti'),
+      getComputedStyle(root()).fontFamily,
+    )
+
+    // 阅读字体 / 字号 / 行高 / 版心：示例段落就是阅读样式本身。
+    await pressIn('阅读字体', '楷体')
+    await until(() => getComputedStyle(sample()).fontFamily.includes('Kaiti'), '示例换成楷体')
+    expect('阅读字体只影响阅读样式', !getComputedStyle(root()).fontFamily.includes('Kaiti'))
+    setInput('.motai-appearance-range input', '22')
+    await until(() => cssVar('--mt-body') === '22px', '正文变成 22px')
+    expect('字号数字跟着输入', text().includes('22.0 px'))
+    const sampleSize = getComputedStyle(sample()).fontSize
+    expect('示例段落用阅读字号', sampleSize === '22px', sampleSize)
+    await pressIn('阅读行高', '宽松')
+    await until(() => cssVar('--mt-lh') === '2.3', '行高变宽松')
+    expect(
+      '示例行高真的变大',
+      Math.abs(parseFloat(getComputedStyle(sample()).lineHeight) - 22 * 2.3) < 0.5,
+      getComputedStyle(sample()).lineHeight,
+    )
+    await pressIn('版心宽度', '宽')
+    await until(() => cssVar('--mt-measure') === '40em', '版心变宽')
+    expect(
+      '示例版心按 40em 计算',
+      Math.abs(parseFloat(getComputedStyle(sample()).maxWidth) - 22 * 40) < 1,
+      getComputedStyle(sample()).maxWidth,
+    )
+
+    // 控件本身是受控的：按钮的按下态和滑杆的值都跟着状态走。
+    expect('选中档位标成按下', inGroup('界面文字', '特大')?.getAttribute('aria-pressed') === 'true')
+    expect(
+      '滑杆停在选中的字号上',
+      (document.querySelector('.motai-appearance-range input') as HTMLInputElement).value === '22',
+    )
+
+    // 没有保存按钮：改完就已经落盘。
+    const saved = stored()
+    expect('改动自动写入本地', saved.uiSize === 'xlarge' && saved.readingFont === 'kai', JSON.stringify(saved))
+    expect('字号和行高也写进去', saved.readingSize === 22 && saved.readingLineHeight === 'loose' && saved.readingMeasure === 'wide')
+
+    // 阅读设置也要落到编辑器，跟预览同一个变量。
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
+    await openFirstBook()
+    const editorFont = getComputedStyle(document.querySelector('.cm-content') as HTMLElement)
+    expect('编辑器用阅读字体', editorFont.fontFamily.includes('Kaiti'), editorFont.fontFamily)
+    expect('编辑器用阅读字号', editorFont.fontSize === '22px', editorFont.fontSize)
+
+    // 恢复默认：页面和存储一起回去，书库设置不受影响。
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('设置')
+    await until(() => byExact('恢复默认') !== undefined, '回到通用设置')
+    await press('恢复默认', true)
+    await until(() => cssVar('--mt-ui-size') === '14px', '界面字号回到默认')
+    expect('阅读字号回到 17.5', cssVar('--mt-body') === '17.5px', cssVar('--mt-body'))
+    expect('版心回到 34.5em', cssVar('--mt-measure') === '34.5em', cssVar('--mt-measure'))
+    const reset = stored()
+    expect('恢复默认也写回本地', reset.uiSize === 'standard' && reset.readingSize === 17.5 && reset.readingFont === 'song', JSON.stringify(reset))
+    expect('恢复默认后按钮回到标准', inGroup('界面文字', '标准')?.getAttribute('aria-pressed') === 'true')
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架')
+    expect('通用设置页能正常离开', true)
   },
 
   /**
@@ -1357,6 +1532,7 @@ const ctx = {
 async function main(): Promise<void> {
   try {
     localStorage.removeItem('motai.memory.v1')
+    localStorage.removeItem('motai.appearance.v1')
   } catch {
     // A smoke page does not need storage at all.
   }

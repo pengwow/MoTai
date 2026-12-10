@@ -62,6 +62,12 @@ const theme = EditorView.theme({
   '.cm-placeholder': { color: 'var(--mt-text-3)' },
   // The held range: same wash as a native selection, drawn by the decoration above.
   '.motai-hold': { backgroundColor: 'var(--mt-sel)', borderRadius: '2px' },
+  // Every other hit of the open search: the same wash, watered down, so the current
+  // one (drawn by `.motai-hold`) still reads as the one you are standing on.
+  '.motai-match': {
+    backgroundColor: 'color-mix(in srgb, var(--mt-sel) 55%, transparent)',
+    borderRadius: '2px',
+  },
 })
 
 /**
@@ -86,6 +92,32 @@ const holdField = StateField.define<DecorationSet>({
         : Decoration.set([
             Decoration.mark({ class: 'motai-hold' }).range(effect.value.from, effect.value.to),
           ])
+    }
+    return next
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
+
+/** The open search's hits in this chapter; replaced wholesale on every jump. */
+const matchSet = StateEffect.define<ReadonlyArray<{ from: number; to: number }>>()
+
+const matchField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    let next = marks.map(transaction.changes)
+    for (const effect of transaction.effects) {
+      if (!effect.is(matchSet)) continue
+      const length = transaction.state.doc.length
+      const ranges = effect.value
+        .map((range) => ({
+          from: Math.max(0, Math.min(range.from, length)),
+          to: Math.max(0, Math.min(range.to, length)),
+        }))
+        .filter((range) => range.to > range.from)
+        .sort((left, right) => left.from - right.from)
+      next = Decoration.set(
+        ranges.map((range) => Decoration.mark({ class: 'motai-match' }).range(range.from, range.to)),
+      )
     }
     return next
   },
@@ -138,6 +170,14 @@ export interface MarkdownEditorProps {
   onSelectionChange?: (selection: EditorSelection) => void
   /** Range to keep painted while the floating tools are open; null clears it. */
   hold?: { from: number; to: number } | null
+  /**
+   * Every search hit in the open chapter, so the list and the article agree about
+   * where the word is. The caller memoises this array: a new identity re-applies
+   * the decorations, which is exactly what a chapter switch needs.
+   */
+  matches?: ReadonlyArray<{ from: number; to: number }> | null
+  /** Bring a range into view and park the caret at its end (no selection, no tools). */
+  reveal?: { from: number; to: number; key: number } | null
 }
 
 export function MarkdownEditor({
@@ -147,6 +187,8 @@ export function MarkdownEditor({
   onCompositionChange,
   onSelectionChange,
   hold,
+  matches,
+  reveal,
 }: MarkdownEditorProps) {
   const host = React.useRef<HTMLDivElement | null>(null)
   const view = React.useRef<EditorView | null>(null)
@@ -166,6 +208,7 @@ export function MarkdownEditor({
       markdown(),
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
       holdField,
+      matchField,
       theme,
     ]
     if (placeholderText) extensions.push(placeholder(placeholderText))
@@ -251,6 +294,28 @@ export function MarkdownEditor({
     if (!instance) return
     instance.dispatch({ effects: holdSelection.of(hold ?? null) })
   }, [hold])
+
+  // Scroll a jump target into the middle and park the caret at its end. A selection
+  // would open the floating tools over the very line the author just searched for.
+  React.useEffect(() => {
+    const instance = view.current
+    if (!instance || reveal === undefined || reveal === null) return
+    const length = instance.state.doc.length
+    const from = Math.max(0, Math.min(reveal.from, length))
+    const to = Math.max(from, Math.min(reveal.to, length))
+    instance.dispatch({
+      selection: { anchor: to },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+      scrollIntoView: false,
+    })
+    instance.focus()
+  }, [reveal])
+
+  React.useEffect(() => {
+    const instance = view.current
+    if (!instance) return
+    instance.dispatch({ effects: matchSet.of(matches ?? []) })
+  }, [matches])
 
   React.useEffect(() => {
     const instance = view.current

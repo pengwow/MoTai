@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>墨台 · 书内搜索提案</title>
+    <style>
+      :root {
+        --bg: #fcfaf5;
+        --surface: #fffdf8;
+        --surface-2: #f4efe3;
+        --surface-3: #f1ebdf;
+        --tree: #f8f4ea;
+        --doc: #fffdf9;
+        --text: #262119;
+        --text-2: #6b6355;
+        --text-3: #9a9182;
+        --line: #eae3d4;
+        --line-2: #dcd3bf;
+        --line-3: #cdc2aa;
+        --accent: #a8452f;
+        --on-accent: #fff8f3;
+        --accent-line: #d9b3a7;
+        --sel: rgba(168, 69, 47, 0.2);
+        --ok: #4b7a5e;
+        --shadow-lift: 0 16px 40px rgba(70, 52, 26, 0.14);
+        --shadow: 0 1px 2px rgba(70, 52, 26, 0.04);
+
+        --sans: system-ui, -apple-system, "Hiragino Sans GB", "Heiti SC", "Noto Sans CJK SC", sans-serif;
+        --serif: "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: #efece2;
+        color: var(--text);
+        font: 12.5px/1.55 var(--sans);
+        padding: 30px 34px 60px;
+        -webkit-font-smoothing: antialiased;
+      }
+      .pagehead { max-width: 1280px; margin: 0 auto 16px; display: flex; align-items: baseline; gap: 12px; }
+      .pagehead h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: 0.2px; }
+      .pagehead p { margin: 0; color: #8a8172; font-size: 12px; }
+
+      .frame {
+        max-width: 1280px;
+        margin: 0 auto 44px;
+        background: var(--bg);
+        border: 1px solid var(--line-2);
+        border-radius: 14px;
+        box-shadow: 0 10px 30px rgba(70, 52, 26, 0.1);
+        overflow: hidden;
+        position: relative;
+      }
+      .caption { max-width: 1280px; margin: 0 auto 8px; display: flex; align-items: center; gap: 8px; color: #6b6355; font-size: 12px; }
+      .caption .num {
+        background: #262119; color: #fdfaf2; font-size: 11px; letter-spacing: 0.3px;
+        padding: 2px 9px; border-radius: 999px; flex: 0 0 auto;
+      }
+
+      /* ---------- panel chrome ---------- */
+      .topbar {
+        height: 46px; display: flex; align-items: center; gap: 10px;
+        padding: 0 16px; border-bottom: 1px solid var(--line);
+        background: var(--surface); font-size: 12px; color: var(--text-2);
+      }
+      .brand { display: flex; align-items: center; gap: 8px; color: var(--text); }
+      .logo { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); }
+      .brand b { font-weight: 600; font-size: 13px; letter-spacing: 0.5px; }
+      .divider { width: 1px; height: 14px; background: var(--line-2); }
+      .topbar .right { margin-left: auto; display: flex; align-items: center; gap: 14px; color: var(--text-2); }
+      .dot-ok { width: 6px; height: 6px; border-radius: 99px; background: var(--ok); display: inline-block; margin-right: 5px; }
+
+      .body { display: flex; height: 660px; }
+
+      /* tree */
+      .tree { width: 234px; flex: 0 0 234px; background: var(--tree); border-right: 1px solid var(--line); padding: 12px 10px; position: relative; }
+      .bookhead { position: sticky; top: 0; background: var(--tree); padding-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+      .back { color: var(--text-3); font-size: 11.5px; }
+      .bookname { font-family: var(--serif); font-size: 15.5px; letter-spacing: 0.5px; }
+      .bookmeta { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 11px; margin: 2px 0 10px; }
+      .more { margin-left: auto; color: var(--text-3); border: 1px solid transparent; border-radius: 5px; padding: 0 5px; }
+      .volhead { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 11.5px; margin: 10px 0 4px; }
+      .volhead .plus { margin-left: auto; color: var(--text-3); }
+      .row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 5px; color: var(--text-2); font-size: 12.5px; }
+      .row .words { margin-left: auto; color: var(--text-3); font-size: 11px; }
+      .row .green { width: 5px; height: 5px; border-radius: 99px; background: var(--ok); }
+      .row.active { background: var(--surface); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+
+      /* editor */
+      .editor { flex: 1 1 auto; background: var(--doc); position: relative; min-width: 0; }
+      .docbar { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
+      .docbar .chap { font-family: var(--serif); font-size: 14px; color: var(--text); letter-spacing: 0.4px; }
+      .docbar .right { margin-left: auto; display: flex; gap: 6px; }
+      .btn { height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); color: var(--text-2); font: inherit; display: inline-flex; align-items: center; }
+
+      .prose { max-width: 604px; margin: 0 auto; padding: 34px 0 0; font-family: var(--serif); font-size: 17.5px; line-height: 2.05; letter-spacing: 0.015em; color: var(--text); }
+      .prose h1 { font-size: 22px; font-weight: 600; letter-spacing: 0.08em; margin: 0 0 1.2em; text-align: center; }
+      .prose p { margin: 0 0 0.58em; text-indent: 2em; text-align: justify; }
+      mark { background: var(--sel); color: var(--accent); border-radius: 2px; padding: 0 1px; }
+      mark.pulse { outline: 2px solid var(--accent-line); outline-offset: 2px; border-radius: 3px; }
+
+      /* ---------- ① search panel ---------- */
+      .search {
+        position: absolute; top: 44px; left: 50%; transform: translateX(-50%);
+        width: 604px; max-height: 470px; display: flex; flex-direction: column;
+        background: var(--surface); border: 1px solid var(--line-2); border-radius: 12px;
+        box-shadow: var(--shadow-lift); overflow: hidden; z-index: 3;
+      }
+      .search-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+      .glass { color: var(--text-3); display: inline-flex; align-items: center; }
+      .glass svg { width: 13px; height: 13px; }
+      .query { flex: 1 1 auto; border: none; outline: none; background: transparent; font: inherit; font-size: 13.5px; color: var(--text); }
+      .query::placeholder { color: var(--text-3); }
+      .keycap { border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; font-size: 10.5px; color: var(--text-3); background: var(--surface-2); }
+      .x { color: var(--text-3); font-size: 12px; padding: 0 2px; }
+
+      .search-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 11.5px; color: var(--text-2); }
+      .tab { height: 23px; padding: 0 9px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; }
+      .tab.on { background: var(--surface-2); color: var(--text); border: 1px solid var(--line-2); }
+      .tab .n { color: var(--text-3); font-variant-numeric: tabular-nums; }
+      .tabs-right { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--text-3); font-size: 11px; }
+      .toggle { display: inline-flex; align-items: center; gap: 5px; }
+      .box { width: 11px; height: 11px; border: 1px solid var(--line-3); border-radius: 3px; display: inline-block; }
+      .box.on { background: var(--accent); border-color: var(--accent); }
+
+      .results { overflow: auto; padding: 4px 0 8px; }
+      .group { padding: 8px 12px 2px; display: flex; align-items: baseline; gap: 8px; color: var(--text-2); font-size: 11.5px; }
+      .group .name { font-family: var(--serif); font-size: 13px; color: var(--text); letter-spacing: 0.4px; }
+      .group .vol { color: var(--text-3); font-size: 11px; }
+      .group .count { margin-left: auto; color: var(--text-3); font-variant-numeric: tabular-nums; }
+      .hit { display: flex; gap: 8px; padding: 5px 12px 5px 14px; font-size: 12.5px; color: var(--text-2); position: relative; }
+      .hit .snippet { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hit.on { background: var(--surface-2); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+      .hit .idx { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+      .search-foot { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 11px; }
+      .search-foot .right { margin-left: auto; }
+
+      /* 资料命中 */
+      .doc-hit { display: flex; align-items: center; gap: 6px; }
+      .badge { font-size: 10.5px; color: var(--text-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; background: var(--surface-2); }
+
+      /* ---------- ② find bar ---------- */
+      .findbar {
+        position: absolute; top: 44px; left: 50%; transform: translateX(-50%);
+        width: 604px; height: 34px; display: flex; align-items: center; gap: 8px;
+        padding: 0 10px; background: var(--surface); border: 1px solid var(--line-2);
+        border-top: none; border-radius: 0 0 10px 10px; box-shadow: var(--shadow); z-index: 3;
+        font-size: 12px; color: var(--text-2);
+      }
+      .findbar .q { color: var(--text); font-size: 12.5px; }
+      .findbar .count { color: var(--text-3); font-variant-numeric: tabular-nums; }
+      .findbar .nav { margin-left: auto; display: flex; gap: 4px; }
+      .arrow { width: 22px; height: 22px; border: 1px solid var(--line-2); border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); background: var(--surface); }
+
+      .rail { width: 40px; flex: 0 0 40px; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; align-items: center; padding-top: 10px; gap: 12px; }
+      .rail span { writing-mode: vertical-rl; font-size: 11.5px; color: var(--text-2); letter-spacing: 2px; }
+      .rail span.on { color: var(--accent); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div class="pagehead">
+      <h1>墨台 · 书内搜索（提案）</h1>
+      <p>不是画稿：用面板自己的色板与度量手绘的静态 Demo，等设计定了再进真组件。</p>
+    </div>
+
+    <!-- ============ ① 搜索面板 ============ -->
+    <div class="caption"><span class="num">①</span><span>⌘⇧F 打开：一个输入框，结果按章分组，每处给一句上下文</span></div>
+    <div class="frame">
+      <div class="topbar">
+        <div class="brand"><div class="logo"></div><b>墨台</b></div>
+        <div class="divider"></div>
+        <span>小说写作工作台</span>
+        <div class="right"><span><span class="dot-ok"></span>v0.2.0</span><span>设置</span><span>回到会话</span></div>
+      </div>
+      <div class="body">
+        <aside class="tree">
+          <div class="bookhead"><span class="back">← 书架</span></div>
+          <div class="bookname">长夜将尽</div>
+          <div class="bookmeta"><span>存稿 5/6</span><span>·</span><span>24.7 万字</span><span class="more">⋯</span></div>
+          <div class="volhead">第一卷 灯芯 <span class="plus">＋</span><span>⋯</span></div>
+          <div class="row"><span>第一章 无籍</span><span class="green"></span><span class="words">3388</span></div>
+          <div class="row"><span>第二章 第一盏灯</span><span class="words">4012</span></div>
+          <div class="row active"><span>第三章 夜髓</span><span class="words">3537</span></div>
+          <div class="row"><span>第四章 灰场</span><span class="green"></span><span class="words">3370</span></div>
+          <div class="volhead">第二卷 上城 <span class="plus">＋</span><span>⋯</span></div>
+          <div class="row"><span>第五章 上城的请帖</span><span class="words">2760</span></div>
+        </aside>
+
+        <main class="editor">
+          <div class="docbar">
+            <span class="chap">夜髓</span><span>未修改</span><span>3537 字</span><span>草稿</span>
+            <div class="right"><span class="btn">预览</span><span class="btn">标记完成</span><span class="btn">打开写作会话</span></div>
+          </div>
+
+          <div class="prose">
+            <h1>第三章 夜髓</h1>
+            <p>铜牌压在褥子底下，摸上去还是温的。江烬把手缩回来，又伸进去，指腹顺着那圈磨秃的边沿走了一遍。</p>
+            <p>背面刻着他爹的名字，被人用刀尖刮过，只剩下半个“渡”字。</p>
+            <p>楼下的灯市已经散了。雨把地上踩烂的灯纸泡成一层浆，风一过，浆面上浮起一层薄薄的金。</p>
+            <p>“江烬。”有人在楼下叫他，“灯会的人来找过你。”</p>
+            <p>他没应声，把褥子重新铺平，压了一只手在上面。</p>
+          </div>
+
+          <div class="search">
+            <div class="search-head">
+              <span class="glass"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 L14 14" stroke-linecap="round"/></svg></span>
+              <input class="query" value="铜牌" readonly />
+              <span class="keycap">⌘⇧F</span>
+              <span class="x">✕</span>
+            </div>
+            <div class="search-tabs">
+              <span class="tab on">正文 <span class="n">9</span></span>
+              <span class="tab">资料 <span class="n">3</span></span>
+              <span class="tab">全部</span>
+              <span class="tabs-right">
+                <span>23 章 · 11 处</span>
+                <span class="toggle"><span class="box"></span>区分大小写</span>
+              </span>
+            </div>
+            <div class="results">
+              <div class="group"><span class="name">第三章 夜髓</span><span class="vol">第一卷 灯芯</span><span class="count">4</span></div>
+              <div class="hit"><span class="snippet">…<mark>铜牌</mark>压在褥子底下，摸上去还是温的。江烬把手缩回来…</span><span class="idx">1</span></div>
+              <div class="hit on"><span class="snippet">…背面刻着他爹的名字，被人用刀尖刮过…他把<mark>铜牌</mark>翻过来对着窗…</span><span class="idx">2</span></div>
+              <div class="hit"><span class="snippet">…“这<mark>铜牌</mark>不是你的。”麻六的声音压得很低…</span><span class="idx">3</span></div>
+              <div class="hit"><span class="snippet">…<mark>铜牌</mark>重新塞回褥子底下，那道刻痕朝里…</span><span class="idx">4</span></div>
+
+              <div class="group"><span class="name">第四章 灰场</span><span class="vol">第一卷 灯芯</span><span class="count">3</span></div>
+              <div class="hit"><span class="snippet">…灰场门口要验<mark>铜牌</mark>，江烬把它递过去的时候手心是湿的…</span><span class="idx">1</span></div>
+              <div class="hit"><span class="snippet">…守门人拿灯一照，<mark>铜牌</mark>边上那圈氧化的绿忽然亮起来…</span><span class="idx">2</span></div>
+              <div class="hit"><span class="snippet">…“<mark>铜牌</mark>是死的，人是活的。”他说完这句就后悔了…</span><span class="idx">3</span></div>
+
+              <div class="group"><span class="name">第五章 上城的请帖</span><span class="vol">第二卷 上城</span><span class="count">2</span></div>
+              <div class="hit"><span class="snippet">…匣子里的<mark>铜牌</mark>和第三章夺回来的那面不是同一块…</span><span class="idx">1</span></div>
+              <div class="hit"><span class="snippet">…他把<mark>铜牌</mark>按在册页上，说了一声“划回来了”…</span><span class="idx">2</span></div>
+            </div>
+            <div class="search-foot">
+              <span>↑↓ 选择</span><span>↵ 跳过去</span><span>Esc 关闭</span>
+              <span class="right">只搜正文的 23 章 · 命中 11 处</span>
+            </div>
+          </div>
+        </main>
+
+        <aside class="rail"><span class="on">资料</span><span>大纲</span><span>细纲</span><span>进度</span><span>角色</span><span>版本</span></aside>
+      </div>
+    </div>
+
+    <!-- ============ ② 跳到命中处 ============ -->
+    <div class="caption"><span class="num">②</span><span>回车跳到那一处：切章、定位、当前句选中，其余命中淡高亮，搜索收成顶部一条细条</span></div>
+    <div class="frame">
+      <div class="topbar">
+        <div class="brand"><div class="logo"></div><b>墨台</b></div>
+        <div class="divider"></div>
+        <span>小说写作工作台</span>
+        <div class="right"><span><span class="dot-ok"></span>v0.2.0</span><span>设置</span><span>回到会话</span></div>
+      </div>
+      <div class="body">
+        <aside class="tree">
+          <div class="bookhead"><span class="back">← 书架</span></div>
+          <div class="bookname">长夜将尽</div>
+          <div class="bookmeta"><span>存稿 5/6</span><span>·</span><span>24.7 万字</span><span class="more">⋯</span></div>
+          <div class="volhead">第一卷 灯芯 <span class="plus">＋</span><span>⋯</span></div>
+          <div class="row"><span>第一章 无籍</span><span class="green"></span><span class="words">3388</span></div>
+          <div class="row"><span>第二章 第一盏灯</span><span class="words">4012</span></div>
+          <div class="row active"><span>第三章 夜髓</span><span class="words">3537</span></div>
+          <div class="row"><span>第四章 灰场</span><span class="green"></span><span class="words">3370</span></div>
+          <div class="volhead">第二卷 上城 <span class="plus">＋</span><span>⋯</span></div>
+          <div class="row"><span>第五章 上城的请帖</span><span class="words">2760</span></div>
+        </aside>
+
+        <main class="editor">
+          <div class="docbar">
+            <span class="chap">夜髓</span><span>未修改</span><span>3537 字</span><span>草稿</span>
+            <div class="right"><span class="btn">预览</span><span class="btn">标记完成</span><span class="btn">打开写作会话</span></div>
+          </div>
+
+          <div class="findbar">
+            <span class="glass"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 L14 14" stroke-linecap="round"/></svg></span><span class="q">铜牌</span>
+            <span class="count">第 2 / 11 处</span>
+            <span style="color: var(--text-3)">· 第三章 夜髓</span>
+            <span class="nav"><span class="arrow">↑</span><span class="arrow">↓</span><span class="arrow" style="width:auto;padding:0 8px">全部 11</span><span class="x">✕</span></span>
+          </div>
+
+          <div class="prose" style="padding-top: 26px;">
+            <h1>第三章 夜髓</h1>
+            <p><mark>铜牌</mark>压在褥子底下，摸上去还是温的。江烬把手缩回来，又伸进去，指腹顺着那圈磨秃的边沿走了一遍。</p>
+            <p>背面刻着他爹的名字，被人用刀尖刮过，只剩下半个“渡”字。他把<mark class="pulse">铜牌</mark>翻过来对着窗，光透不过那块铜，倒把窗纸照出一圈脏黄。</p>
+            <p>“这<mark>铜牌</mark>不是你的。”麻六的声音压得很低，“你爹当年把它押给我，押的是三条命。”</p>
+            <p>江烬没抬头。他把<mark>铜牌</mark>重新塞回褥子底下，那道刻痕朝里。</p>
+          </div>
+        </main>
+
+        <aside class="rail"><span class="on">资料</span><span>大纲</span><span>细纲</span><span>进度</span><span>角色</span><span>版本</span></aside>
+      </div>
+    </div>
+
+    <!-- ============ ③ 资料命中 ============ -->
+    <div class="caption"><span class="num">③</span><span>切到「资料」：设定、人物、细纲里的命中，条目带来源标签</span></div>
+    <div class="frame">
+      <div class="topbar">
+        <div class="brand"><div class="logo"></div><b>墨台</b></div>
+        <div class="divider"></div>
+        <span>小说写作工作台</span>
+        <div class="right"><span><span class="dot-ok"></span>v0.2.0</span><span>设置</span><span>回到会话</span></div>
+      </div>
+      <div class="body" style="height: 420px;">
+        <aside class="tree">
+          <div class="bookhead"><span class="back">← 书架</span></div>
+          <div class="bookname">长夜将尽</div>
+          <div class="bookmeta"><span>存稿 5/6</span><span>·</span><span>24.7 万字</span><span class="more">⋯</span></div>
+          <div class="volhead">第一卷 灯芯 <span class="plus">＋</span><span>⋯</span></div>
+          <div class="row active"><span>第三章 夜髓</span><span class="words">3537</span></div>
+          <div class="row"><span>第四章 灰场</span><span class="green"></span><span class="words">3370</span></div>
+        </aside>
+        <main class="editor">
+          <div class="docbar">
+            <span class="chap">夜髓</span><span>未修改</span><span>3537 字</span><span>草稿</span>
+            <div class="right"><span class="btn">预览</span><span class="btn">标记完成</span><span class="btn">打开写作会话</span></div>
+          </div>
+          <div class="search" style="max-height: 330px; top: 44px;">
+            <div class="search-head">
+              <span class="glass"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 L14 14" stroke-linecap="round"/></svg></span>
+              <input class="query" value="铜牌" readonly />
+              <span class="keycap">⌘⇧F</span>
+              <span class="x">✕</span>
+            </div>
+            <div class="search-tabs">
+              <span class="tab">正文 <span class="n">9</span></span>
+              <span class="tab on">资料 <span class="n">3</span></span>
+              <span class="tab">全部</span>
+              <span class="tabs-right"><span>设定 / 人物 / 细纲 · 3 处</span></span>
+            </div>
+            <div class="results">
+              <div class="hit on"><span class="snippet"><span class="doc-hit"><span class="badge">设定 · 道具</span>铜牌 — 江渡的旧灯籍牌，背面 …</span></span><span class="idx">1</span></div>
+              <div class="hit"><span class="snippet"><span class="doc-hit"><span class="badge">人物 · 周崇</span>…他用一面<mark>铜牌</mark>换过江渡的沉默…</span></span><span class="idx">2</span></div>
+              <div class="hit"><span class="snippet"><span class="doc-hit"><span class="badge">细纲 · 第三章</span>beat 3：夺回<mark>铜牌</mark>，发现刻痕…</span></span><span class="idx">3</span></div>
+            </div>
+            <div class="search-foot"><span>↑↓ 选择</span><span>↵ 在资料里打开</span><span class="right">只搜设定 / 人物 / 情节 / 细纲 / 状态</span></div>
+          </div>
+        </main>
+        <aside class="rail"><span class="on">资料</span><span>大纲</span><span>细纲</span><span>进度</span><span>角色</span><span>版本</span></aside>
+      </div>
+    </div>
+  </body>
+</html>

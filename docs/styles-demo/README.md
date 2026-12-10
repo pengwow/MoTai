@@ -11,6 +11,8 @@
 - 选区动作：[就地编辑](../assets/light-select-edit.png)（划选 → 编辑 → 指令框） · [引用](../assets/light-select-quote.png)（原文进输入栏当上下文）
 - 输入栏：[写了要求、发送按钮亮起](../assets/2026-12-09-composer-send.png) · [定稿章的按钮是「写下一章」](../assets/2026-12-09-composer-next.png)
   · [排队：在跑 + 等待中](../assets/2026-12-09-composer-queue.png)
+- 书内搜索：[面板](../assets/light-search-panel.png)（按章分组、片段带上下文） · [跳转后的 bar](../assets/light-search-bar.png)（`2 / 4`、`↑↓` 逐处走）
+  · [资料范围](../assets/light-search-docs.png)（行尾「在资料里打开」）
 - 首次打开：[空书架](../assets/light-shelf-empty.png) · [深色空书架](../assets/dark-shelf-empty.png)
 - 目录修复：[打不开的书目录](../assets/light-shelf-broken.png)
 

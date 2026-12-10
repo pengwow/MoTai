@@ -50,6 +50,7 @@ import { paletteHints } from '../core/palette'
 import { isAnalysisLayer } from '../core/analysis'
 import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
 import { describeLayers } from '../core/layers'
+import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
 import { buildDocPromptText, draftPath } from '../core/docgen'
 import { MotaiError, notFound } from '../core/errors'
 import {
@@ -2503,6 +2504,104 @@ export function apply(ctx: HostContext) {
     route('GET', '/lore/search', async (_request, url) =>
       service.searchLore(query(url, 'bookId'), url.searchParams.get('q') ?? ''),
     ),
+
+    /**
+     * Full-text search inside one book: the prose of every chapter, and (when asked)
+     * the book's documents — setting, cast, plot, beats, state, the author's own
+     * layers, plus a v1 book's fixed documents and lore entries.
+     *
+     * Reading every chapter on each keystroke would be too much, so the Client
+     * debounces; the Host just answers one query honestly, with the cap it applied.
+     */
+    route('GET', '/search', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      const raw = (url.searchParams.get('q') ?? '').trim()
+      const asked = url.searchParams.get('scope')
+      const scope: SearchScope | 'all' = asked === 'docs' || asked === 'all' ? asked : 'body'
+      const caseSensitive = url.searchParams.get('case') === '1'
+      await service.readBook(bookId)
+      if (raw.length === 0) {
+        return { hits: [], total: 0, docs: 0, truncated: false, chapters: 0, scannedDocs: 0 }
+      }
+      const docs: SearchDoc[] = []
+      let chapters = 0
+      if (scope !== 'docs') {
+        const tree = await service.readTree(bookId)
+        for (const volume of tree.volumes) {
+          for (const chapter of volume.chapters) {
+            chapters += 1
+            const content = await service.readChapter(bookId, chapter.id)
+            docs.push({
+              scope: 'body',
+              id: chapter.id,
+              title: chapter.title,
+              group: volume.title,
+              text: content.content,
+            })
+          }
+        }
+      }
+      let scannedDocs = 0
+      if (scope !== 'body') {
+        const view = await service.listDocs(bookId)
+        for (const layer of view.layers) {
+          for (const ref of layer.docs) {
+            if (!ref.exists) continue
+            const content = await service.readBookDoc(bookId, { path: ref.path })
+            if (content === null) continue
+            scannedDocs += 1
+            docs.push({
+              scope: 'docs',
+              id: ref.path,
+              title: ref.title,
+              group: layer.title ?? layer.id,
+              layer: layer.id,
+              text: content.content,
+            })
+          }
+        }
+        if (view.layout === 1) {
+          // A v1 book keeps its documents under `setting/` and has no layer table.
+          const fixed: Array<{ doc: StateDocName; title: string }> = [
+            { doc: 'outline', title: '大纲' },
+            { doc: 'progress', title: '进度' },
+            { doc: 'characterStates', title: '人物状态' },
+            { doc: 'style', title: '文风' },
+          ]
+          for (const entry of fixed) {
+            const content = await service.readDoc(bookId, entry.doc)
+            if (content === null) continue
+            scannedDocs += 1
+            docs.push({
+              scope: 'docs',
+              id: content.path,
+              title: entry.title,
+              group: '设定',
+              layer: 'setting',
+              text: content.content,
+            })
+          }
+          for (const entry of await service.listLore(bookId)) {
+            const full = await service.readLore(bookId, entry.path)
+            scannedDocs += 1
+            docs.push({
+              scope: 'docs',
+              id: entry.path,
+              title: entry.title,
+              group: `资料 · ${entry.group}`,
+              layer: 'lore',
+              text: full.content,
+            })
+          }
+        }
+      }
+      return {
+        ...searchDocs(docs, { query: raw, caseSensitive }),
+        chapters,
+        scannedDocs,
+        scope,
+      }
+    }),
 
     route('GET', '/lore/index', async (_request, url) => {
       const bookId = query(url, 'bookId')

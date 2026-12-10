@@ -47,6 +47,8 @@ import {
 import { MarkdownEditor, type EditorSelection, type SelectionRect } from '../editor'
 import { QuoteList, type Quote } from '../quotes'
 import { SelectionTools } from '../selection-tools'
+import { SearchBar, SearchIcon, SearchPanel } from '../search'
+import type { SearchResult, SearchScope } from '../../core/search'
 import { RewriteReview } from '../rewrite'
 import { ModelCapsule } from '../model'
 import { PaneResizer } from './resizer'
@@ -656,6 +658,19 @@ export function Project({
   /** Passages quoted into the composer; context for the next action, never a target. */
   const [quotes, setQuotes] = React.useState<Quote[]>([])
   const [instruction, setInstruction] = React.useState('')
+  /** Book search: `panel` is the open list, `bar` is where a jump leaves you. */
+  const [searchMode, setSearchMode] = React.useState<'panel' | 'bar' | null>(null)
+  const [searchQuery, setSearchQuery] = React.useState('')
+  const [searchScope, setSearchScope] = React.useState<SearchScope | 'all'>('body')
+  const [searchCase, setSearchCase] = React.useState(false)
+  const [searchResult, setSearchResult] = React.useState<SearchResult | null>(null)
+  const [searchBusy, setSearchBusy] = React.useState(false)
+  const [searchIndex, setSearchIndex] = React.useState(0)
+  const [searchChapters, setSearchChapters] = React.useState(0)
+  /** The range a jump moved to: scrolled into view, caret at its end. */
+  const [searchReveal, setSearchReveal] = React.useState<{ from: number; to: number; key: number } | null>(null)
+  /** A document the rail should open (a 资料 hit from the search list). */
+  const [pendingDoc, setPendingDoc] = React.useState<{ path: string; key: number } | null>(null)
   const [railOpen, setRailOpen] = React.useState(false)
   /** The book's navigation page (v2), opened from the title row's `⋯`. */
   const [readmeOpen, setReadmeOpen] = React.useState(false)
@@ -1215,6 +1230,97 @@ export function Project({
     await requestWriting('instruct')
   }, [instruction, requestWriting])
 
+  /**
+   * Book search: the query is debounced into one Host call, and a jump either moves
+   * the caret inside the open chapter or opens the document in the rail.
+   */
+  const searchKey = React.useRef(0)
+  /* Panel and bar are both "searching": closing the list after a jump must not
+   * re-run the query (it would reset the position back to the first hit). */
+  const searchOpen = searchMode !== null
+
+  React.useEffect(() => {
+    if (!searchOpen) return
+    const q = searchQuery.trim()
+    if (q.length === 0) {
+      setSearchResult(null)
+      setSearchBusy(false)
+      return
+    }
+    let cancelled = false
+    setSearchBusy(true)
+    const handle = window.setTimeout(() => {
+      void api
+        .search({ bookId, q, scope: searchScope, caseSensitive: searchCase })
+        .then((result) => {
+          if (cancelled) return
+          setSearchResult(result)
+          setSearchChapters(result.chapters ?? 0)
+          setSearchIndex(0)
+          setSearchBusy(false)
+        })
+        .catch(() => {
+          // A failed query keeps the previous list on screen; the next keystroke retries.
+          if (!cancelled) setSearchBusy(false)
+        })
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(handle)
+    }
+  }, [bookId, searchCase, searchOpen, searchQuery, searchScope])
+
+  const pickHit = React.useCallback(
+    async (index: number): Promise<void> => {
+      const hit = searchResult?.hits[index]
+      if (hit === undefined) return
+      setSearchIndex(index)
+      if (hit.scope === 'body') {
+        if (chapterRef.current !== hit.id) {
+          await save()
+          if (saveStateRef.current === 'conflict') return
+          dirty.current = false
+          setChapterId(hit.id)
+          chapterRef.current = hit.id
+          if (!(await loadChapter(hit.id))) return
+        }
+        searchKey.current += 1
+        setSearchReveal({
+          from: hit.offset,
+          to: hit.offset + hit.match.length,
+          key: searchKey.current,
+        })
+      } else if (hit.layer !== undefined) {
+        // A document: open its layer's tab and ask that pane to show the file.
+        setRailOpen(true)
+        setRailTab(hit.layer as RailTab)
+        searchKey.current += 1
+        setPendingDoc({ path: hit.id, key: searchKey.current })
+      }
+      setSearchMode('bar')
+    },
+    [loadChapter, save, searchResult],
+  )
+
+  const stepHit = React.useCallback(
+    (delta: number): void => {
+      const hits = searchResult?.hits.length ?? 0
+      if (hits === 0) return
+      void pickHit((searchIndex + delta + hits) % hits)
+    },
+    [pickHit, searchIndex, searchResult],
+  )
+
+  const openSearch = React.useCallback((): void => {
+    setSearchMode('panel')
+    setSearchReveal(null)
+  }, [])
+
+  const closeSearch = React.useCallback((): void => {
+    setSearchMode(null)
+    setSearchReveal(null)
+  }, [])
+
   /** The editor shell: the floating tools are clamped to its box. */
   const editorShell = React.useRef<HTMLDivElement | null>(null)
   const composerInputRef = React.useRef<HTMLInputElement | null>(null)
@@ -1490,6 +1596,11 @@ export function Project({
         event.preventDefault()
         void save()
       }
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        openSearch()
+        return
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
         const target = event.target as HTMLElement | null
         const typing =
@@ -1515,7 +1626,7 @@ export function Project({
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('beforeunload', onBeforeUnload)
     }
-  }, [continueWriting, save])
+  }, [continueWriting, openSearch, save])
 
   const handleChange = (next: string): void => {
     // The editor echoes a `value` we pushed ourselves (accepting a rewrite, adopting
@@ -2133,6 +2244,7 @@ export function Project({
               onError={onError}
               onChanged={() => void reloadChapter()}
               onClose={() => setRailOpen(false)}
+              pendingDoc={pendingDoc}
               onOpenChapter={(id) => void switchChapter(id)}
               layout={layout}
               layers={railLayers}
@@ -2143,6 +2255,23 @@ export function Project({
   /** 这一章已经定稿：续写要落到下一章去，按钮自己也这么说。 */
   const settled = tree !== null && chapterId !== null
     && findChapter(tree, chapterId)?.status === 'done'
+
+  /** The open chapter's hits, as editor decorations: the list and the page agree. */
+  const chapterMatches = React.useMemo(() => {
+    if (searchMode === null || searchResult === null || chapterId === null) return null
+    const ranges = searchResult.hits
+      .filter((hit) => hit.scope === 'body' && hit.id === chapterId)
+      .map((hit) => ({ from: hit.offset, to: hit.offset + hit.match.length }))
+    return ranges.length === 0 ? null : ranges
+  }, [chapterId, searchMode, searchResult])
+
+  /** The hit the bar is standing on, so the article washes that one in darker. */
+  const currentHit = React.useMemo(() => {
+    if (searchMode === null || searchResult === null) return null
+    const hit = searchResult.hits[searchIndex]
+    if (hit === undefined || hit.scope !== 'body' || hit.id !== chapterId) return null
+    return { from: hit.offset, to: hit.offset + hit.match.length }
+  }, [chapterId, searchIndex, searchMode, searchResult])
   const canSend = instruction.trim().length > 0
   /** A job is on the wire right now; the queue strip can say what it is. */
   const running = activeJob !== null
@@ -2207,6 +2336,14 @@ export function Project({
             ) : null}
           </span>
           <span style={spacer} />
+          <button
+            style={{ ...button, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 8px' }}
+            title={`${t('searchAction')} · ⌘⇧F`}
+            aria-label={t('searchAction')}
+            onClick={openSearch}
+          >
+            <SearchIcon size={14} />
+          </button>
           <button style={button} onClick={() => setPreview((value) => !value)}>
             {preview ? t('editorLabel') : t('previewLabel')}
           </button>
@@ -2284,8 +2421,14 @@ export function Project({
                   composing.current = composingNow
                 }}
                 // 浮条一拿到焦点，原生选区就没了；这个装饰让选中的那一段继续亮着，
-                // 作者才看得见自己正在改的是哪句。
-                hold={toolsMode === null ? null : selectionRange.current}
+                // 作者才看得见自己正在改的是哪句。搜索时，当前那一处也用它标着。
+                hold={
+                  toolsMode === null
+                    ? currentHit
+                    : selectionRange.current
+                }
+                matches={chapterMatches}
+                reveal={searchReveal}
               />
             ) : (
               <div
@@ -2329,6 +2472,35 @@ export function Project({
             ) : null}
           </div>
         )}
+
+        {/* 书内搜索：面板浮在章节标题栏下方，跳过去之后收成一条细条。 */}
+        {searchMode === 'panel' ? (
+          <SearchPanel
+            query={searchQuery}
+            scope={searchScope}
+            caseSensitive={searchCase}
+            busy={searchBusy}
+            result={searchResult}
+            index={searchIndex}
+            chapters={searchChapters}
+            t={t}
+            onQuery={setSearchQuery}
+            onScope={setSearchScope}
+            onCase={setSearchCase}
+            onPick={(index) => void pickHit(index)}
+            onClose={closeSearch}
+          />
+        ) : searchMode === 'bar' ? (
+          <SearchBar
+            query={searchQuery}
+            result={searchResult}
+            index={searchIndex}
+            t={t}
+            onStep={(delta) => stepHit(delta)}
+            onExpand={openSearch}
+            onClose={closeSearch}
+          />
+        ) : null}
 
         {chapterId && !preview ? (
           <div className="motai-composer" style={composer}>

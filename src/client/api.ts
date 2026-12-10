@@ -67,6 +67,7 @@ import type {
   WriteRequestInput,
   WriteRequestResult,
 } from '../core/types'
+import type { SearchResult, SearchScope } from '../core/search'
 
 const BASE = '/api/motai'
 
@@ -476,6 +477,19 @@ export const api = {
     call(
       `/session/receipt?bookId=${encodeURIComponent(bookId)}`
       + (requestId === undefined ? '' : `&requestId=${encodeURIComponent(requestId)}`),
+    ),
+  /** Full-text search inside one book; `scope` picks prose, documents, or both. */
+  search: (input: {
+    bookId: string
+    q: string
+    scope: SearchScope | 'all'
+    caseSensitive?: boolean
+  }): Promise<SearchResult> =>
+    call(
+      `/search?bookId=${encodeURIComponent(input.bookId)}`
+      + `&q=${encodeURIComponent(input.q)}`
+      + `&scope=${input.scope}`
+      + `&case=${input.caseSensitive === true ? 1 : 0}`,
     ),
   /** Is the writing session mid-turn, and what is waiting inside it? */
   sessionState: (bookId: string): Promise<SessionStateView> =>
