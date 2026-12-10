@@ -25,7 +25,7 @@ const out = join(here, '..', '..', 'docs', 'assets')
  * a human looks at them, and they must not land in `docs/assets` (which the docs
  * reference and git keeps). `demo: true` or an explicit `width` marks one.
  */
-const demo = join(here, '..', '..', 'docs', '.assets_demo')
+const demo = join(here, '..', '..', 'docs', 'assets_demo')
 const work = join(here, '..', '..', '.tmp', 'design-shots')
 mkdirSync(work, { recursive: true })
 mkdirSync(out, { recursive: true })
@@ -115,7 +115,7 @@ const variants = [
   // Layout regression shots: menus open, rail expanded, squeezed panel.
   { id: 'light-shelf-menu', query: 'view=shelf&menu=1', width: 1180, height: 720 },
   { id: 'light-rail-open', query: 'view=project&rail=1', width: 1180, height: 720 },
-  // 左侧目录的三个 demo（只给人看，落 docs/.assets_demo，不入库）。
+  // 左侧目录的三个 demo（只给人看，落 docs/assets_demo，不入库）。
   { id: 'demo-tree-current', query: 'view=project&dense=1', demo: true },
   { id: 'demo-tree-book', query: 'view=project&dense=1&treeSkin=book', demo: true },
   { id: 'demo-tree-cards', query: 'view=project&dense=1&treeSkin=cards', demo: true },
