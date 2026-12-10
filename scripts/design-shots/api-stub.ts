@@ -277,6 +277,37 @@ const content: ChapterContent = {
   words: 4012,
 }
 
+/** `dense=1`: a longer chapter list, so the tree design demos show real density. */
+if (params.get('dense') === '1') {
+  const extra = [
+    ['灯市', 3180, 'draft'],
+    ['旧信', 4020, 'done'],
+    ['渡口', 2210, 'draft'],
+    ['铜镜', 5100, 'done'],
+    ['夜船', 2760, 'draft'],
+    ['纸灰', 3310, 'draft'],
+    ['春祭', 4480, 'done'],
+    ['断桥', 1900, 'draft'],
+    ['冷灶', 3620, 'draft'],
+  ] as const
+  const target = [0, 0, 1, 0, 1, 0, 0, 1, 0]
+  for (const [index, [title, words, status]] of extra.entries()) {
+    const volume = tree.volumes[target[index] ?? 0] ?? tree.volumes[0]!
+    const number = volume.chapters.length + 1
+    volume.chapters.push({
+      id: `chapters/${volume.id || 'vol-01'}/ch-${String(number).padStart(4, '0')}-${title}.md`,
+      title,
+      number,
+      words,
+      status,
+    })
+  }
+  tree.words = tree.volumes.reduce(
+    (sum, volume) => sum + volume.chapters.reduce((inner, chapter) => inner + chapter.words, 0),
+    0,
+  )
+}
+
 const entry = (
   path: string,
   name: string,

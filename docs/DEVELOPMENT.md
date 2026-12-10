@@ -53,7 +53,7 @@ scripts/check-artifacts.mjs # 护栏：用当前 src/ 重建一遍，和仓库�
 scripts/smoke.mjs      # 免安装自检：路由、服务端到端、客户端注册、i18n、locale
 scripts/bench-library.mjs # 规模自测：往临时书库直接写 N 本 × M 章，量 state/tree/保存
 scripts/ui-smoke/      # 界面回归：真组件 + 假传输，在无头 Chrome 里点完整流程
-scripts/design-shots/  # 真机截图（同一套假传输，产物进 docs/assets/；core/ 里的 node:path 由 build.mjs 的 shim 兜住）
+scripts/design-shots/  # 真机截图（同一套假传输；文档要用的图进 docs/assets/，demo/临时图进 docs/.assets_demo/，后者不入库）
 ```
 
 ## 开发
@@ -105,5 +105,10 @@ factory 返回 Cordis 导出；`react` 与 `react/jsx-runtime` 必须保持 exte
 `node scripts/pack.mjs --dry-run` 只打印计划。仓库完全不受影响——设计稿、计划、历史截图在 git 里都还在，
 被删的只是压缩包里的副本；唯一"真实"的改动是 `dist/` 下多一个 zip（已在 `.gitignore` 里）。
 
-文档引用的图统一放 `docs/assets/`，重新生成截图也写这里（`scripts/design-shots/build.mjs`、
-`build-publish.mjs` 的输出目录都指向它）。
+文档引用的图统一放 `docs/assets/`，重新生成文档截图也写这里（`scripts/design-shots/build.mjs` 里
+不带 `demo: true`、不带 `width` 的变体）。
+
+demo、方案对比、临时检查图一律写 `docs/.assets_demo/`（`.gitignore` 忽略，不会入库）：这些图只为让
+人看一眼，体积大，进 git 只会白白占历史。`build.mjs` 里带 `demo: true` 或写了 `width` 的变体自动落到
+那里；`ONLY=<id,...>` 可以只重渲染几份。`docs/assets/` 只留包内 Markdown 真正引用的图，没人引用的
+就用 `git rm` 从仓库里拿掉、文件挪进 `docs/.assets_demo/` 留档。

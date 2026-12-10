@@ -58,6 +58,109 @@ if (Object.keys(appearance).length > 0) {
   }
 }
 
+/**
+ * `treeSkin=book|cards|compact`: three looks for the chapter tree, as CSS over the
+ * real component (inline styles need `!important`). Harness-only on purpose — the
+ * demos are for choosing a direction, nothing here ships in the plugin.
+ */
+const TREE_SKINS: Record<string, string> = {
+  // 书卷式：卷头像分节标题，章行挂在一条导引线上，标题用宋体。
+  book: `
+.motai-pane-tree { background: var(--mt-tree-bg) !important; }
+.motai-pane-tree .motai-volume-head {
+  margin: 14px 4px 4px !important; padding: 0 0 5px !important;
+  border-bottom: 1px solid var(--mt-line) !important;
+  letter-spacing: 0.16em !important; font-size: 10.5px !important;
+  font-weight: 600 !important; color: var(--mt-text-3) !important; gap: 6px !important;
+}
+.motai-pane-tree .motai-volume:first-of-type .motai-volume-head { margin-top: 2px !important; }
+.motai-pane-tree .motai-volume-title { flex: 1 1 auto !important; }
+.motai-pane-tree .motai-chapters { position: relative !important; margin: 3px 0 0 !important; padding: 0 2px 0 16px !important; }
+.motai-pane-tree .motai-chapters::before {
+  content: ''; position: absolute; left: 7px; top: 6px; bottom: 6px;
+  width: 1px; background: var(--mt-line-2);
+}
+.motai-pane-tree .motai-row { position: relative !important; }
+.motai-pane-tree .motai-row::before {
+  content: ''; position: absolute; left: 5px; top: calc(50% - 1.5px);
+  width: 4px; height: 4px; border-radius: 50%; background: var(--mt-line-3);
+}
+.motai-pane-tree .motai-row[data-active="1"]::before { background: var(--mt-accent) !important; }
+.motai-pane-tree .motai-row > button:first-child { padding: 0 7px 0 9px !important; border-radius: 4px !important; }
+.motai-pane-tree .motai-row > button:first-child:hover { background: var(--mt-surface-2) !important; }
+.motai-pane-tree .motai-row[data-active="1"] > button:first-child {
+  background: color-mix(in srgb, var(--mt-accent) 7%, transparent) !important;
+}
+.motai-pane-tree .motai-chapter-active { display: none !important; }
+.motai-pane-tree .motai-chapter-done { display: none !important; }
+.motai-pane-tree .motai-row[data-status="done"]::before { background: var(--mt-ok) !important; }
+.motai-pane-tree .motai-row[data-active="1"]::before { background: var(--mt-accent) !important; }
+.motai-pane-tree .motai-chapter-title {
+  font-family: var(--mt-serif) !important; font-size: 13px !important;
+}
+.motai-pane-tree .motai-row[data-active="1"] .motai-chapter-title {
+  color: var(--mt-accent) !important; font-weight: 600 !important;
+}
+.motai-pane-tree .motai-chapter-words { opacity: 0 !important; transition: opacity 0.12s ease; }
+.motai-pane-tree .motai-row:hover .motai-chapter-words,
+.motai-pane-tree .motai-row[data-active="1"] .motai-chapter-words { opacity: 0.75 !important; }
+`,
+  // 卡片式：每卷一张浅底卡，章行圆角悬浮，当前章整行高亮。
+  cards: `
+.motai-pane-tree { background: var(--mt-bg) !important; padding: 8px !important; }
+.motai-pane-tree .motai-volume {
+  background: var(--mt-surface) !important; border: 1px solid var(--mt-line) !important;
+  border-radius: 10px !important; padding: 4px 5px 7px !important; margin: 0 0 9px !important;
+}
+.motai-pane-tree .motai-volume-head {
+  margin: 0 !important; padding: 5px 7px 6px !important; border-bottom: 1px dotted var(--mt-line) !important;
+  font-size: 12px !important; font-weight: 600 !important; color: var(--mt-text-2) !important; letter-spacing: 0.02em !important;
+}
+.motai-pane-tree .motai-volume-count {
+  border: 1px solid var(--mt-line-2) !important; border-radius: 999px !important; padding: 0 6px !important;
+}
+.motai-pane-tree .motai-chapters { padding: 5px 2px 0 !important; gap: 2px !important; }
+.motai-pane-tree .motai-row > button:first-child { height: 30px !important; border-radius: 7px !important; }
+.motai-pane-tree .motai-row > button:first-child:hover { background: var(--mt-surface-2) !important; }
+.motai-pane-tree .motai-row[data-active="1"] > button:first-child {
+  background: color-mix(in srgb, var(--mt-accent) 11%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mt-accent) 26%, transparent) !important;
+}
+.motai-pane-tree .motai-chapter-active { display: none !important; }
+.motai-pane-tree .motai-chapter-title { font-size: 12px !important; }
+.motai-pane-tree .motai-row[data-active="1"] .motai-chapter-title { color: var(--mt-accent) !important; font-weight: 600 !important; }
+`,
+  // 紧凑式：行高 22，字数只在悬浮时出现，卷头是一行小字。
+  compact: `
+.motai-pane-tree .motai-volume-head {
+  margin: 9px 2px 2px !important; padding: 0 !important; border: none !important;
+  letter-spacing: 0.08em !important; font-size: 10px !important; font-weight: 600 !important;
+}
+.motai-pane-tree .motai-volume-title { flex: 1 1 auto !important; }
+.motai-pane-tree .motai-volume-head > button:first-of-type {
+  width: 14px !important; height: 14px !important; padding: 0 !important;
+  border: none !important; background: transparent !important; font-size: 10px !important;
+}
+.motai-pane-tree .motai-chapters { padding: 0 !important; gap: 0 !important; }
+.motai-pane-tree .motai-row > button:first-child {
+  height: 22px !important; padding: 0 6px 0 22px !important; border-radius: 4px !important; gap: 6px !important;
+}
+.motai-pane-tree .motai-row > button:first-child:hover { background: var(--mt-surface-2) !important; }
+.motai-pane-tree .motai-row[data-active="1"] > button:first-child { background: var(--mt-surface-2) !important; }
+.motai-pane-tree .motai-chapter-active { width: 2px !important; top: 4px !important; bottom: 4px !important; }
+.motai-pane-tree .motai-chapter-title { font-size: 11.5px !important; }
+.motai-pane-tree .motai-chapter-words { display: none !important; }
+`,
+}
+
+const skin = params.get('treeSkin')
+if (skin !== null && TREE_SKINS[skin] !== undefined) {
+  const style = document.createElement('style')
+  style.setAttribute('data-motai-tree-skin', skin)
+  style.textContent = TREE_SKINS[skin] ?? ''
+  document.head.appendChild(style)
+}
+
 const translate = (key: string): string => zh[key] ?? key
 
 const ctx = {

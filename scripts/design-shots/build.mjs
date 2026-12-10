@@ -20,9 +20,16 @@ import { build } from '../../node_modules/esbuild/lib/main.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const out = join(here, '..', '..', 'docs', 'assets')
+/**
+ * Demos and work-in-progress shots go to an ignored directory: they are large, only
+ * a human looks at them, and they must not land in `docs/assets` (which the docs
+ * reference and git keeps). `demo: true` or an explicit `width` marks one.
+ */
+const demo = join(here, '..', '..', 'docs', '.assets_demo')
 const work = join(here, '..', '..', '.tmp', 'design-shots')
 mkdirSync(work, { recursive: true })
 mkdirSync(out, { recursive: true })
+mkdirSync(demo, { recursive: true })
 
 const STUB = join(here, 'api-stub.ts')
 const here_ = here
@@ -108,6 +115,11 @@ const variants = [
   // Layout regression shots: menus open, rail expanded, squeezed panel.
   { id: 'light-shelf-menu', query: 'view=shelf&menu=1', width: 1180, height: 720 },
   { id: 'light-rail-open', query: 'view=project&rail=1', width: 1180, height: 720 },
+  // 左侧目录的三个 demo（只给人看，落 docs/.assets_demo，不入库）。
+  { id: 'demo-tree-current', query: 'view=project&dense=1', demo: true },
+  { id: 'demo-tree-book', query: 'view=project&dense=1&treeSkin=book', demo: true },
+  { id: 'demo-tree-cards', query: 'view=project&dense=1&treeSkin=cards', demo: true },
+  { id: 'demo-tree-compact', query: 'view=project&dense=1&treeSkin=compact', demo: true },
   // 目录折叠：整列收成书脊，和收起一卷的样子（入口都要一眼看到）。
   { id: 'light-tree-spine', query: 'view=project&treeCollapsed=1' },
   // 特大档：书脊的竖排标签不能断成两列（曾经在大字号下看起来像横排）。
@@ -178,7 +190,7 @@ function shoot(v) {
         '--force-device-scale-factor=2',
         `--window-size=${v.width ?? 1440},${v.height ?? 900}`,
         `--user-data-dir=${profile}`,
-        `--screenshot=${join(v.width ? work : out, `${v.id}.png`)}`,
+        `--screenshot=${join(v.demo === true || v.width ? demo : out, `${v.id}.png`)}`,
         `file://${join(here_, '..', '..', '.tmp', 'design-shots', `${v.id}.html`)}`,
       ],
       { encoding: 'utf8' },

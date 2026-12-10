@@ -2344,8 +2344,9 @@ export function Project({
       {tree ? (
         <>
             {tree.volumes.map((volume) => (
-              <section key={volume.id || 'ungrouped'}>
+              <section key={volume.id || 'ungrouped'} className="motai-volume">
                 <h3
+                  className="motai-volume-head"
                   style={volumeTitle}
                   onDragOver={(event) => {
                     if (!dragging.current) return
@@ -2363,11 +2364,14 @@ export function Project({
                   >
                     {foldedVolumes.has(volume.id) ? '▸' : '▾'}
                   </button>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span
+                    className="motai-volume-title"
+                    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
                     {volume.title === volume.id ? volumeLabel(volume) : volume.title}
                   </span>
                   {foldedVolumes.has(volume.id) ? (
-                    <span style={volumeClosedCount}>
+                    <span className="motai-volume-count" style={volumeClosedCount}>
                       {volume.chapters.some((chapter) => chapter.id === chapterId) ? (
                         <span
                           title={t('chapterRefCurrent')}
@@ -2439,11 +2443,13 @@ export function Project({
                 ) : null}
                 {foldedVolumes.has(volume.id) ? null : (
                 <>
-                    <ul style={chapterList} title={t('dragHint')}>
+                    <ul className="motai-chapters" style={chapterList} title={t('dragHint')}>
                       {volume.chapters.map((chapter) => (
                         <li
                           key={chapter.id}
                           className="motai-row"
+                          data-active={chapter.id === chapterId ? '1' : '0'}
+                          data-status={chapter.status}
                           draggable
                           onDragStart={(event) => {
                             dragging.current = chapter.id
@@ -2484,10 +2490,18 @@ export function Project({
                             onClick={() => void switchChapter(chapter.id)}
                             title={chapter.title}
                           >
-                            {chapter.id === chapterId ? <span style={chapterActiveBar} /> : null}
-                            <span style={chapterName}>{chapter.title}</span>
-                            {chapter.status === 'done' ? <span style={doneDot} /> : null}
-                            <span style={chapterWords}>{chapter.words || ''}</span>
+                            {chapter.id === chapterId ? (
+                              <span className="motai-chapter-active" style={chapterActiveBar} />
+                            ) : null}
+                            <span className="motai-chapter-title" style={chapterName}>
+                              {chapter.title}
+                            </span>
+                            {chapter.status === 'done' ? (
+                              <span className="motai-chapter-done" style={doneDot} />
+                            ) : null}
+                            <span className="motai-chapter-words" style={chapterWords}>
+                              {chapter.words || ''}
+                            </span>
                           </button>
                           <button
                             className="motai-row-more motai-menu-trigger"

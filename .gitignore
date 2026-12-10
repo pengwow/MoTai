@@ -6,3 +6,5 @@ node_modules/
 .tmp/
 docs/styles-demo/.chrome-profile/
 dist/
+# 临时/演示图（人类查看用，太大不入库）：demo 与设计稿一律放这里
+docs/.assets_demo/
