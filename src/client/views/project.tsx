@@ -317,14 +317,13 @@ const treeSpine: React.CSSProperties = {
   minHeight: 0,
 }
 const treeSpineButton: React.CSSProperties = {
-  width: 28,
-  height: 64,
+  width: 30,
   flex: '0 0 auto',
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
-  gap: 8,
-  padding: '8px 0',
+  gap: 6,
+  padding: '9px 0',
   borderRadius: 7,
   border: '1px solid var(--mt-line-2)',
   background: 'var(--mt-surface)',
@@ -336,7 +335,12 @@ const treeSpineButton: React.CSSProperties = {
 const treeSpineLabel: React.CSSProperties = {
   writingMode: 'vertical-rl',
   textOrientation: 'upright',
-  letterSpacing: '0.22em',
+  // `nowrap` is what keeps 目录 one column: without it a larger UI font makes the
+  // label wrap into two right-to-left columns, which reads as horizontal "录 目"
+  // spilling out of the button — exactly how the spine looked at 特大 size.
+  whiteSpace: 'nowrap',
+  lineHeight: 1.1,
+  letterSpacing: '0.12em',
   fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
 }
@@ -2600,7 +2604,9 @@ export function Project({
             onClick={() => setTreeCollapsed(false)}
           >
             <span style={{ fontSize: 13 }}>»</span>
-            <span style={treeSpineLabel}>{t('treeSpine')}</span>
+            <span data-tree-spine-label="" style={treeSpineLabel}>
+              {t('treeSpine')}
+            </span>
           </button>
           {tree === null ? null : (
             <span style={treeSpineBook} title={tree.book.title}>

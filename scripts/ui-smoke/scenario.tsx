@@ -1838,6 +1838,32 @@ const cases: Record<string, Case> = {
     expect('两个折叠状态都记住了', true)
   },
 
+  /**
+   * 特大字号下的书脊：竖排标签必须是一列。
+   *
+   * A bigger UI font once pushed 目录 into two right-to-left columns, so the spine
+   * read as horizontal "录 目" spilling out of its button. The fix is `nowrap` plus a
+   * button that grows with its content; both are visible in the label's box.
+   */
+  xlargeTreeFold: async () => {
+    await openFirstBook()
+    expect(
+      '特大档的目录头按钮没被挤扁',
+      clippedButtons().length === 0,
+      clippedButtons().join(' / '),
+    )
+    ;(document.querySelector('button[aria-label="收起目录"]') as HTMLButtonElement).click()
+    await until(() => document.querySelector('.motai-tree-spine') !== null, '特大档的书脊')
+    const label = document.querySelector<HTMLElement>('[data-tree-spine-label]')
+    expect('书脊上写着「目录」', label !== null)
+    if (label === null) return
+    expect('目录是竖排', getComputedStyle(label).writingMode === 'vertical-rl')
+    const box = label.getBoundingClientRect()
+    expect('竖排标签只占一列（没有断成两列）', box.height > box.width * 1.5, `${box.width}×${box.height}`)
+    expect('竖排标签没被按钮裁掉', label.scrollHeight <= label.clientHeight + 1)
+    expect('书脊还是 40px 宽', document.querySelector<HTMLElement>('.motai-tree-spine')?.getBoundingClientRect().width === 40)
+  },
+
   /** First run: an empty library explains itself instead of showing an empty grid. */
   empty: async () => {
     await until(() => document.querySelector('.motai-onboard') !== null, '首次上手卡片')
