@@ -36,6 +36,10 @@ import type {
   MotaiModelSelection,
   OpenSessionResult,
   MotaiSettings,
+  PendingAnswerItem,
+  PendingQuestion,
+  PendingView,
+  PendingViewSet,
   PublishView,
   SessionStateView,
   SnapshotListResult,
@@ -59,7 +63,7 @@ import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
 import { describeLayers } from '../core/layers'
 import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
 import { buildDocPromptText, draftPath } from '../core/docgen'
-import { MotaiError, notFound } from '../core/errors'
+import { MotaiError, conflict, notFound } from '../core/errors'
 import {
   MotaiService,
   STATE_DOC_FILES,
@@ -121,6 +125,7 @@ const CAPABILITIES = [
   'actionCards',
   'systemPrompt',
   'workspaceChanges',
+  'userQuestions',
 ] as const
 
 interface FetchRoute {
@@ -192,6 +197,20 @@ interface SessionControllerLike {
    * marks the run cancelled.
    */
   cancel?(request: { sessionId: string }): unknown | Promise<unknown>
+  /**
+   * The live root Agent of one Session, or a failure. Answering an
+   * `ask_user_question` needs the exact instance, not just the id.
+   */
+  resolveAgent?(sessionId: string): Promise<{ agent?: { id: string } } | { error?: unknown }>
+}
+
+/** The structured-question service (optional in a minimal profile). */
+interface UserQuestionsLike {
+  answer?(
+    agent: { id: string },
+    callId: string,
+    answer: { answers: PendingAnswerItem[] },
+  ): boolean | Promise<boolean>
 }
 
 /** The catalog as the Host describes it; only the displayed fields are read. */
@@ -1378,6 +1397,9 @@ export function apply(ctx: HostContext) {
     if (typeof ctx.on !== 'function') return
     ctx.on('session/event', (session, event) => {
       const sessionId = typeof session?.id === 'string' ? session.id : ''
+      if (sessionId.length === 0) return
+      // Every Session is watched for questions; only analysis runs get progress.
+      trackPendingCall(sessionId, event)
       const watch = analysisWatches.get(sessionId)
       if (watch === undefined) return
       watch.state = applyAnalysisEvent(watch.state, event, {
@@ -1392,6 +1414,207 @@ export function apply(ctx: HostContext) {
       const type = payload?.frame?.type
       if (type === 'start' || type === 'chunk') watch.state.streamingAt = Date.now()
     })
+  }
+
+  /* --------------------------- session pending input ------------------------- */
+
+  /**
+   * Questions a Session is blocked on, keyed by tool-call id.
+   *
+   * Fed by `session/event`: an `ask_user_question` call carries the wording and the
+   * options, and its tool result closes the entry. Memory only — if this Host
+   * restarts while a Session waits, the panel still learns "input required" from
+   * `/session/state`, it just has no wording to show and offers the jump instead.
+   */
+  interface PendingCall {
+    sessionId: string
+    callId: string
+    questions: PendingQuestion[]
+    askedAt: number
+  }
+
+  const pendingCalls = new Map<string, PendingCall>()
+
+  /** Tool arguments arrive as a JSON string; a malformed one names no question. */
+  function toolArguments(raw: unknown): Record<string, unknown> {
+    if (typeof raw !== 'string' || raw.length === 0) return {}
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  /** Keep only the fields the card renders; anything else in the call is dropped. */
+  function questionListOf(args: Record<string, unknown>): PendingQuestion[] {
+    if (!Array.isArray(args.questions)) return []
+    const questions: PendingQuestion[] = []
+    for (const entry of args.questions) {
+      if (entry === null || typeof entry !== 'object') continue
+      const record = entry as Record<string, unknown>
+      const id = typeof record.id === 'string' ? record.id : ''
+      const question = typeof record.question === 'string' ? record.question : ''
+      if (id.length === 0 || question.length === 0) continue
+      const options: NonNullable<PendingQuestion['options']> = []
+      if (Array.isArray(record.options)) {
+        for (const option of record.options) {
+          if (option === null || typeof option !== 'object') continue
+          const label = (option as { label?: unknown }).label
+          const description = (option as { description?: unknown }).description
+          if (typeof label !== 'string' || label.length === 0) continue
+          options.push({ label, ...(typeof description === 'string' ? { description } : {}) })
+        }
+      }
+      questions.push({
+        id,
+        question,
+        ...(typeof record.detail === 'string' ? { detail: record.detail } : {}),
+        ...(typeof record.header === 'string' ? { header: record.header } : {}),
+        ...(options.length > 0 ? { options } : {}),
+        ...(record.multiSelect === true ? { multiSelect: true } : {}),
+      })
+    }
+    return questions
+  }
+
+  function trackPendingCall(sessionId: string, event: AnalysisEventLike): void {
+    const data = event.data ?? {}
+    if (event.type === 'tool/call') {
+      if (data.name !== 'ask_user_question') return
+      const callId = typeof data.callId === 'string' ? data.callId : ''
+      if (callId.length === 0) return
+      const questions = questionListOf(toolArguments(data.arguments))
+      if (questions.length === 0) return
+      pendingCalls.set(callId, {
+        sessionId,
+        callId,
+        questions,
+        askedAt: typeof event.time === 'number' ? event.time : Date.now(),
+      })
+      return
+    }
+    if (event.type === 'tool/result') {
+      const message = data.message
+      const callId =
+        message !== null && typeof message === 'object'
+          ? (message as { toolCallId?: unknown }).toolCallId
+          : undefined
+      if (typeof callId === 'string') pendingCalls.delete(callId)
+      return
+    }
+    // The answer arrives as a user message; a turn ending drops whatever is left.
+    if (event.type === 'turn/end' || event.type === 'user/message') {
+      for (const [key, call] of pendingCalls) {
+        if (call.sessionId === sessionId) pendingCalls.delete(key)
+      }
+    }
+  }
+
+  /** The question an event watch knows about, or a bare "input required" from state. */
+  const pendingFor = async (sessionId: string): Promise<PendingView | null> => {
+    const calls = [...pendingCalls.values()]
+      .filter((call) => call.sessionId === sessionId)
+      .sort((left, right) => left.askedAt - right.askedAt)
+    const call = calls[0]
+    if (call !== undefined) {
+      return {
+        sessionId,
+        kind: 'question',
+        callId: call.callId,
+        questions: call.questions,
+        askedAt: new Date(call.askedAt).toISOString(),
+      }
+    }
+    const controller = sessionControllerOf()
+    let input: string[] = []
+    try {
+      const state =
+        typeof controller?.state === 'function'
+          ? await controller.state({ sessionId }, AbortSignal.timeout(3_000))
+          : null
+      input = (state?.pendingInput ?? []).filter((item): item is string => typeof item === 'string')
+    } catch {
+      return null
+    }
+    if (input.length === 0) return null
+    const kind: PendingView['kind'] = input.includes('approval')
+      ? 'approval'
+      : input.includes('question')
+        ? 'question'
+        : 'other'
+    return { sessionId, kind, callId: null, questions: [], askedAt: null }
+  }
+
+  const pendingViewSetOf = async (bookId: string): Promise<PendingViewSet> => {
+    const writing = await service.sessionFor(bookId)
+    const analysis = await service.analysisSession(bookId)
+    const [writingView, analysisView] = await Promise.all([
+      writing === null ? null : pendingFor(writing),
+      analysis === null ? null : pendingFor(analysis),
+    ])
+    return { writing: writingView, analysis: analysisView }
+  }
+
+  /** Validate the batch: one item per question, each with a selection or a sentence. */
+  function answerListOf(raw: unknown): PendingAnswerItem[] {
+    if (!Array.isArray(raw) || raw.length === 0) throw invalid('answers must be a non-empty array')
+    const answers: PendingAnswerItem[] = []
+    for (const entry of raw) {
+      if (entry === null || typeof entry !== 'object') throw invalid('each answer must be an object')
+      const record = entry as Record<string, unknown>
+      const id = typeof record.id === 'string' ? record.id : ''
+      if (id.length === 0) throw invalid('each answer needs an id')
+      const selected = Array.isArray(record.selected)
+        ? record.selected.filter((item): item is string => typeof item === 'string')
+        : []
+      const custom =
+        typeof record.custom === 'string' && record.custom.trim().length > 0
+          ? record.custom.trim()
+          : undefined
+      if (selected.length === 0 && custom === undefined) throw invalid(`answer ${id} is empty`)
+      answers.push({ id, selected, ...(custom === undefined ? {} : { custom }) })
+    }
+    return answers
+  }
+
+  const answerPending = async (
+    body: Record<string, unknown>,
+  ): Promise<{ accepted: boolean; queued: boolean }> => {
+    const bookId = requiredString(body, 'bookId', 80)
+    const sessionId = requiredString(body, 'sessionId', 160)
+    const callId = requiredString(body, 'callId', 160)
+    const answers = answerListOf(body.answers)
+    const writing = await service.sessionFor(bookId)
+    const analysis = await service.analysisSession(bookId)
+    if (sessionId !== writing && sessionId !== analysis) {
+      throw invalid('session does not belong to this book')
+    }
+    const controller = sessionControllerOf()
+    if (typeof controller?.resolveAgent !== 'function') {
+      throw new MotaiError('unavailable', 'sessionController cannot resolve the session', 503)
+    }
+    const questions = serviceOf<UserQuestionsLike>('userQuestions')
+    if (questions?.answer === undefined) {
+      throw new MotaiError('unavailable', 'userQuestions is unavailable in this profile', 503)
+    }
+    const resolved = await controller.resolveAgent(sessionId)
+    const agent = (resolved as { agent?: { id?: unknown } }).agent
+    if (agent === undefined || typeof agent.id !== 'string') throw notFound('session is not live')
+    try {
+      const accepted = await questions.answer({ id: agent.id }, callId, { answers })
+      pendingCalls.delete(callId)
+      return { accepted: true, queued: accepted === false }
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      // DSH already has a reply on its way: from the author's side, it was answered.
+      if (message.includes('REPLY_QUEUED')) {
+        pendingCalls.delete(callId)
+        return { accepted: true, queued: true }
+      }
+      // Keep the call tracked: the card stays, so the answer can be retried.
+      throw conflict(message)
+    }
   }
 
   /* ------------------------------ analysis pass ----------------------------- */
@@ -3350,6 +3573,18 @@ export function apply(ctx: HostContext) {
     route('GET', '/session/state', async (_request, url) =>
       sessionStateOf(query(url, 'bookId')),
     ),
+
+    /**
+     * What the book's two sessions are blocked on: the writing one and the
+     * analysis one. Each entry carries the questions when this Host saw the call,
+     * or only `kind` when it learned about it from `/session/state`.
+     */
+    route('GET', '/session/pending', async (_request, url) =>
+      pendingViewSetOf(query(url, 'bookId')),
+    ),
+
+    /** Answer a continued `ask_user_question`; the reply is steered into the Session. */
+    route('POST', '/session/answer', async (request) => answerPending(await readJson(request))),
 
     /* ----------------------------- analysis pass ---------------------------- */
 

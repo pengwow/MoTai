@@ -29,6 +29,7 @@ import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { useDismissOnOutside } from '../dismiss'
 import { PromptDialog } from '../dialog'
+import { PendingCard, usePendingQuestions } from '../pending'
 import { useFocusTrap } from '../focus'
 import { readMemory, remember, tabOr } from '../memo'
 import { MANUSCRIPT_MIN, PANE_BOUNDS, fitPanes, storedWidth } from '../panes'
@@ -49,6 +50,7 @@ import { QuoteList, type Quote } from '../quotes'
 import { SelectionTools } from '../selection-tools'
 import { SearchBar, SearchIcon, SearchPanel } from '../search'
 import type { SearchResult, SearchScope } from '../../core/search'
+import type { PendingAnswerItem, PendingView } from '../../core/types'
 import { RewriteReview } from '../rewrite'
 import { ModelCapsule } from '../model'
 import { PaneResizer } from './resizer'
@@ -669,9 +671,24 @@ export function Project({
   const [searchChapters, setSearchChapters] = React.useState(0)
   /** The range a jump moved to: scrolled into view, caret at its end. */
   const [searchReveal, setSearchReveal] = React.useState<{ from: number; to: number; key: number } | null>(null)
-  /** A document the rail should open (a 资料 hit from the search list). */
-  const [pendingDoc, setPendingDoc] = React.useState<{ path: string; key: number } | null>(null)
-  const [railOpen, setRailOpen] = React.useState(false)
+  /**
+   * A document the rail should open: a 资料 hit from the search list, or the one
+   * that was open when the panel was last left (see `memo.ts`). `key` makes a
+   * repeat of the same path act again.
+   */
+  const [pendingDoc, setPendingDoc] = React.useState<{ path: string; key: number } | null>(() =>
+    memory.railDoc === undefined ? null : { path: memory.railDoc.path, key: 0 },
+  )
+  const [railOpen, setRailOpen] = React.useState(() => memory.railOpen === true)
+  /** What a session is blocked on, if anything: a question the panel can answer. */
+  const { pending: pendingViews, refresh: refreshPending } = usePendingQuestions(bookId)
+  const [pendingBusy, setPendingBusy] = React.useState(false)
+  const [pendingError, setPendingError] = React.useState<string | null>(null)
+
+  // The rail's place belongs to the desk, like the tab: remember it for the next mount.
+  React.useEffect(() => {
+    remember({ railOpen })
+  }, [railOpen])
   /** The book's navigation page (v2), opened from the title row's `⋯`. */
   const [readmeOpen, setReadmeOpen] = React.useState(false)
   /** 2 = the layered book (six layers); 1 = the pre-v2 `setting/` tree. */
@@ -685,15 +702,18 @@ export function Project({
   const [layersReady, setLayersReady] = React.useState(false)
   const [railTab, setRailTab] = React.useState<RailTab>(() => {
     if (!restored) return 'lore'
-    if (tree?.book.schemaVersion === 2) {
-      // The layer table has not arrived yet, so a saved id is trusted unless it names
-      // a pane that only exists on a v1 book. The effect below re-checks it once the
-      // book's own layers are known (a custom layer may have been deleted since).
-      const saved = memory.railTab ?? ''
-      const fixed = ['lore', 'outline', 'progress', 'characterStates']
-      return saved.length > 0 && !fixed.includes(saved) ? saved : 'world'
-    }
-    return tabOr(memory.railTab, railTabsFor(1).map((i) => i.id))
+    const saved = memory.railTab ?? ''
+    if (tree?.book.schemaVersion === 1) return tabOr(saved, railTabsFor(1).map((i) => i.id))
+    /*
+     * A v2 book, or one whose tree has not arrived yet.
+     *
+     * The tree is always null on a restored mount, so judging by it would drop every
+     * v2 tab (`cast`, a custom layer) and land on `lore` → `world` every time. The
+     * layer-table effect below is the real check: it falls back once the book's own
+     * layers are known, which also covers a layer deleted since the tab was saved.
+     */
+    if (saved.length > 0) return saved
+    return 'lore'
   })
   /**
    * Pane widths, remembered panel-wide rather than per book: a desk keeps its
@@ -718,6 +738,13 @@ export function Project({
 
   const narrow = useMedia('(max-width: 900px)')
   const narrowRail = useMedia('(max-width: 1080px)')
+  // A restored rail on a narrow screen would open as a drawer over the chapter:
+  // the memory is for the desk, the drawer is opened on purpose.
+  const restoredRail = React.useRef(memory.railOpen === true)
+  React.useEffect(() => {
+    if (restoredRail.current && narrowRail) setRailOpen(false)
+    restoredRail.current = false
+  }, [narrowRail])
   const [treeOpen, setTreeOpen] = React.useState(false)
   const treeDrawer = useFocusTrap<HTMLElement>(narrow && treeOpen, () => setTreeOpen(false))
   const railDrawer = useFocusTrap<HTMLElement>(railOpen && narrowRail, () => setRailOpen(false))
@@ -1419,6 +1446,43 @@ export function Project({
     uiWorkspace.openSession(handoff.sessionId)
     ctx.layout.selectPanel(null)
   }, [ctx, handoff, onError, t])
+
+  /** Jump to the session behind the question: same path as 「打开写作会话」. */
+  const jumpToSession = React.useCallback(
+    (sessionId: string): void => {
+      const uiWorkspace = ctx.get<UiWorkspaceService>('uiWorkspace')
+      if (!uiWorkspace) {
+        onError(t('sessionUnavailable'))
+        return
+      }
+      uiWorkspace.openSession(sessionId)
+      ctx.layout.selectPanel(null)
+    },
+    [ctx, onError, t],
+  )
+
+  /** Send one answered question batch back to its session. */
+  const answerPending = React.useCallback(
+    async (view: PendingView, answers: PendingAnswerItem[]): Promise<void> => {
+      if (view.callId === null) return
+      setPendingBusy(true)
+      setPendingError(null)
+      try {
+        await api.answerQuestion({
+          bookId,
+          sessionId: view.sessionId,
+          callId: view.callId,
+          answers,
+        })
+        await refreshPending()
+      } catch (cause) {
+        setPendingError(t('pendingFailed').replace('{message}', messageOf(cause)))
+      } finally {
+        setPendingBusy(false)
+      }
+    },
+    [bookId, refreshPending, t],
+  )
 
   /**
    * Take the proposed passage.
@@ -2245,6 +2309,12 @@ export function Project({
               onChanged={() => void reloadChapter()}
               onClose={() => setRailOpen(false)}
               pendingDoc={pendingDoc}
+              onOpenDoc={(doc) => remember({ railDoc: doc === null ? undefined : { path: doc.path } })}
+              pendingAnalysis={pendingViews.analysis}
+              onAnswerPending={(view, answers) => void answerPending(view, answers)}
+              pendingAnswerBusy={pendingBusy}
+              pendingAnswerError={pendingError}
+              onJumpSession={jumpToSession}
               onOpenChapter={(id) => void switchChapter(id)}
               layout={layout}
               layers={railLayers}
@@ -2591,6 +2661,20 @@ export function Project({
               </div>
             )}
             {/* 引用的位置在输入栏之上：它是给"下一次动作"的上下文，不是动作本身。 */}
+            {pendingViews.writing === null ? null : (
+              <PendingCard
+                view={pendingViews.writing}
+                t={t}
+                busy={pendingBusy}
+                error={pendingError}
+                onSubmit={(answers) => {
+                  const view = pendingViews.writing
+                  if (view !== null) void answerPending(view, answers)
+                }}
+                onJump={jumpToSession}
+              />
+            )}
+
             <QuoteList quotes={quotes} onRemove={removeQuote} t={t} />
             {/* 输入行：文字在这一行，送出去的动作也在这一行。胶囊行右端已经有快捷键
                 提示和模型胶囊，再塞一个主按钮会三个右对齐控件挤在一起。 */}

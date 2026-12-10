@@ -123,6 +123,9 @@ const variants = [
   // 识别运行态：四步 + 当前动作；再过 90 秒没有动静会变琥珀。
   { id: 'light-analysis-running', query: 'view=project&layout=2&rail=cast&analysis=1' },
   { id: 'light-analysis-stale', query: 'view=project&layout=2&rail=cast&analysis=1&analysisStale=1' },
+  // 会话在等你：`ask_user_question` 的同一道题，摆在输入栏上（左）与识别面板里（右）。
+  { id: 'light-pending-question', query: 'view=project&pending=writing' },
+  { id: 'light-analysis-pending', query: 'view=project&layout=2&rail=cast&analysis=1&pending=analysis' },
   // 输入栏：引了一条原文、打了要求，发送按钮亮起来（定稿章先改回草稿，看到的是续写）。
   { id: 'light-composer-send', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点' },
   // 输入栏本身：窄而矮的窗口只留下这一条卡片（进 .tmp，裁好再放进文档）。
@@ -177,7 +180,17 @@ function shoot(v) {
   return false
 }
 
-for (const v of variants) {
+/** `ONLY=light-shelf,dark-project` re-shoots a subset while iterating on one design. */
+const only = (process.env.ONLY ?? '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => id.length > 0)
+const picked = only.length === 0 ? variants : variants.filter((v) => only.includes(v.id))
+if (picked.length === 0) {
+  console.error(`design-shots: ONLY 没有匹配的变体：${process.env.ONLY}`)
+  process.exit(1)
+}
+for (const v of picked) {
   console.log(`${shoot(v) ? 'ok  ' : 'FAIL'} ${v.id}`)
 }
 rmSync(profile, { recursive: true, force: true })

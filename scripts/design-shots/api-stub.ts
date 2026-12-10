@@ -34,6 +34,8 @@ import type {
   LoreEntry,
   MotaiState,
   MotaiSettings,
+  PendingAnswerItem,
+  PendingView,
   PublishPlan,
   PublishView,
   SnapshotEntry,
@@ -328,6 +330,7 @@ export const calls: {
   applyDocGeneration: Array<Record<string, unknown>>
   discardDocGeneration: Array<Record<string, unknown>>
   search: Array<Record<string, unknown>>
+  answerQuestion: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -350,6 +353,7 @@ export const calls: {
   applyDocGeneration: [],
   discardDocGeneration: [],
   search: [],
+  answerQuestion: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -668,9 +672,61 @@ const analysisReady = params.get('analysisReady') === '1'
 /** `analysisStale=1`: the running pane after 90 silent seconds, for the amber hint. */
 const analysisStale = params.get('analysisStale') === '1'
 
+/**
+ * `pending=writing`: the writing Session is stopped on `ask_user_question`.
+ * `pending=analysis`: the recognition run is, so the rail's running pane shows it.
+ */
+const pendingParam = params.get('pending') ?? ''
+const askedAt = new Date(now - 42_000).toISOString()
+
+/** The one question the fake Host reports; answering it clears the strip. */
+let writingQuestion: PendingView | null =
+  pendingParam === 'writing'
+    ? {
+        sessionId: 's1',
+        kind: 'question',
+        callId: 'call-pending-1',
+        askedAt,
+        questions: [
+          {
+            id: 'q1',
+            header: '第 19 章',
+            question: '档案室的灯，这章就让陆沉看见吗？',
+            detail: '看见就把悬念提前；先不看见，留给下一章揭。',
+            options: [
+              { label: '让他看见', description: '这章结尾就进档案室' },
+              { label: '先不看见', description: '只留一句提示' },
+            ],
+          },
+        ],
+      }
+    : null
+
+let analysisQuestion: PendingView | null =
+  pendingParam === 'analysis'
+    ? {
+        sessionId: 's1',
+        kind: 'question',
+        callId: 'call-pending-2',
+        askedAt,
+        questions: [
+          {
+            id: 'q1',
+            header: '装配前',
+            question: '程凛要并进「守灯人」一条，还是单开一条？',
+            options: [
+              { label: '并进去', description: '跟着守灯人的线走' },
+              { label: '单开一条' },
+            ],
+          },
+        ],
+      }
+    : null
+
 /** The one analysis run the fake Host reports; `null` runId means "nothing open". */
 let analysisRun = {
   runId: null as string | null,
+  sessionId: 's1',
   layer: null as 'world' | 'cast' | 'plot' | 'beats' | 'state' | null,
   depth: 'standard' as 'standard' | 'deep',
   phase: 'extract' as 'extract' | 'assemble' | 'done',
@@ -1231,6 +1287,19 @@ const base = {
     })),
   }),
   analysisStatus: async () => analysisRun,
+  /** What each of the book's two Sessions is blocked on; empty unless `pending=` asks. */
+  pendingOf: async () => ({ writing: writingQuestion, analysis: analysisQuestion }),
+  answerQuestion: async (input: {
+    bookId: string
+    sessionId: string
+    callId: string
+    answers: PendingAnswerItem[]
+  }) => {
+    calls.answerQuestion.push(input)
+    if (writingQuestion?.callId === input.callId) writingQuestion = null
+    if (analysisQuestion?.callId === input.callId) analysisQuestion = null
+    return { accepted: true, queued: false }
+  },
   analysisReceipt: async () => ({ sessionId: 's1', text: '', truncated: false }),
   startAnalysis: async (input: Record<string, unknown>) => {
     calls.startAnalysis.push(input)

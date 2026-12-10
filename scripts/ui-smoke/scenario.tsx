@@ -1671,6 +1671,59 @@ const cases: Record<string, Case> = {
     )
   },
 
+  /**
+   * 会话的选择题：`ask_user_question` 把写作会话停住，面板把同一道题摆在输入栏上。
+   * 答题只需要一次点击 + 一次「回答」，人不必离开本章。
+   */
+  pending: async () => {
+    await openFirstBook()
+    await until(() => document.querySelector('.motai-pending') !== null, '输入栏上的问题卡')
+    expect('问题卡写明是会话在等', text().includes('会话在等你'))
+    expect('题目原文进卡片', text().includes('档案室的灯'))
+    expect('选项在卡片里', byExact('让他看见') !== undefined)
+    expect('卡片给出「去会话」', byText('去会话') !== undefined)
+
+    await press('让他看见')
+    await press('回答', true)
+    await until(() => calls.answerQuestion.length === 1, '回答投给会话')
+    const sent = calls.answerQuestion[0] as {
+      sessionId?: string
+      callId?: string
+      answers?: Array<{ id: string; selected: string[] }>
+    }
+    expect('回答带上是哪个会话', sent.sessionId === 's1')
+    expect('回答落在原来的调用上', sent.callId === 'call-pending-1')
+    expect(
+      '回答就是点中的那一项',
+      (sent.answers ?? [])[0]?.id === 'q1' && (sent.answers ?? [])[0]?.selected.join(',') === '让他看见',
+    )
+    await until(() => document.querySelector('.motai-pending') === null, '卡片消失')
+    expect('答完还留在本章正文里', document.querySelectorAll('.cm-line').length > 3)
+  },
+
+  /**
+   * 右栏现场：离开工作区再回来，右栏还开着，读的还是原来那份资料。
+   *
+   * `main()` 在挂载前把上次的样子写进 `motai.memory.v1`，所以这是真的「回来」，
+   * 不是点出来的。
+   */
+  restore: async () => {
+    await until(() => document.querySelectorAll('.cm-line').length > 3, '恢复的项目页')
+    expect('直接回到上次那本书', text().includes('← 书架'))
+    await until(() => document.querySelector('.motai-rail') !== null, '右栏还开着')
+    await until(() => document.querySelector('.motai-doc') !== null, '上次那份文档')
+    expect('恢复的是原来那篇', text().includes('cast/lu-chen.md'))
+    expect('右栏没有被收成抽屉', document.querySelector('.motai-rail')?.closest('[role="dialog"]') === null)
+    let memo: Record<string, unknown> = {}
+    try {
+      memo = JSON.parse(localStorage.getItem('motai.memory.v1') ?? '{}')
+    } catch {
+      memo = {}
+    }
+    expect('右栏的开合写回记忆', memo.railOpen === true)
+    expect('开着的那篇也写回记忆', (memo.railDoc as { path?: string } | undefined)?.path === 'cast/lu-chen.md')
+  },
+
   /** First run: an empty library explains itself instead of showing an empty grid. */
   empty: async () => {
     await until(() => document.querySelector('.motai-onboard') !== null, '首次上手卡片')
@@ -1733,6 +1786,20 @@ async function main(): Promise<void> {
   try {
     localStorage.removeItem('motai.memory.v1')
     if (!reload) localStorage.removeItem('motai.appearance.v1')
+    // The restore flow starts from a desk that was left with its rail open on a doc.
+    if (CASE === 'restore') {
+      localStorage.setItem(
+        'motai.memory.v1',
+        JSON.stringify({
+          screen: 'project',
+          bookId: 'b_0001',
+          chapterId: 'chapters/vol-01/ch-0001-无籍.md',
+          railTab: 'cast',
+          railOpen: true,
+          railDoc: { path: 'cast/lu-chen.md' },
+        }),
+      )
+    }
     // The xlarge flows start from a seeded 特大 preference; every other flow starts clean.
     if (CASE.startsWith('xlarge')) localStorage.setItem('motai.appearance.v1', JSON.stringify({ uiSize: 'xlarge' }))
   } catch {

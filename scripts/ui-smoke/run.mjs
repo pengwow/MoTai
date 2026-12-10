@@ -100,6 +100,10 @@ const cases = [
   { id: 'resize', query: 'layout=2' },
   { id: 'analysis', query: 'layout=2' },
   { id: 'analysisResult', query: 'layout=2&analysisReady=1' },
+  // 会话的选择题：面板里答完，人还留在本章。
+  { id: 'pending', query: 'pending=writing' },
+  // 右栏现场：记忆里右栏开着、读着某篇资料，挂载后就该是这个样子。
+  { id: 'restore', query: 'layout=2' },
   // AI 生成: dialog, running pane, preview/compare, apply, and the survived-draft bar.
   { id: 'docgen', query: 'layout=2' },
   { id: 'docgenConflict', query: 'layout=2&docgen=conflict' },

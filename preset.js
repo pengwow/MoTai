@@ -6062,6 +6062,7 @@ ${content.content.trim()}`);
     const meta = await this.requireMeta(bookId);
     const empty = {
       runId: null,
+      sessionId: null,
       layer: null,
       depth: null,
       phase: "done",
@@ -6109,6 +6110,7 @@ ${content.content.trim()}`);
     }
     return {
       runId: run.runId,
+      sessionId: run.sessionId,
       layer: run.layer,
       depth: run.depth,
       phase: state_phase,
@@ -6270,6 +6272,14 @@ ${content.content.trim()}`);
   /** One run, for the Host's prompt builder. */
   async analysisRun(bookId, runId) {
     return (await this.listAnalysisRuns(bookId)).find((run) => run.runId === runId) ?? null;
+  }
+  /** The Session behind the newest analysis run, for 「去会话」 and pending questions. */
+  async analysisSession(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) return null;
+    const runs = await this.listAnalysisRuns(bookId);
+    return runs[0]?.sessionId ?? null;
   }
   /* -------------------------------- helpers -------------------------------- */
   bookDir(bookId) {
