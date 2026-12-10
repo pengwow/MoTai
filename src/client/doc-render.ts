@@ -28,9 +28,40 @@ import { AUTO_BEGIN, AUTO_END } from '../core/analysis'
  */
 export const DOC_TABLE_MAX_COLUMNS = 3
 
+/**
+ * Where one `ch-0007` anchor points, and what hovering it says.
+ *
+ * Filled in by the caller because only the caller has both the chapter tree and the
+ * UI language: the renderer stays a pure string → string function.
+ */
+export interface ChapterAnchor {
+  id: string
+  /** Hover text, already localized: `第 7 章 · 雨夜 · 已定稿 · 4,120 字`. */
+  tip: string
+  /** The chapter the editor is on. */
+  current: boolean
+}
+
+/** Resolve the chapter numbers a reference document cites. */
+export interface ChapterAnchors {
+  /** `第 7 章`, already localized. */
+  label: (number: number) => string
+  /** `第 31–58 章`: a range reads as one span, it cannot link to one chapter. */
+  range: (from: number, to: number) => string
+  /** The chapter now at that number, or null when it is gone. */
+  at: (number: number) => ChapterAnchor | null
+  /** Hover text for a number that no longer resolves. */
+  missingTip: string
+}
+
 /** What the reader shows above an Agent-maintained block. */
 export interface DocRenderOptions {
   autoLabel: string
+  /**
+   * Resolve `ch-0007` citations into links. Omitted (README, the skeleton editor)
+   * leaves the text exactly as written.
+   */
+  chapters?: ChapterAnchors
 }
 
 /** One run of the source: the author's text, or a block the Agent may rewrite. */
@@ -93,9 +124,122 @@ interface TableState {
   [key: string | symbol]: unknown
   cards: { labels: string[] } | null
   cell: number
+  chapters?: ChapterAnchors
 }
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
+
+/**
+ * The citations the analysis skill writes: `[ch-0007]`, a bare `ch-0007`, and the
+ * `ch-0031–ch-0058` range it uses in prose.
+ *
+ * The guards matter more than the match: a path (`chapters/vol-01/ch-0007-雨夜.md`)
+ * must stay a path, and an id glued to another word must not be cut in half.
+ */
+const CHAPTER_REF = /(?<![\w/])\[?(?:ch-(\d{3,})\s*[–—-]\s*ch-(\d{3,})|ch-(\d{3,}))\]?(?![\w-])/gi
+
+/**
+ * Rewrite one text token into plain text plus anchors.
+ *
+ * Every branch falls back to plain text for what it did not understand, so an
+ * unknown citation survives word for word instead of being dropped.
+ */
+function chapterRefTokens(
+  make: (type: 'text' | 'html_inline', content: string) => DocToken,
+  source: string,
+  chapters: ChapterAnchors,
+): DocToken[] {
+  const out: DocToken[] = []
+  let last = 0
+  for (const match of source.matchAll(CHAPTER_REF)) {
+    const start = match.index ?? 0
+    if (start > last) out.push(make('text', source.slice(last, start)))
+    const from = match[1] === undefined ? null : Number(match[1])
+    const to = match[2] === undefined ? null : Number(match[2])
+    const single = match[3] === undefined ? null : Number(match[3])
+    if (from !== null && to !== null) {
+      // A range names a stretch of chapters; one link can only go to one of them.
+      out.push(make('text', chapters.range(from, to)))
+    } else if (single !== null) {
+      const hit = chapters.at(single)
+      if (hit === null) {
+        out.push(
+          make(
+            'html_inline',
+            `<span class="motai-ch-ref motai-ch-missing" title="${escapeHtml(chapters.missingTip)}">`,
+          ),
+        )
+        out.push(make('text', match[0]))
+        out.push(make('html_inline', '</span>'))
+      } else {
+        const current = hit.current ? ' data-current="1"' : ''
+        out.push(
+          make(
+            'html_inline',
+            `<a class="motai-ch-ref" data-chapter-id="${escapeHtml(hit.id)}" title="${escapeHtml(
+              hit.tip,
+            )}"${current}>`,
+          ),
+        )
+        out.push(make('text', chapters.label(single)))
+        out.push(make('html_inline', '</a>'))
+      }
+    }
+    last = start + match[0].length
+  }
+  if (last < source.length) out.push(make('text', source.slice(last)))
+  return out
+}
+
+/**
+ * Turn `[ch-0007]` citations into anchors, once per render.
+ *
+ * A core rule (not an inline rule) so it can skip whole tokens: link text must not
+ * grow an `<a>` inside an `<a>`, and code spans are never text tokens to begin with.
+ */
+function installChapterRules(): void {
+  md.core.ruler.push('motai-chapter-refs', (state) => {
+    const anchors = (state.env as { chapters?: ChapterAnchors } | null)?.chapters
+    if (anchors === undefined) return
+    const make = (type: 'text' | 'html_inline', content: string): DocToken => {
+      const token = new state.Token(type, '', 0)
+      token.content = content
+      return token as DocToken
+    }
+    for (const token of state.tokens) {
+      if (token.type !== 'inline' || token.children === null) continue
+      const children: DocToken[] = []
+      let linkDepth = 0
+      for (const child of token.children) {
+        if (child.type === 'link_open') {
+          linkDepth += 1
+          children.push(child)
+          continue
+        }
+        if (child.type === 'link_close') {
+          linkDepth = Math.max(0, linkDepth - 1)
+          children.push(child)
+          continue
+        }
+        if (child.type !== 'text' || linkDepth > 0) {
+          children.push(child)
+          continue
+        }
+        // A global regex carries `lastIndex` between calls; both writers reset it.
+        CHAPTER_REF.lastIndex = 0
+        if (!CHAPTER_REF.test(child.content)) {
+          children.push(child)
+          continue
+        }
+        CHAPTER_REF.lastIndex = 0
+        children.push(...chapterRefTokens(make, child.content, anchors))
+      }
+      token.children = children
+    }
+  })
+}
+
+installChapterRules()
 
 /** One token, and the token list, as the renderer hands them to a rule. */
 type DocRule = (typeof md.renderer.rules)[string]
@@ -195,7 +339,11 @@ installTableRules()
 export function renderDocMarkdown(src: string, options: DocRenderOptions): string {
   const parts: string[] = []
   for (const segment of splitAutoSegments(src)) {
-    const env: TableState = { cards: null, cell: -1 }
+    const env: TableState = {
+      cards: null,
+      cell: -1,
+      ...(options.chapters === undefined ? {} : { chapters: options.chapters }),
+    }
     const html = md.render(segment.text, env)
     parts.push(
       segment.kind === 'auto'

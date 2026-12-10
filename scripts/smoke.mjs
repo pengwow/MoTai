@@ -2123,6 +2123,63 @@ const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).
   assert.ok(raw.includes('&lt;script&gt;'), 'doc: raw HTML is escaped, not executed')
 }
 
+/* -------------------------- Chapter citations ---------------------------- */
+
+/**
+ * `[ch-0007]` in a reference document: the reading view names the chapter and links
+ * it, while the file keeps the bare number the analysis skill wrote.
+ */
+{
+  const { renderDocMarkdown } = await import(
+    pathToFileURL(join(bundleDir, 'docRender.js')).href + stamp
+  )
+  const chapters = {
+    label: (number) => `第 ${number} 章`,
+    range: (from, to) => `第 ${from}–${to} 章`,
+    missingTip: '这一章已不在书里',
+    at: (number) =>
+      number === 1
+        ? { id: 'chapters/vol-01/ch-0001-无籍.md', tip: '第 1 章 · 无籍 · 已完成 · 3,388 字', current: true }
+        : null,
+  }
+  const doc = [
+    '正文。',
+    '',
+    '- [ch-0001] 一条带着方括号的锚点',
+    '- （ch-0001 说三十）',
+    '- 区间 ch-0031–ch-0058 与 ch-0059',
+    '- 路径 chapters/vol-01/ch-0007-雨夜.md 不动',
+    '- 代码 `ch-0042` 不动',
+    '- 链接 [ch-0001](https://example.com) 的文字不动',
+    '',
+  ].join('\n')
+
+  const html = renderDocMarkdown(doc, { autoLabel: '墨台维护', chapters })
+  assert.ok(
+    html.includes(
+      '<a class="motai-ch-ref" data-chapter-id="chapters/vol-01/ch-0001-无籍.md" title="第 1 章 · 无籍 · 已完成 · 3,388 字" data-current="1">第 1 章</a>',
+    ),
+    'doc: a citation becomes an anchor named after the chapter, marked current',
+  )
+  assert.ok(html.includes('（<a class="motai-ch-ref"'), 'doc: a bare number in prose links too')
+  assert.ok(html.includes('区间 第 31–58 章'), 'doc: a range reads as one span')
+  assert.ok(!html.includes('data-chapter-id="ch-0059"'), 'doc: the far end of a range is not linked twice')
+  assert.ok(html.includes('>ch-0059<'), 'doc: an unknown number keeps its own text')
+  assert.ok(html.includes('motai-ch-missing'), 'doc: an unknown number is marked, not invented')
+  assert.ok(html.includes('chapters/vol-01/ch-0007-雨夜.md'), 'doc: a path is never rewritten')
+  assert.ok(html.includes('<code>ch-0042</code>'), 'doc: code spans keep their text')
+  assert.ok(
+    html.includes('<a href="https://example.com">ch-0001</a>'),
+    'doc: link text is left alone (no anchors inside anchors)',
+  )
+  const plain = renderDocMarkdown('- [ch-0001] 一条带着方括号的锚点\n', { autoLabel: '墨台维护' })
+  assert.ok(!plain.includes('motai-ch-ref'), 'doc: without chapters the text is byte-for-byte as written')
+
+  const { chapterNumberOf } = await import(pathToFileURL(join(bundleDir, 'layout.js')).href + stamp)
+  assert.equal(chapterNumberOf('chapters/vol-01/ch-0007-雨夜.md'), 7, 'cite: a chapter id yields its number')
+  assert.equal(chapterNumberOf('setting/开头.md'), null, 'cite: a plain file name has no number')
+}
+
 /* ------------------------------ Pane sizes ------------------------------- */
 
 /**

@@ -3,6 +3,7 @@
  * only derived files live under `.motai/` and are safe to delete.
  */
 import { join } from 'node:path'
+import { CHAPTER_EXT, ILLEGAL_FILENAME, sanitizeTitle } from './chapter-file'
 import { invalid, notFound } from './errors'
 
 export const BOOK_META_FILE = 'book.json'
@@ -84,21 +85,20 @@ export {
   ANALYSIS_STAGED_DIR,
 } from './analysis'
 export const DEFAULT_VOLUME = 'vol-01'
-export const CHAPTER_EXT = '.md'
 
-const ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g
-const CHAPTER_PATTERN = /^ch-(\d{3,})-(.*)\.md$/i
-const PLAIN_CHAPTER = /^(.+)\.md$/i
-
-/** Illegal characters removed, whitespace collapsed, bounded length. */
-export function sanitizeTitle(title: string): string {
-  const cleaned = title
-    .replace(ILLEGAL_FILENAME, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const bounded = cleaned.slice(0, 60).trim()
-  return bounded.length > 0 ? bounded : 'untitled'
-}
+/**
+ * Chapter naming lives in `chapter-file.ts` (no `node:path`), because the Client
+ * needs it too: the rail resolves `[ch-0007]` citations against the chapter tree.
+ */
+export {
+  CHAPTER_EXT,
+  chapterFileName,
+  chapterNumberOf,
+  chapterNumberOrThrow,
+  parseChapterFileName,
+  sanitizeTitle,
+  type ParsedChapterName,
+} from './chapter-file'
 
 export function sanitizeVolume(volume: string): string {
   const cleaned = volume.replace(ILLEGAL_FILENAME, '-').replace(/^\.+/, '').trim()
@@ -106,27 +106,6 @@ export function sanitizeVolume(volume: string): string {
     throw invalid(`invalid volume id: ${volume}`)
   }
   return cleaned
-}
-
-export function chapterFileName(number: number, title: string): string {
-  return `ch-${String(number).padStart(4, '0')}-${sanitizeTitle(title)}${CHAPTER_EXT}`
-}
-
-export interface ParsedChapterName {
-  number: number
-  title: string
-}
-
-export function parseChapterFileName(name: string): ParsedChapterName | null {
-  const numbered = CHAPTER_PATTERN.exec(name)
-  if (numbered) {
-    const number = Number(numbered[1])
-    const title = numbered[2].trim() || `ch-${number}`
-    return Number.isFinite(number) ? { number, title } : null
-  }
-  const plain = PLAIN_CHAPTER.exec(name)
-  if (plain) return { number: 0, title: plain[1].trim() || name }
-  return null
 }
 
 /** Reject `..`, absolute paths, backslashes, and anything escaping the book dir. */
@@ -247,12 +226,6 @@ export function docLayerOf(path: string): DocLayer {
 
 export function joinUnder(root: string, relativePath: string): string {
   return join(root, relativePath)
-}
-
-export function chapterNumberOrThrow(id: string): number {
-  const parsed = parseChapterFileName(id.split('/').pop() ?? '')
-  if (!parsed) throw invalid(`chapter file name is not a chapter: ${id}`)
-  return parsed.number
 }
 
 export function bookIdPattern(value: string): boolean {

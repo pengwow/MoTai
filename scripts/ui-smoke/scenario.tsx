@@ -373,6 +373,29 @@ const cases: Record<string, Case> = {
     expect('单元格带上列名', text().includes('收束条件') && text().includes('幕后主使现身'))
     expect('AI 区有独立标识', document.querySelector('.motai-doc-auto-label') !== null)
     expect('AI 区的标记行不露出来', !text().includes('motai:auto:begin'))
+
+    // 章号锚点：资料里存的是 ch-0002，读出来是「第 2 章」；点它切章，资料页不关。
+    const cites = (): HTMLElement[] =>
+      Array.from(document.querySelectorAll<HTMLElement>('.motai-doc a.motai-ch-ref'))
+    expect('锚点渲染成「第 1 章」', cites().some((node) => node.textContent === '第 1 章'))
+    expect('不再露出原始章号', !text().includes('[ch-0001]'))
+    expect('当前章有标记', cites().some((node) => node.getAttribute('data-current') === '1'))
+    expect(
+      '悬浮文案带章节名',
+      (cites().find((node) => node.textContent === '第 1 章')?.getAttribute('title') ?? '').includes('无籍'),
+    )
+    const secondCite = cites().find((node) => node.textContent === '第 2 章')
+    expect('第二条锚点指向第 2 章', secondCite !== undefined)
+    secondCite?.click()
+    await until(() => document.querySelector('h2[title="第一盏灯"]') !== null, '点锚点切到第 2 章')
+    expect('切章后资料页还开着', text().includes('情节线状态机'))
+    await until(
+      () =>
+        cites().some(
+          (node) => node.textContent === '第 2 章' && node.getAttribute('data-current') === '1',
+        ),
+      '当前章标记跟着走',
+    )
     await press('‹ 情节')
 
     await press('状态', true)

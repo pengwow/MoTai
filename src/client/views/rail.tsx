@@ -21,6 +21,7 @@ import type {
   SnapshotEntry,
 } from '../../core/types'
 import { api, ApiError, messageOf } from '../api'
+import type { ChapterAnchors } from '../doc-render'
 import type { ClientContext, Translate } from '../ctx'
 import { AnalysisDialog, AnalysisPane, useAnalysisRun } from './analysis'
 import { isAnalysisLayer } from '../../core/analysis'
@@ -216,8 +217,10 @@ export interface RailProps {
   onChanged: () => void
   /** Collapse the rail back to its bookmark strip. */
   onClose: () => void
-  /** Jump the editor to a chapter (beats overview rows). */
+  /** Jump the editor to a chapter (beats overview rows, `[ch-0007]` citations). */
   onOpenChapter: (chapterId: string) => void
+  /** Resolve the chapter numbers documents cite; omitted keeps them as written. */
+  chapters?: ChapterAnchors
   /** 1 = a `setting/` book, 2 = a layered book; picks the tab set. */
   layout: 1 | 2
   /** The book's document layers (v2 only): built-in four, then the author's. */
@@ -247,6 +250,7 @@ export function MotaiRail({
   onChanged,
   onClose,
   onOpenChapter,
+  chapters,
   layout,
   layers,
   onRefreshState,
@@ -342,6 +346,8 @@ export function MotaiRail({
             {...(tab === 'state' && onRefreshState ? { onRefreshState } : {})}
             {...(pendingDoc ? { pendingDoc } : {})}
             onOpenDoc={onOpenDoc}
+            onOpenChapter={onOpenChapter}
+            {...(chapters === undefined ? {} : { chapters })}
             pendingAnalysis={pendingAnalysis}
             onAnswerPending={onAnswerPending}
             pendingAnswerBusy={pendingAnswerBusy}
@@ -658,6 +664,8 @@ function DocsTab({
   onRefreshState,
   pendingDoc,
   onOpenDoc,
+  onOpenChapter,
+  chapters,
   pendingAnalysis,
   onAnswerPending,
   pendingAnswerBusy,
@@ -678,6 +686,9 @@ function DocsTab({
   pendingDoc?: { path: string; key: number }
   /** Report the open document (or its closing) so the panel can remember it. */
   onOpenDoc?: (doc: { path: string } | null) => void
+  /** A `[ch-0007]` citation in the document: jump the editor to that chapter. */
+  onOpenChapter?: (chapterId: string) => void
+  chapters?: ChapterAnchors
   /** The analysis session's pending question, when it is blocked on one. */
   pendingAnalysis?: PendingView | null
   onAnswerPending?: (view: PendingView, answers: PendingAnswerItem[]) => void
@@ -1290,7 +1301,13 @@ function DocsTab({
             {genDraft.action === 'append' ? (
               <span style={hint}>{t('docGenAppendNote')}</span>
             ) : null}
-            <DocReader content={genDraft.content} autoLabel={t('docAutoLabel')} emptyText={t('docBlank')} />
+            <DocReader
+              content={genDraft.content}
+              autoLabel={t('docAutoLabel')}
+              emptyText={t('docBlank')}
+              {...(chapters === undefined ? {} : { chapters })}
+              {...(onOpenChapter === undefined ? {} : { onOpenChapter })}
+            />
           </>
         )}
         <div style={row}>
@@ -1409,6 +1426,8 @@ function DocsTab({
             content={draft}
             autoLabel={t('docAutoLabel')}
             emptyText={t('docBlank')}
+            {...(chapters === undefined ? {} : { chapters })}
+            {...(onOpenChapter === undefined ? {} : { onOpenChapter })}
           />
         )}
         {editing ? <span style={hint}>{t('docLayerEditHint')}</span> : null}

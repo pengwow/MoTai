@@ -24,12 +24,14 @@ import { parseRewriteAnswer,
   summarizePassage,
   type SelectionAnchor,
 } from '../../core/rewrite'
-import { countWords } from '../../core/words'
+import { countWords, formatCount } from '../../core/words'
+import { chapterNumberOf } from '../../core/chapter-file'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { useDismissOnOutside } from '../dismiss'
 import { PromptDialog } from '../dialog'
 import { PendingCard, usePendingQuestions } from '../pending'
+import type { ChapterAnchors } from '../doc-render'
 import { useFocusTrap } from '../focus'
 import { readMemory, remember, tabOr } from '../memo'
 import { MANUSCRIPT_MIN, PANE_BOUNDS, fitPanes, storedWidth } from '../panes'
@@ -1718,6 +1720,53 @@ export function Project({
     setSelectionRect(null)
   }
 
+  /**
+   * A chapter picked inside the rail: read it, and get out of the drawer's way.
+   *
+   * The rail is a drawer on a narrow screen, so jumping without closing it would put
+   * the reference page on top of the chapter the author just asked for.
+   */
+  const openChapterFromRail = (id: string): void => {
+    void switchChapter(id)
+    if (narrowRail) setRailOpen(false)
+  }
+
+  /**
+   * `ch-0007` → the chapter that number names today.
+   *
+   * Reference documents cite numbers, not titles: the analysis skill writes
+   * `[ch-0007]`, so resolving against the current tree is the only way the reading
+   * view can show a real name without the name going stale in the file.
+   */
+  const chapterAnchors = React.useMemo<ChapterAnchors | undefined>(() => {
+    if (tree === null) return undefined
+    const byNumber = new Map<number, ChapterNode>()
+    for (const volume of tree.volumes) {
+      for (const chapter of volume.chapters) {
+        const number = chapterNumberOf(chapter.id)
+        if (number !== null && !byNumber.has(number)) byNumber.set(number, chapter)
+      }
+    }
+    if (byNumber.size === 0) return undefined
+    const labelOf = (number: number): string => t('chapterRef').replace('{n}', String(number))
+    return {
+      label: labelOf,
+      range: (from, to) =>
+        t('chapterRangeRef').replace('{from}', String(from)).replace('{to}', String(to)),
+      missingTip: t('chapterRefMissing'),
+      at: (number) => {
+        const chapter = byNumber.get(number)
+        if (chapter === undefined) return null
+        const tip = [labelOf(number), chapter.title]
+        if (chapter.status === 'done') tip.push(t('chapterDone'))
+        if (chapter.words > 0) tip.push(`${formatCount(chapter.words)} ${t('wordsUnit')}`)
+        const current = chapter.id === chapterId
+        if (current) tip.push(t('chapterRefCurrent'))
+        return { id: chapter.id, tip: tip.join(' · '), current }
+      },
+    }
+  }, [tree, chapterId, t])
+
   const addChapter = async (volumeId?: string): Promise<void> => {
     if (!tree) return
     const volumes = tree.volumes.filter((volume) => volume.id !== '')
@@ -2315,7 +2364,8 @@ export function Project({
               pendingAnswerBusy={pendingBusy}
               pendingAnswerError={pendingError}
               onJumpSession={jumpToSession}
-              onOpenChapter={(id) => void switchChapter(id)}
+              onOpenChapter={openChapterFromRail}
+              {...(chapterAnchors === undefined ? {} : { chapters: chapterAnchors })}
               layout={layout}
               layers={railLayers}
               onRefreshState={() => void requestWriting('state')}

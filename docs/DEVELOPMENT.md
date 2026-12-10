@@ -12,7 +12,8 @@ client.js              # 客户端半（构建产物，经典脚本 + lazy CJS f
 src/core/types.ts      # 两端共享的线上类型
 src/core/words.ts      # 字数（CJK 按字、拉丁按词）
 src/core/errors.ts     # MotaiError + 稳定错误码
-src/core/layout.ts     # 书目录布局、标题清洗、章节文件名解析、路径校验
+src/core/layout.ts     # 书目录布局、卷目录名、路径校验
+src/core/chapter-file.ts # 章节文件名与编号（浏览器端也用它解析 `[ch-0007]` 锚点）
 src/core/repo.ts       # BookRepo 接口（core 里唯一的 I/O 端口）
 src/core/service.ts    # MotaiService：书 / 结构 / 正文，全部业务规则
 src/core/skeleton.ts   # 书骨架：契约/可选/自定义三级、路径校验、只取结构、排序（纯函数）

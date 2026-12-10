@@ -618,6 +618,7 @@ const docContent: Record<string, string> = {
 
 <!-- motai:auto:begin -->
 - [ch-0001] 只有前言，没有一条线换过阶段。
+- [ch-0002] 第一盏灯点起来，灯市上多了一个生面孔。
 <!-- motai:auto:end -->
 `,
   'world/style.md': `# 文风纪律

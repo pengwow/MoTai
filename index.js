@@ -515,6 +515,31 @@ function conflict(message, details2) {
   return new MotaiError("conflict", message, 409, details2);
 }
 
+// src/core/chapter-file.ts
+var CHAPTER_EXT = ".md";
+var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
+var CHAPTER_PATTERN = /^ch-(\d{3,})-(.*)\.md$/i;
+var PLAIN_CHAPTER = /^(.+)\.md$/i;
+function sanitizeTitle(title) {
+  const cleaned = title.replace(ILLEGAL_FILENAME, " ").replace(/\s+/g, " ").trim();
+  const bounded = cleaned.slice(0, 60).trim();
+  return bounded.length > 0 ? bounded : "untitled";
+}
+function chapterFileName(number, title) {
+  return `ch-${String(number).padStart(4, "0")}-${sanitizeTitle(title)}${CHAPTER_EXT}`;
+}
+function parseChapterFileName(name) {
+  const numbered = CHAPTER_PATTERN.exec(name);
+  if (numbered) {
+    const number = Number(numbered[1]);
+    const title = numbered[2].trim() || `ch-${number}`;
+    return Number.isFinite(number) ? { number, title } : null;
+  }
+  const plain = PLAIN_CHAPTER.exec(name);
+  if (plain) return { number: 0, title: plain[1].trim() || name };
+  return null;
+}
+
 // src/core/layout.ts
 var BOOK_META_FILE = "book.json";
 var CHAPTERS_DIR = "chapters";
@@ -548,35 +573,12 @@ var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var COVERS_DIR = `${PRIVATE_DIR}/covers`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
 var DEFAULT_VOLUME = "vol-01";
-var CHAPTER_EXT = ".md";
-var ILLEGAL_FILENAME = /[\\/:*?"<>|\u0000-\u001f]/g;
-var CHAPTER_PATTERN = /^ch-(\d{3,})-(.*)\.md$/i;
-var PLAIN_CHAPTER = /^(.+)\.md$/i;
-function sanitizeTitle(title) {
-  const cleaned = title.replace(ILLEGAL_FILENAME, " ").replace(/\s+/g, " ").trim();
-  const bounded = cleaned.slice(0, 60).trim();
-  return bounded.length > 0 ? bounded : "untitled";
-}
 function sanitizeVolume(volume) {
   const cleaned = volume.replace(ILLEGAL_FILENAME, "-").replace(/^\.+/, "").trim();
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(cleaned)) {
     throw invalid(`invalid volume id: ${volume}`);
   }
   return cleaned;
-}
-function chapterFileName(number, title) {
-  return `ch-${String(number).padStart(4, "0")}-${sanitizeTitle(title)}${CHAPTER_EXT}`;
-}
-function parseChapterFileName(name) {
-  const numbered = CHAPTER_PATTERN.exec(name);
-  if (numbered) {
-    const number = Number(numbered[1]);
-    const title = numbered[2].trim() || `ch-${number}`;
-    return Number.isFinite(number) ? { number, title } : null;
-  }
-  const plain = PLAIN_CHAPTER.exec(name);
-  if (plain) return { number: 0, title: plain[1].trim() || name };
-  return null;
 }
 function assertChapterPath(chapterId) {
   if (!chapterId || chapterId.trim() !== chapterId) {

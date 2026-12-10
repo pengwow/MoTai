@@ -27,7 +27,7 @@ import {
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { syntaxTree } from '@codemirror/language'
-import { renderDocMarkdown } from '../doc-render'
+import { renderDocMarkdown, type ChapterAnchors } from '../doc-render'
 import { lineDiff } from '../../core/analysis'
 
 /* ------------------------------- reading -------------------------------- */
@@ -39,21 +39,43 @@ export function DocReader({
   content,
   autoLabel,
   emptyText,
+  chapters,
+  onOpenChapter,
 }: {
   content: string
   autoLabel: string
   emptyText: string
+  /** Resolve `[ch-0007]` citations to chapters; omitted leaves them as written. */
+  chapters?: ChapterAnchors
+  /** Called with the chapter id behind a clicked citation. */
+  onOpenChapter?: (chapterId: string) => void
 }) {
   const html = React.useMemo(
-    () => renderDocMarkdown(content, { autoLabel: autoLabel || AUTO_LABEL_FALLBACK }),
-    [content, autoLabel],
+    () =>
+      renderDocMarkdown(content, {
+        autoLabel: autoLabel || AUTO_LABEL_FALLBACK,
+        ...(chapters === undefined ? {} : { chapters }),
+      }),
+    [content, autoLabel, chapters],
   )
+  /**
+   * A citation is a jump inside the panel, not a link out: the document stays where
+   * the author reads it, and the manuscript moves behind it.
+   */
+  const follow = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (onOpenChapter === undefined) return
+    const hit = (event.target as HTMLElement).closest('a.motai-ch-ref[data-chapter-id]')
+    const id = hit?.getAttribute('data-chapter-id') ?? null
+    if (id === null) return
+    event.preventDefault()
+    onOpenChapter(id)
+  }
   return (
     <div style={reader}>
       {content.trim().length === 0 ? (
         <span style={emptyStyle}>{emptyText}</span>
       ) : (
-        <div className="motai-doc" dangerouslySetInnerHTML={{ __html: html }} />
+        <div className="motai-doc" onClick={follow} dangerouslySetInnerHTML={{ __html: html }} />
       )}
     </div>
   )
@@ -426,6 +448,21 @@ export const DOC_CSS = `
 }
 .motai-doc pre code { padding: 0; background: none; }
 .motai-doc hr { border: none; border-top: 1px solid var(--mt-line); margin: 14px 0; }
+/* A chapter citation: the number the Agent wrote, resolved to the chapter it names. */
+.motai-doc .motai-ch-ref {
+  color: var(--mt-accent);
+  text-decoration: none;
+  border-bottom: 1px dashed color-mix(in srgb, var(--mt-accent) 45%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.motai-doc .motai-ch-ref:hover { border-bottom-style: solid; }
+.motai-doc .motai-ch-ref[data-current="1"] { font-weight: 600; border-bottom-style: solid; }
+.motai-doc .motai-ch-missing {
+  color: var(--mt-text-3);
+  border-bottom: 1px dotted var(--mt-line-3);
+  cursor: help;
+}
 .motai-doc a { color: var(--mt-accent); text-decoration: none; border-bottom: 1px solid var(--mt-accent-line); }
 .motai-doc strong { font-weight: 600; }
 
