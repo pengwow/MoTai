@@ -12,7 +12,8 @@
  * Output: docs/assets/*.png（文档里引用的图都落在这里）
  */
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from '../../node_modules/esbuild/lib/main.js'
@@ -25,6 +26,9 @@ mkdirSync(out, { recursive: true })
 
 const STUB = join(here, 'api-stub.ts')
 const here_ = here
+/* A fresh profile per run: reusing one lets a lingering helper from the previous
+ * shot hold the profile lock, and Chrome then exits non-zero with no screenshot. */
+const profile = mkdtempSync(join(tmpdir(), 'motai-shots-'))
 
 await build({
   entryPoints: [join(here, 'harness.tsx')],
@@ -104,12 +108,18 @@ const variants = [
   { id: 'light-export-menu', query: 'view=project&export=1', width: 1180, height: 720 },
   { id: 'light-shelf-dismissed', query: 'view=shelf&menu=1&dismiss=1', width: 1180, height: 720 },
   { id: 'light-settings', query: 'view=settings', width: 1180, height: 720 },
+  // 设置 → 通用：标准档与特大档（检查用，落 .tmp）。
+  { id: 'light-appearance', query: 'view=settings', width: 1180, height: 1000 },
+  { id: 'light-appearance-xlarge', query: 'view=settings&ui=xlarge', width: 1180, height: 1100 },
   { id: 'light-continue-jump', query: 'view=shelf&continue=1', width: 1180, height: 720 },
   { id: 'light-book-new', query: 'view=shelf&dialog=new', width: 1180, height: 800 },
   { id: 'light-book-edit', query: 'view=shelf&dialog=edit', width: 1180, height: 800 },
   // 选区浮条：划线之后手边的「编辑 / 引用」，以及两步之后的样子。
   { id: 'light-select-edit', query: 'view=project&select=1&edit=1' },
   { id: 'light-select-quote', query: 'view=project&select=1&quote=1' },
+  { id: 'light-search-panel', query: 'view=project&search=1' },
+  { id: 'light-search-bar', query: 'view=project&search=1&jump=1' },
+  { id: 'light-search-docs', query: 'view=project&search=1&scope=docs' },
   // 输入栏：引了一条原文、打了要求，发送按钮亮起来（定稿章先改回草稿，看到的是续写）。
   { id: 'light-composer-send', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点' },
   // 输入栏本身：窄而矮的窗口只留下这一条卡片（进 .tmp，裁好再放进文档）。
@@ -136,26 +146,35 @@ for (const v of variants) {
 }
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-for (const v of variants) {
-  const r = spawnSync(
-    CHROME,
-    [
-      '--headless=new',
-      '--no-sandbox',
-      '--disable-gpu',
-      '--disable-breakpad',
-      '--disable-crash-reporter',
-      '--hide-scrollbars',
-      '--no-first-run',
-      '--disable-extensions',
-      '--virtual-time-budget=4000',
-      '--force-device-scale-factor=2',
-      `--window-size=${v.width ?? 1440},${v.height ?? 900}`,
-      `--user-data-dir=${join(here_, '..', '..', '.tmp', 'chrome-styles')}`,
-      `--screenshot=${join(v.width ? work : out, `${v.id}.png`)}`,
-      `file://${join(here_, '..', '..', '.tmp', 'design-shots', `${v.id}.html`)}`,
-    ],
-    { encoding: 'utf8' },
-  )
-  console.log(`${r.status === 0 ? 'ok  ' : 'FAIL'} ${v.id}`)
+/** Headless Chrome is flaky right after another instance exits; one retry is enough. */
+function shoot(v) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const r = spawnSync(
+      CHROME,
+      [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-gpu',
+        '--disable-breakpad',
+        '--disable-crash-reporter',
+        '--hide-scrollbars',
+        '--no-first-run',
+        '--disable-extensions',
+        '--virtual-time-budget=4000',
+        '--force-device-scale-factor=2',
+        `--window-size=${v.width ?? 1440},${v.height ?? 900}`,
+        `--user-data-dir=${profile}`,
+        `--screenshot=${join(v.width ? work : out, `${v.id}.png`)}`,
+        `file://${join(here_, '..', '..', '.tmp', 'design-shots', `${v.id}.html`)}`,
+      ],
+      { encoding: 'utf8' },
+    )
+    if (r.status === 0) return true
+  }
+  return false
 }
+
+for (const v of variants) {
+  console.log(`${shoot(v) ? 'ok  ' : 'FAIL'} ${v.id}`)
+}
+rmSync(profile, { recursive: true, force: true })

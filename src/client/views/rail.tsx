@@ -223,6 +223,8 @@ export interface RailProps {
   layers: readonly LayerView[]
   /** v2 only: ask the writing session to bring the five state files up to date. */
   onRefreshState?: () => void
+  /** A document the search asked to see; `key` makes a repeat of the same path act. */
+  pendingDoc?: { path: string; key: number } | null
 }
 
 export function MotaiRail({
@@ -239,6 +241,7 @@ export function MotaiRail({
   layout,
   layers,
   onRefreshState,
+  pendingDoc,
 }: RailProps) {
   const tabs = railTabsFor(layout, layers)
   /** A custom layer is labelled by its declaration; a built-in one by the UI language. */
@@ -322,6 +325,7 @@ export function MotaiRail({
             onError={onError}
             onChanged={onChanged}
             {...(tab === 'state' && onRefreshState ? { onRefreshState } : {})}
+            {...(pendingDoc ? { pendingDoc } : {})}
           />
         ) : (
           <DocTab
@@ -631,6 +635,7 @@ function DocsTab({
   onError,
   onChanged,
   onRefreshState,
+  pendingDoc,
 }: {
   bookId: string
   layer: string
@@ -642,6 +647,8 @@ function DocsTab({
   onError: (message: string) => void
   onChanged: () => void
   onRefreshState?: () => void
+  /** A search hit in this layer: open that document once. */
+  pendingDoc?: { path: string; key: number }
 }) {
   const [docs, setDocs] = React.useState<BookDocRef[] | null>(null)
   const [openDoc, setOpenDoc] = React.useState<BookDocRef | null>(null)
@@ -741,6 +748,27 @@ function DocsTab({
     },
     [bookId, onError],
   )
+
+  // A search hit asked for this document: open it once per `key`, after the list
+  // knows about it. A path outside this layer is another tab's business.
+  React.useEffect(() => {
+    if (pendingDoc === undefined || !pendingDoc.path.startsWith(`${layer}/`)) return
+    let alive = true
+    void (async () => {
+      try {
+        const view = await api.listDocs(bookId)
+        if (!alive) return
+        const found = view.layers.find((entry) => layerIdOf(entry) === layer)?.docs ?? []
+        const ref = found.find((doc) => doc.path === pendingDoc.path)
+        if (ref !== undefined) await open(ref)
+      } catch (cause) {
+        onError(messageOf(cause))
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [bookId, layer, onError, open, pendingDoc])
 
   const save = React.useCallback(async (): Promise<void> => {
     if (openDoc === null) return

@@ -110,8 +110,8 @@ function bodyOf(lines) {
   return lines.join("\n").replace(/^\n+/, "").replace(/\s+$/, "");
 }
 function excerptOf(body) {
-  const flat = body.replace(/\s+/g, " ").trim();
-  return flat.length > 80 ? `${flat.slice(0, 80)}\u2026` : flat;
+  const flat2 = body.replace(/\s+/g, " ").trim();
+  return flat2.length > 80 ? `${flat2.slice(0, 80)}\u2026` : flat2;
 }
 function splitManuscript(text2, patternId, volumes, fallbackTitle) {
   const spec = IMPORT_PATTERNS.find((pattern) => pattern.id === patternId) ?? IMPORT_PATTERNS[0];
@@ -701,6 +701,69 @@ function assertLayerDocPath(path, layerIds) {
   const id = clean.split("/")[0] ?? "";
   if (!layerIds.includes(id)) throw invalid(`no such layer in this book: ${id}`);
   return clean;
+}
+
+// src/core/search.ts
+var CONTEXT_CHARS = 26;
+var EMPTY = { hits: [], total: 0, docs: 0, truncated: false };
+function cutBefore(text2) {
+  const at = text2.lastIndexOf("\n");
+  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(at + 1), cut: true };
+}
+function cutAfter(text2) {
+  const at = text2.indexOf("\n");
+  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(0, at), cut: true };
+}
+function flat(text2) {
+  return text2.replace(/\s+/g, " ");
+}
+function hitOf(doc, text2, offset, length) {
+  const start = Math.max(0, offset - CONTEXT_CHARS);
+  const end = Math.min(text2.length, offset + length + CONTEXT_CHARS);
+  const left = cutBefore(text2.slice(start, offset));
+  const right = cutAfter(text2.slice(offset + length, end));
+  const clippedLeft = left.cut || start > 0;
+  const clippedRight = right.cut || end < text2.length;
+  return {
+    scope: doc.scope,
+    id: doc.id,
+    title: doc.title,
+    group: doc.group,
+    ...doc.layer === void 0 ? {} : { layer: doc.layer },
+    offset,
+    before: (clippedLeft ? "\u2026" : "") + flat(left.text.trimStart()),
+    match: flat(text2.slice(offset, offset + length)),
+    after: flat(right.text.trimEnd()) + (clippedRight ? "\u2026" : "")
+  };
+}
+function searchDocs(docs, input) {
+  const needle = input.query.trim();
+  if (needle.length === 0) return { ...EMPTY };
+  const limit = Math.max(1, input.limit ?? 500);
+  const perDoc = Math.max(1, input.perDoc ?? 100);
+  const folded = input.caseSensitive === true ? needle : needle.toLowerCase();
+  const hits = [];
+  let total = 0;
+  let matchedDocs = 0;
+  for (const doc of docs) {
+    const haystack = input.caseSensitive === true ? doc.text : doc.text.toLowerCase();
+    let from = 0;
+    let taken = 0;
+    let any = false;
+    for (; ; ) {
+      const at = haystack.indexOf(folded, from);
+      if (at < 0) break;
+      any = true;
+      total += 1;
+      if (taken < perDoc && hits.length < limit) {
+        hits.push(hitOf(doc, doc.text, at, needle.length));
+        taken += 1;
+      }
+      from = at + Math.max(1, folded.length);
+    }
+    if (any) matchedDocs += 1;
+  }
+  return { hits, total, docs: matchedDocs, truncated: hits.length < total };
 }
 
 // src/core/docgen.ts
@@ -9265,6 +9328,102 @@ ${lore}` : "",
       "/lore/search",
       async (_request, url) => service.searchLore(query(url, "bookId"), url.searchParams.get("q") ?? "")
     ),
+    /**
+     * Full-text search inside one book: the prose of every chapter, and (when asked)
+     * the book's documents — setting, cast, plot, beats, state, the author's own
+     * layers, plus a v1 book's fixed documents and lore entries.
+     *
+     * Reading every chapter on each keystroke would be too much, so the Client
+     * debounces; the Host just answers one query honestly, with the cap it applied.
+     */
+    route("GET", "/search", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      const raw = (url.searchParams.get("q") ?? "").trim();
+      const asked = url.searchParams.get("scope");
+      const scope = asked === "docs" || asked === "all" ? asked : "body";
+      const caseSensitive = url.searchParams.get("case") === "1";
+      await service.readBook(bookId);
+      if (raw.length === 0) {
+        return { hits: [], total: 0, docs: 0, truncated: false, chapters: 0, scannedDocs: 0 };
+      }
+      const docs = [];
+      let chapters = 0;
+      if (scope !== "docs") {
+        const tree = await service.readTree(bookId);
+        for (const volume of tree.volumes) {
+          for (const chapter of volume.chapters) {
+            chapters += 1;
+            const content = await service.readChapter(bookId, chapter.id);
+            docs.push({
+              scope: "body",
+              id: chapter.id,
+              title: chapter.title,
+              group: volume.title,
+              text: content.content
+            });
+          }
+        }
+      }
+      let scannedDocs = 0;
+      if (scope !== "body") {
+        const view = await service.listDocs(bookId);
+        for (const layer of view.layers) {
+          for (const ref of layer.docs) {
+            if (!ref.exists) continue;
+            const content = await service.readBookDoc(bookId, { path: ref.path });
+            if (content === null) continue;
+            scannedDocs += 1;
+            docs.push({
+              scope: "docs",
+              id: ref.path,
+              title: ref.title,
+              group: layer.title ?? layer.id,
+              layer: layer.id,
+              text: content.content
+            });
+          }
+        }
+        if (view.layout === 1) {
+          const fixed = [
+            { doc: "outline", title: "\u5927\u7EB2" },
+            { doc: "progress", title: "\u8FDB\u5EA6" },
+            { doc: "characterStates", title: "\u4EBA\u7269\u72B6\u6001" },
+            { doc: "style", title: "\u6587\u98CE" }
+          ];
+          for (const entry of fixed) {
+            const content = await service.readDoc(bookId, entry.doc);
+            if (content === null) continue;
+            scannedDocs += 1;
+            docs.push({
+              scope: "docs",
+              id: content.path,
+              title: entry.title,
+              group: "\u8BBE\u5B9A",
+              layer: "setting",
+              text: content.content
+            });
+          }
+          for (const entry of await service.listLore(bookId)) {
+            const full = await service.readLore(bookId, entry.path);
+            scannedDocs += 1;
+            docs.push({
+              scope: "docs",
+              id: entry.path,
+              title: entry.title,
+              group: `\u8D44\u6599 \xB7 ${entry.group}`,
+              layer: "lore",
+              text: full.content
+            });
+          }
+        }
+      }
+      return {
+        ...searchDocs(docs, { query: raw, caseSensitive }),
+        chapters,
+        scannedDocs,
+        scope
+      };
+    }),
     route("GET", "/lore/index", async (_request, url) => {
       const bookId = query(url, "bookId");
       return { index: await service.loreIndex(bookId), entries: (await service.listLore(bookId)).length };

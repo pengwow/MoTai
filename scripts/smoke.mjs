@@ -89,6 +89,7 @@ const expectedRoutes = [
   '/api/motai/health',
   '/api/motai/session/open',
   '/api/motai/session/state',
+  '/api/motai/search',
   '/api/motai/state',
   '/api/motai/lore/list',
   '/api/motai/lore',
@@ -195,7 +196,7 @@ const expectedRoutes = [
     '/api/motai/models': ['GET', 'POST'],
     '/api/motai/book/readme': ['GET', 'POST'],
   }
-  const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/version/list', '/lore/list',
+  const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/search', '/version/list', '/lore/list',
     '/book/layers',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/doc/generate/status', '/doc/generate/latest',
@@ -509,6 +510,7 @@ await build({
     paths: join(repoRoot, 'src/host/paths.ts'),
     zip: join(repoRoot, 'src/core/zip.ts'),
     archive: join(repoRoot, 'src/core/archive.ts'),
+    appearance: join(repoRoot, 'src/client/appearance.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
@@ -526,6 +528,52 @@ const paths = await import(pathToFileURL(join(bundleDir, 'paths.js')).href + sta
 const zip = await import(pathToFileURL(join(bundleDir, 'zip.js')).href + stamp)
 const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href + stamp)
 const docgen = await import(pathToFileURL(join(bundleDir, 'docgen.js')).href + stamp)
+const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).href + stamp)
+
+/**
+ * Appearance is a device preference: unknown/corrupt storage must fall back to the
+ * current look, and the reading size must stay on a half-pixel inside 15–24.
+ */
+{
+  const defaults = appearance.DEFAULT_APPEARANCE
+  assert.deepEqual(
+    appearance.normalizeAppearance(null),
+    defaults,
+    'appearance: missing value falls back to defaults',
+  )
+  const read = appearance.normalizeAppearance({
+    uiFont: 'song',
+    uiSize: 'xlarge',
+    readingFont: 'kai',
+    readingSize: 20,
+    readingLineHeight: 'loose',
+    readingMeasure: 'wide',
+  })
+  assert.deepEqual(read, {
+    uiFont: 'song',
+    uiSize: 'xlarge',
+    readingFont: 'kai',
+    readingSize: 20,
+    readingLineHeight: 'loose',
+    readingMeasure: 'wide',
+  }, 'appearance: a valid value is read back')
+  assert.deepEqual(
+    appearance.normalizeAppearance({ uiFont: 'papyrus', uiSize: 42, readingSize: 'big' }),
+    defaults,
+    'appearance: unknown values fall back per field',
+  )
+  assert.equal(appearance.normalizeAppearance({ readingSize: 99 }).readingSize, 24, 'appearance: size clamps high')
+  assert.equal(appearance.normalizeAppearance({ readingSize: 3 }).readingSize, 15, 'appearance: size clamps low')
+  assert.equal(appearance.normalizeAppearance({ readingSize: 17.3 }).readingSize, 17.5, 'appearance: half-pixel step')
+  const vars = appearance.appearanceStyle(read)
+  assert.equal(vars['--mt-ui-size'], '17px', 'appearance: UI size variable')
+  assert.equal(vars['--mt-body'], '20px', 'appearance: reading size variable')
+  assert.equal(vars['--mt-lh'], '2.3', 'appearance: line-height variable')
+  assert.equal(vars['--mt-measure'], '40em', 'appearance: measure variable')
+  assert.ok(String(vars['--mt-ui-font']).includes('Songti'), 'appearance: UI font stack')
+  assert.ok(String(vars['--mt-reading-font']).includes('Kaiti'), 'appearance: reading font stack')
+  assert.deepEqual(appearance.readAppearance(), defaults, 'appearance: no storage means defaults')
+}
 
 /**
  * The root is user data outside the library. These assertions pin the precedence
@@ -4889,6 +4937,82 @@ const docgen = await import(pathToFileURL(join(bundleDir, 'docgen.js')).href + s
   const cutPrompt = prompts[prompts.length - 1].content[0].text
   assert.ok(cutPrompt.includes('引用过长，已截断'), 'write-request: 超长引用被截断并标注')
   assert.ok(cutPrompt.length < 4000 + 8000, 'write-request: 截断后提示词没有失控')
+
+  /* ---- search: the words, their chapter, and the offset the editor jumps to ---- */
+  // Two chapters with a shared word, so grouping and offsets both matter.
+  const firstNow = await seed.readChapter(bookId, chapterId)
+  await seed.saveChapter({
+    bookId,
+    chapterId,
+    content: '雨停了。江烬把铜牌塞回褥子底下，铜牌上的刻痕朝里。\n\n第二段里又提到铜牌。',
+    etag: firstNow.etag,
+  })
+  const made = await seed.createChapter({ bookId, locale: 'zh', title: '第三章 夜髓' })
+  const madeNow = await seed.readChapter(bookId, made.id)
+  await seed.saveChapter({
+    bookId,
+    chapterId: made.id,
+    content: '铜牌压在褥子底下。\n\n“这铜牌不是你的。”',
+    etag: madeNow.etag,
+  })
+
+  const searchOf = async (qs) =>
+    (
+      await byPath.get('/api/motai/search').fetch(
+        new Request(`http://local/api/motai/search?bookId=${bookId}&${qs}`),
+      )
+    ).json()
+
+  const found = await searchOf(`q=${encodeURIComponent('铜牌')}`)
+  assert.equal(found.ok, true, 'search: route answers')
+  assert.equal(found.data.total, 5, 'search: counts every occurrence')
+  assert.equal(found.data.hits.length, 5, 'search: short result is not truncated')
+  assert.equal(found.data.truncated, false, 'search: nothing cut')
+  assert.equal(found.data.chapters, 2, 'search: reports how many chapters it read')
+  const groups = [...new Set(found.data.hits.map((hit) => hit.title))]
+  assert.equal(groups.length, 2, 'search: hits are grouped by chapter')
+  const firstHit = found.data.hits[0]
+  assert.equal(firstHit.scope, 'body', 'search: prose hits are body hits')
+  const chapterText = (await seed.readChapter(bookId, firstHit.id)).content
+  assert.equal(
+    chapterText.slice(firstHit.offset, firstHit.offset + firstHit.match.length),
+    '铜牌',
+    'search: the offset lands exactly on the match',
+  )
+  assert.ok(firstHit.before.startsWith('…') || firstHit.before.length > 0, 'search: gives leading context')
+  assert.ok(firstHit.after.length > 0, 'search: gives trailing context')
+  assert.ok(
+    !/\n/.test(firstHit.before + firstHit.match + firstHit.after),
+    'search: a snippet is one line',
+  )
+
+  // Case folding, and the switch that turns it off.
+  const lower = await searchOf(`q=${encodeURIComponent('“这铜牌')}`)
+  assert.equal(lower.data.total, 1, 'search: quotes and CJK are literal')
+  const cased = await searchOf(`q=${encodeURIComponent('铜牌')}&case=1`)
+  assert.equal(cased.data.total, 5, 'search: case-sensitivity does not drop CJK matches')
+
+  // Scope: prose only by default; documents only when asked.
+  const docsOnly = await searchOf(`q=${encodeURIComponent('铜牌')}&scope=docs`)
+  assert.equal(docsOnly.data.hits.filter((hit) => hit.scope === 'body').length, 0, 'search: docs scope skips prose')
+  const allScope = await searchOf(`q=${encodeURIComponent('铜牌')}&scope=all`)
+  assert.ok(allScope.data.chapters === 2, 'search: all scope still scans the prose')
+  const nothingFound = await searchOf(`q=${encodeURIComponent('没有这个词')}`)
+  assert.equal(nothingFound.data.total, 0, 'search: no match is an empty result, not an error')
+  const emptyQuery = await searchOf('q=')
+  assert.equal(emptyQuery.data.hits.length, 0, 'search: an empty query matches nothing')
+
+  // Caps: the cap is reported instead of silently shortening the list.
+  const many = '灯'.repeat(120)
+  const manyNow = await seed.readChapter(bookId, made.id)
+  await seed.saveChapter({ bookId, chapterId: made.id, content: many, etag: manyNow.etag })
+  const capped = await byPath
+    .get('/api/motai/search')
+    .fetch(new Request(`http://local/api/motai/search?bookId=${bookId}&q=${encodeURIComponent('灯')}&scope=body`))
+    .then((response) => response.json())
+  assert.ok(capped.data.total >= 120, 'search: counts matches past the cap')
+  assert.ok(capped.data.hits.length <= 500, 'search: the list itself is capped')
+  assert.equal(capped.data.truncated, true, 'search: a capped list says so')
 
   /* ---- models: one default for new books, one pin per book ---- */
   const catalogOf = async (target) =>

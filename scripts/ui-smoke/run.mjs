@@ -75,10 +75,13 @@ const cases = [
   { id: 'send', query: '' },
   { id: 'next', query: '' },
   // hold=1: the fake session keeps answers back until the case releases them.
+  { id: 'search', query: '' },
   { id: 'queue', query: 'hold=1' },
   { id: 'held', query: 'hold=1&busy=1' },
   { id: 'publish', query: '' },
   { id: 'settings', query: '' },
+  // Settings → 通用: device-local type controls, editor hand-off, and reset.
+  { id: 'appearance', query: '' },
   { id: 'library', query: '' },
   // Settings → 书骨架: the list, one edited template, and the bulk actions.
   { id: 'skeleton', query: 'layout=2' },
@@ -95,7 +98,18 @@ const cases = [
   { id: 'docgenConflict', query: 'layout=2&docgen=conflict' },
 ]
 
-for (const item of cases) {
+/** `CASE=search,appearance` runs a subset while iterating; CI runs everything. */
+const only = (process.env.CASE ?? '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => id.length > 0)
+const selected = only.length === 0 ? cases : cases.filter((item) => only.includes(item.id))
+if (selected.length === 0) {
+  console.error(`ui-smoke: CASE 没有匹配的流程：${process.env.CASE}`)
+  process.exit(1)
+}
+
+for (const item of selected) {
   const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <title>ui-smoke ${item.id}</title>
@@ -119,7 +133,7 @@ function extract(dom) {
 }
 
 let failures = 0
-for (const item of cases) {
+for (const item of selected) {
   const page = join(work, `${item.id}.html`)
   const run = spawnSync(
     CHROME,
@@ -170,7 +184,7 @@ for (const item of cases) {
 }
 
 if (failures > 0) {
-  console.error(`\nui-smoke: ${failures}/${cases.length} 个流程失败`)
+  console.error(`\nui-smoke: ${failures}/${selected.length} 个流程失败`)
   process.exit(1)
 }
-console.log(`\nui-smoke: ${cases.length} 个流程全部通过`)
+console.log(`\nui-smoke: ${selected.length} 个流程全部通过`)
