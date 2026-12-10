@@ -1,6 +1,6 @@
 # 开发与代码结构
 
-> 返回 [README](../README.md) · 设计与实现记录见 [specs/](specs/) · 真机验收见 [ACCEPTANCE.md](ACCEPTANCE.md)
+> 返回 [README](../README.md) · 设计与实现记录见本地 `docs/specs/`（不随仓库发布） · 真机验收见 [ACCEPTANCE.md](ACCEPTANCE.md)
 
 ## 代码结构
 

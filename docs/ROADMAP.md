@@ -7,8 +7,8 @@
 
 ![发布台 · 队列（v1.1 目标原型）](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-queue.png)
 
-这张是[发布台设计稿](specs/2026-12-09-motai-publish-design.md) §9.5 的原型，**不是当前实现**；
-当前实现的队列见同稿 §17.3（`specs/images/2026-12-09-publish-real-queue.png`）。原型里的批量操作、
+这张是发布台设计稿 §9.5 的原型（设计稿保存在本地 `docs/specs/`，不随仓库发布），**不是当前实现**；
+当前实现的队列见同稿 §17.3。原型里的批量操作、
 行内菜单与「接受本地」是这一轮要补的，其余部分 v1 已经有了。
 
 | # | 计划项 | 现在 | 完成后 |

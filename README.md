@@ -40,7 +40,7 @@
 | ![书内搜索](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/light-search-panel.png) | ![搜索条](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/light-search-bar.png) |
 
 这些图不是画稿，是真实组件渲染的；浅色与深色是同一套排版的两套色板。
-更多截图见 [docs/styles-demo](https://github.com/pengwow/MoTai/blob/main/docs/styles-demo/README.md)。
+更多设计稿与历史截图不随仓库发布，保留在本地 `docs/specs/`、`docs/styles-demo/` 等目录（均已忽略）。
 
 ## 现在能做什么
 
