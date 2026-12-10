@@ -22,6 +22,16 @@ const params = new URLSearchParams(
 )
 if (params.get('dark') === '1') document.body.setAttribute('data-ds-dark-theme', '')
 
+/** The reload flow writes this before reloading; the second load must keep the prefs. */
+const RELOAD_MARK = 'motai.ui-smoke.reload'
+const reloadPhase = (): string | null => {
+  try {
+    return localStorage.getItem(RELOAD_MARK)
+  } catch {
+    return null
+  }
+}
+
 interface Result {
   name: string
   ok: boolean
@@ -74,6 +84,25 @@ async function until(check: () => boolean, what: string, ms = 12000): Promise<vo
 
 const root = (): HTMLElement | null => document.querySelector('.motai-root')
 const text = (): string => root()?.innerText ?? ''
+
+const rootNode = (): HTMLElement => document.querySelector('.motai-root') as HTMLElement
+
+/** Page-level sideways scroll is the failure; a control that scrolls on purpose is not. */
+function expectNoOverflow(where: string, node: HTMLElement = rootNode()): void {
+  expect(`${where} 不横向滚动`, node.scrollWidth <= node.clientWidth + 1, `${node.scrollWidth}/${node.clientWidth}`)
+}
+
+/**
+ * Buttons whose label needs more width than the control gives it.
+ *
+ * Horizontal only: a native button centres a taller line box instead of cutting it,
+ * so `scrollHeight` there is noise.
+ */
+function clippedButtons(): string[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('.motai-root button'))
+    .filter((node) => node.offsetParent !== null && node.scrollWidth > node.clientWidth + 1)
+    .map((node) => `${(node.textContent ?? '').trim().slice(0, 8)}:${node.clientWidth}/${node.scrollWidth}`)
+}
 
 function buttons(): HTMLButtonElement[] {
   return Array.from(document.querySelectorAll('button'))
@@ -1092,6 +1121,113 @@ const cases: Record<string, Case> = {
   },
 
   /**
+   * 通用 survives a refresh: change the type controls, reload the page for real, and
+   * assert the panel comes back with the stored preference already applied — this is
+   * the "换浏览器/重启后还在" promise, which no single-page flow can check.
+   */
+  appearanceReload: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    const rootVar = (name: string): string => rootNode().style.getPropertyValue(name).trim()
+
+    if (reloadPhase() === '1') {
+      expect('刷新后根字号还是 17px', getComputedStyle(rootNode()).fontSize === '17px', getComputedStyle(rootNode()).fontSize)
+      expect('刷新后界面字体还是宋体', rootVar('--mt-ui-font').includes('Songti'), rootVar('--mt-ui-font'))
+      expect('刷新后阅读字体还是楷体', rootVar('--mt-reading-font').includes('Kaiti'), rootVar('--mt-reading-font'))
+      expect('刷新后阅读字号还是 22', rootVar('--mt-body') === '22px', rootVar('--mt-body'))
+      await press('设置')
+      await until(() => byExact('保存设置') !== undefined, '设置页')
+      expect('刷新后设置页仍标着特大', inGroup('界面文字', '特大')?.getAttribute('aria-pressed') === 'true')
+      expect(
+        '刷新后滑杆还停在 22',
+        (document.querySelector('.motai-appearance-range input') as HTMLInputElement).value === '22',
+      )
+      try {
+        localStorage.removeItem(RELOAD_MARK)
+      } catch {
+        // The marker only matters to this flow.
+      }
+      expect('外观偏好刷新后还在', true)
+      return
+    }
+
+    await press('设置')
+    await until(() => byExact('保存设置') !== undefined, '设置页')
+    await pressIn('界面文字', '特大')
+    await pressIn('界面字体', '宋体')
+    await pressIn('阅读字体', '楷体')
+    setInput('.motai-appearance-range input', '22')
+    await until(() => rootVar('--mt-ui-size') === '17px', '根字号 17px')
+    try {
+      localStorage.setItem(RELOAD_MARK, '1')
+    } catch {
+      // Without a marker the second load starts clean and the flow fails loudly below.
+    }
+    window.location.reload()
+  },
+
+  /**
+   * 通用 at 特大 (17px): every UI face is now a multiple of the root size, so the
+   * pages a writer actually uses have to survive the largest step without clipping
+   * a button label or scrolling sideways.
+   */
+  xlarge: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    expect('特大档根字号 17px', getComputedStyle(rootNode()).fontSize === '17px', getComputedStyle(rootNode()).fontSize)
+    expectNoOverflow('书架')
+    expect('书架按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
+
+    await openFirstBook()
+    expectNoOverflow('项目页')
+    expect('项目页按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
+
+    ;(document.querySelector('.motai-menu-trigger') as HTMLElement).click()
+    await until(() => byExact('发布台…') !== undefined, '发布台菜单项')
+    await press('发布台…', true)
+    await until(() => document.querySelectorAll('.pub-row').length === 3, '发布台加载完')
+    expectNoOverflow('发布台', document.querySelector('.pub-card') as HTMLElement)
+    expect('发布台按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
+    ;(document.querySelector('.pub-close') as HTMLButtonElement).click()
+    await until(() => document.querySelector('.pub-card') === null, '关闭发布台')
+
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架')
+    await press('设置')
+    await until(() => byExact('保存设置') !== undefined, '设置页')
+    expectNoOverflow('设置页')
+    expect('设置页按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
+    const rows = document.querySelectorAll('.motai-appearance-seg')
+    expect('分段控件还在', rows.length >= 5, `${rows.length}`)
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '离开设置')
+    expect('特大档能走完书架、项目页、发布台、设置', true)
+  },
+
+  /**
+   * 特大 on the layered book, whose rail is the densest chrome in the panel: the
+   * analysis result is the widest document surface, and its row-level compare is the
+   * widest state of that surface.
+   */
+  xlargeLayers: async () => {
+    await openFirstBook()
+    expectNoOverflow('分层项目页')
+    expect('分层项目页按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
+    for (const tab of ['设定', '人物', '情节', '细纲', '状态', '版本']) {
+      expect(`特大档的页签还在「${tab}」`, byExact(tab) !== undefined)
+    }
+
+    await press('人物', true)
+    await until(() => text().includes('识别结果'), '识别结果页')
+    expect('侧栏页签条换成横排', document.querySelectorAll('.motai-rail-tabs button').length >= 6)
+    expectNoOverflow('识别结果页', document.querySelector('.motai-rail') as HTMLElement)
+    expect('识别结果页按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
+
+    await press('看对照', true)
+    await until(() => text().includes('江烬'), '行级对照')
+    expectNoOverflow('行级对照')
+    expect('行级对照按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
+  },
+
+  /**
    * Settings → 通用: the device-local typography controls.
    *
    * The point of the flow is that a preference *reaches the page*: UI size is a root
@@ -1129,6 +1265,21 @@ const cases: Record<string, Case> = {
       '界面字号落到标题上',
       heading !== undefined && getComputedStyle(heading).fontSize === '17px',
       heading === undefined ? '没有标题' : getComputedStyle(heading).fontSize,
+    )
+    // 选中的那一档必须看得出来：底下的 `button` 自带内联底色，只写 CSS 规则会被压住。
+    const onChip = inGroup('界面文字', '特大')
+    const offChip = inGroup('界面文字', '小')
+    const onPaint = onChip === undefined ? null : getComputedStyle(onChip)
+    const offPaint = offChip === undefined ? null : getComputedStyle(offChip)
+    expect(
+      '选中的档位有可见底色',
+      onPaint !== null && offPaint !== null && onPaint.backgroundColor !== offPaint.backgroundColor,
+      `${onPaint?.backgroundColor} / ${offPaint?.backgroundColor}`,
+    )
+    expect(
+      '选中档位的字色也换掉',
+      onPaint !== null && offPaint !== null && onPaint.color !== offPaint.color,
+      `${onPaint?.color} / ${offPaint?.color}`,
     )
     expect('特大不撑破页面', root().scrollWidth <= root().clientWidth + 1, `${root().scrollWidth}/${root().clientWidth}`)
     expect(
@@ -1201,6 +1352,10 @@ const cases: Record<string, Case> = {
     expect('版心回到 34.5em', cssVar('--mt-measure') === '34.5em', cssVar('--mt-measure'))
     const reset = stored()
     expect('恢复默认也写回本地', reset.uiSize === 'standard' && reset.readingSize === 17.5 && reset.readingFont === 'song', JSON.stringify(reset))
+    expect(
+      '恢复默认不动书库设置',
+      Array.from(document.querySelectorAll('input')).some((node) => node.value === '800'),
+    )
     expect('恢复默认后按钮回到标准', inGroup('界面文字', '标准')?.getAttribute('aria-pressed') === 'true')
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架')
@@ -1530,9 +1685,13 @@ const ctx = {
 } as unknown as ClientContext
 
 async function main(): Promise<void> {
+  // Second load of the reload flow: the stored preference is the thing under test.
+  const reload = CASE === 'appearanceReload' && reloadPhase() === '1'
   try {
     localStorage.removeItem('motai.memory.v1')
-    localStorage.removeItem('motai.appearance.v1')
+    if (!reload) localStorage.removeItem('motai.appearance.v1')
+    // The xlarge flows start from a seeded 特大 preference; every other flow starts clean.
+    if (CASE.startsWith('xlarge')) localStorage.setItem('motai.appearance.v1', JSON.stringify({ uiSize: 'xlarge' }))
   } catch {
     // A smoke page does not need storage at all.
   }

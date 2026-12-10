@@ -82,6 +82,11 @@ const cases = [
   { id: 'settings', query: '' },
   // Settings → 通用: device-local type controls, editor hand-off, and reset.
   { id: 'appearance', query: '' },
+  // 通用 → 真的 reload 一次，验证偏好是从 localStorage 读回来的。
+  { id: 'appearanceReload', query: '' },
+  // 特大档: no clipped labels and no sideways scroll on the main pages.
+  { id: 'xlarge', query: '' },
+  { id: 'xlargeLayers', query: 'layout=2&analysisReady=1' },
   { id: 'library', query: '' },
   // Settings → 书骨架: the list, one edited template, and the bulk actions.
   { id: 'skeleton', query: 'layout=2' },

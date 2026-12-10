@@ -42,6 +42,7 @@ import {
   select,
   spacer,
   textarea,
+  uiFont,
 } from '../styles'
 import { DocEditor, DocReader, DocStyles } from './doc-view'
 
@@ -112,7 +113,7 @@ const card: React.CSSProperties = {
 }
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
   wordBreak: 'break-all',
 }
@@ -121,7 +122,7 @@ const groupHead: React.CSSProperties = {
   alignItems: 'baseline',
   gap: 8,
   padding: '10px 0 2px',
-  fontSize: 11,
+  fontSize: uiFont(11),
   letterSpacing: '0.14em',
   color: 'var(--mt-text-3)',
 }
@@ -142,7 +143,7 @@ const docOpen: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
   color: 'var(--mt-text)',
-  fontSize: 13,
+  fontSize: uiFont(13),
   textAlign: 'left',
   cursor: 'pointer',
 }
@@ -152,7 +153,7 @@ const badge = (tier: SkeletonTier): React.CSSProperties => ({
   borderRadius: 999,
   border: `1px solid ${tier === 'contract' ? 'var(--mt-accent)' : 'var(--mt-line)'}`,
   color: tier === 'contract' ? 'var(--mt-accent)' : 'var(--mt-text-3)',
-  fontSize: 10.5,
+  fontSize: uiFont(10.5),
   letterSpacing: '0.04em',
 })
 
@@ -454,7 +455,7 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
             )}
           </div>
           <div style={{ ...row, alignItems: 'baseline', gap: 8 }}>
-            <span style={{ fontSize: 14, fontWeight: 600 }}>
+            <span style={{ fontSize: uiFont(14), fontWeight: 600 }}>
               {shownTitle(doc.title, t('skeletonTitleToken'))}
             </span>
             <span className={`motai-sk-tier motai-sk-tier-${doc.tier}`} style={badge(doc.tier)}>

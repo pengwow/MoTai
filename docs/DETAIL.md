@@ -35,13 +35,14 @@ The current release focuses on **story text**: novels and scripts share the same
 
 ## Where the data lives
 
-The library defaults to `~/Documents/MoTai`; Settings → Library can change the root, and `MOTAI_LIBRARY` pins it. Each book is one folder: `book.json`, `world/`, `cast/`, `plot/`, `state/`, `chapters/` and a disposable `.motai/`. Settings can also export or import the whole library as a zip, without git history or `.motai/` derived data.
+The library defaults to `~/Documents/MoTai`; Settings → Library can change the root, and `MOTAI_LIBRARY` pins it. Each book is one folder: `book.json`, `world/`, `cast/`, `plot/`, `state/`, `chapters/` and a disposable `.motai/`. Settings can also export or import the whole library as a zip, without git history or `.motai/` derived data. Appearance (font family, interface size, reading size/leading/measure) is a **per-device** preference kept in browser `localStorage`; it is not part of the library or a backup.
 
 ## Limits
 
 - 2 MiB per chapter, 4 MiB per request; import up to 64 MB and 5000 chapters, with automatic encoding detection.
 - Version history needs git.
 - Settings are library-wide; the root can be changed unless `MOTAI_LIBRARY` pins it.
+- Appearance is device-local: it does not follow you to another machine or browser, and only built-in font stacks are offered.
 - Import only creates a new book (never merges into an existing volume); lore has no separate group manager.
 - The publish desk is bookkeeping only: no platform login is stored and nothing is uploaded automatically.
 - Library backup is capped at 256 MiB; broken books are left out, and books moved to `.motai/trash/` by a replace are never cleaned automatically.

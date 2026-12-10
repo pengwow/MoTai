@@ -17,6 +17,8 @@
  * Values live in CSS rather than inline styles because the manifest cannot ship a
  * stylesheet: the client half is a single JS artifact.
  */
+
+import { uiFontCss } from './styles'
 export const MT_ROOT_CLASS = 'motai-root'
 
 const SHARED = `
@@ -271,7 +273,7 @@ ${DARK}
 .motai-title {
   margin: 0;
   font-family: var(--mt-serif);
-  font-size: 23px;
+  font-size: ${uiFontCss(23)};
   font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--mt-text);

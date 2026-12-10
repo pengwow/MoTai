@@ -46,6 +46,8 @@ const appearance = {
   ...(params.get('uifont') ? { uiFont: params.get('uifont') } : {}),
   ...(params.get('rfont') ? { readingFont: params.get('rfont') } : {}),
   ...(params.get('rsize') ? { readingSize: Number(params.get('rsize')) } : {}),
+  ...(params.get('lh') ? { readingLineHeight: params.get('lh') } : {}),
+  ...(params.get('measure') ? { readingMeasure: params.get('measure') } : {}),
 }
 if (Object.keys(appearance).length > 0) {
   try {

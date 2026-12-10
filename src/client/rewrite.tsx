@@ -13,7 +13,7 @@
 import * as React from 'react'
 import { diffSegments, keptRatio, type DiffSegment } from '../core/textdiff'
 import { countWords, formatCount } from '../core/words'
-import { linkButton, primary, spacer } from './styles'
+import { linkButton, primary, spacer, uiFontCss } from './styles'
 
 export interface RewriteReviewProps {
   /** The passage that was selected when the request went out. */
@@ -42,14 +42,14 @@ const REVIEW_CSS = `
   max-height: 46%;
   overflow-y: auto;
 }
-.motai-review-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
-.motai-review-title { font-size: 12.5px; font-weight: 650; letter-spacing: .04em; color: var(--mt-text); }
+.motai-review-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: ${uiFontCss(12)}; }
+.motai-review-title { font-size: ${uiFontCss(12.5)}; font-weight: 650; letter-spacing: .04em; color: var(--mt-text); }
 .motai-review-meta { color: var(--mt-text-3); }
 .motai-review-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-height: 0; }
 @media (max-width: 1000px) { .motai-review-cols { grid-template-columns: 1fr; } }
 .motai-review-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .motai-review-label {
-  font-size: 11px;
+  font-size: ${uiFontCss(11)};
   letter-spacing: .16em;
   color: var(--mt-text-3);
 }
@@ -65,7 +65,7 @@ const REVIEW_CSS = `
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--mt-serif);
-  font-size: 14px;
+  font-size: ${uiFontCss(14)};
   line-height: 1.95;
   letter-spacing: .012em;
   color: var(--mt-text-2);
@@ -89,8 +89,8 @@ const REVIEW_CSS = `
   color: var(--mt-text-3);
 }
 .motai-review-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.motai-review-hint { font-size: 11.5px; color: var(--mt-text-3); }
-.motai-review-error { font-size: 12px; color: var(--mt-error); }
+.motai-review-hint { font-size: ${uiFontCss(11.5)}; color: var(--mt-text-3); }
+.motai-review-error { font-size: ${uiFontCss(12)}; color: var(--mt-error); }
 `
 
 /** Old column: unchanged runs plus the struck-through removals. */

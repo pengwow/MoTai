@@ -6,6 +6,8 @@
  * quieter than the manuscript, one line each, removable one by one — and hence
  * the hard cap: this is a pointer at a sentence, not a second draft of the book.
  */
+
+import { uiFontCss } from './styles'
 import * as React from 'react'
 
 /** One quoted passage, with the display bits the composer needs. */
@@ -30,7 +32,7 @@ const VISIBLE = 3
 
 const QUOTE_CSS = `
 .motai-quotes { display: flex; flex-direction: column; gap: 5px; }
-.motai-quotes-head { font-size: 10.5px; color: var(--mt-text-3); letter-spacing: .06em; }
+.motai-quotes-head { font-size: ${uiFontCss(10.5)}; color: var(--mt-text-3); letter-spacing: .06em; }
 .motai-quotes-row {
   display: flex; align-items: center; gap: 8px;
   padding: 4px 6px 4px 8px;
@@ -40,20 +42,20 @@ const QUOTE_CSS = `
 }
 .motai-quotes-text {
   flex: 1 1 auto; min-width: 0;
-  font-family: var(--mt-serif); font-size: 12.5px; line-height: 1.5;
+  font-family: var(--mt-serif); font-size: ${uiFontCss(12.5)}; line-height: 1.5;
   color: var(--mt-text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.motai-quotes-words { flex: 0 0 auto; font-size: 10.5px; color: var(--mt-text-3); letter-spacing: .02em; }
+.motai-quotes-words { flex: 0 0 auto; font-size: ${uiFontCss(10.5)}; color: var(--mt-text-3); letter-spacing: .02em; }
 .motai-quotes-x {
   flex: 0 0 auto; width: 18px; height: 18px; border: 0; border-radius: 5px;
-  background: transparent; color: var(--mt-text-3); font-size: 13px; line-height: 1;
+  background: transparent; color: var(--mt-text-3); font-size: ${uiFontCss(13)}; line-height: 1;
   cursor: pointer;
 }
 .motai-quotes-x:hover { background: var(--mt-surface-3); color: var(--mt-text); }
 .motai-quotes-more {
   align-self: flex-start; border: 0; background: transparent; color: var(--mt-text-3);
-  font: inherit; font-size: 10.5px; padding: 0 2px; cursor: pointer;
+  font: inherit; font-size: ${uiFontCss(10.5)}; padding: 0 2px; cursor: pointer;
 }
 .motai-quotes-more:hover { color: var(--mt-text); }
 `

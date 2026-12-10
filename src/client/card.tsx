@@ -23,7 +23,7 @@
 import * as React from 'react'
 import { countWords, formatCount } from '../core/words'
 import type { ClientContext } from './ctx'
-import { button, errorText, hint, metaText, primary, row, spacer } from './styles'
+import { button, errorText, hint, metaText, primary, row, spacer, uiFont } from './styles'
 import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
 
 /** Value of the card's `action`; must equal `PROPOSAL_ACTION` in the Host half. */
@@ -106,7 +106,7 @@ const cardWrap: React.CSSProperties = {
   flexDirection: 'column',
   gap: 8,
   padding: 0,
-  fontSize: 13,
+  fontSize: uiFont(13),
   lineHeight: 1.7,
 }
 
@@ -117,7 +117,7 @@ const previewBox: React.CSSProperties = {
   padding: '8px 10px',
   maxHeight: 220,
   overflow: 'auto',
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   lineHeight: 1.75,
   color: 'var(--mt-text-2)',
   whiteSpace: 'pre-wrap',
@@ -131,7 +131,7 @@ const CARD_CSS = `
 .${MT_ROOT_CLASS}.motai-card {
   background: transparent;
   color: var(--mt-text);
-  font-family: var(--mt-sans);
+  font-family: var(--mt-ui-font, var(--mt-sans));
 }
 .${MT_ROOT_CLASS}.motai-card p { margin: 0; }
 `

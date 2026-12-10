@@ -22,6 +22,7 @@ import {
   pageTitle,
   primary,
   spacer,
+  uiFont,
 } from '../styles'
 import { BookEditor } from './book-editor'
 import { ImportDialog } from './import'
@@ -82,7 +83,7 @@ const header: React.CSSProperties = {
 /** Sits next to the heading, baseline-aligned, no pill (proposal v1). */
 const chip: React.CSSProperties = {
   paddingBottom: 4,
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
 }
 const grid: React.CSSProperties = {
@@ -134,7 +135,7 @@ const coverArt: React.CSSProperties = {
 }
 const tagRow: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 5 }
 const cardTag: React.CSSProperties = {
-  fontSize: 10.5,
+  fontSize: uiFont(10.5),
   lineHeight: 1.6,
   padding: '0 7px',
   borderRadius: 999,
@@ -147,7 +148,7 @@ const cardTag: React.CSSProperties = {
 const cardTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: 'var(--mt-serif)',
-  fontSize: 14.5,
+  fontSize: uiFont(14.5),
   fontWeight: 600,
   letterSpacing: '0.03em',
   overflow: 'hidden',
@@ -180,20 +181,20 @@ const heroSpine = (color: string): React.CSSProperties => ({
   opacity: 0.85,
 })
 const heroTag: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: uiFont(11),
   letterSpacing: '0.12em',
   color: 'var(--mt-accent)',
   fontWeight: 600,
 }
 const heroBook: React.CSSProperties = {
   fontFamily: 'var(--mt-serif)',
-  fontSize: 18,
+  fontSize: uiFont(18),
   fontWeight: 600,
   letterSpacing: '0.04em',
   marginTop: 2,
 }
-const heroChapter: React.CSSProperties = { fontSize: 12.5, color: 'var(--mt-text-2)', marginTop: 3 }
-const heroMeta: React.CSSProperties = { fontSize: 11, color: 'var(--mt-text-3)', marginTop: 4 }
+const heroChapter: React.CSSProperties = { fontSize: uiFont(12.5), color: 'var(--mt-text-2)', marginTop: 3 }
+const heroMeta: React.CSSProperties = { fontSize: uiFont(11), color: 'var(--mt-text-3)', marginTop: 4 }
 
 const lower: React.CSSProperties = {
   display: 'grid',
@@ -213,11 +214,11 @@ const panelHead: React.CSSProperties = {
   gap: 8,
   padding: '11px 14px 10px',
   borderBottom: '1px solid var(--mt-line)',
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   fontWeight: 550,
   color: 'var(--mt-text-2)',
 }
-const panelHint: React.CSSProperties = { fontSize: 11, color: 'var(--mt-text-3)', fontWeight: 400 }
+const panelHint: React.CSSProperties = { fontSize: uiFont(11), color: 'var(--mt-text-3)', fontWeight: 400 }
 const recentRow: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
@@ -230,7 +231,7 @@ const recentRow: React.CSSProperties = {
   background: 'transparent',
   color: 'var(--mt-text-2)',
   font: 'inherit',
-  fontSize: 12,
+  fontSize: uiFont(12),
   textAlign: 'left',
   cursor: 'pointer',
   whiteSpace: 'nowrap',
@@ -251,13 +252,13 @@ const week: React.CSSProperties = {
 }
 const weekBig: React.CSSProperties = {
   fontFamily: 'var(--mt-serif)',
-  fontSize: 26,
+  fontSize: uiFont(26),
   fontWeight: 600,
   lineHeight: 1.1,
 }
 const weekBigUnit: React.CSSProperties = {
-  fontFamily: 'var(--mt-sans)',
-  fontSize: 11.5,
+  fontFamily: 'var(--mt-ui-font, var(--mt-sans))',
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
   fontWeight: 400,
   marginLeft: 5,
@@ -267,7 +268,7 @@ const barLabelRow: React.CSSProperties = { display: 'flex', gap: 7 }
 const barLabel: React.CSSProperties = {
   flex: '1 1 auto',
   textAlign: 'center',
-  fontSize: 10,
+  fontSize: uiFont(10),
   color: 'var(--mt-text-3)',
 }
 const weekFoot: React.CSSProperties = {
@@ -276,7 +277,7 @@ const weekFoot: React.CSSProperties = {
   gap: 6,
   paddingTop: 11,
   borderTop: '1px solid var(--mt-line)',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
 }
 
@@ -290,9 +291,9 @@ const newTile: React.CSSProperties = {
   background: 'transparent',
   boxShadow: 'none',
   color: 'var(--mt-text-3)',
-  fontSize: 13,
+  fontSize: uiFont(13),
   letterSpacing: '0.06em',
-  fontFamily: 'var(--mt-sans)',
+  fontFamily: 'var(--mt-ui-font, var(--mt-sans))',
 }
 
 const SHELF_CSS = `
@@ -448,7 +449,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
           {broken.map((item) => (
             <div key={item.dir} className="motai-broken-row" style={brokenRow}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: '1 1 auto' }}>
-                <span style={{ color: 'var(--mt-text)', fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span style={{ color: 'var(--mt-text)', fontSize: uiFont(13.5), overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {item.title?.trim() || item.dir}
                 </span>
                 <span style={hint}>
@@ -470,10 +471,10 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
       {books.length === 0 ? (
         <div className="motai-onboard" style={onboard}>
           <span style={{ ...heroTag, padding: 0 }}>{t('shelfEmptyTag')}</span>
-          <div style={{ fontFamily: 'var(--mt-serif)', fontSize: 20, lineHeight: 1.5, color: 'var(--mt-text)' }}>
+          <div style={{ fontFamily: 'var(--mt-serif)', fontSize: uiFont(20), lineHeight: 1.5, color: 'var(--mt-text)' }}>
             {t('shelfEmptyTitle')}
           </div>
-          <div style={{ ...hint, fontSize: 13, lineHeight: 1.85 }}>{t('shelfEmptyBody')}</div>
+          <div style={{ ...hint, fontSize: uiFont(13), lineHeight: 1.85 }}>{t('shelfEmptyBody')}</div>
           <div style={{ ...row, gap: 8, marginTop: 2 }}>
             <button style={primary} onClick={() => setEditor('new')}>
               ＋ {t('newBook')}
@@ -557,7 +558,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
             <div style={row}>
               <span style={spacer} />
               <button
-                style={{ ...primary, height: 25, padding: '0 9px', fontSize: 12 }}
+                style={{ ...primary, height: 25, padding: '0 9px', fontSize: uiFont(12) }}
                 onClick={(event) => {
                   event.stopPropagation()
                   onOpen(book.id)
@@ -676,7 +677,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
                       style={{
                         fontStyle: 'normal',
                         fontFamily: 'var(--mt-mono)',
-                        fontSize: 10.5,
+                        fontSize: uiFont(10.5),
                         color: 'var(--mt-text-3)',
                         marginRight: 7,
                       }}
@@ -685,7 +686,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
                     </em>
                     {item.chapterTitle}
                   </span>
-                  <span style={{ fontFamily: 'var(--mt-mono)', fontSize: 10.5, color: 'var(--mt-text-3)' }}>
+                  <span style={{ fontFamily: 'var(--mt-mono)', fontSize: uiFont(10.5), color: 'var(--mt-text-3)' }}>
                     {formatCount(item.words)}
                   </span>
                   <span
@@ -693,7 +694,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
                       width: 62,
                       flex: '0 0 auto',
                       textAlign: 'right',
-                      fontSize: 11,
+                      fontSize: uiFont(11),
                       color: 'var(--mt-text-3)',
                     }}
                   >
@@ -705,7 +706,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
           </div>
 
           <div style={{ ...panel, ...week }}>
-            <div style={{ fontSize: 12.5, fontWeight: 550, color: 'var(--mt-text-2)' }}>
+            <div style={{ fontSize: uiFont(12.5), fontWeight: 550, color: 'var(--mt-text-2)' }}>
               {t('shelfWeek')}
             </div>
             <div style={weekBig}>

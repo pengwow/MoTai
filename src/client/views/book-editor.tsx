@@ -36,6 +36,7 @@ import {
   row,
   spacer,
   textarea,
+  uiFont,
 } from '../styles'
 
 export interface BookEditorProps {
@@ -78,7 +79,7 @@ const coverArt: React.CSSProperties = {
 }
 const coverEmpty: React.CSSProperties = {
   fontFamily: 'var(--mt-serif)',
-  fontSize: 13,
+  fontSize: uiFont(13),
   letterSpacing: '0.16em',
   color: 'var(--mt-text-3)',
   textAlign: 'center',
@@ -102,7 +103,7 @@ const chip: React.CSSProperties = {
   border: '1px solid var(--mt-line-2)',
   background: 'var(--mt-surface-2)',
   color: 'var(--mt-text-2)',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   whiteSpace: 'nowrap',
 }
 const chipRemove: React.CSSProperties = {
@@ -115,18 +116,18 @@ const chipRemove: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
   color: 'var(--mt-text-3)',
-  fontSize: 12,
+  fontSize: uiFont(12),
   lineHeight: 1,
 }
 const field: React.CSSProperties = { ...column, gap: 6 }
 const counter = (near: boolean): React.CSSProperties => ({
-  fontSize: 10.5,
+  fontSize: uiFont(10.5),
   color: near ? 'var(--mt-warn)' : 'var(--mt-text-3)',
   fontVariantNumeric: 'tabular-nums',
 })
 /** Under the cover buttons: where the AI wait reports itself. */
 const noteLine: React.CSSProperties = {
-  fontSize: 10.5,
+  fontSize: uiFont(10.5),
   lineHeight: 1.65,
   color: 'var(--mt-text-2)',
   marginTop: 2,
@@ -139,7 +140,7 @@ const stopLink: React.CSSProperties = {
   height: 'auto',
   padding: 0,
   marginTop: 3,
-  fontSize: 10.5,
+  fontSize: uiFont(10.5),
   color: 'var(--mt-accent)',
   textDecoration: 'underline',
   textUnderlineOffset: 2,

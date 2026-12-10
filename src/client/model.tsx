@@ -22,17 +22,17 @@ import { api, messageOf } from './api'
 import type { Translate } from './ctx'
 import { useDismissOnOutside } from './dismiss'
 import { MT_ROOT_CLASS } from './theme'
-import { button, hint, menuItem, metaText, row, select, spacer } from './styles'
+import { button, hint, menuItem, metaText, row, select, spacer, uiFont, uiFontCss } from './styles'
 
 const MODEL_CSS = `
 .motai-model-menu { min-width: 292px; max-width: 340px; max-height: 330px; overflow-y: auto; }
-.motai-model-group { font-size: 10.5px; letter-spacing: .14em; color: var(--mt-text-3); padding: 6px 8px 2px; }
+.motai-model-group { font-size: ${uiFontCss(10.5)}; letter-spacing: .14em; color: var(--mt-text-3); padding: 6px 8px 2px; }
 .motai-model-check { width: 12px; flex: 0 0 auto; color: var(--mt-accent); }
 .motai-model-efforts { display: flex; gap: 4px; padding: 0 8px 6px 26px; flex-wrap: wrap; }
 .motai-model-efforts > button {
-  height: 21px; padding: 0 7px; font-size: 11px; border-radius: 5px;
+  height: 21px; padding: 0 7px; font-size: ${uiFontCss(11)}; border-radius: 5px;
   border: 1px solid var(--mt-line-2); background: transparent; color: var(--mt-text-3);
-  font: inherit; font-size: 11px; cursor: pointer;
+  font: inherit; font-size: ${uiFontCss(11)}; cursor: pointer;
 }
 .motai-model-efforts > button[data-on='1'] { color: var(--mt-accent); border-color: var(--mt-accent-line); }
 .motai-model-foot { border-top: 1px solid var(--mt-line); margin-top: 4px; padding: 6px 8px 2px; }
@@ -50,7 +50,7 @@ const capsule: React.CSSProperties = {
   gap: 5,
   display: 'inline-flex',
   alignItems: 'center',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   flex: '0 0 auto',
 }
 const capsuleOn: React.CSSProperties = { ...capsule, color: 'var(--mt-accent)', borderColor: 'var(--mt-accent-line)' }
@@ -66,7 +66,7 @@ const field: React.CSSProperties = {
 const anchor: React.CSSProperties = { position: 'relative', minWidth: 0 }
 const itemText: React.CSSProperties = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const noteText: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
 
   lineHeight: 1.6,
