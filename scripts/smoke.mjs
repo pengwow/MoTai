@@ -573,6 +573,33 @@ const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).
   assert.ok(String(vars['--mt-ui-font']).includes('Songti'), 'appearance: UI font stack')
   assert.ok(String(vars['--mt-reading-font']).includes('Kaiti'), 'appearance: reading font stack')
   assert.deepEqual(appearance.readAppearance(), defaults, 'appearance: no storage means defaults')
+
+  // A browser has storage; Node does not. Fake one so the read/write path — the part
+  // that makes a preference survive a refresh — is exercised, not just normalisation.
+  const store = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => {
+      store.set(key, String(value))
+    },
+    removeItem: (key) => {
+      store.delete(key)
+    },
+  }
+  try {
+    const saved = appearance.saveAppearance({ uiSize: 'xlarge', readingSize: 22, readingFont: 'kai' })
+    assert.equal(saved.uiSize, 'xlarge', 'appearance: save returns the merged value')
+    assert.deepEqual(appearance.readAppearance(), saved, 'appearance: a saved value survives a reload')
+    store.set('motai.appearance.v1', '{not json')
+    assert.deepEqual(appearance.readAppearance(), defaults, 'appearance: corrupt storage falls back')
+    assert.deepEqual(
+      appearance.saveAppearance({ uiSize: 'small' }),
+      { ...defaults, uiSize: 'small' },
+      'appearance: saving after corrupt storage starts from defaults',
+    )
+  } finally {
+    delete globalThis.localStorage
+  }
 }
 
 /**

@@ -11,6 +11,8 @@
  * The source is the single truth. Nothing here keeps a second copy of a document:
  * the reader renders whatever draft the rail currently holds.
  */
+
+import { uiFont, uiFontCss } from '../styles'
 import * as React from 'react'
 import { EditorState } from '@codemirror/state'
 import {
@@ -65,7 +67,7 @@ const reader: React.CSSProperties = {
   padding: '2px 2px 22px',
 }
 const emptyStyle: React.CSSProperties = {
-  fontSize: 12,
+  fontSize: uiFont(12),
   color: 'var(--mt-text-3)',
   lineHeight: 1.8,
 }
@@ -192,7 +194,7 @@ const markDecorations = ViewPlugin.fromClass(
 const editorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    fontSize: '12px',
+    fontSize: uiFont(12),
     color: 'var(--mt-text)',
     backgroundColor: 'transparent',
   },
@@ -335,7 +337,7 @@ export function LineDiff({
 
 const diffHost: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, monospace',
-  fontSize: 11,
+  fontSize: uiFont(11),
   lineHeight: 1.7,
   overflow: 'auto',
   margin: 0,
@@ -356,7 +358,7 @@ const diffHost: React.CSSProperties = {
 export const DOC_CSS = `
 .motai-doc {
   font-family: var(--mt-serif);
-  font-size: 13px;
+  font-size: ${uiFontCss(13)};
   line-height: 1.85;
   letter-spacing: 0.01em;
   color: var(--mt-text);
@@ -364,7 +366,7 @@ export const DOC_CSS = `
 }
 .motai-doc > *:first-child { margin-top: 0; }
 .motai-doc h1 {
-  font-size: 16px;
+  font-size: ${uiFontCss(16)};
   font-weight: 600;
   letter-spacing: 0.09em;
   margin: 2px 0 12px;
@@ -381,8 +383,8 @@ export const DOC_CSS = `
   height: 1px;
   background: var(--mt-line);
 }
-.motai-doc h2 { font-size: 13.5px; font-weight: 600; letter-spacing: 0.07em; margin: 17px 0 6px; }
-.motai-doc h3 { font-size: 12.5px; font-weight: 600; letter-spacing: 0.05em; margin: 13px 0 5px; color: var(--mt-text-2); }
+.motai-doc h2 { font-size: ${uiFontCss(13.5)}; font-weight: 600; letter-spacing: 0.07em; margin: 17px 0 6px; }
+.motai-doc h3 { font-size: ${uiFontCss(12.5)}; font-weight: 600; letter-spacing: 0.05em; margin: 13px 0 5px; color: var(--mt-text-2); }
 .motai-doc p { margin: 6px 0; }
 .motai-doc ul, .motai-doc ol { margin: 5px 0; padding-left: 17px; }
 .motai-doc li { margin: 2px 0; }
@@ -393,8 +395,8 @@ export const DOC_CSS = `
   position: absolute;
   left: -15px;
   color: var(--mt-accent);
-  font-family: var(--mt-sans);
-  font-size: 11px;
+  font-family: var(--mt-ui-font, var(--mt-sans));
+  font-size: ${uiFontCss(11)};
   font-variant-numeric: tabular-nums;
 }
 .motai-doc blockquote {
@@ -403,14 +405,14 @@ export const DOC_CSS = `
   border-left: 3px solid var(--mt-accent-line);
   background: var(--mt-surface-2);
   border-radius: 0 7px 7px 0;
-  font-size: 11.5px;
+  font-size: ${uiFontCss(11.5)};
   line-height: 1.8;
   color: var(--mt-text-2);
 }
 .motai-doc blockquote p { margin: 2px 0; }
 .motai-doc code {
   font-family: var(--mt-mono);
-  font-size: 11px;
+  font-size: ${uiFontCss(11)};
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--mt-surface-2);
@@ -431,8 +433,8 @@ export const DOC_CSS = `
 .motai-doc-scroll { overflow-x: auto; margin: 6px 0 2px; }
 .motai-doc-scroll table {
   border-collapse: collapse;
-  font-family: var(--mt-sans);
-  font-size: 10.5px;
+  font-family: var(--mt-ui-font, var(--mt-sans));
+  font-size: ${uiFontCss(10.5)};
 }
 .motai-doc-scroll th, .motai-doc-scroll td {
   padding: 4px 8px;
@@ -443,12 +445,12 @@ export const DOC_CSS = `
 .motai-doc-scroll th {
   color: var(--mt-text-3);
   font-weight: 500;
-  font-size: 10px;
+  font-size: ${uiFontCss(10)};
   letter-spacing: 0.06em;
   white-space: nowrap;
 }
 .motai-doc-scroll td { color: var(--mt-text-2); }
-.motai-doc-scroll td:first-child { color: var(--mt-text); font-family: var(--mt-serif); font-size: 12px; }
+.motai-doc-scroll td:first-child { color: var(--mt-text); font-family: var(--mt-serif); font-size: ${uiFontCss(12)}; }
 
 /* Four columns or more: one card per row, each cell labelled by its header. */
 .motai-doc-cards { display: flex; flex-direction: column; gap: 6px; margin: 7px 0 2px; }
@@ -467,14 +469,14 @@ export const DOC_CSS = `
   border-radius: 9px;
   padding: 7px 9px 8px;
   background: var(--mt-surface);
-  font-family: var(--mt-sans);
-  font-size: 10.5px;
+  font-family: var(--mt-ui-font, var(--mt-sans));
+  font-size: ${uiFontCss(10.5)};
   line-height: 1.7;
 }
 .motai-doc-card-title {
   grid-column: 1 / -1;
   font-family: var(--mt-serif);
-  font-size: 13px;
+  font-size: ${uiFontCss(13)};
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--mt-text);
@@ -495,8 +497,8 @@ export const DOC_CSS = `
   display: flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--mt-sans);
-  font-size: 9.5px;
+  font-family: var(--mt-ui-font, var(--mt-sans));
+  font-size: ${uiFontCss(9.5)};
   letter-spacing: 0.12em;
   color: var(--mt-text-3);
   margin-bottom: 6px;
@@ -513,12 +515,12 @@ export const DOC_CSS = `
 /* Editing: the same text, marks faded. */
 .motai-doc-editor .mt-mark { color: var(--mt-text-3); opacity: 0.8; }
 .motai-doc-editor .mt-list-mark { color: var(--mt-accent); opacity: 0.9; }
-.motai-doc-editor .mt-h1 { font-family: var(--mt-serif); font-size: 15px; font-weight: 700; letter-spacing: 0.06em; }
-.motai-doc-editor .mt-h2 { font-family: var(--mt-serif); font-size: 13px; font-weight: 700; letter-spacing: 0.05em; }
-.motai-doc-editor .mt-h3 { font-family: var(--mt-serif); font-size: 12px; font-weight: 700; }
+.motai-doc-editor .mt-h1 { font-family: var(--mt-serif); font-size: ${uiFontCss(15)}; font-weight: 700; letter-spacing: 0.06em; }
+.motai-doc-editor .mt-h2 { font-family: var(--mt-serif); font-size: ${uiFontCss(13)}; font-weight: 700; letter-spacing: 0.05em; }
+.motai-doc-editor .mt-h3 { font-family: var(--mt-serif); font-size: ${uiFontCss(12)}; font-weight: 700; }
 .motai-doc-editor .mt-strong { font-weight: 700; }
 .motai-doc-editor .mt-em { font-style: italic; color: var(--mt-text-2); }
-.motai-doc-editor .mt-code { font-family: var(--mt-mono); font-size: 11px; background: var(--mt-surface-2); border-radius: 4px; padding: 0 3px; }
+.motai-doc-editor .mt-code { font-family: var(--mt-mono); font-size: ${uiFontCss(11)}; background: var(--mt-surface-2); border-radius: 4px; padding: 0 3px; }
 .motai-doc-editor .mt-code-line { color: var(--mt-text-2); }
 .motai-doc-editor .mt-quote-line { color: var(--mt-text-2); }
 `

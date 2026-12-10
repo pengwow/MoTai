@@ -22,7 +22,7 @@ import { api, messageOf } from '../api'
 import { useLocaleId, type ClientContext } from '../ctx'
 import { useFocusTrap } from '../focus'
 import { PUBLISH_DESK_CSS } from '../publish-css'
-import { dialogCard, dialogOverlay, hint, input } from '../styles'
+import { dialogCard, dialogOverlay, hint, input, uiFont } from '../styles'
 
 type Tab = 'queue' | 'plan' | 'ledger' | 'settings'
 type Lang = 'zh' | 'en'
@@ -188,7 +188,7 @@ export function PublishDesk({ ctx, bookId, tree, onClose, onChanged }: PublishDe
             {error ? (
               <>
                 <div className="pub-panel-h">{pick(lang, '发布台读不出来', 'Publish desk failed')}</div>
-                <div style={{ color: 'var(--mt-error)', fontSize: 12 }}>{error}</div>
+                <div style={{ color: 'var(--mt-error)', fontSize: uiFont(12) }}>{error}</div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button className="pub-btn primary" onClick={() => void load()}>
                     {pick(lang, '重试', 'Retry')}
@@ -495,13 +495,13 @@ export function PublishDesk({ ctx, bookId, tree, onClose, onChanged }: PublishDe
               {pack.files.map((file) => (
                 <div key={file.chapterId} style={{ border: '1px solid var(--mt-line)', borderRadius: 9, padding: '8px 10px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <b style={{ fontSize: 12.5 }}>{file.title}</b>
+                    <b style={{ fontSize: uiFont(12.5) }}>{file.title}</b>
                     <span style={{ ...hint, marginLeft: 'auto' }}>{file.words} {pick(lang, '字', 'words')}</span>
                     <button className="pub-mini" onClick={() => void copyText(file.title)}>{pick(lang, '复制标题', 'Copy title')}</button>
                     <button className="pub-mini" onClick={() => void copyText(file.body)}>{pick(lang, '复制正文', 'Copy')}</button>
                   </div>
                   {file.warnings.length > 0 ? (
-                    <div style={{ color: 'var(--mt-warn)', fontSize: 10.5, marginTop: 4 }}>{file.warnings.join(' · ')}</div>
+                    <div style={{ color: 'var(--mt-warn)', fontSize: uiFont(10.5), marginTop: 4 }}>{file.warnings.join(' · ')}</div>
                   ) : null}
                 </div>
               ))}
@@ -622,7 +622,7 @@ function QueueTab({
         </div>
         <div className="pub-rows">
           {filtered.length === 0 ? (
-            <div style={{ padding: '26px 18px', color: 'var(--mt-text-3)', fontSize: 12 }}>
+            <div style={{ padding: '26px 18px', color: 'var(--mt-text-3)', fontSize: uiFont(12) }}>
               {pick(
                 lang,
                 '队列是空的。把已完成的章节加入队列，或在「计划」里设好节奏。',
@@ -930,14 +930,14 @@ function PlanTab({ lang, view, busy, onSave, onReflow }: PlanTabProps) {
                       {stateLabel(lang, item.state)}
                     </span>
                   </div>
-                  <div className="pub-weak" style={{ fontSize: 10.5 }}>
+                  <div className="pub-weak" style={{ fontSize: uiFont(10.5) }}>
                     {pick(lang, '上传截止', 'upload by')} {when(item.uploadBy)}
                   </div>
                 </div>
               </div>
             ))}
             {view.queue.length === 0 ? (
-              <div style={{ color: 'var(--mt-text-3)', fontSize: 12, padding: '18px 0' }}>
+              <div style={{ color: 'var(--mt-text-3)', fontSize: uiFont(12), padding: '18px 0' }}>
                 {pick(lang, '队列为空，先在队列页加入章节。', 'Queue is empty; add chapters first.')}
               </div>
             ) : null}
@@ -977,7 +977,7 @@ function LedgerTab({ lang, view }: { lang: Lang; view: PublishView }) {
           <div className="pub-rec" key={`${item.chapterId}-${item.retired ? 'r' : 'a'}`}>
             <span>
               {item.title}
-              {item.retired ? <span style={{ color: 'var(--mt-text-3)', fontSize: 10 }}> · {pick(lang, '已删除', 'deleted')}</span> : null}
+              {item.retired ? <span style={{ color: 'var(--mt-text-3)', fontSize: uiFont(10) }}> · {pick(lang, '已删除', 'deleted')}</span> : null}
             </span>
             <span>
               <span className={`pub-chip ${item.state}`}>
@@ -989,7 +989,7 @@ function LedgerTab({ lang, view }: { lang: Lang; view: PublishView }) {
           </div>
         ))}
         {view.ledger.length === 0 ? (
-          <div style={{ color: 'var(--mt-text-3)', fontSize: 12, padding: '18px 0' }}>
+          <div style={{ color: 'var(--mt-text-3)', fontSize: uiFont(12), padding: '18px 0' }}>
             {pick(lang, '还没有发布记录。', 'No publish records yet.')}
           </div>
         ) : null}
@@ -1011,7 +1011,7 @@ function LedgerTab({ lang, view }: { lang: Lang; view: PublishView }) {
             </div>
           ))}
           {view.log.length === 0 ? (
-            <div style={{ color: 'var(--mt-text-3)', fontSize: 12 }}>{pick(lang, '还没有操作。', 'No activity yet.')}</div>
+            <div style={{ color: 'var(--mt-text-3)', fontSize: uiFont(12) }}>{pick(lang, '还没有操作。', 'No activity yet.')}</div>
           ) : null}
         </div>
       </section>

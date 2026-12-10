@@ -19,8 +19,7 @@ import type {
   WriteMode,
   WriteQuote,
 } from '../../core/types'
-import {
-  parseRewriteAnswer,
+import { parseRewriteAnswer,
   replaceSelection,
   summarizePassage,
   type SelectionAnchor,
@@ -43,6 +42,7 @@ import {
   metaText,
   primary,
   spacer,
+  uiFont,
 } from '../styles'
 import { MarkdownEditor, type EditorSelection, type SelectionRect } from '../editor'
 import { QuoteList, type Quote } from '../quotes'
@@ -165,7 +165,7 @@ const chapterBar: React.CSSProperties = {
 const bookTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: 'var(--mt-serif)',
-  fontSize: 13.5,
+  fontSize: uiFont(13.5),
   letterSpacing: '0.03em',
   fontWeight: 600,
   maxWidth: 260,
@@ -176,7 +176,7 @@ const bookTitle: React.CSSProperties = {
 
 const volumeTitle: React.CSSProperties = {
   margin: '8px 0 2px',
-  fontSize: 10.5,
+  fontSize: uiFont(10.5),
   fontWeight: 500,
   letterSpacing: '0.16em',
   color: 'var(--mt-text-3)',
@@ -202,7 +202,7 @@ const chapterRow = (active: boolean): React.CSSProperties => ({
   borderRadius: 6,
   border: 'none',
   textAlign: 'left',
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   font: 'inherit',
   position: 'relative',
   cursor: 'pointer',
@@ -227,7 +227,7 @@ const chapterName: React.CSSProperties = {
   whiteSpace: 'nowrap',
 }
 const chapterWords: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: uiFont(11),
   color: 'var(--mt-text-3)',
   flex: '0 0 auto',
 }
@@ -279,7 +279,7 @@ const stripButton = (active: boolean): React.CSSProperties => ({
   background: active ? 'var(--mt-surface-3)' : 'transparent',
   color: active ? 'var(--mt-accent)' : 'var(--mt-text-3)',
   font: 'inherit',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   fontWeight: active ? 600 : 400,
   letterSpacing: '0.24em',
   writingMode: 'vertical-rl',
@@ -327,7 +327,7 @@ const composerInput: React.CSSProperties = {
   outline: 'none',
   background: 'transparent',
   color: 'var(--mt-text)',
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   font: 'inherit',
   flex: '1 1 auto',
   minWidth: 0,
@@ -351,7 +351,7 @@ const sendButton = (enabled: boolean): React.CSSProperties => ({
   border: `1px solid ${enabled ? 'var(--mt-accent)' : 'var(--mt-line-2)'}`,
   background: enabled ? 'var(--mt-accent)' : 'var(--mt-surface-2)',
   color: enabled ? 'var(--mt-on-accent)' : 'var(--mt-text-3)',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   whiteSpace: 'nowrap',
   flex: '0 0 auto',
   cursor: enabled ? 'pointer' : 'default',
@@ -370,7 +370,7 @@ const receiptHead: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 6,
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-2)',
 }
 /** Composer label key per write mode, so the receipt can name what was sent. */
@@ -432,7 +432,7 @@ const queueStrip: React.CSSProperties = {
   alignItems: 'center',
   gap: 6,
   flexWrap: 'wrap',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-2)',
 }
 const queueChip = (running: boolean): React.CSSProperties => ({
@@ -457,7 +457,7 @@ const queueX: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
   color: 'var(--mt-text-3)',
-  fontSize: 11,
+  fontSize: uiFont(11),
   lineHeight: 1,
   padding: '0 1px',
   cursor: 'pointer',
@@ -471,7 +471,7 @@ const receiptBody: React.CSSProperties = {
   borderRadius: 8,
   background: 'var(--mt-surface-2)',
   color: 'var(--mt-text)',
-  fontSize: 12,
+  fontSize: uiFont(12),
   lineHeight: 1.72,
   whiteSpace: 'pre-wrap',
   wordBreak: 'break-word',
@@ -487,7 +487,7 @@ const pill: React.CSSProperties = {
   border: '1px solid var(--mt-line-2)',
   background: 'var(--mt-surface)',
   color: 'var(--mt-text-2)',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   whiteSpace: 'nowrap',
   flex: '0 0 auto',
   cursor: 'pointer',
@@ -497,7 +497,7 @@ const banner = (tone: 'warn' | 'error'): React.CSSProperties => ({
   margin: '8px 16px 0',
   padding: '8px 12px',
   borderRadius: 8,
-  fontSize: 12,
+  fontSize: uiFont(12),
   border: '1px solid var(--mt-line)',
   background: 'var(--mt-surface)',
   color: tone === 'error' ? 'var(--mt-error)' : 'var(--mt-warn)',
@@ -1981,7 +1981,7 @@ export function Project({
               <div
                 title={tree.book.title}
                 style={{
-                  fontSize: 13.5,
+                  fontSize: uiFont(13.5),
                   fontWeight: 600,
                   flex: '1 1 auto',
                   minWidth: 0,
@@ -1994,7 +1994,7 @@ export function Project({
               </div>
               {publishView && Array.isArray(publishView.queue) && publishView.queue.length > 0 ? (
                 <button
-                  style={{ ...linkButton, padding: '0 5px', flex: '0 0 auto', fontSize: 11 }}
+                  style={{ ...linkButton, padding: '0 5px', flex: '0 0 auto', fontSize: uiFont(11) }}
                   title={t('publishDesk')}
                   onClick={() => setPublishOpen(true)}
                 >
@@ -2703,7 +2703,7 @@ export function Project({
           })}
           <span style={spacer} />
           <button
-            style={{ ...stripButton(false), fontSize: 13, padding: '6px 0' }}
+            style={{ ...stripButton(false), fontSize: uiFont(13), padding: '6px 0' }}
             title={t('railExpand')}
             onClick={() => setRailOpen(true)}
           >

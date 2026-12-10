@@ -30,6 +30,7 @@ import {
   primary,
   row,
   spacer,
+  uiFont,
 } from '../styles'
 import { formatBytes, uploadBlob } from '../upload'
 
@@ -44,7 +45,7 @@ const section: React.CSSProperties = {
 }
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-  fontSize: 12,
+  fontSize: uiFont(12),
   color: 'var(--mt-text-2)',
   wordBreak: 'break-all',
 }
@@ -52,7 +53,7 @@ const closeStyle: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
   color: 'var(--mt-text-3)',
-  fontSize: 16,
+  fontSize: uiFont(16),
   lineHeight: 1,
   cursor: 'pointer',
   padding: 4,
@@ -72,12 +73,12 @@ const grid = (index: number): React.CSSProperties => ({
   gap: 10,
   alignItems: 'center',
   padding: '7px 10px',
-  fontSize: 12,
+  fontSize: uiFont(12),
   background: index % 2 === 1 ? 'var(--mt-surface-2)' : 'transparent',
 })
 const wrapRow: React.CSSProperties = { ...row, flexWrap: 'wrap' }
 const warn: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   lineHeight: 1.6,
   color: 'var(--mt-text-2)',
   borderLeft: '2px solid var(--mt-line-2)',
@@ -504,7 +505,7 @@ function ExportDialog({
         </div>
         {result ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t('libraryExportDone')}</span>
+            <span style={{ fontSize: uiFont(12.5), fontWeight: 600 }}>{t('libraryExportDone')}</span>
             <span style={mono}>{result.path}</span>
             <span style={hint}>
               {t('libraryExportSize')}: {formatBytes(result.bytes)} · {result.books}{' '}
@@ -700,7 +701,7 @@ function ImportDialog({
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>＋ {t('libraryImportPick')}</div>
+            <div style={{ fontSize: uiFont(13.5), fontWeight: 600 }}>＋ {t('libraryImportPick')}</div>
             <div style={hint}>{t('libraryImportHint')}</div>
             <input
               type="file"
@@ -715,7 +716,7 @@ function ImportDialog({
           </label>
         ) : (
           <div style={wrapRow}>
-            <span style={{ fontSize: 12.5 }}>{file.name}</span>
+            <span style={{ fontSize: uiFont(12.5) }}>{file.name}</span>
             <span style={metaText}>{formatBytes(file.size)}</span>
             {progress ? (
               <span style={metaText}>
@@ -836,7 +837,7 @@ function ImportDialog({
 
         {result ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t('libraryImportResult')}</span>
+            <span style={{ fontSize: uiFont(12.5), fontWeight: 600 }}>{t('libraryImportResult')}</span>
             <span style={metaText}>
               {t('libraryImportImported')}: {result.imported.length} · {t('libraryImportReplaced')}:{' '}
               {result.replaced.length} · {t('libraryImportSkipped')}: {result.skipped.length}

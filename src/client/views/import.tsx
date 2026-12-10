@@ -25,6 +25,7 @@ import {
   row,
   select,
   spacer,
+  uiFont,
 } from '../styles'
 
 export interface ImportDialogProps {
@@ -40,7 +41,7 @@ const closeStyle: React.CSSProperties = {
   border: 'none',
   background: 'transparent',
   color: 'var(--mt-text-3)',
-  fontSize: 16,
+  fontSize: uiFont(16),
   lineHeight: 1,
   cursor: 'pointer',
   padding: 4,
@@ -59,7 +60,7 @@ const drop: React.CSSProperties = {
   textAlign: 'center',
 }
 const warn: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   lineHeight: 1.6,
   color: 'var(--mt-text-2)',
   borderLeft: '2px solid var(--mt-line-2)',
@@ -78,12 +79,12 @@ const tr = (index: number): React.CSSProperties => ({
   gap: 10,
   alignItems: 'baseline',
   padding: '7px 10px',
-  fontSize: 12,
+  fontSize: uiFont(12),
   background: index % 2 === 1 ? 'var(--mt-surface-2)' : 'transparent',
 })
 const cellMuted: React.CSSProperties = {
   color: 'var(--mt-text-3)',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
@@ -257,7 +258,7 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
               void take(event.dataTransfer.files?.[0])
             }}
           >
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>＋ {t('importPick')}</div>
+            <div style={{ fontSize: uiFont(13.5), fontWeight: 600 }}>＋ {t('importPick')}</div>
             <div style={hint}>{t('importHint')}</div>
             <input
               id={pid}
@@ -273,7 +274,7 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
           </label>
         ) : (
           <div style={wrapRow}>
-            <span style={{ fontSize: 12.5 }}>{file.name}</span>
+            <span style={{ fontSize: uiFont(12.5) }}>{file.name}</span>
             <span style={metaText}>{formatBytes(file.size)}</span>
             {progress ? (
               <span style={metaText}>

@@ -29,6 +29,7 @@ import {
   row,
   select,
   spacer,
+  uiFont,
 } from '../styles'
 import { AppearanceSection } from './appearance'
 import { LibrarySection } from './library'
@@ -70,7 +71,7 @@ const SETTINGS_CSS = `
 const control: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5 }
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-  fontSize: 12,
+  fontSize: uiFont(12),
   color: 'var(--mt-text-2)',
   wordBreak: 'break-all',
 }

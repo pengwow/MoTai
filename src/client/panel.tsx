@@ -8,7 +8,7 @@ import { api, messageOf } from './api'
 import { appearanceStyle, readAppearance, saveAppearance, type Appearance } from './appearance'
 import { useTranslate, type ClientContext } from './ctx'
 import { readMemory, remember, type PanelMemory } from './memo'
-import { button, spacer } from './styles'
+import { button, spacer, uiFont } from './styles'
 import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
 import { Project } from './views/project'
 import { SettingsView } from './views/settings'
@@ -50,12 +50,12 @@ const page: React.CSSProperties = {
 
 const title: React.CSSProperties = {
   margin: 0,
-  fontSize: 13.5,
+  fontSize: uiFont(13.5),
   fontWeight: 650,
   letterSpacing: '0.1em',
 }
 const subtitle: React.CSSProperties = {
-  fontSize: 12,
+  fontSize: uiFont(12),
   color: 'var(--mt-text-3)',
 }
 const ghost: React.CSSProperties = {
@@ -68,7 +68,7 @@ const status: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 6,
-  fontSize: 12,
+  fontSize: uiFont(12),
   color: 'var(--mt-text-3)',
 }
 const banner: React.CSSProperties = {
@@ -81,7 +81,7 @@ const banner: React.CSSProperties = {
   border: '1px solid var(--mt-line)',
   background: 'var(--mt-surface)',
   color: 'var(--mt-error)',
-  fontSize: 12,
+  fontSize: uiFont(12),
 }
 const body: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'auto' }
 

@@ -51,7 +51,7 @@ export const column: React.CSSProperties = { display: 'flex', flexDirection: 'co
 export const button: React.CSSProperties = {
   height: 28,
   padding: '0 11px',
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   borderRadius: 8,
   border: '1px solid var(--mt-line-2)',
   background: 'var(--mt-surface)',
@@ -116,7 +116,7 @@ export const input: React.CSSProperties = {
   minWidth: 0,
   height: 30,
   padding: '0 10px',
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   borderRadius: 8,
   border: '1px solid var(--mt-line-2)',
   background: 'var(--mt-surface)',
@@ -130,7 +130,7 @@ export const textarea: React.CSSProperties = {
   width: '100%',
   minHeight: 160,
   padding: 8,
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   lineHeight: 1.7,
   borderRadius: 8,
   border: '1px solid var(--mt-line-2)',
@@ -140,23 +140,23 @@ export const textarea: React.CSSProperties = {
 }
 
 export const label: React.CSSProperties = {
-  fontSize: 12,
+  fontSize: uiFont(12),
   color: 'var(--mt-text-2)',
 }
 
 export const hint: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
   lineHeight: 1.6,
 }
 
 export const errorText: React.CSSProperties = {
-  fontSize: 12,
+  fontSize: uiFont(12),
   color: 'var(--mt-error)',
 }
 
 export const metaText: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   color: 'var(--mt-text-3)',
   display: 'flex',
   gap: 10,
@@ -171,7 +171,7 @@ export const metaText: React.CSSProperties = {
 export const pageTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: 'var(--mt-serif)',
-  fontSize: 23,
+  fontSize: uiFont(23),
   fontWeight: 600,
   letterSpacing: '0.08em',
 }
@@ -201,4 +201,4 @@ export const dialogCard: React.CSSProperties = {
   boxShadow: 'var(--mt-shadow-lift)',
 }
 
-export const dialogTitle: React.CSSProperties = { margin: 0, fontSize: 15, fontWeight: 600 }
+export const dialogTitle: React.CSSProperties = { margin: 0, fontSize: uiFont(15), fontWeight: 600 }

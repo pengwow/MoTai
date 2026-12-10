@@ -5,6 +5,7 @@
  * settings), so this section has no save button of its own. The preview paragraph
  * uses the real `.motai-prose` rules, which is also what the editor and preview use.
  */
+import type { CSSProperties } from 'react'
 import {
   DEFAULT_APPEARANCE,
   READING_FONTS,
@@ -22,13 +23,19 @@ import {
 import { useTranslate, type ClientContext } from '../ctx'
 import { button, hint, label, metaText, row, spacer, uiFont } from '../styles'
 
+/**
+ * The chosen chip has to be inline: `button` already carries inline background and
+ * colour, and an inline style wins over any class rule. A `[data-on]` rule in this
+ * sheet looked right in review but never painted, so selection was invisible.
+ */
+const SEG_ON: CSSProperties = {
+  background: 'var(--mt-accent)',
+  color: 'var(--mt-on-accent)',
+  borderColor: 'transparent',
+}
+
 const APPEARANCE_CSS = `
 .motai-appearance-seg { display: flex; gap: 4px; flex-wrap: wrap; }
-.motai-appearance-seg button[data-on='1'] {
-  background: var(--mt-accent);
-  color: var(--mt-on-accent);
-  border-color: transparent;
-}
 .motai-appearance-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .motai-appearance-range input { width: 210px; accent-color: var(--mt-accent); }
 .motai-appearance-sample {
@@ -60,7 +67,11 @@ function Segmented<T extends string>({
         <button
           key={option.value}
           type="button"
-          style={{ ...button, ...(option.fontFamily ? { fontFamily: option.fontFamily } : {}) }}
+          style={{
+            ...button,
+            ...(option.value === value ? SEG_ON : {}),
+            ...(option.fontFamily ? { fontFamily: option.fontFamily } : {}),
+          }}
           data-on={option.value === value ? '1' : '0'}
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
@@ -149,7 +160,16 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
               onChange={(uiFont) => onChange({ uiFont })}
               ariaLabel={t('appearanceUiFont')}
             />
-            <span style={hint}>{t('appearanceUiPreview')}</span>
+            <span
+              style={{
+                ...hint,
+                fontFamily: UI_FONT_STACKS[value.uiFont],
+                fontSize: uiFont(13),
+                color: 'var(--mt-text-2)',
+              }}
+            >
+              {t('appearanceUiPreview')}
+            </span>
           </div>
         </div>
 

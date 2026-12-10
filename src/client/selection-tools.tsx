@@ -12,6 +12,8 @@
  * selection when the caret is near the bottom) is the fiddly part, and it should
  * be readable without the rest of the panel around it.
  */
+
+import { uiFontCss } from './styles'
 import * as React from 'react'
 import type { SelectionRect } from './editor'
 
@@ -49,7 +51,7 @@ const TOOLS_CSS = `
 .motai-sel-tools {
   position: absolute;
   z-index: 6;
-  font-family: var(--mt-sans);
+  font-family: var(--mt-ui-font, var(--mt-sans));
   background: var(--mt-surface);
   border: 1px solid var(--mt-line);
   border-radius: 9px;
@@ -59,33 +61,33 @@ const TOOLS_CSS = `
 .motai-sel-tools.bar button {
   display: flex; align-items: center; gap: 5px;
   border: 0; background: transparent; color: var(--mt-text);
-  font: inherit; font-size: 12.5px; padding: 4px 9px; border-radius: 6px; cursor: pointer;
+  font: inherit; font-size: ${uiFontCss(12.5)}; padding: 4px 9px; border-radius: 6px; cursor: pointer;
 }
 .motai-sel-tools.bar button:hover { background: var(--mt-surface-2); }
-.motai-sel-tools.bar .ico { color: var(--mt-accent); font-size: 12px; line-height: 1; }
+.motai-sel-tools.bar .ico { color: var(--mt-accent); font-size: ${uiFontCss(12)}; line-height: 1; }
 .motai-sel-tools.bar .sep { width: 1px; height: 14px; background: var(--mt-line-2); margin: 0 1px; }
 
 .motai-sel-tools.edit { padding: 11px 12px 10px; border-radius: 11px; display: flex; flex-direction: column; gap: 8px; }
-.motai-sel-tools .head { display: flex; align-items: baseline; gap: 6px; font-size: 11px; color: var(--mt-text-3); letter-spacing: .06em; }
-.motai-sel-tools .head b { color: var(--mt-accent); font-weight: 600; font-size: 11.5px; letter-spacing: .02em; }
+.motai-sel-tools .head { display: flex; align-items: baseline; gap: 6px; font-size: ${uiFontCss(11)}; color: var(--mt-text-3); letter-spacing: .06em; }
+.motai-sel-tools .head b { color: var(--mt-accent); font-weight: 600; font-size: ${uiFontCss(11.5)}; letter-spacing: .02em; }
 .motai-sel-tools input {
   border: 1px solid var(--mt-line-2); border-radius: 8px; background: #fffefb;
-  font: inherit; font-size: 13.5px; color: var(--mt-text); padding: 7px 9px; outline: none;
+  font: inherit; font-size: ${uiFontCss(13.5)}; color: var(--mt-text); padding: 7px 9px; outline: none;
 }
 .motai-sel-tools input:focus { border-color: var(--mt-accent-line); }
 .motai-sel-tools .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .motai-sel-tools .chip {
   border: 1px solid var(--mt-line-2); background: transparent; color: var(--mt-text-2);
-  border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11.5px; cursor: pointer;
+  border-radius: 999px; padding: 3px 9px; font: inherit; font-size: ${uiFontCss(11.5)}; cursor: pointer;
 }
 .motai-sel-tools .chip:hover { background: var(--mt-surface-2); color: var(--mt-text); }
-.motai-sel-tools .foot { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--mt-text-3); }
+.motai-sel-tools .foot { display: flex; align-items: center; gap: 8px; font-size: ${uiFontCss(11.5)}; color: var(--mt-text-3); }
 .motai-sel-tools .foot .send {
   margin-left: auto; border: 0; border-radius: 8px; padding: 5px 12px;
-  background: var(--mt-accent); color: var(--mt-on-accent); font: inherit; font-size: 12px; cursor: pointer;
+  background: var(--mt-accent); color: var(--mt-on-accent); font: inherit; font-size: ${uiFontCss(12)}; cursor: pointer;
 }
 .motai-sel-tools .foot .send:disabled { opacity: .55; cursor: default; }
-.motai-sel-tools .fail { font-size: 12px; color: var(--mt-error); }
+.motai-sel-tools .fail { font-size: ${uiFontCss(12)}; color: var(--mt-error); }
 `
 
 /**

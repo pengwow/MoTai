@@ -9,6 +9,8 @@
  * The panel is a *design* surface, not a data owner: the caller holds the query and
  * the result, and this file only renders and reports intent.
  */
+
+import { uiFont, uiFontCss } from './styles'
 import * as React from 'react'
 import type { SearchHit, SearchResult, SearchScope } from '../core/search'
 import type { Translate } from './ctx'
@@ -45,7 +47,7 @@ const CSS = `
   border: none;
   outline: none;
   background: transparent;
-  font-size: 13.5px;
+  font-size: ${uiFontCss(13.5)};
   color: var(--mt-text);
 }
 .motai-search-query::placeholder { color: var(--mt-text-3); }
@@ -59,7 +61,7 @@ const CSS = `
   color: var(--mt-text-3);
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: ${uiFontCss(12)};
   padding: 0 2px;
 }
 .motai-search-tabs {
@@ -68,7 +70,7 @@ const CSS = `
   gap: 2px;
   padding: 5px 9px;
   border-bottom: 1px solid var(--mt-line);
-  font-size: 11.5px;
+  font-size: ${uiFontCss(11.5)};
   color: var(--mt-text-2);
 }
 .motai-search-tab {
@@ -92,7 +94,7 @@ const CSS = `
   align-items: center;
   gap: 10px;
   color: var(--mt-text-3);
-  font-size: 11px;
+  font-size: ${uiFontCss(11)};
   white-space: nowrap;
 }
 .motai-search-case { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
@@ -104,9 +106,9 @@ const CSS = `
   gap: 8px;
   padding: 8px 11px 2px;
   color: var(--mt-text-2);
-  font-size: 11.5px;
+  font-size: ${uiFontCss(11.5)};
 }
-.motai-search-group .name { font-family: var(--mt-serif); font-size: 13px; color: var(--mt-text); letter-spacing: 0.03em; }
+.motai-search-group .name { font-family: var(--mt-serif); font-size: ${uiFontCss(13)}; color: var(--mt-text); letter-spacing: 0.03em; }
 .motai-search-group .count { margin-left: auto; color: var(--mt-text-3); font-variant-numeric: tabular-nums; }
 .motai-search-hit {
   display: block;
@@ -116,7 +118,7 @@ const CSS = `
   background: transparent;
   color: var(--mt-text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: ${uiFontCss(12.5)};
   padding: 5px 11px 5px 13px;
   line-height: 1.55;
   cursor: pointer;
@@ -124,8 +126,8 @@ const CSS = `
 }
 .motai-search-hit.on { background: var(--mt-surface-2); color: var(--mt-text); box-shadow: inset 2px 0 0 var(--mt-accent); }
 .motai-search-hit mark { background: var(--mt-sel); color: var(--mt-accent); border-radius: 2px; padding: 0 1px; }
-.motai-search-hit .where { color: var(--mt-text-3); font-size: 11px; }
-.motai-search-empty { padding: 18px 12px 22px; color: var(--mt-text-3); font-size: 12.5px; text-align: center; line-height: 1.9; }
+.motai-search-hit .where { color: var(--mt-text-3); font-size: ${uiFontCss(11)}; }
+.motai-search-empty { padding: 18px 12px 22px; color: var(--mt-text-3); font-size: ${uiFontCss(12.5)}; text-align: center; line-height: 1.9; }
 .motai-search-foot {
   display: flex;
   align-items: center;
@@ -133,7 +135,7 @@ const CSS = `
   padding: 6px 11px;
   border-top: 1px solid var(--mt-line);
   color: var(--mt-text-3);
-  font-size: 11px;
+  font-size: ${uiFontCss(11)};
 }
 .motai-search-foot .right { margin-left: auto; }
 .motai-search-position { color: var(--mt-text-2); font-variant-numeric: tabular-nums; }
@@ -156,7 +158,7 @@ const CSS = `
   color: var(--mt-text-2);
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: ${uiFontCss(11)};
   padding: 0 7px;
 }
 `
@@ -375,7 +377,7 @@ export function SearchBar({
           {hits.length === 0 ? t('searchNoHitShort') : `${index + 1} / ${hits.length}`}
         </span>
         {current === undefined ? null : (
-          <span className="where" style={{ color: 'var(--mt-text-3)', fontSize: 11 }}>
+          <span className="where" style={{ color: 'var(--mt-text-3)', fontSize: uiFont(11) }}>
             {current.title}
           </span>
         )}

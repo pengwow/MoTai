@@ -6,6 +6,8 @@
  * `onChange`. Composition events are surfaced so autosave can stay quiet during
  * Chinese IME input.
  */
+
+import { uiFont } from './styles'
 import * as React from 'react'
 import { EditorState, StateEffect, StateField } from '@codemirror/state'
 import {
@@ -45,7 +47,7 @@ const theme = EditorView.theme({
     backgroundColor: 'transparent',
     border: 'none',
     color: 'var(--mt-text-3)',
-    fontSize: '12px',
+    fontSize: uiFont(12),
   },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-activeLineGutter': {

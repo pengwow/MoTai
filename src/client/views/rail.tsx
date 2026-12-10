@@ -43,6 +43,7 @@ import {
   row,
   spacer,
   textarea,
+  uiFont,
 } from '../styles'
 
 /**
@@ -132,7 +133,7 @@ const tabStyle = (active: boolean): React.CSSProperties => ({
   // 4px sides keeps six two-character tabs inside the 260px minimum rail (≈210 of
   // 233), and leaves the labels untouched.
   padding: '6px 4px',
-  fontSize: 11.5,
+  fontSize: uiFont(11.5),
   whiteSpace: 'nowrap',
   flex: '0 0 auto',
   // A custom layer names itself, and its title may be longer than a two-character
@@ -158,7 +159,7 @@ const railCollapse: React.CSSProperties = {
   borderRadius: 6,
   background: 'transparent',
   color: 'var(--mt-text-3)',
-  fontSize: 13,
+  fontSize: uiFont(13),
   lineHeight: '20px',
   cursor: 'pointer',
 }
@@ -174,7 +175,7 @@ const body: React.CSSProperties = {
 }
 const fieldInput: React.CSSProperties = { ...input, flex: '1 1 auto', minWidth: 0 }
 const groupLabel: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: uiFont(11),
   color: 'var(--mt-text-3)',
   marginTop: 4,
 }
@@ -187,12 +188,12 @@ const entry = (active: boolean): React.CSSProperties => ({
   border: '1px solid var(--mt-line)',
   background: active ? 'var(--mt-surface-3)' : 'var(--mt-bg)',
   color: 'var(--mt-text)',
-  fontSize: 12.5,
+  fontSize: uiFont(12.5),
   cursor: 'pointer',
 })
 const badge: React.CSSProperties = {
   marginLeft: 'auto',
-  fontSize: 10,
+  fontSize: uiFont(10),
   color: 'var(--mt-text-3)',
   border: '1px solid var(--mt-line)',
   borderRadius: 999,
@@ -1094,7 +1095,7 @@ function DocsTab({
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-            <span style={{ fontFamily: 'var(--mt-serif)', fontSize: 15, fontWeight: 600 }}>
+            <span style={{ fontFamily: 'var(--mt-serif)', fontSize: uiFont(15), fontWeight: 600 }}>
               {t('docGenRunning')}
             </span>
             <span style={hint}>{openDoc.title}</span>
@@ -1123,7 +1124,7 @@ function DocsTab({
               background: 'var(--mt-surface)',
               padding: '8px 10px',
               fontFamily: 'var(--mt-serif)',
-              fontSize: 12.5,
+              fontSize: uiFont(12.5),
               lineHeight: 1.8,
               color: 'var(--mt-text-2)',
             }}
@@ -1194,7 +1195,7 @@ function DocsTab({
               border: '1px solid var(--mt-warn-line)',
               background: 'var(--mt-warn-bg)',
               borderRadius: 8,
-              fontSize: 11.5,
+              fontSize: uiFont(11.5),
               color: 'var(--mt-warn)',
             }}
           >
@@ -1210,12 +1211,12 @@ function DocsTab({
           </div>
         ) : null}
         <div style={{ ...row, alignItems: 'baseline' }}>
-          <b style={{ fontSize: 12.5 }}>
+          <b style={{ fontSize: uiFont(12.5) }}>
             {t('docGenDraft').replace('{title}', openDoc.title)}
           </b>
           <span
             style={{
-              fontSize: 10,
+              fontSize: uiFont(10),
               letterSpacing: '0.04em',
               border: '1px solid var(--mt-accent-line)',
               borderRadius: 999,
@@ -1334,7 +1335,7 @@ function DocsTab({
               border: '1px solid var(--mt-line)',
               borderRadius: 8,
               background: 'var(--mt-surface-2)',
-              fontSize: 11.5,
+              fontSize: uiFont(11.5),
               color: 'var(--mt-text-2)',
             }}
           >
@@ -1470,7 +1471,7 @@ function DocsTab({
 
       {pendingDelete !== null ? (
         <div style={{ ...entry(true), flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-          <span style={{ fontSize: 12 }}>
+          <span style={{ fontSize: uiFont(12) }}>
             {t('docDeleteAsk').replace('{title}', pendingDelete.title)}
           </span>
           <div style={{ ...row, gap: 6 }}>
@@ -1879,7 +1880,7 @@ function BeatsPane({
   return (
     <div style={{ ...column, borderTop: '1px solid var(--mt-line)', paddingTop: 10 }}>
       <div style={row}>
-        <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t('beatsTitle')}</span>
+        <span style={{ fontSize: uiFont(12.5), fontWeight: 600 }}>{t('beatsTitle')}</span>
         <span style={hint}>{beats?.exists ? beats.path : t('beatsEmpty')}</span>
         <span style={{ flex: '1 1 auto' }} />
         <button
@@ -1982,7 +1983,7 @@ function VersionsTab({
       ) : (
         versions.map((version) => (
           <div key={version.ref} style={{ ...entry(false), cursor: 'default' }}>
-            <span style={{ fontSize: 11, color: 'var(--mt-text-3)' }}>
+            <span style={{ fontSize: uiFont(11), color: 'var(--mt-text-3)' }}>
               {new Date(version.time).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
             </span>
             <span
@@ -2079,8 +2080,8 @@ function DocGenDialog({
       >
         <h2 style={dialogTitle}>{t('docGenTitle')}</h2>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 12.5, color: 'var(--mt-text-2)' }}>《{docTitle}》</span>
-          <span style={{ fontFamily: 'var(--mt-mono)', fontSize: 11, color: 'var(--mt-text-3)' }}>
+          <span style={{ fontSize: uiFont(12.5), color: 'var(--mt-text-2)' }}>《{docTitle}》</span>
+          <span style={{ fontFamily: 'var(--mt-mono)', fontSize: uiFont(11), color: 'var(--mt-text-3)' }}>
             {path}
           </span>
         </div>

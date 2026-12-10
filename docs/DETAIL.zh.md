@@ -34,13 +34,14 @@
 
 ## 数据放哪
 
-书库默认 `~/Documents/MoTai`；设置 → 书库可改根目录，`MOTAI_LIBRARY` 存在时锁定。每本书是一个目录：`book.json`、`world/`、`cast/`、`plot/`、`state/`、`chapters/`，以及可删的 `.motai/`。设置里也能整库导出 / 导入 zip，不含 git 历史与 `.motai/` 派生数据。
+书库默认 `~/Documents/MoTai`；设置 → 书库可改根目录，`MOTAI_LIBRARY` 存在时锁定。每本书是一个目录：`book.json`、`world/`、`cast/`、`plot/`、`state/`、`chapters/`，以及可删的 `.motai/`。设置里也能整库导出 / 导入 zip，不含 git 历史与 `.motai/` 派生数据。界面外观（字体 / 字号 / 行高 / 版心）是**本机偏好**，存在浏览器 `localStorage`，不进书库、不随备份走。
 
 ## 边界
 
 - 单章 2 MiB、单请求 4 MiB；导入 64 MB / 5000 章，编码自动探测。
 - 版本依赖 git。
 - 设置书库级；根目录可改，`MOTAI_LIBRARY` 锁定。
+- 外观只在本机：换机器 / 换浏览器不跟随，字体只用内置字体栈。
 - 导入只新建，不并入已有卷；资料没有独立分组管理。
 - 发布台只记账，不保存平台登录态、不自动上传。
 - 整库备份 256 MiB；损坏书不导出，替换进 `.motai/trash/` 的旧书不自动清理。

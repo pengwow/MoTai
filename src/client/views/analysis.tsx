@@ -33,13 +33,14 @@ import {
   row,
   select,
   spacer,
+  uiFont,
 } from '../styles'
 
 /** How often a running pass is polled; the writing receipt uses the same rhythm. */
 const POLL_MS = 4000
 
 const kindStyle: React.CSSProperties = {
-  fontSize: 10,
+  fontSize: uiFont(10),
   padding: '1px 5px',
   borderRadius: 4,
   border: '1px solid var(--mt-line)',
@@ -49,7 +50,7 @@ const kindStyle: React.CSSProperties = {
 
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, monospace',
-  fontSize: 11,
+  fontSize: uiFont(11),
   lineHeight: 1.55,
   whiteSpace: 'pre-wrap',
   wordBreak: 'break-word',
@@ -610,7 +611,7 @@ export function AnalysisPane({
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
-                      fontSize: 12,
+                      fontSize: uiFont(12),
                     }}
                     title={file.path}
                   >
@@ -684,7 +685,7 @@ function DiscardAsk({
 }): React.ReactElement {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, border: '1px solid var(--mt-line)', borderRadius: 6 }}>
-      <span style={{ fontSize: 12 }}>{t('analysisDiscardAsk')}</span>
+      <span style={{ fontSize: uiFont(12) }}>{t('analysisDiscardAsk')}</span>
       <div style={{ ...row, gap: 6 }}>
         <button style={primary} disabled={busy} onClick={onConfirm}>
           {t('analysisDiscard')}
