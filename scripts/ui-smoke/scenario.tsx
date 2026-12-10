@@ -1803,9 +1803,17 @@ const cases: Record<string, Case> = {
         (node) => node.getAttribute('aria-label') === label,
       )
     expect('卷头有「收起本卷」', foldOf('收起本卷') !== undefined)
+    expect(
+      '折叠控件写着「收起」',
+      (foldOf('收起本卷')?.textContent ?? '').includes('收起'),
+    )
     foldOf('收起本卷')?.click()
     await until(() => foldOf('展开本卷') !== undefined, '第一卷收起')
     expect('收起后它的章节不显示', chapterRows() === 0)
+    expect(
+      '收起后控件写着「展开」',
+      (foldOf('展开本卷')?.textContent ?? '').includes('展开'),
+    )
     expect(
       '收起后卷头写着这一卷几章',
       Array.from(document.querySelectorAll('.motai-pane-tree h3')).some((node) =>

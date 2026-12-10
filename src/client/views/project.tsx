@@ -366,22 +366,24 @@ const treeFoldButton: React.CSSProperties = {
   fontSize: uiFont(11),
   cursor: 'pointer',
 }
-/** A volume's disclosure triangle: the affordance, so it reads as a control. */
+/**
+ * The volume fold control spells itself out — a tiny chevron reads as decoration, and
+ * 「收起 / 展开」 needs no guessing. It sits after the volume name, with the row's
+ * other actions, so it never looks like part of the title.
+ */
 const volumeFold: React.CSSProperties = {
   flex: '0 0 auto',
-  width: 18,
-  height: 18,
   display: 'inline-flex',
   alignItems: 'center',
-  justifyContent: 'center',
-  padding: 0,
-  borderRadius: 4,
-  border: '1px solid var(--mt-line-2)',
-  background: 'var(--mt-surface)',
-  color: 'var(--mt-text-3)',
+  gap: 2,
+  padding: '0 4px',
+  border: 'none',
+  background: 'transparent',
+  color: 'var(--mt-text-2)',
   font: 'inherit',
-  fontSize: 9,
-  lineHeight: 1,
+  fontSize: uiFont(10.5),
+  letterSpacing: '0.02em',
+  whiteSpace: 'nowrap',
   cursor: 'pointer',
 }
 const volumeClosedCount: React.CSSProperties = {
@@ -644,6 +646,7 @@ const TREE_CSS = `
 }
 .motai-row[data-status="done"]::before { background: var(--mt-ok); }
 .motai-row[data-active="1"]::before { background: var(--mt-accent); }
+.motai-volume-fold:hover, .motai-volume-fold:focus-visible { color: var(--mt-text); }
 .motai-row > button:first-child:hover { background: var(--mt-surface-2); }
 .motai-chapter-words { opacity: 0; transition: opacity .12s ease; }
 .motai-row:hover .motai-chapter-words,
@@ -2373,18 +2376,14 @@ export function Project({
                   }}
                   onDrop={() => void dropOnVolume(volume)}
                 >
-                  <button
-                    style={volumeFold}
-                    aria-expanded={!foldedVolumes.has(volume.id)}
-                    aria-label={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
-                    title={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
-                    onClick={() => toggleVolume(volume.id)}
-                  >
-                    {foldedVolumes.has(volume.id) ? '▸' : '▾'}
-                  </button>
                   <span
                     className="motai-volume-title"
-                    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    style={{
+                      flex: '1 1 auto',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
                   >
                     {volume.title === volume.id ? volumeLabel(volume) : volume.title}
                   </span>
@@ -2402,6 +2401,17 @@ export function Project({
                     </span>
                   ) : null}
                   <button
+                    className="motai-volume-fold"
+                    style={volumeFold}
+                    aria-expanded={!foldedVolumes.has(volume.id)}
+                    aria-label={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
+                    title={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
+                    onClick={() => toggleVolume(volume.id)}
+                  >
+                    <span aria-hidden>{foldedVolumes.has(volume.id) ? '▸' : '▾'}</span>
+                    {foldedVolumes.has(volume.id) ? t('volumeUnfoldShort') : t('volumeFoldShort')}
+                  </button>
+                  <button
                     style={{ ...linkButton, padding: '0 4px' }}
                     title={t('newChapter')}
                     onClick={() => void addChapter(volume.id)}
@@ -2411,7 +2421,7 @@ export function Project({
                   {volume.id !== '' ? (
                     <button
                       className="motai-menu-trigger"
-                      style={{ ...linkButton, padding: '0 4px', marginLeft: 'auto' }}
+                      style={{ ...linkButton, padding: '0 4px' }}
                       aria-label={t('more')}
                       aria-expanded={menuVolume === volume.id}
                       onClick={() => {
