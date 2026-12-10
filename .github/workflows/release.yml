@@ -1,19 +1,21 @@
-# 手动点击发布的 npm 工作流。
+# 手动点击发布到 npm 的 workflow（OIDC / Trusted Publishing，不用任何 token）。
 #
-# 仓库设置（一次即可）：
-#   Settings → Secrets and variables → Actions → New repository secret
-#   名称 NPM_TOKEN，值是一个 npm Granular Access Token：
-#     - Permissions: Read and write
-#     - Packages: Read and write（可只勾 dsh-motai）
-#     - 勾选 "Bypass two-factor authentication"，否则 CI 无法发布
-#     - 建议有效期 90 天，到期换新
+# 一次性准备（npm 侧，只在第一次做）：
+#   1. 先用本机 OTP / 指纹手动发一版，让包先存在：
+#        npm publish
+#   2. 打开 https://www.npmjs.com/package/dsh-motai/settings
+#      → Trusted Publishing → 添加 GitHub Actions：
+#        Organization or user : pengwow
+#        Repository           : MoTai
+#        Workflow filename    : release.yml
+#        Environment          : 留空
+#   3. 仓库里不需要 NPM_TOKEN secret；若建过，可以删掉，避免误用。
 #
-# 触发：Actions → Release → Run workflow
+# 之后：Actions → Release → Run workflow
 #   bump:    patch / minor / major 递增版本并打 tag；keep 表示沿用 package.json 的版本
 #   dry_run: 只跑检查 + npm pack，不上传
 #
-# 打开 provenance（可选）：仓库公开时，在 job 上把 permissions 加上 id-token: write，
-# 并在 npm publish 后面加 --provenance。
+# 发布身份由 GitHub 的 OIDC 提供，npm 不再要求 OTP / 2FA 交互，也不需要 token。
 
 name: Release
 
@@ -32,6 +34,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: release
@@ -48,7 +51,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
 
       - name: 安装依赖
         run: npm ci
@@ -66,11 +68,11 @@ jobs:
       - name: 查看将发布的文件
         run: npm pack --dry-run
 
+      # Trusted Publishing：npm 用这次运行的 OIDC token 认证，并自动附带 provenance。
+      # 还没在 npm 包设置里配置 Trusted Publisher 时，这一步会报 401/404，属预期。
       - name: 发布到 npm
         if: inputs.dry_run == false
-        run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance
 
       - name: 推送提交和 tag
         if: inputs.dry_run == false && inputs.bump != 'keep'
