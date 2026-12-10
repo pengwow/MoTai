@@ -4413,7 +4413,6 @@ export class MotaiService {
       state: 'idle',
       scope: { chapters: 0, words: 0 },
       done: 0,
-      current: null,
       staged: [],
       report: null,
       reportTruncated: false,
@@ -4436,15 +4435,9 @@ export class MotaiService {
     const state = await this.runState(bookId, run)
 
     let done = 0
-    let current: string | null = null
     for (const chapter of run.chapters) {
       const card = manifest.chapters[chapter.id]
-      const valid = card !== undefined && card.hash === chapter.hash
-      if (valid) {
-        done += 1
-      } else if (current === null) {
-        current = parseChapterFileName(basename(chapter.id))?.title ?? chapter.id
-      }
+      if (card !== undefined && card.hash === chapter.hash) done += 1
     }
 
     const report = await this.readAnalysisReport(bookId, run.runId)
@@ -4480,7 +4473,6 @@ export class MotaiService {
         words: run.chapters.reduce((sum, chapter) => sum + chapter.words, 0),
       },
       done,
-      current,
       staged,
       report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
       reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,

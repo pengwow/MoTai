@@ -69,11 +69,49 @@ function since(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`
 }
 
-const barTrack: React.CSSProperties = {
-  height: 3,
-  borderRadius: 2,
-  background: 'var(--mt-line)',
+/* The active step pulses: a step that takes a minute must not look frozen. */
+const LIVE_CSS = `
+@keyframes motai-analysis-pulse { 50% { opacity: 0.3; } }
+.motai-analysis-live { animation: motai-analysis-pulse 1.8s ease-in-out infinite; }
+`
+
+const stepRow: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 4,
+}
+
+const stepChip: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 3,
+  fontSize: uiFont(10.5),
+  padding: '2px 6px',
+  borderRadius: 5,
+  border: '1px solid var(--mt-line)',
+  color: 'var(--mt-text-3)',
+  whiteSpace: 'nowrap',
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const stepTone: Record<'done' | 'active' | 'pending', React.CSSProperties> = {
+  done: { color: 'var(--mt-text-2)', borderColor: 'var(--mt-line-2)' },
+  active: {
+    color: 'var(--mt-text)',
+    borderColor: 'var(--mt-accent-line)',
+    background: 'var(--mt-surface-2)',
+  },
+  pending: {},
+}
+
+const stepTrack: React.CSSProperties = { display: 'flex', gap: 2 }
+
+const nowText: React.CSSProperties = {
+  fontSize: uiFont(12.5),
+  color: 'var(--mt-text)',
   overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
 }
 
 /* ---------------------------------- hook ---------------------------------- */
@@ -460,59 +498,135 @@ export function AnalysisPane({
   )
 
   if (status.state === 'running') {
-    const percent =
-      status.scope.chapters === 0 ? 0 : Math.round((status.done / status.scope.chapters) * 100)
+    const live = status.live ?? null
+    const total = status.scope.chapters
+    const staged = live !== null ? live.staged : status.staged.length
+    const elapsed = clock(Date.now() - Date.parse(status.createdAt ?? new Date().toISOString()))
+
+    /*
+     * The phase is the last step with evidence — never a counter carried over from
+     * an earlier run. `live.report` only exists when this run wrote the report, so
+     * a finished run from last week cannot look like the current one.
+     */
+    const phase: 'read' | 'extract' | 'assemble' | 'report' =
+      live?.report === true
+        ? 'report'
+        : staged > 0
+          ? 'assemble'
+          : live !== null && live.reads < total
+            ? 'read'
+            : 'extract'
+    const order = ['read', 'extract', 'assemble', 'report'] as const
+    const current = order.indexOf(phase)
+    const toneOf = (index: number): 'done' | 'active' | 'pending' =>
+      index < current ? 'done' : index === current ? 'active' : 'pending'
+    // A batch assembled from cards already in the library never reads: show "—"
+    // rather than a 0/20 that looks like the run did nothing.
+    const readCount =
+      live === null ? '' : live.reads === 0 && phase !== 'read' ? '—' : `${live.reads}/${total}`
+    const steps: Array<{ key: string; label: string; count: string; tone: 'done' | 'active' | 'pending' }> = [
+      { key: 'read', label: t('analysisStepRead'), count: readCount, tone: toneOf(0) },
+      {
+        key: 'cards',
+        label: t('analysisStepCards'),
+        count: total === 0 ? '' : `${status.done}/${total}`,
+        tone: toneOf(1),
+      },
+      {
+        key: 'assemble',
+        label: t('analysisStepAssemble'),
+        count: staged > 0 ? String(staged) : '',
+        tone: toneOf(2),
+      },
+      { key: 'report', label: t('analysisStepReport'), count: '', tone: toneOf(3) },
+    ]
+
+    /*
+     * Activity is "the newer of a committed event and a model-stream frame".
+     * Reading a file is quick but generating twenty cards takes a minute: without
+     * the stream, that minute looks exactly like a dead run.
+     */
+    const seen = [live?.updatedAt, live?.streamingAt]
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => Date.parse(value))
+    const lastMs = seen.length === 0 ? 0 : Math.max(...seen)
+    const idleMs = lastMs === 0 ? 0 : Date.now() - lastMs
+    const streaming =
+      typeof live?.streamingAt === 'string' && Date.now() - Date.parse(live.streamingAt) < 5000
+    const stale = live !== null && idleMs > 90_000
+    const now =
+      live === null
+        ? t('analysisNoLive')
+        : phase === 'assemble' && live.writingNow !== null
+          ? t('analysisNowWrite').replace('{path}', live.writingNow)
+          : phase === 'assemble'
+            ? t('analysisAssembling').replace('{layer}', t(`rail_${layer}`))
+            : phase === 'report'
+              ? t('analysisNowReport')
+              : phase === 'read'
+                ? live.readNow === null
+                  ? t('analysisNowReading')
+                  : t('analysisNowRead').replace('{title}', live.readNow)
+                : streaming
+                  ? t('analysisNowExtract')
+                  : t('analysisNowExtractIdle')
+    const activity =
+      idleMs === 0
+        ? null
+        : stale
+          ? t('analysisActivityStale').replace('{time}', since(idleMs))
+          : t('analysisActivityAgo').replace('{time}', since(idleMs))
+
     return (
       <>
+        <style>{LIVE_CSS}</style>
         {back}
         <div style={{ ...row, alignItems: 'center' }}>
-          <span style={hint}>
-            {t('analysisRunning')
-              .replace('{done}', String(status.done))
-              .replace('{total}', String(status.scope.chapters))}
-            {' · '}
-            {status.depth === 'deep' ? `${t('analysisDepthDeep')} · ` : ''}
-            {t('analysisElapsed').replace(
-              '{time}',
-              clock(Date.now() - Date.parse(status.createdAt ?? new Date().toISOString())),
-            )}
-          </span>
+          <span style={hint}>{`${t(`rail_${layer}`)} · ${t('analysisRunning')} · ${elapsed}`}</span>
           <span style={spacer} />
           <button style={button} disabled={busy} onClick={() => void stop()}>
-            {t('analysisStop')}
+            {busy ? t('analysisStopping') : t('analysisStop')}
           </button>
         </div>
-        <div style={barTrack}>
-          <div
-            style={{
-              width: `${Math.max(percent, 4)}%`,
-              height: '100%',
-              background: 'var(--mt-accent, #6f7bd6)',
-              transition: 'width 400ms ease',
-            }}
-          />
+        <div style={stepRow}>
+          {steps.map((entry) => (
+            <span key={entry.key} style={{ ...stepChip, ...stepTone[entry.tone] }}>
+              {entry.tone === 'done' ? '✓ ' : ''}
+              {entry.label}
+              {entry.count.length > 0 ? ` ${entry.count}` : ''}
+            </span>
+          ))}
         </div>
-        <span style={hint}>
-          {status.phase === 'extract' && status.current !== null
-            ? t('analysisReading').replace('{title}', status.current)
-            : t('analysisAssembling').replace('{layer}', t(`rail_${layer}`))}
+        <div style={stepTrack}>
+          {steps.map((entry) => (
+            <span
+              key={entry.key}
+              className={entry.tone === 'active' ? 'motai-analysis-live' : undefined}
+              style={{
+                flex: '1 1 0',
+                height: 2,
+                borderRadius: 1,
+                background: entry.tone === 'pending' ? 'var(--mt-line)' : 'var(--mt-accent)',
+                opacity: entry.tone === 'done' ? 0.5 : 1,
+              }}
+            />
+          ))}
+        </div>
+        <span style={nowText} title={now}>
+          {now}
         </span>
-        <span style={hint}>
-          {t('analysisCards')
-            .replace('{done}', String(status.done))
-            .replace('{total}', String(status.scope.chapters))}
-          {status.lastActivityAt !== null
-            ? ` · ${t('analysisLastWrite').replace(
-                '{time}',
-                since(Date.now() - Date.parse(status.lastActivityAt)),
-              )}`
-            : ''}
-        </span>
-        {status.staged.length > 0 ? (
-          <span style={hint}>
-            {t('analysisSummary')
-              .replace('{chapters}', String(status.scope.chapters))
-              .replace('{files}', String(status.staged.length))}
+        {live?.line ? (
+          <span
+            style={{ ...hint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            title={live.line}
+          >
+            {t('analysisSaid').replace('{line}', live.line)}
+          </span>
+        ) : null}
+        {activity !== null ? (
+          <span style={{ ...hint, color: stale ? 'var(--mt-warn)' : undefined }}>
+            {activity}
+            {streaming && !stale ? ` · ${t('analysisStreaming')}` : ''}
           </span>
         ) : null}
       </>

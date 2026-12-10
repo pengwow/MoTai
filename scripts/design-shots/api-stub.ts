@@ -665,6 +665,8 @@ const liveTree = (): BookTree => {
 
 /** `analysisReady=1`: a finished run with two staged documents, for the apply flow. */
 const analysisReady = params.get('analysisReady') === '1'
+/** `analysisStale=1`: the running pane after 90 silent seconds, for the amber hint. */
+const analysisStale = params.get('analysisStale') === '1'
 
 /** The one analysis run the fake Host reports; `null` runId means "nothing open". */
 let analysisRun = {
@@ -675,11 +677,21 @@ let analysisRun = {
   state: 'idle' as 'idle' | 'running' | 'ready' | 'interrupted' | 'cancelled',
   scope: { chapters: 0, words: 0 },
   done: 0,
-  current: null as string | null,
   staged: [] as Array<{ path: string; kind: string; added: number; removed: number }>,
   report: null as string | null,
   reportTruncated: false,
   createdAt: null as string | null,
+  live: null as null | {
+    updatedAt: string | null
+    streamingAt: string | null
+    reads: number
+    readNow: string | null
+    cards: number
+    staged: number
+    writingNow: string | null
+    line: string | null
+    report: boolean
+  },
 }
 
 if (analysisReady) {
@@ -1229,10 +1241,20 @@ const base = {
       depth: input.depth === 'deep' ? 'deep' : 'standard',
       state: 'running',
       phase: 'extract',
-      done: 7,
-      current: 'ch-0008-灯下黑',
+      done: 20,
       scope: { chapters: 20, words: 42000 },
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(Date.now() - 136_000).toISOString(),
+      live: {
+        updatedAt: new Date(Date.now() - (analysisStale ? 180_000 : 8000)).toISOString(),
+        streamingAt: null,
+        reads: 20,
+        readNow: '第19章 此情此景，吟诗一首',
+        cards: 20,
+        staged: 9,
+        writingNow: analysisStale ? null : 'cast/char-0010.md',
+        line: '章节底稿已完成。现在开始组装人物卡的暂存副本。',
+        report: false,
+      },
     }
     return { runId: 'run-1', sessionId: 's1' }
   },

@@ -13,6 +13,7 @@
   · [排队：在跑 + 等待中](../assets/2026-12-09-composer-queue.png)
 - 书内搜索：[面板](../assets/light-search-panel.png)（按章分组、片段带上下文） · [跳转后的 bar](../assets/light-search-bar.png)（`2 / 4`、`↑↓` 逐处走）
   · [资料范围](../assets/light-search-docs.png)（行尾「在资料里打开」）
+- 识别运行态：[正在写](../assets/light-analysis-running.png)（四步 + 当前动作） · [没有新动静](../assets/light-analysis-stale.png)（90 秒后转琥珀）
 - 首次打开：[空书架](../assets/light-shelf-empty.png) · [深色空书架](../assets/dark-shelf-empty.png)
 - 目录修复：[打不开的书目录](../assets/light-shelf-broken.png)
 

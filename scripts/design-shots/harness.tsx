@@ -196,6 +196,23 @@ if (host) {
     }, 900)
   }
 
+  // `analysis=1`: open a layer's rail, hit 「识别」, then 「开始识别」 — the running
+  // pane, whose numbers must come from live events rather than a card count.
+  if (params.get('analysis') === '1') {
+    window.setTimeout(() => {
+      const identify = Array.from(document.querySelectorAll('button')).find(
+        (node) => node.textContent?.trim() === '识别',
+      )
+      ;(identify as HTMLElement | undefined)?.click()
+      window.setTimeout(() => {
+        const start = Array.from(document.querySelectorAll('button')).find(
+          (node) => node.textContent?.trim() === '开始识别',
+        )
+        ;(start as HTMLElement | undefined)?.click()
+      }, 500)
+    }, 1700)
+  }
+
   // Book editor: opened either from the header button or the card's ⋯ menu.
   if (params.get('view') === 'shelf' && params.get('dialog')) {
     window.setTimeout(() => {

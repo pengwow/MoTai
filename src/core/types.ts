@@ -519,6 +519,35 @@ export interface AnalysisStagedFile {
   removed: number
 }
 
+/**
+ * What the run's Session is doing right now, read from its own events.
+ *
+ * The disk only says what has landed; an Agent that drops twenty cards in one bash
+ * script looks like "0, then 20" on disk. These fields come from `tool/call` and
+ * `assistant/message`, so the panel can say "reading chapter 7" or "writing
+ * cast/char-0010.md" while it is happening — and stop the guessing.
+ */
+export interface AnalysisLive {
+  /** Last event seen for this run (any kind). */
+  updatedAt: string | null
+  /** Last model-stream frame; recent means "still generating", not "stuck". */
+  streamingAt: string | null
+  /** Chapters of this batch whose snapshot was read in this run. */
+  reads: number
+  /** Title of the chapter being read now (the last `read` seen). */
+  readNow: string | null
+  /** Cards of this batch written in this run. */
+  cards: number
+  /** Staged documents written in this run. */
+  staged: number
+  /** Staged document being written now, book-relative (`cast/char-0010.md`). */
+  writingNow: string | null
+  /** Last thing the Agent said in this run, trimmed. */
+  line: string | null
+  /** This run has written `report.md`. */
+  report: boolean
+}
+
 export interface AnalysisStatus {
   runId: string | null
   layer: AnalysisLayer | null
@@ -527,7 +556,6 @@ export interface AnalysisStatus {
   state: AnalysisRunState
   scope: { chapters: number; words: number }
   done: number
-  current: string | null
   staged: AnalysisStagedFile[]
   report: string | null
   reportTruncated: boolean
@@ -537,6 +565,12 @@ export interface AnalysisStatus {
    * landed yet — the panel uses it to show "still working" instead of a dead bar.
    */
   lastActivityAt: string | null
+  /**
+   * Live activity from the run's Session. `null` when the Host is not watching
+   * this run (it restarted, or the run predates the watch): the panel then shows
+   * only what is on disk instead of inventing a position.
+   */
+  live?: AnalysisLive | null
 }
 
 /** Per-layer progress for the tab header and the "识别" button's disabled state. */

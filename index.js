@@ -250,22 +250,108 @@ var ANALYSIS_LAYERS = [
 function isAnalysisLayer(value) {
   return typeof value === "string" && ANALYSIS_LAYERS.includes(value);
 }
-function underChapters(chapterId) {
+function chapterKey(chapterId) {
   const prefix = "chapters/";
   return chapterId.startsWith(prefix) ? chapterId.slice(prefix.length) : chapterId;
 }
 function analysisExtractRelPath(chapterId) {
-  return `${ANALYSIS_DIR}/extract/${underChapters(chapterId)}`;
+  return `${ANALYSIS_DIR}/extract/${chapterKey(chapterId)}`;
 }
 function analysisRunRelPath(runId) {
   if (!RUN_ID_PATTERN.test(runId)) throw new Error(`invalid run id: ${runId}`);
   return `${ANALYSIS_DIR}/runs/${runId}`;
 }
 function analysisSnapshotRelPath(runId, chapterId) {
-  return `${analysisRunRelPath(runId)}/chapters/${underChapters(chapterId)}`;
+  return `${analysisRunRelPath(runId)}/chapters/${chapterKey(chapterId)}`;
 }
 function analysisStagedRelPath(runId, docPath) {
   return `${analysisRunRelPath(runId)}/files/${docPath}`;
+}
+var EMPTY_LIVE = {
+  reads: [],
+  cards: [],
+  staged: [],
+  readNow: null,
+  writingNow: null,
+  line: null,
+  report: false,
+  updatedAt: 0,
+  streamingAt: 0
+};
+var READ_TOOLS = /* @__PURE__ */ new Set(["read", "read_file"]);
+var WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "write_file", "edit", "multi_edit"]);
+function textOfMessage(message) {
+  if (message === null || typeof message !== "object") return "";
+  const content = message.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  let text2 = "";
+  for (const part of content) {
+    if (part === null || typeof part !== "object") continue;
+    const block2 = part;
+    if (block2.type === "text" && typeof block2.text === "string") text2 += block2.text;
+  }
+  return text2;
+}
+function argsOf(raw) {
+  if (typeof raw !== "string" || raw.length === 0) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed !== null && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function tailAfter(path, marker) {
+  const normalized = path.replaceAll("\\", "/");
+  const at = normalized.indexOf(marker);
+  return at < 0 ? null : normalized.slice(at + marker.length);
+}
+function pushOnce(list2, value) {
+  return list2.includes(value) ? list2 : [...list2, value];
+}
+function applyAnalysisEvent(state, event, run2) {
+  const type = typeof event.type === "string" ? event.type : "";
+  const time = typeof event.time === "number" ? event.time : Date.now();
+  const data = event.data ?? {};
+  if (type === "tool/call") {
+    const name = typeof data.name === "string" ? data.name : "";
+    const args = argsOf(data.arguments);
+    const path = typeof args.file_path === "string" ? args.file_path : typeof args.path === "string" ? args.path : "";
+    const runDir = analysisRunRelPath(run2.runId);
+    if (path.length > 0 && READ_TOOLS.has(name)) {
+      const key = tailAfter(path, `${runDir}/${ANALYSIS_SNAPSHOT_DIR}/`);
+      const chapter = key === null ? void 0 : run2.chapters.find((entry) => chapterKey(entry.id) === key);
+      if (key !== null && chapter !== void 0) {
+        return { ...state, reads: pushOnce(state.reads, key), readNow: chapter.title, updatedAt: time };
+      }
+    }
+    if (path.length > 0 && WRITE_TOOLS.has(name)) {
+      const card = tailAfter(path, `${ANALYSIS_EXTRACT_DIR}/`);
+      const cardChapter = card === null ? void 0 : run2.chapters.find((entry) => chapterKey(entry.id) === card);
+      if (card !== null && cardChapter !== void 0) {
+        return { ...state, cards: pushOnce(state.cards, card), updatedAt: time };
+      }
+      if (path.endsWith(`${runDir}/${ANALYSIS_REPORT}`)) {
+        return { ...state, report: true, updatedAt: time };
+      }
+      const staged = tailAfter(path, `${runDir}/${ANALYSIS_STAGED_DIR}/`);
+      if (staged !== null && staged.toLowerCase().endsWith(".md")) {
+        return { ...state, staged: pushOnce(state.staged, staged), writingNow: staged, updatedAt: time };
+      }
+    }
+    return { ...state, updatedAt: time };
+  }
+  if (type === "assistant/message") {
+    const said = textOfMessage(data.message).trim();
+    return {
+      ...state,
+      updatedAt: time,
+      line: said.length > 0 ? said.slice(0, 200) : state.line
+    };
+  }
+  if (type === "turn/start" || type === "turn/end") return { ...state, updatedAt: time };
+  return state;
 }
 function scanAutoRegion(content) {
   const begins = [];
@@ -6377,7 +6463,6 @@ ${content.content.trim()}`);
       state: "idle",
       scope: { chapters: 0, words: 0 },
       done: 0,
-      current: null,
       staged: [],
       report: null,
       reportTruncated: false,
@@ -6397,15 +6482,9 @@ ${content.content.trim()}`);
     );
     const state = await this.runState(bookId, run2);
     let done = 0;
-    let current = null;
     for (const chapter of run2.chapters) {
       const card = manifest.chapters[chapter.id];
-      const valid = card !== void 0 && card.hash === chapter.hash;
-      if (valid) {
-        done += 1;
-      } else if (current === null) {
-        current = parseChapterFileName(basename(chapter.id))?.title ?? chapter.id;
-      }
+      if (card !== void 0 && card.hash === chapter.hash) done += 1;
     }
     const report = await this.readAnalysisReport(bookId, run2.runId);
     const state_phase = done < run2.chapters.length ? "extract" : report === null ? "assemble" : "done";
@@ -6434,7 +6513,6 @@ ${content.content.trim()}`);
         words: run2.chapters.reduce((sum, chapter) => sum + chapter.words, 0)
       },
       done,
-      current,
       staged,
       report: report === null ? null : report.slice(0, ANALYSIS_REPORT_MAX),
       reportTruncated: report !== null && report.length > ANALYSIS_REPORT_MAX,
@@ -8321,6 +8399,62 @@ ${lore}` : "",
       draftFile: join7(library, input.bookId, draftPath(input.requestId, "md"))
     });
   };
+  const analysisWatches = /* @__PURE__ */ new Map();
+  const watchAnalysis = async (bookId, runId, sessionId) => {
+    const known = analysisWatches.get(sessionId);
+    if (known !== void 0 && known.runId === runId) return;
+    const run2 = await service.analysisRun(bookId, runId);
+    if (run2 === null) return;
+    const titles = /* @__PURE__ */ new Map();
+    const tree = await service.readTree(bookId);
+    for (const volume of tree.volumes) {
+      for (const chapter of volume.chapters) titles.set(chapter.id, chapter.title);
+    }
+    analysisWatches.set(sessionId, {
+      bookId,
+      runId,
+      chapters: run2.chapters.map((chapter) => ({
+        id: chapter.id,
+        title: titles.get(chapter.id) ?? chapter.id
+      })),
+      state: { ...EMPTY_LIVE }
+    });
+  };
+  const liveOf = (sessionId, runId) => {
+    const watch = analysisWatches.get(sessionId);
+    if (watch === void 0 || watch.runId !== runId) return null;
+    const state = watch.state;
+    return {
+      updatedAt: state.updatedAt === 0 ? null : new Date(state.updatedAt).toISOString(),
+      streamingAt: state.streamingAt === 0 ? null : new Date(state.streamingAt).toISOString(),
+      reads: state.reads.length,
+      readNow: state.readNow,
+      cards: state.cards.length,
+      staged: state.staged.length,
+      writingNow: state.writingNow,
+      line: state.line,
+      report: state.report
+    };
+  };
+  const bindAnalysisLive = () => {
+    if (typeof ctx.on !== "function") return;
+    ctx.on("session/event", (session, event) => {
+      const sessionId = typeof session?.id === "string" ? session.id : "";
+      const watch = analysisWatches.get(sessionId);
+      if (watch === void 0) return;
+      watch.state = applyAnalysisEvent(watch.state, event, {
+        runId: watch.runId,
+        chapters: watch.chapters
+      });
+    });
+    ctx.on("agent/assistant-stream", (payload) => {
+      const sessionId = typeof payload?.agent?.id === "string" ? payload.agent.id : "";
+      const watch = analysisWatches.get(sessionId);
+      if (watch === void 0) return;
+      const type = payload?.frame?.type;
+      if (type === "start" || type === "chunk") watch.state.streamingAt = Date.now();
+    });
+  };
   const ANALYSIS_LAYER_LABEL = {
     world: "\u8BBE\u5B9A",
     cast: "\u4EBA\u7269",
@@ -8400,9 +8534,11 @@ ${lore}` : "",
       overwriteBeats,
       sessionId: session.sessionId
     });
+    await watchAnalysis(bookId, run2.runId, session.sessionId);
     try {
       await sendAnalysisPrompt(bookId, session.sessionId, run2, extract, reuse);
     } catch (cause) {
+      analysisWatches.delete(session.sessionId);
       await service.discardAnalysis(bookId, run2.runId).catch(() => void 0);
       throw cause;
     }
@@ -8420,10 +8556,11 @@ ${lore}` : "",
       runId,
       session.sessionId
     );
+    await watchAnalysis(bookId, run2.runId, session.sessionId);
     await sendAnalysisPrompt(bookId, session.sessionId, run2, extract, reuse);
     return { runId: run2.runId, sessionId: session.sessionId };
   };
-  const textOfMessage = (message) => {
+  const textOfMessage2 = (message) => {
     const content = message.content;
     if (typeof content === "string") return content;
     if (!Array.isArray(content)) return "";
@@ -8442,7 +8579,7 @@ ${lore}` : "",
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
       if (message?.role !== "assistant") continue;
-      const text2 = textOfMessage(message).trim();
+      const text2 = textOfMessage2(message).trim();
       if (text2.length === 0) continue;
       const bytes = new TextEncoder().encode(text2);
       if (bytes.length <= RECEIPT_MAX_BYTES) return { text: text2, truncated: false };
@@ -8471,7 +8608,7 @@ ${lore}` : "",
       const message = messages[index];
       if (message.role === "user" && rpcIdOf(message).length > 0) break;
       if (message.role !== "assistant") continue;
-      const body = textOfMessage(message).trim();
+      const body = textOfMessage2(message).trim();
       if (body.length > 0) text2 = body;
     }
     const bytes = new TextEncoder().encode(text2);
@@ -9965,11 +10102,19 @@ ${lore}` : "",
       async (_request, url) => sessionStateOf(query(url, "bookId"))
     ),
     /* ----------------------------- analysis pass ---------------------------- */
-    route(
-      "GET",
-      "/analysis/status",
-      async (_request, url) => service.analysisStatus(query(url, "bookId"))
-    ),
+    /**
+     * Disk facts plus the live block. The live block only exists while this Host
+     * watches the run's Session; after a restart it is null and the panel says so
+     * instead of resurrecting a position it no longer knows.
+     */
+    route("GET", "/analysis/status", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      const status = await service.analysisStatus(bookId);
+      if (status.runId === null) return status;
+      const run2 = await service.analysisRun(bookId, status.runId);
+      if (run2 === null) return status;
+      return { ...status, live: liveOf(run2.sessionId, run2.runId) };
+    }),
     route(
       "GET",
       "/analysis/coverage",
@@ -9993,12 +10138,29 @@ ${lore}` : "",
       "/analysis/continue",
       async (request) => continueAnalysisRun(await readJson(request))
     ),
+    /**
+     * Stop means stop: mark the run, then end the Session's turn. Without the
+     * second half the Agent keeps writing staged files behind a pane that already
+     * says "stopped". A Session that ended on its own has nothing to cancel, and
+     * that failure must not undo the mark.
+     */
     route("POST", "/analysis/cancel", async (request) => {
       const body = await readJson(request);
-      return service.cancelAnalysis(
-        requiredString(body, "bookId", 80),
-        requiredString(body, "runId", 60)
-      );
+      const bookId = requiredString(body, "bookId", 80);
+      const runId = requiredString(body, "runId", 60);
+      const run2 = await service.analysisRun(bookId, runId);
+      const cancelled = await service.cancelAnalysis(bookId, runId);
+      if (run2 !== null) {
+        try {
+          await sessionControllerOf()?.cancel?.({ sessionId: run2.sessionId });
+        } catch (cause) {
+          console.warn(
+            "[motai] analysis cancel could not stop the Session:",
+            cause instanceof Error ? cause.message : cause
+          );
+        }
+      }
+      return cancelled;
     }),
     route(
       "GET",
@@ -10042,6 +10204,7 @@ ${lore}` : "",
     })
   ];
   bindTurnSnapshots();
+  bindAnalysisLive();
   const cards = actionCardsOf((name) => typeof ctx.get === "function" ? ctx.get(name) : void 0);
   if (cards) {
     ctx.effect(() => {
