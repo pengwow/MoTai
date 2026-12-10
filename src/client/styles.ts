@@ -15,6 +15,22 @@ import type * as React from 'react'
 export const spacer: React.CSSProperties = { flex: '1 1 auto' }
 
 /**
+ * Interface type scale, relative to the panel root's `--mt-ui-size`.
+ *
+ * Not `em`: components nest controls inside other sized elements, so an em would
+ * multiply twice (a 12px hint inside a 12.5px button became ~10.3px). A `calc()`
+ * against the root size gives every caller the same physical size.
+ */
+export function uiFont(px: number): string {
+  return `calc(var(--mt-ui-size, 14px) * ${(px / 14).toFixed(4)})`
+}
+
+/** Same expression for a CSS template string (`font-size: ${uiFontCss(12)}`). */
+export function uiFontCss(px: number): string {
+  return uiFont(px)
+}
+
+/**
  * A control row. `flexWrap` matters: in the 300px rail these rows hold a button
  * plus a sentence, and without wrapping the sentence crushed the button label.
  */

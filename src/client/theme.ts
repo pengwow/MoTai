@@ -24,9 +24,14 @@ const SHARED = `
   --mt-sans: system-ui, -apple-system, "Hiragino Sans GB", "Heiti SC", "Noto Sans CJK SC", sans-serif;
   --mt-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
 
+  /* Overridden inline on the panel root by the appearance preferences. */
+  --mt-ui-font: var(--mt-sans);
+  --mt-ui-size: 14px;
+  --mt-reading-font: var(--mt-serif);
+
   --mt-body: 17.5px;
   --mt-lh: 2.05;
-  --mt-measure: 604px;
+  --mt-measure: 34.5em;
   --mt-indent: 2em;
 `
 
@@ -105,7 +110,8 @@ ${SHARED}
 ${LIGHT}
   background: var(--mt-bg);
   color: var(--mt-text);
-  font-family: var(--mt-sans);
+  font-family: var(--mt-ui-font, var(--mt-sans));
+  font-size: var(--mt-ui-size, 14px);
 }
 
 :root[data-ds-dark-theme] .motai-root,
@@ -284,7 +290,7 @@ ${DARK}
 .motai-prose {
   max-width: var(--mt-measure);
   margin: 0 auto;
-  font-family: var(--mt-serif);
+  font-family: var(--mt-reading-font, var(--mt-serif));
   font-size: var(--mt-body);
   line-height: var(--mt-lh);
   letter-spacing: 0.015em;
@@ -298,13 +304,13 @@ ${DARK}
 .motai-prose h1,
 .motai-prose h2,
 .motai-prose h3 {
-  font-family: var(--mt-serif);
+  font-family: var(--mt-reading-font, var(--mt-serif));
   font-weight: 600;
   letter-spacing: 0.08em;
   line-height: 1.45;
 }
 .motai-prose h1 {
-  font-size: 25px;
+  font-size: 1.43em;
   /* Double hairline under the chapter title: the one editorial flourish. */
   padding-bottom: 15px;
   position: relative;
@@ -327,8 +333,8 @@ ${DARK}
   height: 1px;
   background: var(--mt-line);
 }
-.motai-prose h2 { font-size: 21px; }
-.motai-prose h3 { font-size: 18px; }
+.motai-prose h2 { font-size: 1.2em; }
+.motai-prose h3 { font-size: 1.03em; }
 
 /*
  * The divider between two panes. A 7px hit area with a hairline down the middle; the

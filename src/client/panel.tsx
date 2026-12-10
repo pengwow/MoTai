@@ -5,6 +5,7 @@
 import * as React from 'react'
 import type { HealthReport, MotaiState } from '../core/types'
 import { api, messageOf } from './api'
+import { appearanceStyle, readAppearance, saveAppearance, type Appearance } from './appearance'
 import { useTranslate, type ClientContext } from './ctx'
 import { readMemory, remember, type PanelMemory } from './memo'
 import { button, spacer } from './styles'
@@ -94,6 +95,12 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
   const [view, setView] = React.useState<View>(() => viewOf(readMemory()))
   const [error, setError] = React.useState<string | null>(null)
   const [health, setHealth] = React.useState<HealthReport | null>(null)
+  const [appearance, setAppearance] = React.useState<Appearance>(() => readAppearance())
+
+  /** Appearance is local-only and applies immediately; no Host setting round trip. */
+  const updateAppearance = React.useCallback((patch: Partial<Appearance>): void => {
+    setAppearance(saveAppearance(patch))
+  }, [])
 
   const refresh = React.useCallback(async (): Promise<void> => {
     try {
@@ -145,7 +152,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
   }
 
   return (
-    <div className={MT_ROOT_CLASS} style={page}>
+    <div className={MT_ROOT_CLASS} style={{ ...page, ...appearanceStyle(appearance) }}>
       <style>{MT_THEME_CSS}</style>
       <div className="motai-bar">
         <span className="motai-mark" />
@@ -200,6 +207,8 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             health={health}
             state={state}
             onBack={backToShelf}
+            appearance={appearance}
+            onAppearanceChange={updateAppearance}
             onLibraryChanged={(nextHealth, nextState) => {
               setHealth(nextHealth)
               setState(nextState)

@@ -31,7 +31,7 @@ const theme = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': {
     overflow: 'auto',
-    fontFamily: 'var(--mt-serif)',
+    fontFamily: 'var(--mt-reading-font, var(--mt-serif))',
     lineHeight: 'var(--mt-lh)',
     letterSpacing: '0.015em',
   },
