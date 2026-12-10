@@ -7,6 +7,7 @@
  * value that came back, so a rejected value visibly snaps to the legal range.
  */
 import * as React from 'react'
+import type { Appearance } from '../appearance'
 import type {
   HealthReport,
   ModelCatalogView,
@@ -29,6 +30,7 @@ import {
   select,
   spacer,
 } from '../styles'
+import { AppearanceSection } from './appearance'
 import { LibrarySection } from './library'
 import { SkeletonPage } from './skeleton'
 
@@ -37,6 +39,8 @@ export interface SettingsViewProps {
   settings: MotaiSettings | null
   health: HealthReport | null
   state: MotaiState | null
+  appearance: Appearance
+  onAppearanceChange: (patch: Partial<Appearance>) => void
   onSaved: (settings: MotaiSettings) => void
   onLibraryChanged: (health: HealthReport, state: MotaiState) => void
   onError: (message: string) => void
@@ -76,6 +80,8 @@ export function SettingsView({
   settings,
   health,
   state,
+  appearance,
+  onAppearanceChange,
   onSaved,
   onLibraryChanged,
   onError,
@@ -181,6 +187,10 @@ export function SettingsView({
       <h1 className="motai-title" style={pageTitle}>
         {t('settingsTitle')}
       </h1>
+
+      <div style={section}>
+        <AppearanceSection ctx={ctx} value={appearance} onChange={onAppearanceChange} />
+      </div>
 
       <div style={section}>
         <div className="motai-set-field">
