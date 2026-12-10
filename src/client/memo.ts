@@ -31,6 +31,10 @@ export interface PanelMemory {
   railWidth?: number
   /** `true` when the manuscript was in preview mode. */
   preview?: boolean
+  /** `true` when the right rail was expanded (not just the bookmark strip). */
+  railOpen?: boolean
+  /** The document open in the right rail, so coming back lands on it again. */
+  railDoc?: { path: string }
 }
 
 const STORAGE_KEY = 'motai.memory.v1'
@@ -60,6 +64,10 @@ export function parseMemory(raw: unknown): PanelMemory {
   const railTab = text(source.railTab)
   const treeWidth = pixels(source.treeWidth)
   const railWidth = pixels(source.railWidth)
+  const railDocPath =
+    source.railDoc !== null && typeof source.railDoc === 'object'
+      ? text((source.railDoc as { path?: unknown }).path)
+      : undefined
   return {
     screen,
     ...(bookId === undefined ? {} : { bookId }),
@@ -68,6 +76,8 @@ export function parseMemory(raw: unknown): PanelMemory {
     ...(treeWidth === undefined ? {} : { treeWidth }),
     ...(railWidth === undefined ? {} : { railWidth }),
     ...(source.preview === true ? { preview: true } : {}),
+    ...(source.railOpen === true ? { railOpen: true } : {}),
+    ...(railDocPath === undefined ? {} : { railDoc: { path: railDocPath } }),
   }
 }
 

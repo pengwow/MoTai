@@ -548,8 +548,48 @@ export interface AnalysisLive {
   report: boolean
 }
 
+/** One question of an `ask_user_question` call, as the panel renders it. */
+export interface PendingQuestion {
+  id: string
+  question: string
+  detail?: string
+  header?: string
+  options?: Array<{ label: string; description?: string }>
+  multiSelect?: boolean
+}
+
+/**
+ * What one of a book's sessions is waiting for.
+ *
+ * `questions` is empty when only `pendingInput` is known (a Host that restarted, or
+ * an approval that carries no structured question): the panel then shows a plain
+ * "waiting for you" line and a jump instead of inventing options.
+ */
+export interface PendingView {
+  sessionId: string
+  kind: 'question' | 'approval' | 'other'
+  callId: string | null
+  questions: PendingQuestion[]
+  askedAt: string | null
+}
+
+/** The book's two sessions: the one writing, and the one analyzing. */
+export interface PendingViewSet {
+  writing: PendingView | null
+  analysis: PendingView | null
+}
+
+/** One answered question; the panel sends one item per question of the call. */
+export interface PendingAnswerItem {
+  id: string
+  selected: string[]
+  custom?: string
+}
+
 export interface AnalysisStatus {
   runId: string | null
+  /** Session that runs this analysis; the panel's 「去会话」 jumps to it. */
+  sessionId: string | null
   layer: AnalysisLayer | null
   depth: AnalysisDepth | null
   phase: AnalysisPhase

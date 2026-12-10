@@ -63,6 +63,8 @@ import type {
   SkeletonExtractView,
   SkeletonView,
   SnapshotEntry,
+  PendingAnswerItem,
+  PendingViewSet,
   SnapshotListResult,
   WriteRequestInput,
   WriteRequestResult,
@@ -494,6 +496,16 @@ export const api = {
   /** Is the writing session mid-turn, and what is waiting inside it? */
   sessionState: (bookId: string): Promise<SessionStateView> =>
     call(`/session/state?bookId=${encodeURIComponent(bookId)}`),
+  /** What the book's two sessions are blocked on (a question or an approval). */
+  pendingOf: (bookId: string): Promise<PendingViewSet> =>
+    call(`/session/pending?bookId=${encodeURIComponent(bookId)}`),
+  /** Answer a continued `ask_user_question`; the reply is steered into the session. */
+  answerQuestion: (input: {
+    bookId: string
+    sessionId: string
+    callId: string
+    answers: PendingAnswerItem[]
+  }): Promise<{ accepted: boolean; queued: boolean }> => post('/session/answer', input),
 
   listVersions: (bookId: string, limit = 30): Promise<SnapshotListResult> =>
     call(`/version/list?bookId=${encodeURIComponent(bookId)}&limit=${limit}`),

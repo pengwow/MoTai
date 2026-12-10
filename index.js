@@ -6457,6 +6457,7 @@ ${content.content.trim()}`);
     const meta = await this.requireMeta(bookId);
     const empty = {
       runId: null,
+      sessionId: null,
       layer: null,
       depth: null,
       phase: "done",
@@ -6504,6 +6505,7 @@ ${content.content.trim()}`);
     }
     return {
       runId: run2.runId,
+      sessionId: run2.sessionId,
       layer: run2.layer,
       depth: run2.depth,
       phase: state_phase,
@@ -6665,6 +6667,14 @@ ${content.content.trim()}`);
   /** One run, for the Host's prompt builder. */
   async analysisRun(bookId, runId) {
     return (await this.listAnalysisRuns(bookId)).find((run2) => run2.runId === runId) ?? null;
+  }
+  /** The Session behind the newest analysis run, for 「去会话」 and pending questions. */
+  async analysisSession(bookId) {
+    await this.ready();
+    const meta = await this.requireMeta(bookId);
+    if (bookLayout(meta) !== LAYOUT_V2) return null;
+    const runs = await this.listAnalysisRuns(bookId);
+    return runs[0]?.sessionId ?? null;
   }
   /* -------------------------------- helpers -------------------------------- */
   bookDir(bookId) {
@@ -7685,7 +7695,8 @@ var CAPABILITIES = [
   "workspaceRegistry",
   "actionCards",
   "systemPrompt",
-  "workspaceChanges"
+  "workspaceChanges",
+  "userQuestions"
 ];
 var RECEIPT_MAX_BYTES = 24 * 1024;
 function json(body, status = 200) {
@@ -8440,6 +8451,8 @@ ${lore}` : "",
     if (typeof ctx.on !== "function") return;
     ctx.on("session/event", (session, event) => {
       const sessionId = typeof session?.id === "string" ? session.id : "";
+      if (sessionId.length === 0) return;
+      trackPendingCall(sessionId, event);
       const watch = analysisWatches.get(sessionId);
       if (watch === void 0) return;
       watch.state = applyAnalysisEvent(watch.state, event, {
@@ -8454,6 +8467,156 @@ ${lore}` : "",
       const type = payload?.frame?.type;
       if (type === "start" || type === "chunk") watch.state.streamingAt = Date.now();
     });
+  };
+  const pendingCalls = /* @__PURE__ */ new Map();
+  function toolArguments(raw) {
+    if (typeof raw !== "string" || raw.length === 0) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed !== null && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  function questionListOf(args) {
+    if (!Array.isArray(args.questions)) return [];
+    const questions = [];
+    for (const entry of args.questions) {
+      if (entry === null || typeof entry !== "object") continue;
+      const record = entry;
+      const id = typeof record.id === "string" ? record.id : "";
+      const question = typeof record.question === "string" ? record.question : "";
+      if (id.length === 0 || question.length === 0) continue;
+      const options = [];
+      if (Array.isArray(record.options)) {
+        for (const option of record.options) {
+          if (option === null || typeof option !== "object") continue;
+          const label = option.label;
+          const description = option.description;
+          if (typeof label !== "string" || label.length === 0) continue;
+          options.push({ label, ...typeof description === "string" ? { description } : {} });
+        }
+      }
+      questions.push({
+        id,
+        question,
+        ...typeof record.detail === "string" ? { detail: record.detail } : {},
+        ...typeof record.header === "string" ? { header: record.header } : {},
+        ...options.length > 0 ? { options } : {},
+        ...record.multiSelect === true ? { multiSelect: true } : {}
+      });
+    }
+    return questions;
+  }
+  function trackPendingCall(sessionId, event) {
+    const data = event.data ?? {};
+    if (event.type === "tool/call") {
+      if (data.name !== "ask_user_question") return;
+      const callId = typeof data.callId === "string" ? data.callId : "";
+      if (callId.length === 0) return;
+      const questions = questionListOf(toolArguments(data.arguments));
+      if (questions.length === 0) return;
+      pendingCalls.set(callId, {
+        sessionId,
+        callId,
+        questions,
+        askedAt: typeof event.time === "number" ? event.time : Date.now()
+      });
+      return;
+    }
+    if (event.type === "tool/result") {
+      const message = data.message;
+      const callId = message !== null && typeof message === "object" ? message.toolCallId : void 0;
+      if (typeof callId === "string") pendingCalls.delete(callId);
+      return;
+    }
+    if (event.type === "turn/end" || event.type === "user/message") {
+      for (const [key, call] of pendingCalls) {
+        if (call.sessionId === sessionId) pendingCalls.delete(key);
+      }
+    }
+  }
+  const pendingFor = async (sessionId) => {
+    const calls = [...pendingCalls.values()].filter((call2) => call2.sessionId === sessionId).sort((left, right) => left.askedAt - right.askedAt);
+    const call = calls[0];
+    if (call !== void 0) {
+      return {
+        sessionId,
+        kind: "question",
+        callId: call.callId,
+        questions: call.questions,
+        askedAt: new Date(call.askedAt).toISOString()
+      };
+    }
+    const controller = sessionControllerOf();
+    let input = [];
+    try {
+      const state = typeof controller?.state === "function" ? await controller.state({ sessionId }, AbortSignal.timeout(3e3)) : null;
+      input = (state?.pendingInput ?? []).filter((item) => typeof item === "string");
+    } catch {
+      return null;
+    }
+    if (input.length === 0) return null;
+    const kind = input.includes("approval") ? "approval" : input.includes("question") ? "question" : "other";
+    return { sessionId, kind, callId: null, questions: [], askedAt: null };
+  };
+  const pendingViewSetOf = async (bookId) => {
+    const writing = await service.sessionFor(bookId);
+    const analysis = await service.analysisSession(bookId);
+    const [writingView, analysisView] = await Promise.all([
+      writing === null ? null : pendingFor(writing),
+      analysis === null ? null : pendingFor(analysis)
+    ]);
+    return { writing: writingView, analysis: analysisView };
+  };
+  function answerListOf(raw) {
+    if (!Array.isArray(raw) || raw.length === 0) throw invalid2("answers must be a non-empty array");
+    const answers = [];
+    for (const entry of raw) {
+      if (entry === null || typeof entry !== "object") throw invalid2("each answer must be an object");
+      const record = entry;
+      const id = typeof record.id === "string" ? record.id : "";
+      if (id.length === 0) throw invalid2("each answer needs an id");
+      const selected = Array.isArray(record.selected) ? record.selected.filter((item) => typeof item === "string") : [];
+      const custom = typeof record.custom === "string" && record.custom.trim().length > 0 ? record.custom.trim() : void 0;
+      if (selected.length === 0 && custom === void 0) throw invalid2(`answer ${id} is empty`);
+      answers.push({ id, selected, ...custom === void 0 ? {} : { custom } });
+    }
+    return answers;
+  }
+  const answerPending = async (body) => {
+    const bookId = requiredString(body, "bookId", 80);
+    const sessionId = requiredString(body, "sessionId", 160);
+    const callId = requiredString(body, "callId", 160);
+    const answers = answerListOf(body.answers);
+    const writing = await service.sessionFor(bookId);
+    const analysis = await service.analysisSession(bookId);
+    if (sessionId !== writing && sessionId !== analysis) {
+      throw invalid2("session does not belong to this book");
+    }
+    const controller = sessionControllerOf();
+    if (typeof controller?.resolveAgent !== "function") {
+      throw new MotaiError("unavailable", "sessionController cannot resolve the session", 503);
+    }
+    const questions = serviceOf("userQuestions");
+    if (questions?.answer === void 0) {
+      throw new MotaiError("unavailable", "userQuestions is unavailable in this profile", 503);
+    }
+    const resolved = await controller.resolveAgent(sessionId);
+    const agent = resolved.agent;
+    if (agent === void 0 || typeof agent.id !== "string") throw notFound("session is not live");
+    try {
+      const accepted = await questions.answer({ id: agent.id }, callId, { answers });
+      pendingCalls.delete(callId);
+      return { accepted: true, queued: accepted === false };
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      if (message.includes("REPLY_QUEUED")) {
+        pendingCalls.delete(callId);
+        return { accepted: true, queued: true };
+      }
+      throw conflict(message);
+    }
   };
   const ANALYSIS_LAYER_LABEL = {
     world: "\u8BBE\u5B9A",
@@ -10101,6 +10264,18 @@ ${lore}` : "",
       "/session/state",
       async (_request, url) => sessionStateOf(query(url, "bookId"))
     ),
+    /**
+     * What the book's two sessions are blocked on: the writing one and the
+     * analysis one. Each entry carries the questions when this Host saw the call,
+     * or only `kind` when it learned about it from `/session/state`.
+     */
+    route(
+      "GET",
+      "/session/pending",
+      async (_request, url) => pendingViewSetOf(query(url, "bookId"))
+    ),
+    /** Answer a continued `ask_user_question`; the reply is steered into the Session. */
+    route("POST", "/session/answer", async (request) => answerPending(await readJson(request))),
     /* ----------------------------- analysis pass ---------------------------- */
     /**
      * Disk facts plus the live block. The live block only exists while this Host

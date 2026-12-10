@@ -20,6 +20,9 @@
 | POST | `/api/motai/chapter/create` · `/chapter/save` · `/chapter/rename` · `/chapter/delete` · `/chapter/status` | 章 |
 | POST | `/api/motai/session/open` | 确保该书 workspace 与写作会话存在 |
 | GET | `/api/motai/session/receipt?bookId=` | 取写作会话的最后一条回答（面板就地显示，不必跳会话） |
+| GET | `/api/motai/session/state?bookId=` | 写作会话是否在跑、排着几条、有没有没被取走的输入（输入栏队列条用） |
+| GET | `/api/motai/session/pending?bookId=` | 这本书两条会话（写作 / 识别）各自在等什么：`kind`、`callId`、题面与选项 |
+| POST | `/api/motai/session/answer` | 把一道待答的题交回会话（`answers` 每问一项，不改书；会话正忙时回 `queued: true`） |
 | POST | `/api/motai/write-request` | 把续写/审稿/改写派给写作会话 |
 | GET | `/api/motai/version/list?bookId=` | 按轮版本历史 |
 | POST | `/api/motai/version/create` · `/version/restore` | 手动快照 / 恢复到某个版本 |

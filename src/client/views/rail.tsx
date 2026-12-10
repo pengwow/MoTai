@@ -25,7 +25,7 @@ import type { ClientContext, Translate } from '../ctx'
 import { AnalysisDialog, AnalysisPane, useAnalysisRun } from './analysis'
 import { isAnalysisLayer } from '../../core/analysis'
 import { countWords } from '../../core/words'
-import type { AnalysisLayer } from '../../core/types'
+import type { AnalysisLayer, PendingAnswerItem, PendingView } from '../../core/types'
 import { DocEditor, DocReader, DocStyles, LineDiff } from './doc-view'
 import { LoreImportDialog } from './lore-import'
 import { useFocusTrap } from '../focus'
@@ -226,6 +226,14 @@ export interface RailProps {
   onRefreshState?: () => void
   /** A document the search asked to see; `key` makes a repeat of the same path act. */
   pendingDoc?: { path: string; key: number } | null
+  /** Report which document is open, so the panel can bring it back after a remount. */
+  onOpenDoc?: (doc: { path: string } | null) => void
+  /** The analysis session's pending question, when it is blocked on one. */
+  pendingAnalysis?: PendingView | null
+  onAnswerPending?: (view: PendingView, answers: PendingAnswerItem[]) => void
+  pendingAnswerBusy?: boolean
+  pendingAnswerError?: string | null
+  onJumpSession?: (sessionId: string) => void
 }
 
 export function MotaiRail({
@@ -243,6 +251,12 @@ export function MotaiRail({
   layers,
   onRefreshState,
   pendingDoc,
+  onOpenDoc,
+  pendingAnalysis,
+  onAnswerPending,
+  pendingAnswerBusy,
+  pendingAnswerError,
+  onJumpSession,
 }: RailProps) {
   const tabs = railTabsFor(layout, layers)
   /** A custom layer is labelled by its declaration; a built-in one by the UI language. */
@@ -327,6 +341,12 @@ export function MotaiRail({
             onChanged={onChanged}
             {...(tab === 'state' && onRefreshState ? { onRefreshState } : {})}
             {...(pendingDoc ? { pendingDoc } : {})}
+            onOpenDoc={onOpenDoc}
+            pendingAnalysis={pendingAnalysis}
+            onAnswerPending={onAnswerPending}
+            pendingAnswerBusy={pendingAnswerBusy}
+            pendingAnswerError={pendingAnswerError}
+            onJumpSession={onJumpSession}
           />
         ) : (
           <DocTab
@@ -637,6 +657,12 @@ function DocsTab({
   onChanged,
   onRefreshState,
   pendingDoc,
+  onOpenDoc,
+  pendingAnalysis,
+  onAnswerPending,
+  pendingAnswerBusy,
+  pendingAnswerError,
+  onJumpSession,
 }: {
   bookId: string
   layer: string
@@ -650,6 +676,14 @@ function DocsTab({
   onRefreshState?: () => void
   /** A search hit in this layer: open that document once. */
   pendingDoc?: { path: string; key: number }
+  /** Report the open document (or its closing) so the panel can remember it. */
+  onOpenDoc?: (doc: { path: string } | null) => void
+  /** The analysis session's pending question, when it is blocked on one. */
+  pendingAnalysis?: PendingView | null
+  onAnswerPending?: (view: PendingView, answers: PendingAnswerItem[]) => void
+  pendingAnswerBusy?: boolean
+  pendingAnswerError?: string | null
+  onJumpSession?: (sessionId: string) => void
 }) {
   const [docs, setDocs] = React.useState<BookDocRef[] | null>(null)
   const [openDoc, setOpenDoc] = React.useState<BookDocRef | null>(null)
@@ -741,6 +775,7 @@ function DocsTab({
         setDraft(result.content)
         setSaved(result.content)
         setEditing(false)
+        onOpenDoc?.({ path: doc.path })
       } catch (cause) {
         onError(messageOf(cause))
       } finally {
@@ -814,7 +849,10 @@ function DocsTab({
         bookId,
         ...(doc.slot !== undefined ? { slot: doc.slot } : { path: doc.path }),
       })
-      if (openDoc !== null && keyOf(openDoc) === keyOf(doc)) setOpenDoc(null)
+      if (openDoc !== null && keyOf(openDoc) === keyOf(doc)) {
+        setOpenDoc(null)
+        onOpenDoc?.(null)
+      }
       setPendingDelete(null)
       await loadList()
       onChanged()
@@ -1033,6 +1071,11 @@ function DocsTab({
         layer={layer as AnalysisLayer}
         t={t}
         status={analysis.status}
+        pending={pendingAnalysis ?? null}
+        onAnswerPending={onAnswerPending}
+        answerBusy={pendingAnswerBusy === true}
+        answerError={pendingAnswerError ?? null}
+        onJumpSession={onJumpSession}
         onExit={() => analysis.clear()}
         onDone={() => {
           analysis.clear()
@@ -1289,6 +1332,7 @@ function DocsTab({
             onClick={() => {
               setEditing(false)
               setOpenDoc(null)
+              onOpenDoc?.(null)
             }}
           >
             ‹ {layerTitle}

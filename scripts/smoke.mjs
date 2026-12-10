@@ -89,6 +89,8 @@ const expectedRoutes = [
   '/api/motai/health',
   '/api/motai/session/open',
   '/api/motai/session/state',
+  '/api/motai/session/pending',
+  '/api/motai/session/answer',
   '/api/motai/search',
   '/api/motai/state',
   '/api/motai/lore/list',
@@ -200,7 +202,7 @@ const expectedRoutes = [
     '/book/layers',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/doc/generate/status', '/doc/generate/latest',
-    '/book/cover-draft', '/book/readme', '/session/receipt', '/analysis/status', '/analysis/coverage',
+    '/book/cover-draft', '/book/readme', '/session/receipt', '/session/pending', '/analysis/status', '/analysis/coverage',
     '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc']
   const seenPaths = new Set()
   for (const route of registered) {

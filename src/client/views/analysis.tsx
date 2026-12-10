@@ -14,9 +14,12 @@ import type {
   AnalysisStagedKind,
   AnalysisStatus,
   BookTree,
+  PendingAnswerItem,
+  PendingView,
 } from '../../core/types'
 import { scanAutoRegion } from '../../core/analysis'
 import { api, messageOf } from '../api'
+import { PendingCard } from '../pending'
 import type { Translate } from '../ctx'
 import { useFocusTrap } from '../focus'
 import { LineDiff } from './doc-view'
@@ -351,6 +354,12 @@ export interface AnalysisPaneProps {
   layer: AnalysisLayer
   t: Translate
   status: AnalysisStatus
+  /** The analysis session's pending question, when it is blocked on one. */
+  pending?: PendingView | null
+  onAnswerPending?: (view: PendingView, answers: PendingAnswerItem[]) => void
+  answerBusy?: boolean
+  answerError?: string | null
+  onJumpSession?: (sessionId: string) => void
   /** Leave the pane; the run stays on disk and comes back when the tab reopens. */
   onExit: () => void
   /** Applied or discarded: refresh the list and coverage, then leave. */
@@ -367,6 +376,11 @@ export function AnalysisPane({
   layer,
   t,
   status,
+  pending,
+  onAnswerPending,
+  answerBusy,
+  answerError,
+  onJumpSession,
   onExit,
   onDone,
   onError,
@@ -554,8 +568,13 @@ export function AnalysisPane({
     const streaming =
       typeof live?.streamingAt === 'string' && Date.now() - Date.parse(live.streamingAt) < 5000
     const stale = live !== null && idleMs > 90_000
+    const waiting = pending ?? null
     const now =
-      live === null
+      waiting !== null
+        ? waiting.kind === 'approval'
+          ? t('analysisWaitingApproval')
+          : t('analysisWaiting')
+        : live === null
         ? t('analysisNoLive')
         : phase === 'assemble' && live.writingNow !== null
           ? t('analysisNowWrite').replace('{path}', live.writingNow)
@@ -577,6 +596,7 @@ export function AnalysisPane({
           ? t('analysisActivityStale').replace('{time}', since(idleMs))
           : t('analysisActivityAgo').replace('{time}', since(idleMs))
 
+    const sessionId = status.sessionId
     return (
       <>
         <style>{LIVE_CSS}</style>
@@ -584,6 +604,11 @@ export function AnalysisPane({
         <div style={{ ...row, alignItems: 'center' }}>
           <span style={hint}>{`${t(`rail_${layer}`)} · ${t('analysisRunning')} · ${elapsed}`}</span>
           <span style={spacer} />
+          {sessionId === null || onJumpSession === undefined ? null : (
+            <button style={linkButton} onClick={() => onJumpSession(sessionId)}>
+              {t('pendingJump')}
+            </button>
+          )}
           <button style={button} disabled={busy} onClick={() => void stop()}>
             {busy ? t('analysisStopping') : t('analysisStop')}
           </button>
@@ -623,12 +648,23 @@ export function AnalysisPane({
             {t('analysisSaid').replace('{line}', live.line)}
           </span>
         ) : null}
-        {activity !== null ? (
+        {activity !== null && waiting === null ? (
           <span style={{ ...hint, color: stale ? 'var(--mt-warn)' : undefined }}>
             {activity}
             {streaming && !stale ? ` · ${t('analysisStreaming')}` : ''}
           </span>
         ) : null}
+        {waiting === null || onAnswerPending === undefined || onJumpSession === undefined ? null : (
+          <PendingCard
+            view={waiting}
+            t={t}
+            busy={answerBusy === true}
+            error={answerError ?? null}
+            onSubmit={(answers) => onAnswerPending(waiting, answers)}
+            onJump={onJumpSession}
+            jump={false}
+          />
+        )}
       </>
     )
   }
