@@ -5,18 +5,29 @@
 包名 **`dsh-motai`**，MIT 许可，`package.json` 里声明了 `engines.dsh: ">=0.2.2-rc.5"`——DSH 版本低于它时
 Plugin Manager 会在安装阶段就拒绝，而不是装上一个激活即炸的插件。
 
-从源码目录装（开发用，目录被链接进 profile，改了源码刷新页面就见效）：
-
-1. **界面**：Plugins → Add plugin → 选择本目录。
-2. **`plugin_manager install_bundle`**：`target` 传本目录的绝对路径。
-
-从 registry 装（发布之后）：
+## 从 registry 装（推荐）
 
 ```text
 plugin_manager install_bundle { "target": "dsh-motai" }
 ```
 
-从 GitHub 装（不发布也能装，`#` 后面钉到 commit）：
+或者命令行：
+
+```bash
+dsh plugin --profile desktop add dsh-motai
+```
+
+装的是 npm 上的正式版本。之后发新版时，Plugins 页会把「墨台」标成可更新，点一下就能升，
+不需要重新找下载地址，也不经过任何社区审核。
+
+## 从源码目录装（开发用）
+
+目录会被链接进 profile，改了源码刷新页面就见效：
+
+1. **界面**：Plugins → Add plugin → 选择本目录。
+2. **`plugin_manager install_bundle`**：`target` 传本目录的绝对路径。
+
+## 从 GitHub 装（备选：不发布也能装，`#` 后面钉到 commit）
 
 ```text
 plugin_manager install_bundle { "target": "github:pengwow/MoTai#<commit>" }
@@ -33,7 +44,7 @@ plugin_manager install_bundle { "target": "github:pengwow/MoTai#<commit>" }
 - 装完 profile 的 `package.json` 记的是 `github:pengwow/MoTai#<sha>`，`pnpm-lock.yaml` 记的是 codeload
   tarball 的 integrity；两行一起提交，换机器能装回同一份。
 
-不想连 GitHub 时，本地打包再装（等价，只是不走网络）：
+## 从本地包装（不联网）
 
 ```bash
 npm pack    # 产出 dsh-motai-0.2.0.tgz，只含 files 里列的运行时产物
@@ -45,6 +56,14 @@ plugin_manager install_bundle { "target": "file:/绝对路径/dsh-motai-0.2.0.tg
 
 从 GitHub / tarball 装的是**拷贝**，不是目录链接：之后改这份源码不会影响已装的那份，要更新就按同一条
 命令重装一次（改了 commit 才会装到新东西）。
+
+## 升级
+
+- **GUI**：Plugins 页找到「墨台」，有新版本时点更新（数据在书目录里，升级不动书）。
+- **CLI**：`dsh plugin --profile desktop add dsh-motai@latest`
+- 从 **GitHub commit / 本地 tarball** 装的是拷贝，不进自动更新链路：要更新就用同一条命令重装一次，
+  或者换成 registry 装法——profile 里那条记录从 `github:pengwow/MoTai#<sha>` 变成 `dsh-motai: ^0.2.x`
+  之后，Plugins 页才会替你检测新版本。
 
 改造后生效方式不同，注意区分：
 

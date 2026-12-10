@@ -1,0 +1,77 @@
+# 手动点击发布的 npm 工作流。
+#
+# 仓库设置（一次即可）：
+#   Settings → Secrets and variables → Actions → New repository secret
+#   名称 NPM_TOKEN，值是一个 npm Granular Access Token：
+#     - Permissions: Read and write
+#     - Packages: Read and write（可只勾 dsh-motai）
+#     - 勾选 "Bypass two-factor authentication"，否则 CI 无法发布
+#     - 建议有效期 90 天，到期换新
+#
+# 触发：Actions → Release → Run workflow
+#   bump:    patch / minor / major 递增版本并打 tag；keep 表示沿用 package.json 的版本
+#   dry_run: 只跑检查 + npm pack，不上传
+#
+# 打开 provenance（可选）：仓库公开时，在 job 上把 permissions 加上 id-token: write，
+# 并在 npm publish 后面加 --provenance。
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "版本递进方式；keep = 沿用 package.json 里的版本"
+        type: choice
+        options: [patch, minor, major, keep]
+        default: patch
+      dry_run:
+        description: "只检查并打包，不发布"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 检查（typecheck + build + smoke + 产物一致性）
+        run: npm run check
+
+      - name: 递增版本号并打 tag
+        if: inputs.bump != 'keep'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm version "${{ inputs.bump }}" -m "v%s"
+
+      - name: 查看将发布的文件
+        run: npm pack --dry-run
+
+      - name: 发布到 npm
+        if: inputs.dry_run == false
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: 推送提交和 tag
+        if: inputs.dry_run == false && inputs.bump != 'keep'
+        run: git push --follow-tags
