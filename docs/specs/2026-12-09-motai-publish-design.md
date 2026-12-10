@@ -505,23 +505,23 @@ for day from startAt.date:
 
 **队列**：异常置顶，状态、计划发布、上传截止、操作在一行里；逾期 / 审核未过 / 版本不一致各有行内说明。
 
-![发布台 · 队列](../assets/2026-12-09-publish-queue.png)
+![发布台 · 队列](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-queue.png)
 
 **计划**：节奏、时刻、提前量、缓冲与例外日期；右侧是未来 6 个发布槽，底部给出每周需要与当前存稿。
 
-![发布台 · 计划](../assets/2026-12-09-publish-plan.png)
+![发布台 · 计划](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-plan.png)
 
 **设置**：平台档案、里程碑、规则阈值、提醒开关与发布包。
 
-![发布台 · 设置](../assets/2026-12-09-publish-settings.png)
+![发布台 · 设置](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-settings.png)
 
 **台账**：全部记录与操作日志。
 
-![发布台 · 台账](../assets/2026-12-09-publish-ledger.png)
+![发布台 · 台账](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-ledger.png)
 
 **深色**：同一套排版与状态色，暖墨底。
 
-![发布台 · 深色队列](../assets/2026-12-09-publish-queue-dark.png)
+![发布台 · 深色队列](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-queue-dark.png)
 
 ---
 
@@ -830,15 +830,15 @@ profile 没装 `dsh-schedule`（或没有 `schedule` 服务）时：
 
 **实现后的队列**（真组件 + 假传输，1440×900）：
 
-![发布台实现 · 队列](../assets/2026-12-09-publish-real-queue.png)
+![发布台实现 · 队列](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-real-queue.png)
 
 **实现后的计划**：
 
-![发布台实现 · 计划](../assets/2026-12-09-publish-real-plan.png)
+![发布台实现 · 计划](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-real-plan.png)
 
 **实现后的设置**：
 
-![发布台实现 · 设置](../assets/2026-12-09-publish-real-settings.png)
+![发布台实现 · 设置](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-publish-real-settings.png)
 
 ---
 

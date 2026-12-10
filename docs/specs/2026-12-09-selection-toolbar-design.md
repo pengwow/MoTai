@@ -43,7 +43,7 @@
 
 ### 3.1 划线 → 浮条
 
-![划线浮条](../assets/2026-12-09-selection-1.png)
+![划线浮条](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-selection-1.png)
 
 - 出现条件：编辑态、选区非空、`aiBusy === null`。**实现时没有加 200ms 延迟**：CodeMirror 的
   `selectionSet` 一次拖选只报一次，闪烁并不存在，加延迟反而让「选完立刻点」落空。
@@ -57,7 +57,7 @@
 
 ### 3.2 点「编辑」→ 就地指令卡
 
-![就地编辑](../assets/2026-12-09-selection-2.png)
+![就地编辑](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-selection-2.png)
 
 - 浮条原位换成指令卡（宽 426px，同一套锚点规则；426px 放不进右侧空白时自然落到选区下方），输入框**自动聚焦**。
 - **选区在卡片打开期间保持高亮**：焦点进了输入框，浏览器就丢掉原生选区（面板的选区底色正是靠它画的），
@@ -72,7 +72,7 @@
 
 ### 3.3 点「引用」→ 输入栏引用条
 
-![引用条](../assets/2026-12-09-selection-3.png)
+![引用条](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-selection-3.png)
 
 - 引用落到底部输入栏**上方**，输入栏因此向上生长（不是浮层遮挡）。
 - 每条：一行原文（单行省略，`title` 里给全文）+ 字数 + `✕`；**最多 6 条**，界面只列前 3 条，其余折成 `展开 +N`（与宿主侧上限一致，不会出现界面收得下、宿主丢掉的情况）。

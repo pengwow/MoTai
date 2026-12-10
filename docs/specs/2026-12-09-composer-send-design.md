@@ -81,7 +81,7 @@
   作者不必先有字才找得到它。
 - 输入行用 `flex`：输入框 `flex: 1 1 auto; min-width: 0`，按钮 `flex: 0 0 auto`。
 
-![输入栏：引用的原文、写下要求、发送按钮亮起](assets/2026-12-09-composer-send.png)
+![输入栏：引用的原文、写下要求、发送按钮亮起](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-composer-send.png)
 
 ### 4.2 键盘
 
@@ -113,7 +113,7 @@
 | 草稿 | `⏎ 续写` | 现状：写进当前章（`continue`） |
 | 定稿 | `→ 写下一章` | 先存盘 → 找后面第一份没定稿的章：有就切过去；没有就在当前所在卷新建一章 → 载入新章正文 → 按 `continue` 发请求 |
 
-![定稿章：按钮变成「写下一章」，输入框空着时发送是灰的](assets/2026-12-09-composer-next.png)
+![定稿章：按钮变成「写下一章」，输入框空着时发送是灰的](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-composer-next.png)
 
 细则：
 

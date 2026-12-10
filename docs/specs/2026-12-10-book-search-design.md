@@ -28,7 +28,7 @@
 
 提案的三帧（面板 / 跳转后 / 资料范围）在 `docs/search-demo.html`，本文末尾是**真实组件渲染**。
 
-![打开搜索：按章分组，片段带上下文](assets/light-search-panel.png)
+![打开搜索：按章分组，片段带上下文](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/light-search-panel.png)
 
 ## 3. 设计
 
@@ -97,11 +97,11 @@
 
 bar 是「我已经在这篇里了」的状态，所以它只占标题栏下方一条，不再盖住半页正文。
 
-![跳转之后：命中居中，bar 收在标题栏下](assets/light-search-bar.png)
+![跳转之后：命中居中，bar 收在标题栏下](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/light-search-bar.png)
 
 资料范围是同一张面板换一叠文档：分组头换成层名，行尾写「· 在资料里打开」，页脚改成「N 份文档」。
 
-![资料范围：点一行就打开右栏那篇文档](assets/light-search-docs.png)
+![资料范围：点一行就打开右栏那篇文档](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/light-search-docs.png)
 
 ### 3.6 不做
 

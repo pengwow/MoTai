@@ -4,16 +4,6 @@ MoTai treats a work as a long-lived project: **one project = one directory = one
 
 The current release focuses on **story text**: novels and scripts share the same manuscript, tree and versioning — not two separate tools. The same source material will later extend to **audiobooks and comic adaptations**.
 
-## Screens
-
-| Shelf: continue reading, recent changes and seven-day activity | Writing desk: volume/chapter tree, editor and chapter state |
-|:---:|:---:|
-| ![The MoTai shelf with a continue-reading card, recent changes and seven-day activity](assets/light-shelf.png) | ![The MoTai writing desk: volume/chapter tree, editor and right rail](assets/light-project.png) |
-
-| Inline selection editing: select a passage and write the request in place | Dark: warm ink background, same typography |
-|:---:|:---:|
-| ![A selected passage with an inline rewrite request](assets/2026-12-09-selection-2.png) | ![The writing desk in dark theme](assets/dark-project.png) |
-
 ## What it does
 
 - **Shelf and import**: continue reading, recent changes and seven-day activity; covers uploaded or generated from the title; books whose folder broke or was renamed can be adopted back; `.txt` / `.md` import with a split preview, up to 64 MB per file.

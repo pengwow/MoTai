@@ -93,4 +93,4 @@
 4. 会话被别的事情占着时显示「等待中 · 审稿（会话在忙别的）」，放行后照常收回执。
 5. `npm run ui-smoke` 的 `queue` / `held` 两条流程全过。
 
-![会话在跑一条、排着一条：在跑 · 审稿 / 等待中 · 拟细纲](assets/2026-12-09-composer-queue.png)
+![会话在跑一条、排着一条：在跑 · 审稿 / 等待中 · 拟细纲](https://raw.githubusercontent.com/pengwow/MoTai/main/docs/assets/2026-12-09-composer-queue.png)
