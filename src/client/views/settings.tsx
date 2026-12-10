@@ -53,7 +53,8 @@ const page: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 16,
-  maxWidth: 720,
+  maxWidth: 1280,
+  margin: '0 auto',
 }
 const section: React.CSSProperties = {
   display: 'flex',
@@ -67,6 +68,38 @@ const section: React.CSSProperties = {
 const SETTINGS_CSS = `
 .motai-set-field { display: grid; grid-template-columns: 190px minmax(0, 380px); gap: 12px; align-items: start; }
 @media (max-width: 640px) { .motai-set-field { grid-template-columns: 1fr; gap: 6px; } }
+
+/*
+ * The cards fill the panel instead of sitting in a fixed-width strip: one column when the
+ * panel is narrow, two when there is room. The shell is the container, because a
+ * container cannot query itself — \`@container\` only reaches descendants.
+ */
+.motai-settings-shell { container-type: inline-size; }
+.motai-settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.motai-settings-card { min-width: 0; }
+/*
+ * Between the phone breakpoint and the two-column one the card spans the page, so
+ * the field row stretches too — capped, or a two-digit input would be half a metre
+ * wide. Below 641px the stacked single-column layout wins.
+ */
+@container (min-width: 641px) and (max-width: 999px) {
+  .motai-settings-grid .motai-set-field { grid-template-columns: 190px minmax(0, 1fr); }
+  .motai-settings-grid .motai-set-field > :last-child { max-width: 520px; }
+}
+@container (min-width: 1000px) {
+  .motai-settings-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'general model'
+      'skeleton library'
+      'version library';
+  }
+  .motai-settings-general { grid-area: general; }
+  .motai-settings-model { grid-area: model; }
+  .motai-settings-skeleton { grid-area: skeleton; }
+  .motai-settings-library { grid-area: library; }
+  .motai-settings-version { grid-area: version; }
+}
 `
 const control: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5 }
 const mono: React.CSSProperties = {
@@ -189,146 +222,152 @@ export function SettingsView({
         {t('settingsTitle')}
       </h1>
 
-      <div style={section}>
-        <AppearanceSection ctx={ctx} value={appearance} onChange={onAppearanceChange} />
-      </div>
-
-      <div style={section}>
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsModel')}</span>
-          <div style={control}>
-            <ModelField
-              catalog={catalog}
-              value={defaultModel}
-              t={t}
-              onChange={(selection) => {
-                setDefaultModel(selection)
-                setSaved(false)
-              }}
-            />
-            <span style={hint}>{t('settingsModelHint')}</span>
-            {catalog && catalog.failures.length > 0 ? (
-              <span style={{ ...hint, color: 'var(--mt-error)' }}>
-                {catalog.failures.map((failure) => `${failure.name}: ${failure.message}`).join(' · ')}
-              </span>
-            ) : null}
+      <div className="motai-settings-shell">
+        <div className="motai-settings-grid">
+          <div className="motai-settings-card motai-settings-general" style={section}>
+            <AppearanceSection ctx={ctx} value={appearance} onChange={onAppearanceChange} />
           </div>
-        </div>
 
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsAutosave')}</span>
-          <div style={control}>
-            <input
-              style={input}
-              inputMode="numeric"
-              value={autosave}
-              onChange={(event) => {
-                setAutosave(event.target.value)
-                setSaved(false)
-              }}
-            />
-            <span style={hint}>{t('settingsAutosaveHint')}</span>
-          </div>
-        </div>
+          <div className="motai-settings-card motai-settings-model" style={section}>
+            <div className="motai-set-field">
+              <span style={label}>{t('settingsModel')}</span>
+              <div style={control}>
+                <ModelField
+                  catalog={catalog}
+                  value={defaultModel}
+                  t={t}
+                  onChange={(selection) => {
+                    setDefaultModel(selection)
+                    setSaved(false)
+                  }}
+                />
+                <span style={hint}>{t('settingsModelHint')}</span>
+                {catalog && catalog.failures.length > 0 ? (
+                  <span style={{ ...hint, color: 'var(--mt-error)' }}>
+                    {catalog.failures.map((failure) => `${failure.name}: ${failure.message}`).join(' · ')}
+                  </span>
+                ) : null}
+              </div>
+            </div>
 
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsBudget')}</span>
-          <div style={control}>
-            <input
-              style={input}
-              inputMode="numeric"
-              value={budgetKb}
-              onChange={(event) => {
-                setBudgetKb(event.target.value)
-                setSaved(false)
-              }}
-            />
-            <span style={hint}>{t('settingsBudgetHint')}</span>
-          </div>
-        </div>
+            <div className="motai-set-field">
+              <span style={label}>{t('settingsAutosave')}</span>
+              <div style={control}>
+                <input
+                  style={input}
+                  inputMode="numeric"
+                  value={autosave}
+                  onChange={(event) => {
+                    setAutosave(event.target.value)
+                    setSaved(false)
+                  }}
+                />
+                <span style={hint}>{t('settingsAutosaveHint')}</span>
+              </div>
+            </div>
 
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsExportFormat')}</span>
-          <div style={control}>
-            <select
-              style={select}
-              value={format}
-              onChange={(event) => {
-                setFormat(event.currentTarget.value === 'txt' ? 'txt' : 'md')
-                setSaved(false)
-              }}
-            >
-              <option value="md">{t('settingsFormatMd')}</option>
-              <option value="txt">{t('settingsFormatTxt')}</option>
-            </select>
-            <span style={hint}>{t('settingsFormatHint')}</span>
-          </div>
-        </div>
+            <div className="motai-set-field">
+              <span style={label}>{t('settingsBudget')}</span>
+              <div style={control}>
+                <input
+                  style={input}
+                  inputMode="numeric"
+                  value={budgetKb}
+                  onChange={(event) => {
+                    setBudgetKb(event.target.value)
+                    setSaved(false)
+                  }}
+                />
+                <span style={hint}>{t('settingsBudgetHint')}</span>
+              </div>
+            </div>
 
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsSnapshotPerTurn')}</span>
-          <div style={control}>
-            <label style={row}>
-              <input
-                type="checkbox"
-                checked={perTurn}
-                onChange={(event) => {
-                  setPerTurn(event.currentTarget.checked)
-                  setSaved(false)
-                }}
-              />
-              <span style={hint}>{t('settingsSnapshotPerTurnHint')}</span>
-            </label>
-          </div>
-        </div>
+            <div className="motai-set-field">
+              <span style={label}>{t('settingsExportFormat')}</span>
+              <div style={control}>
+                <select
+                  style={select}
+                  value={format}
+                  onChange={(event) => {
+                    setFormat(event.currentTarget.value === 'txt' ? 'txt' : 'md')
+                    setSaved(false)
+                  }}
+                >
+                  <option value="md">{t('settingsFormatMd')}</option>
+                  <option value="txt">{t('settingsFormatTxt')}</option>
+                </select>
+                <span style={hint}>{t('settingsFormatHint')}</span>
+              </div>
+            </div>
 
-        <div style={row}>
-          <span style={spacer} />
-          {saved ? <span style={hint}>{t('settingsSaved')}</span> : null}
-          <button style={primary} disabled={busy} onClick={() => void save()}>
-            {busy ? t('loading') : t('settingsSave')}
-          </button>
-        </div>
-      </div>
+            <div className="motai-set-field">
+              <span style={label}>{t('settingsSnapshotPerTurn')}</span>
+              <div style={control}>
+                <label style={row}>
+                  <input
+                    type="checkbox"
+                    checked={perTurn}
+                    onChange={(event) => {
+                      setPerTurn(event.currentTarget.checked)
+                      setSaved(false)
+                    }}
+                  />
+                  <span style={hint}>{t('settingsSnapshotPerTurnHint')}</span>
+                </label>
+              </div>
+            </div>
 
-      <div style={section}>
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsSkeleton')}</span>
-          <div style={control}>
             <div style={row}>
-              <button style={button} onClick={() => setSub('skeleton')}>
-                {t('settingsSkeletonOpen')}
+              <span style={spacer} />
+              {saved ? <span style={hint}>{t('settingsSaved')}</span> : null}
+              <button style={primary} disabled={busy} onClick={() => void save()}>
+                {busy ? t('loading') : t('settingsSave')}
               </button>
             </div>
-            <span style={hint}>{t('settingsSkeletonHint')}</span>
           </div>
-        </div>
-      </div>
 
-      <LibrarySection
-        ctx={ctx}
-        health={health}
-        state={state}
-        dirty={dirty}
-        onSave={persist}
-        onChanged={onLibraryChanged}
-        onError={onError}
-      />
+          <div className="motai-settings-card motai-settings-skeleton" style={section}>
+            <div className="motai-set-field">
+              <span style={label}>{t('settingsSkeleton')}</span>
+              <div style={control}>
+                <div style={row}>
+                  <button style={button} onClick={() => setSub('skeleton')}>
+                    {t('settingsSkeletonOpen')}
+                  </button>
+                </div>
+                <span style={hint}>{t('settingsSkeletonHint')}</span>
+              </div>
+            </div>
+          </div>
 
-      <div style={section}>
-        <div className="motai-set-field">
-          <span style={label}>{t('settingsVersion')}</span>
-          <div style={control}>
-            <span style={mono}>{health ? `v${health.version}` : '—'}</span>
-            <span style={hint}>
-              {t('settingsCapabilities')}:{' '}
-              {health
-                ? Object.entries(health.capabilities)
-                    .filter(([, ok]) => ok)
-                    .map(([name]) => name)
-                    .join(' · ') || '—'
-                : '—'}
-            </span>
+          <div className="motai-settings-card motai-settings-library">
+            <LibrarySection
+              ctx={ctx}
+              health={health}
+              state={state}
+              dirty={dirty}
+              onSave={persist}
+              onChanged={onLibraryChanged}
+              onError={onError}
+            />
+          </div>
+
+          <div className="motai-settings-card motai-settings-version" style={section}>
+            <div className="motai-set-field">
+              <span style={label}>{t('settingsVersion')}</span>
+              <div style={control}>
+                <span style={mono}>{health ? `v${health.version}` : '—'}</span>
+                <span style={hint}>
+                  {t('settingsCapabilities')}:{' '}
+                  {health
+                    ? Object.entries(health.capabilities)
+                        .filter(([, ok]) => ok)
+                        .map(([name]) => name)
+                        .join(' · ') || '—'
+                    : '—'}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

@@ -80,6 +80,8 @@ const cases = [
   { id: 'held', query: 'hold=1&busy=1' },
   { id: 'publish', query: '' },
   { id: 'settings', query: '' },
+  // Narrow panel: the settings cards must go back to one column.
+  { id: 'settingsNarrow', query: '', width: 900, height: 1000 },
   // Settings → 通用: device-local type controls, editor hand-off, and reset.
   { id: 'appearance', query: '' },
   // 通用 → 真的 reload 一次，验证偏好是从 localStorage 读回来的。
@@ -155,7 +157,7 @@ for (const item of selected) {
       '--virtual-time-budget=40000',
       // Desktop width: the project view collapses its tree into a drawer below
       // 1000px, which would hide the controls this smoke clicks.
-      '--window-size=1440,900',
+      `--window-size=${item.width ?? 1440},${item.height ?? 900}`,
       `--user-data-dir=${join(work, 'chrome')}`,
       '--dump-dom',
       `file://${page}`,
