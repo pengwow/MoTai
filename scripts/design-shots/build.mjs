@@ -109,6 +109,7 @@ const variants = [
   { id: 'dark-shelf', query: 'view=shelf&dark=1', demo: true },
   { id: 'dark-project', query: 'view=project&dark=1' },
   { id: 'light-preview', query: 'view=project&preview=1', demo: true },
+  { id: 'demo-icon-tip', query: 'view=project&iconTip=1', demo: true },
   { id: 'dark-preview', query: 'view=project&preview=1&dark=1', demo: true },
   { id: 'light-book', query: 'view=shelf&dialog=edit', demo: true },
   { id: 'dark-book', query: 'view=shelf&dialog=edit&dark=1', demo: true },

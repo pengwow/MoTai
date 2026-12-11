@@ -13,6 +13,7 @@
  */
 
 import { uiFont, uiFontCss } from '../styles'
+import { tipBox } from '../hover-tip'
 import * as React from 'react'
 import { EditorState } from '@codemirror/state'
 import {
@@ -161,18 +162,11 @@ const emptyStyle: React.CSSProperties = {
  * hides it when the pointer leaves the citation.
  */
 const chTip: React.CSSProperties = {
-  position: 'fixed',
-  zIndex: 60,
+  ...tipBox,
   maxWidth: 280,
-  padding: '6px 9px',
-  borderRadius: 8,
-  border: '1px solid var(--mt-line-2)',
-  background: 'var(--mt-surface)',
-  boxShadow: 'var(--mt-shadow-lift)',
   color: 'var(--mt-text-2)',
   fontSize: uiFont(11.5),
   lineHeight: 1.55,
-  pointerEvents: 'none',
   whiteSpace: 'normal',
 }
 

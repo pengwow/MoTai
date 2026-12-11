@@ -30,6 +30,7 @@ import { locateParagraph, paragraphAt } from '../../core/paragraphs'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { useDismissOnOutside } from '../dismiss'
+import { useHoverTip } from '../hover-tip'
 import { PromptDialog } from '../dialog'
 import { PendingCard, usePendingQuestions } from '../pending'
 import type { ChapterAnchors } from '../doc-render'
@@ -778,6 +779,11 @@ export function Project({
   React.useEffect(() => {
     previewRef.current = preview
   }, [preview])
+  /**
+   * Icon buttons have no text, so they need a tooltip more than anyone — and
+   * `title` takes a second to show it. See `hover-tip.tsx`.
+   */
+  const tip = useHoverTip()
   const [sessionBusy, setSessionBusy] = React.useState(false)
   /** Actions waiting for the panel's turn to post them, in click order. */
   const [queue, setQueue] = React.useState<WriteJob[]>([])
@@ -2385,7 +2391,7 @@ export function Project({
                   className="motai-menu-trigger"
                   style={{ ...linkButton, padding: '0 5px' }}
                   aria-label={t('exportBook')}
-                  title={t('exportBook')}
+                  {...tip.tip({ label: t('exportBook'), hint: t('exportHint') })}
                   aria-haspopup="menu"
                   aria-expanded={exportMenu}
                   onClick={() => setExportMenu((open) => !open)}
@@ -2491,7 +2497,7 @@ export function Project({
                   </button>
                   <button
                     style={{ ...linkButton, padding: '0 4px' }}
-                    title={t('newChapter')}
+                    {...tip.tip({ label: t('newChapter'), hint: t('newChapterHint') })}
                     onClick={() => void addChapter(volume.id)}
                   >
                     ＋
@@ -2501,6 +2507,7 @@ export function Project({
                       className="motai-menu-trigger"
                       style={{ ...linkButton, padding: '0 4px' }}
                       aria-label={t('more')}
+                      {...tip.tip({ label: t('more'), hint: t('moreHint') })}
                       aria-expanded={menuVolume === volume.id}
                       onClick={() => {
                         setMenuVolume(menuVolume === volume.id ? null : volume.id)
@@ -2607,6 +2614,7 @@ export function Project({
                             className="motai-row-more motai-menu-trigger"
                             style={{ ...linkButton, padding: '2px 4px' }}
                             aria-label={t('more')}
+                            {...tip.tip({ label: t('more'), hint: t('moreHint') })}
                             aria-expanded={menuChapter === chapter.id}
                             onClick={() => {
                               setMenuChapter(menuChapter === chapter.id ? null : chapter.id)
@@ -2763,7 +2771,7 @@ export function Project({
           {narrow ? (
             <button
               style={linkButton}
-              title={t('treeToggle')}
+              {...tip.tip({ label: t('treeToggle'), hint: t('treeToggleHint') })}
               onClick={() => {
                 setRailOpen(false)
                 setTreeOpen(true)
@@ -2787,7 +2795,7 @@ export function Project({
           <span style={spacer} />
           <button
             style={{ ...button, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 8px' }}
-            title={`${t('searchAction')} · ⌘⇧F`}
+            {...tip.tip({ label: t('searchAction'), hint: t('searchHint') })}
             aria-label={t('searchAction')}
             onClick={openSearch}
           >
@@ -2801,7 +2809,11 @@ export function Project({
               justifyContent: 'center',
               padding: '0 8px',
             }}
-            title={preview ? t('previewBack') : t('previewLabel')}
+            {...tip.tip(
+              preview
+                ? { label: t('previewBack'), hint: t('previewBackHint') }
+                : { label: t('previewLabel'), hint: t('previewHint') },
+            )}
             aria-label={preview ? t('previewBack') : t('previewLabel')}
             aria-pressed={preview}
             onClick={() => setPreview((value) => !value)}
@@ -3204,7 +3216,7 @@ export function Project({
           <span style={spacer} />
           <button
             style={{ ...stripButton(false), fontSize: uiFont(13), padding: '6px 0' }}
-            title={t('railExpand')}
+            {...tip.tip({ label: t('railExpand'), hint: t('railExpandHint') })}
             onClick={() => setRailOpen(true)}
           >
             ‹
@@ -3255,6 +3267,8 @@ export function Project({
           onCancel={() => setAsking(null)}
         />
       ) : null}
+
+      {tip.node}
     </div>
   )
 }

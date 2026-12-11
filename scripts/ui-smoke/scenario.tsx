@@ -1052,6 +1052,32 @@ const cases: Record<string, Case> = {
     back?.click()
     await until(() => document.querySelector('.motai-preview') === null, '回到正文')
     expect('再点回到正文', true)
+    // 图标按钮没有文字，悬浮就得立刻说清楚它是干嘛的——原生 title 要等一秒。
+    const search = buttons().find((node) => node.getAttribute('aria-label') === '搜索本书')
+    expect('搜索按钮也没有原生 title', search?.getAttribute('title') === null)
+    expect('预览按钮把说明交给自绘卡', preview?.getAttribute('title') === null)
+    preview?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '图标按钮的悬浮说明')
+    const tipText = (): string => (document.querySelector('.motai-tip')?.textContent ?? '').trim()
+    expect('说明写着「预览」和它干什么', tipText().includes('预览') && tipText().includes('并排'))
+    const iconTip = document.querySelector('.motai-tip')?.getBoundingClientRect()
+    const iconButton = preview?.getBoundingClientRect()
+    expect(
+      '说明画在按钮下方',
+      iconTip !== undefined && iconButton !== undefined && iconTip.top >= iconButton.bottom,
+    )
+    expect(
+      '说明没有越出窗口',
+      iconTip !== undefined && iconTip.left >= 0 && iconTip.right <= window.innerWidth,
+    )
+    preview?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    await until(() => document.querySelector('.motai-tip') === null, '移开就收起')
+    // 按下就说明看懂了：卡片先收，免得盖住刚打开的东西。
+    search?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '搜索按钮的说明')
+    expect('搜索按钮的说明带快捷键', tipText().includes('搜索本书') && tipText().includes('⌘⇧F'))
+    search?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') === null, '按下就收起说明')
     // 导出收在书名那一行的 ⋯ 里（和卷行的 ⋯ 同一列），点开才看得到那四项。
     const bookExport = Array.from(document.querySelectorAll('aside button')).find(
       (node) => node.getAttribute('aria-label') === '导出',

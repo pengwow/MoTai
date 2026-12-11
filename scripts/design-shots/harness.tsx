@@ -325,6 +325,17 @@ if (host) {
     }, 2600)
   }
 
+  // `iconTip=1`: same idea for the chapter bar's icon buttons — their label is drawn
+  // on hover, so a shot of it has to hover.
+  if (params.get('iconTip') === '1') {
+    window.setTimeout(() => {
+      const target = Array.from(document.querySelectorAll('button')).find(
+        (node) => node.getAttribute('aria-label') === '预览',
+      ) as HTMLElement | undefined
+      target?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    }, 2600)
+  }
+
   // Book editor: opened either from the header button or the card's ⋯ menu.
   if (params.get('view') === 'shelf' && params.get('dialog')) {
     window.setTimeout(() => {
