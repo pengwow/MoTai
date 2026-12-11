@@ -59,9 +59,14 @@ const TOOLS_CSS = `
   border-radius: 9px;
   box-shadow: var(--mt-shadow-lift);
 }
-.motai-sel-tools.bar { display: flex; align-items: center; gap: 2px; padding: 3px; }
+.motai-sel-tools.bar {
+  display: flex; align-items: center; gap: 2px; padding: 3px;
+  /* 宽度由内容决定：三个按钮里「建一镜」是后来加的，用估的固定宽度放不下，
+     浏览器就会把按钮压窄、把标签折成两行（字号越大越明显）。 */
+  width: max-content; max-width: calc(100% - 16px);
+}
 .motai-sel-tools.bar button {
-  display: flex; align-items: center; gap: 5px;
+  display: flex; align-items: center; gap: 5px; flex: 0 0 auto; white-space: nowrap;
   border: 0; background: transparent; color: var(--mt-text);
   font: inherit; font-size: ${uiFontCss(12.5)}; padding: 4px 9px; border-radius: 6px; cursor: pointer;
 }
@@ -152,13 +157,33 @@ export function SelectionTools({
     if (mode === 'edit') input.current?.focus()
   }, [mode])
 
-  const width = mode === 'bar' ? BAR_WIDTH : CARD_WIDTH
-  const height = mode === 'bar' ? BAR_HEIGHT : CARD_HEIGHT
+  /**
+   * 位置要用盒子自己的尺寸算。`BAR_WIDTH` 只是首帧的估计：字号调到特大、或者
+   * 「建一镜」这类按钮再加一个，估计值就偏小，右侧那一贴会算出「放得下」，实际
+   * 却把按钮挤成两行。这个 effect 在绘制前跑完，量到的尺寸立刻重排一次。
+   */
+  const shell = React.useRef<HTMLElement | null>(null)
+  const [measured, setMeasured] = React.useState<{ width: number; height: number } | null>(null)
+  React.useLayoutEffect(() => {
+    const element = shell.current
+    if (element === null) return
+    const width = element.offsetWidth
+    const height = element.offsetHeight
+    setMeasured((previous) =>
+      previous !== null && previous.width === width && previous.height === height
+        ? previous
+        : { width, height },
+    )
+  })
+
+  const width = measured?.width ?? (mode === 'bar' ? BAR_WIDTH : CARD_WIDTH)
+  const height = measured?.height ?? (mode === 'bar' ? BAR_HEIGHT : CARD_HEIGHT)
   const spot = place(rect, bounds, width, height, mode === 'bar')
 
   if (mode === 'bar') {
     return (
       <section
+        ref={shell as React.RefObject<HTMLElement>}
         className="motai-sel-tools bar"
         style={{ top: spot.top, left: spot.left }}
         role="toolbar"
@@ -189,6 +214,7 @@ export function SelectionTools({
 
   return (
     <section
+      ref={shell as React.RefObject<HTMLElement>}
       className="motai-sel-tools edit"
       style={{ top: spot.top, left: spot.left, width: CARD_WIDTH }}
       aria-label={t('selEditHead')}

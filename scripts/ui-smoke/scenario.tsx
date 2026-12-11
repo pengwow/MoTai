@@ -1068,6 +1068,15 @@ const cases: Record<string, Case> = {
     // Action placement is part of the design: export ships the manuscript, so it
     // lives in the chapter tree; a chapter's own state is marked from its bar.
     // 预览是图标按钮：只有 aria-label，没有文字。
+    // 输入栏绝对定位在正文栏底部：正文栏一旦按内容高度长，它就掉到屏幕外。
+    const composer = document.querySelector('.motai-composer') as HTMLElement | null
+    const composerBox = composer?.getBoundingClientRect()
+    expect('输入栏在页面上', composer !== null)
+    expect(
+      '输入栏落在窗口里（不会被正文顶出屏幕）',
+      composerBox !== undefined && composerBox.bottom <= window.innerHeight + 1 && composerBox.top >= 0,
+      composerBox === undefined ? 'missing' : `${Math.round(composerBox.top)}–${Math.round(composerBox.bottom)} / ${window.innerHeight}`,
+    )
     const preview = buttons().find((node) => node.getAttribute('aria-label') === '预览')
     const bar = preview?.parentElement
     expect('预览按钮是图标（没有文字）', (preview?.textContent ?? '').trim() === '')
@@ -1227,6 +1236,24 @@ const cases: Record<string, Case> = {
     const bar = document.querySelector('.motai-sel-tools') as HTMLElement
     expect('选中后在选区旁出现浮条', true)
     expect('浮条上是编辑 / 引用两个动作', (bar.textContent ?? '').includes('编辑') && (bar.textContent ?? '').includes('引用'))
+    // 三个动作（编辑 / 引用 / 建一镜）必须一行放下：宽度按估的固定值算时，
+    // 按钮会被压窄、标签折成两行，字号越大越明显。
+    const barButtons = Array.from(bar.querySelectorAll('button')).map((node) =>
+      Math.round(node.getBoundingClientRect().height),
+    )
+    expect('浮条三个动作都在', barButtons.length === 3, String(barButtons.length))
+    expect(
+      '按钮文字不换行（高度一致且是一行）',
+      new Set(barButtons).size === 1 && barButtons[0] <= 40,
+      barButtons.join('/'),
+    )
+    const barBox = bar.getBoundingClientRect()
+    const shellBox = (bar.parentElement as HTMLElement).getBoundingClientRect()
+    expect(
+      '浮条没有越出正文栏',
+      barBox.right <= shellBox.right + 1 && barBox.left >= shellBox.left - 1,
+      `${Math.round(barBox.left)}–${Math.round(barBox.right)} / ${Math.round(shellBox.left)}–${Math.round(shellBox.right)}`,
+    )
 
     await press('编辑')
     await until(() => document.querySelector('.motai-sel-tools.edit input') !== null, '就地编辑卡')

@@ -98,10 +98,17 @@ const banner: React.CSSProperties = {
   fontSize: uiFont(12),
 }
 const body: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'auto' }
-/** 写作面：页签一行 + 下面整个写作台，两者一起填满面板高度。 */
+/**
+ * 写作面：页签一行 + 下面整个写作台，两者一起填满面板高度。
+ *
+ * `height: 100%` 是必须的，不只是 `flex`：外面的 `body` 是个可滚动的块级容器，
+ * 高度由面板定死（不是 flex 容器），所以写作面只会按内容长高。正文一长，它比面板
+ * 还高，绝对定位在正文栏底部的输入栏就跟着掉到屏幕外——「底部没有输入框了」。
+ */
 const projectShell: React.CSSProperties = {
   flex: '1 1 auto',
   minHeight: 0,
+  height: '100%',
   display: 'flex',
   flexDirection: 'column',
 }
