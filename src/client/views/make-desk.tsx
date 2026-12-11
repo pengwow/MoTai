@@ -489,12 +489,6 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
             <button className="pr-btn gh sm" onClick={() => setAssetsOpen(true)}>
               {t('prodAssets')}
             </button>
-            <button className="pr-btn gh sm" onClick={() => void addScene()}>
-              ＋ {t('prodNewScene')}
-            </button>
-            <button className="pr-btn gh sm" onClick={() => void addItem('')}>
-              ＋ {t('prodNewItem')}
-            </button>
           </div>
 
           <div className="pr-split">
@@ -506,25 +500,42 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
                       <div className="pr-ep">{sceneTitleOf(group.ep)}</div>
                     ) : null}
                     {group.groups.map((scene) => (
-                      <button
-                        key={scene.dir || 'root'}
-                        className={`pr-jump${scene.dir === activeScene ? ' on' : ''}`}
-                        onClick={() => jump(scene.dir)}
-                        title={scene.dir || t('prodRoot')}
-                      >
-                        <span className="pr-caret">
-                          {scene.dir === activeScene ? '▾' : '▸'}
-                        </span>
-                        <span
-                          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      <div key={scene.dir || 'root'} className="pr-row">
+                        <button
+                          className={`pr-jump${scene.dir === activeScene ? ' on' : ''}`}
+                          onClick={() => jump(scene.dir)}
+                          title={scene.dir || t('prodRoot')}
                         >
-                          {sceneLabel(scene.dir, sceneTitles, t)}
-                        </span>
-                        <span className="pr-count">{scene.items.length}</span>
-                      </button>
+                          <span className="pr-caret">
+                            {scene.dir === activeScene ? '▾' : '▸'}
+                          </span>
+                          <span
+                            style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                          >
+                            {sceneLabel(scene.dir, sceneTitles, t)}
+                          </span>
+                          <span className="pr-count">{scene.items.length}</span>
+                        </button>
+                        <button
+                          className="pr-add"
+                          title={t('prodNewItemHere')}
+                          onClick={() => void addItem(scene.dir)}
+                        >
+                          ＋
+                        </button>
+                      </div>
                     ))}
                   </React.Fragment>
                 ))}
+                <div className="pr-index-foot">
+                  <button
+                    className="pr-btn gh sm"
+                    onClick={() => void addScene()}
+                    style={{ width: '100%' }}
+                  >
+                    ＋ {t('prodNewScene')}
+                  </button>
+                </div>
               </div>
             )}
 

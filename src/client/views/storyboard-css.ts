@@ -115,7 +115,42 @@ export const PROD_CSS = `
 .pr-index .pr-jump.on { background: var(--mt-sel); color: var(--mt-text); }
 .pr-index .pr-jump .pr-caret { color: var(--mt-text-3); width: 8px; flex: 0 0 auto; font-size: ${uiFontCss(9)}; }
 .pr-index .pr-jump .pr-count { color: var(--mt-text-3); font-size: ${uiFontCss(10)}; margin-left: auto; }
-.pr-index-foot { padding: 8px 6px 2px; }
+/* 一场一行：整行跳转，右端悬停出"在这一场加一条" */
+.pr-index .pr-row { position: relative; display: flex; }
+.pr-index .pr-row .pr-jump { flex: 1 1 auto; padding-right: 20px; }
+.pr-index .pr-add {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  line-height: 1;
+  padding: 0;
+  border: 1px solid var(--mt-line-2);
+  border-radius: 4px;
+  background: var(--mt-surface-2);
+  color: var(--mt-text-3);
+  font: inherit;
+  font-size: ${uiFontCss(10)};
+  cursor: pointer;
+  opacity: .38;
+  transition: opacity .12s;
+}
+.pr-index .pr-row:hover .pr-add { opacity: 1; }
+.pr-index .pr-row:hover .pr-count { opacity: 0; }
+.pr-index .pr-add:hover { color: var(--mt-text); border-color: var(--mt-line-3); }
+.pr-index-foot { padding: 8px 3px 2px; }
+/* 「＋ 新场」长得像索引里的一行，而不是又一个按钮 */
+.pr-index-foot .pr-btn {
+  width: 100%;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mt-text-3);
+  padding: 2px 6px;
+}
+.pr-index-foot .pr-btn:hover { background: var(--mt-surface-2); color: var(--mt-text-2); }
 
 /* 分镜墙 */
 .pr-board { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 9px 12px 12px; }

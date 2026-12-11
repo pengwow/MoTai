@@ -277,6 +277,19 @@ const cases: Record<string, Case> = {
     expect('统计行写着共几镜', text().includes('共 3 镜'), text().slice(0, 120))
     expect('左索引按场分组', document.querySelectorAll('.pr-jump').length >= 1)
     expect(
+      '新建动作收进左索引',
+      document.querySelector('.pr-index-foot') !== null &&
+        Array.from(document.querySelectorAll('.pr-stats button')).every(
+          (node) => !(node.textContent ?? '').includes('新场'),
+        ),
+      '统计行只剩资产库',
+    )
+    expect(
+      '每一场都能就地加一条',
+      document.querySelectorAll('.pr-row .pr-add').length ===
+        document.querySelectorAll('.pr-jump').length,
+    )
+    expect(
       '墙按场分组并带场名',
       document.querySelectorAll('.pr-scene').length === 1 && text().includes('破庙'),
     )
