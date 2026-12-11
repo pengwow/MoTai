@@ -1039,8 +1039,19 @@ const cases: Record<string, Case> = {
 
     // Action placement is part of the design: export ships the manuscript, so it
     // lives in the chapter tree; a chapter's own state is marked from its bar.
-    const preview = byExact('预览')
+    // 预览是图标按钮：只有 aria-label，没有文字。
+    const preview = buttons().find((node) => node.getAttribute('aria-label') === '预览')
     const bar = preview?.parentElement
+    expect('预览按钮是图标（没有文字）', (preview?.textContent ?? '').trim() === '')
+    expect('预览按钮有名字', preview?.getAttribute('aria-label') === '预览')
+    preview?.click()
+    await until(() => document.querySelector('.motai-preview') !== null, '切到预览')
+    const back = buttons().find((node) => node.getAttribute('aria-label') === '回到正文')
+    expect('预览态按钮改为「回到正文」', back !== undefined)
+    expect('预览态按钮带 aria-pressed', back?.getAttribute('aria-pressed') === 'true')
+    back?.click()
+    await until(() => document.querySelector('.motai-preview') === null, '回到正文')
+    expect('再点回到正文', true)
     // 导出收在书名那一行的 ⋯ 里（和卷行的 ⋯ 同一列），点开才看得到那四项。
     const bookExport = Array.from(document.querySelectorAll('aside button')).find(
       (node) => node.getAttribute('aria-label') === '导出',

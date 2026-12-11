@@ -522,8 +522,9 @@ if (host) {
         ;(fold as HTMLElement | undefined)?.click()
       }
       if (params.get('preview') === '1') {
+        // 预览是个图标按钮（只有 aria-label），按名字找。
         const toggle = Array.from(document.querySelectorAll('button')).find(
-          (node) => node.textContent?.trim() === '预览',
+          (node) => node.getAttribute('aria-label') === '预览',
         )
         ;(toggle as HTMLElement | undefined)?.click()
       }

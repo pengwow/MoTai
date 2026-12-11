@@ -65,6 +65,32 @@ import { ReadmeDialog } from './readme-dialog'
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
 /**
+ * The manuscript's view toggle: a page split in two, the pane you would *see* tinted.
+ *
+ * A word button (`预览` / `正文`) competed with the chapter state beside it and changed
+ * width between the two states; the icon keeps its place and says the same thing.
+ */
+function ViewToggleIcon({ preview }: { preview: boolean }): React.ReactElement {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      {preview ? (
+        <path d="M8 2.9h4.1a2.2 2.2 0 0 1 2.2 2.2v5.8a2.2 2.2 0 0 1-2.2 2.2H8z" fill="currentColor" opacity="0.22" />
+      ) : null}
+      <rect
+        x="1.9"
+        y="2.9"
+        width="12.2"
+        height="10.2"
+        rx="2.2"
+        stroke="currentColor"
+        strokeWidth="1.3"
+      />
+      <path d="M8 2.9v10.2" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  )
+}
+
+/**
  * True while the viewport matches `query`. The panel can be squeezed by the host
  * layout (a split console, a small window), so the project view watches its own
  * width instead of assuming a desktop-sized pane.
@@ -2767,8 +2793,20 @@ export function Project({
           >
             <SearchIcon size={14} />
           </button>
-          <button style={button} onClick={() => setPreview((value) => !value)}>
-            {preview ? t('editorLabel') : t('previewLabel')}
+          <button
+            style={{
+              ...button,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '0 8px',
+            }}
+            title={preview ? t('previewBack') : t('previewLabel')}
+            aria-label={preview ? t('previewBack') : t('previewLabel')}
+            aria-pressed={preview}
+            onClick={() => setPreview((value) => !value)}
+          >
+            <ViewToggleIcon preview={preview} />
           </button>
           {/* The chapter's own state, marked from the chapter itself. Export used
               to sit here; it ships the whole manuscript, so it moved to the tree. */}
