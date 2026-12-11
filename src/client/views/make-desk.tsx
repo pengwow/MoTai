@@ -1,27 +1,31 @@
 /**
- * 制作台（P0–P2）：页签行 · 统计行 · 左树 · 分镜表 · 右栏详情。
+ * 制作台：页签行 · 统计行 · 左索引 · 分镜墙 · 检查器。
  *
- * 版式照设计稿 §6.2 的那张原型：顶行是「写作 / 制作」页签加当前形态的控件，第二行
- * 是进度统计，下面三栏。三种形态共用这一套骨架，差异全部收敛到 `profile` 声明的
- * 字段与列上——加第四种形态只需要 `profiles.ts` 里多一个对象。
+ * 版式照设计稿 §6.2 的那张原型。这一版把「形态」彻底当数据看：本文件里**没有**
+ * 任何形态分支，所有差异都来自 `production.meta.form`——名字、单位、介质、字段、
+ * 卡片显示项。所以加「广播剧」「漫画分格」「推图文案」不用改这里。
  *
- * 这一版只做视频形态的"看懂 + 改得动"：表格里直接改景别/运镜/时长，右栏写正文、
- * 看资产与出片。派发与队列是 P2 的下一个提交，这里先给一个说明清楚的禁用按钮。
+ * 只有两件事是代码认识的：四个介质（决定卡片长什么样）和五个字段类型（决定用什么
+ * 控件）。新建时可选内置预设，也可以自己填一份形态。
  */
 import * as React from 'react'
 import type {
   AssetCard,
   ProdItem,
   ProductionEntry,
+  ProductionForm,
   PromptDoc,
   StaleReport,
   TakeMeta,
 } from '../../core/types'
-import { getProfile, type Profile, type ProfileField } from '../../core/profiles'
+import { FORM_PRESETS, blankForm } from '../../core/forms'
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
 import { readMemory, remember } from '../memo'
 import { ModeTabs, type WorkMode } from './mode-tabs'
+import { MakeInspector, type InspectorDraft } from './make-inspector'
+import { MakeWall, sceneAnchor } from './make-wall'
+import { groupItems, parentOf } from './prod-lib'
 import { PROD_CSS, PROD_CSS_V2 } from './storyboard-css'
 
 export interface MakeDeskProps {
@@ -29,41 +33,6 @@ export interface MakeDeskProps {
   bookId: string
   onMode: (mode: WorkMode) => void
   onError: (message: string) => void
-}
-
-interface Draft {
-  title: string
-  body: string
-  etag?: string
-}
-
-function parentOf(path: string): string {
-  return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
-}
-
-function shotNumber(path: string): string {
-  const file = path.slice(path.lastIndexOf('/') + 1)
-  const parts = file.split('-')
-  return parts.length > 1 ? (parts[1] ?? '') : ''
-}
-
-/** `sh-001` / `p-003`：前缀来自形态，数字来自文件名。 */
-function shotLabel(path: string, profile: Profile | null): string {
-  const number = shotNumber(path)
-  if (number.length === 0) return path.slice(path.lastIndexOf('/') + 1)
-  return profile?.itemPrefix ? `${profile.itemPrefix}-${number}` : number
-}
-
-function firstLine(body: string): string {
-  const line = body.split('\n').find((row) => row.trim().length > 0) ?? ''
-  return line.trim()
-}
-
-function assetIdsOf(fields: Record<string, string>): string[] {
-  return (fields.assets ?? '')
-    .split(/[,，]/)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0)
 }
 
 export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React.JSX.Element {
@@ -76,7 +45,6 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
   const [items, setItems] = React.useState<ProdItem[]>([])
   const [stale, setStale] = React.useState<StaleReport | null>(null)
   const [selected, setSelected] = React.useState<string | null>(null)
-  const [draft, setDraft] = React.useState<Draft | null>(null)
   const [assets, setAssets] = React.useState<AssetCard[]>([])
   const [prompt, setPrompt] = React.useState<PromptDoc | null>(null)
   const [takes, setTakes] = React.useState<TakeMeta[]>([])
@@ -84,15 +52,25 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
   const [notice, setNotice] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [creating, setCreating] = React.useState(false)
-  const [newTitle, setNewTitle] = React.useState('')
-  const [newProfile, setNewProfile] = React.useState<string>('video')
   const [assetsOpen, setAssetsOpen] = React.useState(false)
-  /** 收起的分组（整条路径），点目录行切换。 */
-  const [collapsed, setCollapsed] = React.useState<ReadonlySet<string>>(new Set())
+  const [narrow, setNarrow] = React.useState(false)
+
+  /* 新建弹层：选预设，或自己填一份形态。 */
+  const [newTitle, setNewTitle] = React.useState('')
+  const [newPreset, setNewPreset] = React.useState<string>('video-drama')
+  const [draftForm, setDraftForm] = React.useState<ProductionForm>(() => blankForm())
+  const [fieldsText, setFieldsText] = React.useState('画面=text\n景别=enum:特写,近景,中景')
 
   const production = productions.find((entry) => entry.id === prodId) ?? null
-  const profile: Profile | null = production?.meta ? getProfile(production.meta.profile) : null
+  const form: ProductionForm | null = production?.meta?.form ?? null
   const current = items.find((item) => item.path === selected) ?? null
+
+  React.useEffect(() => {
+    const onResize = (): void => setNarrow(window.innerWidth < 940)
+    onResize()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   /* -------------------------------- loading -------------------------------- */
 
@@ -121,9 +99,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
         setItems(nextItems)
         setStale(nextStale)
         setSelected((active) =>
-          active && nextItems.some((item) => item.path === active)
-            ? active
-            : (nextItems[0]?.path ?? null),
+          active && nextItems.some((item) => item.path === active) ? active : null,
         )
       } catch (cause) {
         onError(messageOf(cause))
@@ -159,14 +135,6 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
   }, [loadAssets])
 
   React.useEffect(() => {
-    setDraft(current === null ? null : {
-      title: current.title,
-      body: current.body,
-      ...(current.etag === undefined ? {} : { etag: current.etag }),
-    })
-  }, [current?.path, current?.etag])
-
-  React.useEffect(() => {
     if (prodId === null || selected === null) {
       setPrompt(null)
       setTakes([])
@@ -192,12 +160,65 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
 
   /* -------------------------------- actions -------------------------------- */
 
+  /** 把「一行一个字段」的文本读成形态字段；读不出来返回 null，界面提示不创建。 */
+  const parseFields = React.useCallback((): { fields: ProductionForm['fields']; card: string[] } | null => {
+    const fields: ProductionForm['fields'] = []
+    const card: string[] = []
+    let index = 0
+    for (const raw of fieldsText.split('\n')) {
+      const line = raw.trim()
+      if (line.length === 0) continue
+      const eq = line.indexOf('=')
+      if (eq <= 0) return null
+      const label = line.slice(0, eq).trim()
+      const spec = line.slice(eq + 1).trim()
+      if (label.length === 0 || spec.length === 0) return null
+      const colon = spec.indexOf(':')
+      const kindRaw = colon === -1 ? spec : spec.slice(0, colon)
+      const optionText = colon === -1 ? '' : spec.slice(colon + 1)
+      const kindMap: Record<string, 'text' | 'number' | 'enum' | 'assets' | 'list'> = {
+        text: 'text', 文本: 'text',
+        number: 'number', 数字: 'number',
+        enum: 'enum', 枚举: 'enum',
+        assets: 'assets', 资产: 'assets',
+        list: 'list', 列表: 'list',
+      }
+      const kind = kindMap[kindRaw]
+      if (kind === undefined) return null
+      index += 1
+      const key = kind === 'assets' ? 'assets' : `f${index}`
+      if (kind === 'enum') {
+        const options = optionText.split(/[,，/]/).map((part) => part.trim()).filter((part) => part.length > 0)
+        if (options.length === 0) return null
+        fields.push({ key, label, kind, options })
+      } else {
+        fields.push({ key, label, kind })
+      }
+      if (kind !== 'assets' && card.length < 2) card.push(key)
+    }
+    return { fields, card }
+  }, [fieldsText])
+
   const createProduction = async (): Promise<void> => {
     const title = newTitle.trim()
     if (title.length === 0) return
     setBusy(true)
     try {
-      const meta = await api.prodCreate({ bookId, title, profile: newProfile })
+      let meta: { id: string }
+      if (newPreset === 'custom') {
+        const parsed = parseFields()
+        if (parsed === null) {
+          onError(t('prodFormBad'))
+          return
+        }
+        meta = await api.prodCreate({
+          bookId,
+          title,
+          form: { ...draftForm, fields: parsed.fields, card: parsed.card },
+        })
+      } else {
+        meta = await api.prodCreate({ bookId, title, preset: newPreset })
+      }
       setCreating(false)
       setNewTitle('')
       await loadProductions()
@@ -209,22 +230,20 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     }
   }
 
-  /** 表格里改一格：先本地生效，再落盘；失败时整表重读，避免界面和磁盘分家。 */
-  const patchField = async (item: ProdItem, key: string, value: string): Promise<void> => {
-    if (prodId === null) return
-    const fields = { ...item.fields, [key]: value }
-    setItems((prev) => prev.map((row) => (row.path === item.path ? { ...row, fields } : row)))
+  /** 改一个字段：先本地生效，再落盘；失败时整表重读。 */
+  const patchField = async (key: string, value: string): Promise<void> => {
+    if (prodId === null || current === null) return
+    const fields = { ...current.fields, [key]: value }
+    setItems((prev) => prev.map((row) => (row.path === current.path ? { ...row, fields } : row)))
     try {
       const saved = await api.prodItemSave({
         bookId,
         productionId: prodId,
-        path: item.path,
+        path: current.path,
         fields,
       })
       setItems((prev) =>
-        prev.map((row) =>
-          row.path === item.path ? { ...row, fields, etag: saved.etag } : row,
-        ),
+        prev.map((row) => (row.path === current.path ? { ...row, fields, etag: saved.etag } : row)),
       )
     } catch (cause) {
       onError(messageOf(cause))
@@ -232,8 +251,8 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     }
   }
 
-  const saveDetail = async (): Promise<void> => {
-    if (prodId === null || draft === null || current === null) return
+  const saveDetail = async (draft: InspectorDraft): Promise<void> => {
+    if (prodId === null || current === null) return
     setBusy(true)
     try {
       const saved = await api.prodItemSave({
@@ -252,6 +271,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
         ),
       )
       setNotice(t('prodSaved'))
+      void loadItems(prodId)
     } catch (cause) {
       onError(messageOf(cause))
     } finally {
@@ -272,6 +292,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
       setItems((prev) =>
         prev.map((row) => (row.path === current.path ? { ...row, status, etag: saved.etag } : row)),
       )
+      void loadItems(prodId)
     } catch (cause) {
       onError(messageOf(cause))
     } finally {
@@ -279,14 +300,14 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     }
   }
 
-  const addItem = async (parent: string): Promise<void> => {
+  const addItem = async (dir: string): Promise<void> => {
     if (prodId === null) return
     setBusy(true)
     try {
       const item = await api.prodItemCreate({
         bookId,
         productionId: prodId,
-        parent,
+        parent: dir,
         title: t('prodUntitled'),
       })
       await loadItems(prodId)
@@ -296,6 +317,20 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     } finally {
       setBusy(false)
     }
+  }
+
+  /** 加一场：按现有目录推下一个 `sc-NN`，条目跟着建一条，省得先建空目录。 */
+  const addScene = async (): Promise<void> => {
+    const used = new Set(
+      items.map((item) => item.path.split('/')[0] ?? '').filter((part) => /^sc-\d+$/.test(part)),
+    )
+    let index = used.size + 1
+    let dir = `sc-${String(index).padStart(2, '0')}`
+    while (used.has(dir)) {
+      index += 1
+      dir = `sc-${String(index).padStart(2, '0')}`
+    }
+    await addItem(dir)
   }
 
   const removeItem = async (): Promise<void> => {
@@ -329,70 +364,33 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     }
   }
 
+  const jump = (dir: string): void => {
+    const node = document.getElementById(sceneAnchor(dir))
+    node?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
   /* -------------------------------- render --------------------------------- */
 
-  const hidden = React.useCallback(
-    (path: string): boolean => {
-      let dir = path
-      while (dir.length > 0) {
-        if (collapsed.has(dir)) return true
-        dir = parentOf(dir)
-      }
-      return false
-    },
-    [collapsed],
-  )
-
-  const dirs = React.useMemo(() => {
-    const set = new Set<string>()
-    for (const item of items) {
-      let dir = parentOf(item.path)
-      while (dir.length > 0) {
-        set.add(dir)
-        dir = parentOf(dir)
-      }
-    }
-    return [...set].sort()
-  }, [items])
+  const groups = React.useMemo(() => groupItems(items), [items])
+  const sceneTitles = production?.meta?.sceneTitles ?? {}
 
   const approved = items.filter((item) => item.status === 'approved').length
-  const staleCount = stale === null ? 0 : items.filter((item) => stale.items[item.path] === true).length
-  const totalSeconds = items.reduce((sum, item) => {
-    const value = Number(item.fields.dur)
-    return sum + (Number.isFinite(value) ? value : 0)
-  }, 0)
-  const columns = profile ? profile.fields.filter((field) => profile.columns.includes(field.key)) : []
-  const counts = t('prodCounts')
-    .replace('{total}', String(items.length))
-    .replace('{approved}', String(approved))
-    .replace('{stale}', String(staleCount))
-    .replace('{seconds}', totalSeconds.toFixed(1))
+  const staleCount =
+    stale === null ? 0 : items.filter((item) => stale.items[item.path] === true).length
+  const takeCount =
+    stale === null ? 0 : items.filter((item) => stale.coverage[item.path]?.picked === true).length
 
-  const renderRow = (item: ProdItem): React.JSX.Element => {
-    const isStale = stale?.items[item.path] === true
-    const dot = isStale ? 'warn' : item.status === 'approved' ? 'ok' : 'idle'
-    return (
-      <div
-        key={item.path}
-        className={`pr-tr${item.path === selected ? ' on' : ''}`}
-        style={{ ['--pr-cols' as string]: String(Math.max(columns.length, 1)) }}
-        onClick={() => setSelected(item.path)}
-      >
-        <span className="pr-no">{shotLabel(item.path, profile)}</span>
-        {columns.map((field) => (
-          <span key={field.key} onClick={(event) => event.stopPropagation()}>
-            <CellInput
-              field={field}
-              value={item.fields[field.key] ?? ''}
-              onCommit={(value) => void patchField(item, field.key, value)}
-            />
-          </span>
-        ))}
-        <span className="pr-shot">{firstLine(item.body) || item.title}</span>
-        <span className={`pr-dot ${dot}`} />
-      </div>
-    )
-  }
+  const stats =
+    form === null
+      ? ''
+      : t('prodStats')
+          .replace('{total}', String(items.length))
+          .replace('{unit}', form.unit)
+          .replace('{approved}', String(approved))
+          .replace('{takes}', String(takeCount))
+          .replace('{stale}', String(staleCount))
+
+  const activeScene = current === null ? null : parentOf(current.path)
 
   return (
     <div className="pr-root">
@@ -424,249 +422,95 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
           <div className="pr-note" style={{ marginTop: 6 }}>
             {t('prodEmptyHint')}
           </div>
+          <div style={{ marginTop: 10 }}>
+            <button className="pr-btn pri" onClick={() => setCreating(true)}>
+              ＋ {t('prodNew')}
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {prodId !== null ? (
+      {!loading && prodId !== null && form === null ? (
+        <div className="pr-empty">
+          <div className="pr-warn">{t('prodUnreadableForm')}</div>
+          <div className="pr-note" style={{ marginTop: 6 }}>
+            {production?.warning ?? ''}
+          </div>
+        </div>
+      ) : null}
+
+      {prodId !== null && form !== null ? (
         <>
-          <div className="pr-bar">
-            <span className="pr-counts">{counts}</span>
+          <div className="pr-stats">
+            <span>{stats}</span>
             <span style={{ flex: 1 }} />
             <button className="pr-btn" onClick={() => setAssetsOpen(true)}>
               {t('prodAssets')}
             </button>
-            <button className="pr-btn" onClick={() => void addItem('')}>
+            <button className="pr-btn" onClick={() => void addScene()}>
+              ＋ {t('prodNewScene')}
+            </button>
+            <button className="pr-btn pri" onClick={() => void addItem('')}>
               ＋ {t('prodNewItem')}
             </button>
           </div>
 
-          <div className="pr-cols">
-            <div className="pr-tree">
-              {dirs.map((dir) => {
-                const depth = dir.split('/').length - 1
-                if (hidden(parentOf(dir))) return null
-                const folded = collapsed.has(dir)
-                return (
-                  <React.Fragment key={dir}>
-                    <div
-                      className="pr-dir"
-                      style={{ paddingLeft: 6 + depth * 12 }}
-                      title={dir}
-                      onClick={() =>
-                        setCollapsed((prev) => {
-                          const next = new Set(prev)
-                          if (next.has(dir)) next.delete(dir)
-                          else next.add(dir)
-                          return next
-                        })
-                      }
-                    >
-                      <span className="pr-caret">{folded ? '▸' : '▾'}</span>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {dir.slice(dir.lastIndexOf('/') + 1)}
-                      </span>
-                      <button
-                        className="pr-btn pr-plus"
-                        title={t('prodNewItem')}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          void addItem(dir)
-                        }}
-                      >
-                        ＋
-                      </button>
-                    </div>
-                    {items
-                      .filter((item) => parentOf(item.path) === dir)
-                      .filter(() => !folded)
-                      .map((item) => {
-                        const isStale = stale?.items[item.path] === true
-                        const dot = isStale ? 'warn' : item.status === 'approved' ? 'ok' : 'idle'
-                        return (
-                          <button
-                            key={item.path}
-                            className={`pr-item${item.path === selected ? ' on' : ''}`}
-                            style={{ paddingLeft: 6 + (depth + 1) * 12 }}
-                            onClick={() => setSelected(item.path)}
-                            title={item.title}
-                          >
-                            <span className={`pr-dot ${dot}`} />
-                            <span
-                              style={{
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {shotLabel(item.path, profile)}
-                            </span>
-                          </button>
-                        )
-                      })}
-                  </React.Fragment>
-                )
-              })}
-              {items
-                .filter((item) => parentOf(item.path) === '')
-                .map((item) => (
-                  <button
-                    key={item.path}
-                    className={`pr-item${item.path === selected ? ' on' : ''}`}
-                    onClick={() => setSelected(item.path)}
-                    title={item.title}
-                  >
-                    <span
-                      className={`pr-dot ${
-                        stale?.items[item.path] === true
-                          ? 'warn'
-                          : item.status === 'approved'
-                            ? 'ok'
-                            : 'idle'
-                      }`}
-                    />
-                    <span>{shotLabel(item.path, profile)}</span>
-                  </button>
-                ))}
-              {items.length === 0 ? (
-                <div className="pr-empty">
-                  {t('prodNoItems')}
-                  <div style={{ marginTop: 8 }}>
-                    <button className="pr-btn" onClick={() => void addItem('')}>
-                      ＋ {t('prodNewItem')}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="pr-mid">
-              <div
-                className="pr-thead"
-                style={{ ['--pr-cols' as string]: String(Math.max(columns.length, 1)) }}
-              >
-                <span>{t('prodColNo')}</span>
-                {columns.map((field) => (
-                  <span key={field.key}>{field.label}</span>
-                ))}
-                <span>{t('prodColFrame')}</span>
-                <span />
-              </div>
-              {items.map(renderRow)}
-            </div>
-
-            <div className="pr-side">
-              <div className="pr-body">
-                {current === null || draft === null ? (
-                  <div className="pr-note">{t('prodSelectOne')}</div>
-                ) : (
-                  <>
-                    <div className="pr-head">
-                      <span className="pr-head-no">{shotLabel(current.path, profile)}</span>
-                      <input
-                        className="pr-head-title"
-                        value={draft.title}
-                        onChange={(event) =>
-                          setDraft({ ...draft, title: event.target.value })
-                        }
-                      />
-                    </div>
-
-                    <div className="pr-chips">
-                      {profile?.fields
-                        .filter((field) => field.kind !== 'assets' && itemValue(current, field))
-                        .map((field) => (
-                          <span key={field.key} className="pr-chip">
-                            {itemValue(current, field)}
-                          </span>
-                        ))}
-                      <span
-                        className={`pr-chip pr-chip-state${
-                          current.status === 'approved' ? ' on' : ''
-                        }`}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => void setStatus(current.status === 'approved' ? 'draft' : 'approved')}
-                      >
-                        {current.status === 'approved' ? t('prodApproved') : t('prodDraft')}
-                      </span>
-                    </div>
-
-                    {stale?.items[current.path] === true ? (
-                      <div className="pr-note pr-warn">{t('prodStaleItem')}</div>
-                    ) : null}
-
-                    <div className="pr-label">{t('prodFieldBody')}</div>
-                    <textarea
-                      value={draft.body}
-                      onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-                      placeholder={t('prodBodyPlaceholder')}
-                    />
-                    <div className="pr-actions">
-                      <button className="pr-btn pri" disabled={busy} onClick={() => void saveDetail()}>
-                        {t('prodSave')}
-                      </button>
-                      <button className="pr-btn" disabled={busy} onClick={() => void move(-1)} title={t('prodUp')}>
-                        ↑
-                      </button>
-                      <button className="pr-btn" disabled={busy} onClick={() => void move(1)} title={t('prodDown')}>
-                        ↓
-                      </button>
-                      <button className="pr-btn" disabled={busy} onClick={() => void removeItem()}>
-                        {t('prodDelete')}
-                      </button>
-                    </div>
-                    {notice ? <div className="pr-note">{notice}</div> : null}
-
-                    <div className="pr-label">{t('prodTabAssets')}</div>
-                    <div className="pr-chips">
-                      {assetIdsOf(current.fields).map((id) => (
-                        <span key={id} className="pr-chip" title={id}>
-                          @{assets.find((asset) => asset.id === id)?.title ?? id.slice(id.lastIndexOf('/') + 1)}
-                        </span>
-                      ))}
-                      {assetIdsOf(current.fields).length === 0 ? (
-                        <span className="pr-note">{t('prodNoAssets')}</span>
-                      ) : null}
-                    </div>
-
-                    <div className="pr-label">{t('prodTabPrompt')}</div>
-                    {prompt === null ? (
-                      <div className="pr-note">{t('prodNoPrompt')}</div>
-                    ) : (
-                      <div className="pr-prompt">{prompt.text}</div>
-                    )}
-
-                    <div className="pr-label">{t('prodTabTakes')}</div>
-                    {takes.length === 0 ? (
-                      <div className="pr-note">{t('prodNoTakes')}</div>
-                    ) : (
-                      takes.map((take) => (
-                        <div key={take.take} className="pr-card">
-                          <div className="pr-name">
-                            {take.take} · {take.model ?? take.executor}
-                          </div>
-                          <div className="pr-sub">
-                            {take.error ? take.error.code : `${Math.round((take.ms ?? 0) / 1000)}s`}
-                            {typeof take.cost === 'number' ? ` · ￥${take.cost.toFixed(2)}` : ''}
-                          </div>
-                        </div>
-                      ))
-                    )}
-
-                    <div className="pr-actions">
-                      <button
-                        className="pr-btn pri pr-dispatch"
-                        disabled
-                        title={t('prodDispatchBlocked')}
-                      >
-                        ＋ {t('prodDispatch')}
-                      </button>
-                    </div>
-                    <div className="pr-note">{t('prodDispatchBlocked')}</div>
-                  </>
-                )}
+          <div className="pr-split">
+            <div className="pr-index">
+              {groups.map((group) => (
+                <button
+                  key={group.dir || 'root'}
+                  className={`pr-jump${group.dir === activeScene ? ' on' : ''}`}
+                  onClick={() => jump(group.dir)}
+                  title={group.dir || t('prodRoot')}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {group.dir.length === 0
+                      ? t('prodRoot')
+                      : (sceneTitles[group.dir] ?? group.dir.slice(group.dir.lastIndexOf('/') + 1))}
+                  </span>
+                  <span className="pr-count">{group.items.length}</span>
+                </button>
+              ))}
+              <div className="pr-index-foot">
+                <button className="pr-btn pr-plus" onClick={() => void addScene()} title={t('prodNewScene')}>
+                  ＋
+                </button>
               </div>
             </div>
+
+            <MakeWall
+              ctx={ctx}
+              bookId={bookId}
+              items={items}
+              form={form}
+              stale={stale}
+              sceneTitles={sceneTitles}
+              selected={selected}
+              onSelect={setSelected}
+              onAdd={(dir) => void addItem(dir)}
+              onOpenScene={(dir) => void addItem(dir)}
+            />
+
+            <MakeInspector
+              ctx={ctx}
+              bookId={bookId}
+              form={form}
+              item={current}
+              stale={stale}
+              prompt={prompt}
+              takes={takes}
+              assets={assets}
+              busy={busy}
+              notice={notice}
+              drawer={narrow && current !== null}
+              onClose={() => setSelected(null)}
+              onSave={(draft) => void saveDetail(draft)}
+              onPatchField={(key, value) => void patchField(key, value)}
+              onStatus={(status) => void setStatus(status)}
+              onMove={(delta) => void move(delta)}
+              onRemove={() => void removeItem()}
+            />
           </div>
         </>
       ) : null}
@@ -681,12 +525,93 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               onChange={(event) => setNewTitle(event.target.value)}
               placeholder={t('prodTitlePlaceholder')}
             />
-            <div className="pr-label">{t('prodProfileLabel')}</div>
-            <select value={newProfile} onChange={(event) => setNewProfile(event.target.value)}>
-              <option value="video">{t('prodProfileVideo')}</option>
-              <option value="audiobook">{t('prodProfileAudiobook')}</option>
-              <option value="picturebook">{t('prodProfilePicturebook')}</option>
-            </select>
+
+            <div className="pr-label">{t('prodFormLabel')}</div>
+            <div className="pr-note" style={{ marginBottom: 8 }}>
+              {t('prodFormHint')}
+            </div>
+            <div className="pr-presets">
+              {FORM_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  className={`pr-preset${newPreset === preset.id ? ' on' : ''}`}
+                  onClick={() => setNewPreset(preset.id)}
+                >
+                  <div className="pr-preset-t">{t(presetLabelKey(preset.id))}</div>
+                  <div className="pr-preset-d">
+                    {t('prodPresetDesc')
+                      .replace('{unit}', preset.form.unit)
+                      .replace('{medium}', t(mediumKey(preset.form.medium)))
+                      .replace('{fields}', String(preset.form.fields.length))}
+                  </div>
+                </button>
+              ))}
+              <button
+                className={`pr-preset${newPreset === 'custom' ? ' on' : ''}`}
+                onClick={() => setNewPreset('custom')}
+              >
+                <div className="pr-preset-t">{t('prodFormCustom')}</div>
+                <div className="pr-preset-d">{t('prodFormCustomDesc')}</div>
+              </button>
+            </div>
+
+            {newPreset === 'custom' ? (
+              <>
+                <div className="pr-form-row">
+                  <label>
+                    <span className="pr-label">{t('prodFormName')}</span>
+                    <input
+                      value={draftForm.name}
+                      onChange={(event) => setDraftForm({ ...draftForm, name: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    <span className="pr-label">{t('prodFormUnit')}</span>
+                    <input
+                      value={draftForm.unit}
+                      onChange={(event) => setDraftForm({ ...draftForm, unit: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    <span className="pr-label">{t('prodFormPrefix')}</span>
+                    <input
+                      value={draftForm.prefix ?? ''}
+                      placeholder="sh"
+                      onChange={(event) =>
+                        setDraftForm({ ...draftForm, prefix: event.target.value.trim() || null })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span className="pr-label">{t('prodFormMedium')}</span>
+                    <select
+                      value={draftForm.medium}
+                      onChange={(event) =>
+                        setDraftForm({
+                          ...draftForm,
+                          medium: event.target.value as ProductionForm['medium'],
+                        })
+                      }
+                    >
+                      <option value="text">{t('prodMediumText')}</option>
+                      <option value="image">{t('prodMediumImage')}</option>
+                      <option value="audio">{t('prodMediumAudio')}</option>
+                      <option value="video">{t('prodMediumVideo')}</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="pr-label">{t('prodFormFields')}</div>
+                <div className="pr-note" style={{ marginBottom: 6 }}>
+                  {t('prodFormFieldsHint')}
+                </div>
+                <textarea
+                  value={fieldsText}
+                  style={{ minHeight: 92 }}
+                  onChange={(event) => setFieldsText(event.target.value)}
+                />
+              </>
+            ) : null}
+
             <div className="pr-actions">
               <button className="pr-btn pri" disabled={busy} onClick={() => void createProduction()}>
                 {t('prodCreate')}
@@ -711,10 +636,10 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
             ) : (
               <div className="pr-grid">
                 {assets.map((asset) => (
-                  <div key={asset.id} className="pr-card">
-                    <div className="pr-thumb" />
-                    <div className="pr-name">{asset.title}</div>
-                    <div className="pr-sub">
+                  <div key={asset.id} className="pr-asset">
+                    <div className="pr-thumb2" />
+                    <div className="pr-asset-t">{asset.title}</div>
+                    <div className="pr-asset-d">
                       {t('prodUsage').replace('{n}', String(asset.usage ?? 0))}
                       {asset.status !== 'ready' ? ` · ${t('prodAssetIncomplete')}` : ''}
                     </div>
@@ -730,58 +655,27 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
           </div>
         </div>
       ) : null}
+
     </div>
   )
 }
 
-function itemValue(item: ProdItem, field: ProfileField): string {
-  return item.fields[field.key] ?? ''
+function presetLabelKey(id: string): string {
+  return id === 'video-drama'
+    ? 'prodProfileVideo'
+    : id === 'audiobook'
+      ? 'prodProfileAudiobook'
+      : id === 'picturebook'
+        ? 'prodProfilePicturebook'
+        : 'prodProfilePlain'
 }
 
-/**
- * 表格里的一个格子：枚举是下拉，其余是输入框。
- *
- * 输入框在 `blur` 或回车时才提交——每敲一个字就发一次保存会把表格刷得很吵。
- */
-function CellInput({
-  field,
-  value,
-  onCommit,
-}: {
-  field: ProfileField
-  value: string
-  onCommit: (value: string) => void
-}): React.JSX.Element {
-  const [local, setLocal] = React.useState(value)
-  React.useEffect(() => setLocal(value), [value])
-
-  if (field.kind === 'enum') {
-    return (
-      <select
-        className="pr-cell"
-        value={value}
-        onChange={(event) => onCommit(event.target.value)}
-      >
-        {(field.options ?? []).map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-    )
-  }
-
-  return (
-    <input
-      className="pr-cell"
-      value={local}
-      onChange={(event) => setLocal(event.target.value)}
-      onBlur={() => {
-        if (local !== value) onCommit(local)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
-      }}
-    />
-  )
+function mediumKey(medium: ProductionForm['medium']): string {
+  return medium === 'text'
+    ? 'prodMediumText'
+    : medium === 'image'
+      ? 'prodMediumImage'
+      : medium === 'audio'
+        ? 'prodMediumAudio'
+        : 'prodMediumVideo'
 }

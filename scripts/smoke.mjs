@@ -532,7 +532,7 @@ await build({
     archive: join(repoRoot, 'src/core/archive.ts'),
     appearance: join(repoRoot, 'src/client/appearance.ts'),
     prodFormat: join(repoRoot, 'src/core/prod-format.ts'),
-    profiles: join(repoRoot, 'src/core/profiles.ts'),
+    forms: join(repoRoot, 'src/core/forms.ts'),
     production: join(repoRoot, 'src/core/production.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
@@ -647,28 +647,54 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
 }
 
 /**
- * A profile declares the unit, the fields and the executor stage of one output
- * form; unknown ids must come back `null` instead of a guessed profile.
+ * A form is data, not an enum: the four media are known to code, everything else
+ * (name, unit, prefix, fields, card) comes from the JSON snapshot. `normalizeForm`
+ * has to drop what it cannot read instead of guessing, and unknown presets must
+ * come back `null`.
  */
 {
-  const profiles = await import(pathToFileURL(join(bundleDir, 'profiles.js')).href + stamp)
+  const forms = await import(pathToFileURL(join(bundleDir, 'forms.js')).href + stamp)
 
-  assert.equal(profiles.PROFILES.video.unit, 'shot')
-  assert.equal(profiles.PROFILES.video.stage, 'video')
-  assert.equal(profiles.PROFILES.audiobook.unit, 'chapter')
-  assert.equal(profiles.PROFILES.audiobook.stage, 'tts')
-  assert.equal(profiles.PROFILES.picturebook.unit, 'page')
-  assert.equal(profiles.PROFILES.picturebook.stage, 'image')
-  assert.equal(profiles.getProfile('video').id, 'video')
-  assert.equal(profiles.getProfile('nope'), null, 'unknown profiles are not guessed')
-  assert.equal(profiles.getProfile('toString'), null, 'prototype keys are not profiles')
+  const video = forms.presetForm('video-drama')
+  assert.equal(video.medium, 'video')
+  assert.equal(video.prefix, 'sh')
+  assert.equal(forms.presetForm('audiobook').medium, 'audio')
+  assert.equal(forms.presetForm('picturebook').medium, 'image')
+  assert.equal(forms.presetForm('plain').executor, undefined, 'plain text has no executor')
+  assert.equal(forms.needsExecutor(forms.presetForm('plain')), false)
+  assert.equal(forms.presetForm('nope'), null, 'unknown presets are not guessed')
+  assert.equal(forms.presetForm('toString'), null, 'prototype keys are not presets')
 
-  assert.deepEqual(
-    profiles.profileColumns(profiles.PROFILES.video).map((field) => field.key),
-    ['size', 'move', 'dur'],
-  )
-  assert.equal(profiles.defaultFields(profiles.PROFILES.video).size, '特写')
-  assert.equal(profiles.defaultFields(profiles.PROFILES.video).assets, '')
+  assert.deepEqual(forms.cardFields(video).map((field) => field.key), ['size', 'dur'])
+  assert.equal(forms.defaultFields(video).size, '特写', 'enum fields start on their first option')
+  assert.equal(forms.defaultFields(video).assets, '')
+  assert.equal(forms.itemLabel(video, '007', 'x'), 'sh-007')
+  assert.equal(forms.itemLabel(forms.presetForm('audiobook'), '007', 'x'), '007')
+
+  // 自定义形态：一份手写的 JSON 也要能读进来（这就是"形态即数据"的证据）。
+  const custom = forms.normalizeForm({
+    name: '广播剧',
+    unit: '轨',
+    prefix: 'tr',
+    medium: 'audio',
+    fields: [
+      { key: 'tone', label: '语气', kind: 'enum', options: ['平静', '激动'] },
+      { key: 'dur', label: '时长', kind: 'number' },
+      { key: 'assets', label: '资产', kind: 'assets' },
+    ],
+    card: ['tone', 'dur', 'nope'],
+    executor: { stage: 'audio', outputExt: ['m4a'] },
+  })
+  assert.equal(custom.name, '广播剧')
+  assert.equal(custom.card.length, 2, 'card keys that name no field are dropped')
+  assert.equal(custom.executor.stage, 'audio')
+
+  assert.equal(forms.normalizeForm({ name: 'x', unit: 'y', medium: 'hologram' }), null,
+    'an unknown medium is refused, not coerced')
+  assert.equal(forms.normalizeForm({ name: 'x', unit: 'y', medium: 'video', prefix: 'SH1' }).prefix,
+    null, 'a non-lowercase prefix falls back to none')
+  assert.equal(forms.normalizeForm({ name: 'x', unit: 'y', medium: 'text', executor: { stage: 'tts' } })
+    .executor, undefined, 'an unknown executor stage drops the executor')
 }
 
 /**
@@ -686,17 +712,19 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     const bookId = created.book.id
 
     /* ---- production ---- */
+    const { presetForm } = await import(pathToFileURL(join(bundleDir, 'forms.js')).href + stamp)
     const meta = await service.createProduction(bookId, {
       id: 'video-01',
       title: '短剧版',
-      profile: 'video',
+      form: presetForm('video-drama'),
     })
-    assert.equal(meta.profile, 'video')
+    assert.equal(meta.form.medium, 'video')
+    assert.equal(meta.form.unit, '镜')
     const listed = await service.listProductions(bookId)
     assert.equal(listed.length, 1)
     assert.equal(listed[0].meta.title, '短剧版')
     await assert.rejects(
-      () => service.createProduction(bookId, { id: 'video-01', title: 'x', profile: 'video' }),
+      () => service.createProduction(bookId, { id: 'video-01', title: 'x', form: presetForm('video-drama') }),
       /already exists/,
     )
 
@@ -811,6 +839,14 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     })
     report = await service.prodStaleReport(bookId, 'video-01')
     assert.equal(report.prompts[target.path], true, 'production: editing the item stales the prompt')
+    assert.deepEqual(
+      Object.keys(report.coverage[target.path]).sort(),
+      ['picked', 'prompt', 'takes'],
+      'production: coverage tells the wall which steps are done',
+    )
+    assert.equal(report.coverage[target.path].prompt, true)
+    assert.equal(report.coverage[target.path].takes, 0)
+    assert.equal(report.coverage[target.path].frame, undefined, 'no take, no frame')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -854,10 +890,10 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
       bookId,
       id: 'video-01',
       title: '短剧版',
-      profile: 'video',
+      preset: 'video-drama',
     })
     assert.equal(made.body.ok, true, 'prod routes: production created')
-    assert.equal(made.body.data.profile, 'video')
+    assert.equal(made.body.data.form.medium, 'video', 'prod routes: the preset decides the medium')
 
     const listed = await byPath
       .get('/api/motai/prod/list')
@@ -925,13 +961,38 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     const shown = new Uint8Array(await mediaResponse.arrayBuffer())
     assert.deepEqual([...shown], [...png], 'prod routes: media bytes round-trip')
 
-    const badProfile = await call('/api/motai/prod/create', {
+    const badPreset = await call('/api/motai/prod/create', {
       bookId,
       title: 'x',
-      profile: 'nope',
+      preset: 'nope',
     })
-    assert.equal(badProfile.status, 400, 'prod routes: unknown profile is a 400')
-    assert.equal(badProfile.body.code, 'invalid_argument')
+    assert.equal(badPreset.status, 400, 'prod routes: an unknown preset is a 400')
+    assert.equal(badPreset.body.code, 'invalid_argument')
+
+    const badForm = await call('/api/motai/prod/create', {
+      bookId,
+      title: 'x',
+      form: { name: 'x', unit: 'y', medium: 'hologram' },
+    })
+    assert.equal(badForm.status, 400, 'prod routes: an unusable form is a 400')
+
+    const custom = await call('/api/motai/prod/create', {
+      bookId,
+      id: 'radio-01',
+      title: '广播剧',
+      form: {
+        name: '广播剧',
+        unit: '轨',
+        prefix: 'tr',
+        medium: 'audio',
+        fields: [{ key: 'tone', label: '语气', kind: 'enum', options: ['平静', '激动'] }],
+        card: ['tone'],
+        executor: { stage: 'audio', outputExt: ['m4a'] },
+      },
+    })
+    assert.equal(custom.body.ok, true, 'prod routes: a hand-written form is accepted')
+    assert.equal(custom.body.data.form.name, '广播剧')
+    assert.equal(custom.body.data.form.fields[0].key, 'tone')
 
     const missingQuery = await byPath
       .get('/api/motai/prod/items')

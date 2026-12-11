@@ -1302,18 +1302,55 @@ export const PUBLISH_LOG_MAX = 200
  * 线上类型：客户端也会 import，所以不得带任何 Node 内建或运行期重量。
  * ------------------------------------------------------------------------- */
 
-/** 内置形态模板。未知值按"只读 + 提示升级"处理，不猜字段。 */
-export type ProfileId = 'video' | 'audiobook' | 'picturebook'
+/**
+ * 介质：代码唯一认识的四种"输出长什么样"。
+ *
+ * 形态（短剧 / 有声书 / 绘本 / 广播剧 …）是数据，由 `ProductionForm` 描述；
+ * 介质决定卡片、预览与派发交给哪类执行器。
+ */
+export type Medium = 'text' | 'image' | 'audio' | 'video'
+
+/** 字段类型：界面对这五种做渲染，其余一律按文本。 */
+export type FieldKind = 'text' | 'number' | 'enum' | 'assets' | 'list'
+
+export interface FormField {
+  key: string
+  label: string
+  kind: FieldKind
+  /** `kind: 'enum'` 时的可选值，第一项为默认。 */
+  options?: string[]
+}
+
+/**
+ * 形态模板。整份存进 `production.json`，是**快照**——以后再改内置预设，
+ * 已经建好的工程不受影响。
+ */
+export interface ProductionForm {
+  name: string
+  /** 序列单元的中文名：镜 / 章 / 页 / 段 / 集 … */
+  unit: string
+  /** 条目文件名前缀（`sh` / `p`）；为空时文件名不带前缀。 */
+  prefix: string | null
+  medium: Medium
+  fields: FormField[]
+  /** 卡片上显示哪几个字段（按此顺序）。 */
+  card: string[]
+  /** 没有执行器的形态（纯文本）不派发。 */
+  executor?: { stage: 'image' | 'audio' | 'video'; outputExt: string[] }
+}
 
 /** 一个制作工程（`productions/<id>/`）的 `production.json`。 */
 export interface ProductionMeta {
   schemaVersion: 1
   id: string
   title: string
-  profile: ProfileId
+  /** 形态快照；读不出来时整个工程按"只读 + 提示"处理。 */
+  form: ProductionForm
   source?: { from: string; note?: string }
   /** 执行器 id；缺省时派发时再选，或落回内置 `motai-demo`。 */
   executor?: string
+  /** 场景/分组的显示名：`{ "ep-01/sc-01": "破庙" }`，与 `book.json` 的 volumeTitles 同套路。 */
+  sceneTitles?: Record<string, string>
   createdAt: string
 }
 
@@ -1324,9 +1361,8 @@ export type ItemStatus = 'draft' | 'approved'
 export interface ProdItem {
   /** 相对 `productions/<id>/items/` 的路径，去掉 `.md`，例如 `ep-01/sc-01/sh-001`。 */
   path: string
-  kind: 'shot' | 'chapter' | 'page'
   title: string
-  /** frontmatter 里的全部标量字段，按 profile 声明裁剪。 */
+  /** frontmatter 里的全部标量字段，按形态的 `fields` 声明裁剪。 */
   fields: Record<string, string>
   body: string
   status: ItemStatus
@@ -1419,11 +1455,24 @@ export interface ProductionEntry {
   warning?: string
 }
 
+/** 摘要：一条目走到哪一步（卡片的三段进度条用它，不必为每镜单独拉一次 takes）。 */
+export interface ItemCoverage {
+  /** 提示词文件存在。 */
+  prompt: boolean
+  /** 已生成的 take 数。 */
+  takes: number
+  /** 有选中的 take。 */
+  picked: boolean
+  /** 选中成片的媒体文件（相对书目录）；占位产物或文件缺失时不给。 */
+  frame?: string
+}
+
 /** 过期报告：三张表都按"条目路径 → 是否过期"给出，全部算出来、不落盘。 */
 export interface StaleReport {
   items: Record<string, boolean>
   prompts: Record<string, boolean>
   takes: Record<string, boolean>
+  coverage: Record<string, ItemCoverage>
 }
 
 /** 渲染单的读回结果。 */

@@ -81,6 +81,8 @@ const cases = [
   { id: 'publish', query: '' },
   { id: 'make', query: '' },
   { id: 'makeDesk', query: '' },
+  { id: 'makeText', query: '' },
+  { id: 'makeNew', query: '' },
   { id: 'settings', query: '' },
   // Narrow panel: the settings cards must go back to one column.
   { id: 'settingsNarrow', query: '', width: 900, height: 1000 },

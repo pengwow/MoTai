@@ -23,10 +23,10 @@ var PUBLISH_LOG_MAX = 200;
 var CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
 var CJK_GLOBAL = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
 var LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
-function countWords(text2) {
-  if (!text2) return 0;
-  const cjk = text2.match(CJK)?.length ?? 0;
-  const latin = text2.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
+function countWords(text3) {
+  if (!text3) return 0;
+  const cjk = text3.match(CJK)?.length ?? 0;
+  const latin = text3.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
   return cjk + latin;
 }
 
@@ -86,18 +86,18 @@ function decodeManuscript(bytes) {
     return { text: new TextDecoder("utf-8").decode(bytes.subarray(3)), encoding: "utf-8", warnings };
   }
   if (at(0) === 255 && at(1) === 254) {
-    const text2 = tryDecode(bytes.subarray(2), "utf-16le");
-    if (text2 != null) return { text: text2, encoding: "utf-16le", warnings };
+    const text3 = tryDecode(bytes.subarray(2), "utf-16le");
+    if (text3 != null) return { text: text3, encoding: "utf-16le", warnings };
     warnings.push("utf-16le BOM could not be decoded; fell back to utf-8");
   }
   if (at(0) === 254 && at(1) === 255) {
-    const text2 = tryDecode(bytes.subarray(2), "utf-16be");
-    if (text2 != null) return { text: text2, encoding: "utf-16be", warnings };
+    const text3 = tryDecode(bytes.subarray(2), "utf-16be");
+    if (text3 != null) return { text: text3, encoding: "utf-16be", warnings };
     warnings.push("utf-16be BOM could not be decoded; fell back to utf-8");
   }
   if (bytes.length >= 4 && at(1) === 0 && at(3) === 0) {
-    const text2 = tryDecode(bytes, "utf-16le");
-    if (text2 != null) return { text: text2, encoding: "utf-16le", warnings };
+    const text3 = tryDecode(bytes, "utf-16le");
+    if (text3 != null) return { text: text3, encoding: "utf-16le", warnings };
   }
   const utf82 = tryDecode(bytes, "utf-8");
   if (utf82 != null) return { text: utf82, encoding: "utf-8", warnings };
@@ -113,10 +113,10 @@ function excerptOf(body) {
   const flat2 = body.replace(/\s+/g, " ").trim();
   return flat2.length > 80 ? `${flat2.slice(0, 80)}\u2026` : flat2;
 }
-function splitManuscript(text2, patternId, volumes, fallbackTitle) {
+function splitManuscript(text3, patternId, volumes, fallbackTitle) {
   const spec = IMPORT_PATTERNS.find((pattern) => pattern.id === patternId) ?? IMPORT_PATTERNS[0];
   const warnings = [];
-  const normalized = text2.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const normalized = text3.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const chapters = [];
   const volumesSeen = [];
   let currentVolume = "";
@@ -285,13 +285,13 @@ function textOfMessage(message) {
   const content = message.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  let text2 = "";
+  let text3 = "";
   for (const part of content) {
     if (part === null || typeof part !== "object") continue;
     const block2 = part;
-    if (block2.type === "text" && typeof block2.text === "string") text2 += block2.text;
+    if (block2.type === "text" && typeof block2.text === "string") text3 += block2.text;
   }
-  return text2;
+  return text3;
 }
 function argsOf(raw) {
   if (typeof raw !== "string" || raw.length === 0) return {};
@@ -758,13 +758,72 @@ function volumeDisplayNumber(volumeId) {
   return match ? match[1] : volumeId;
 }
 
-// src/core/profiles.ts
-var VIDEO = {
-  id: "video",
-  label: "\u77ED\u5267\u7248",
-  unit: "shot",
-  stage: "video",
-  itemPrefix: "sh",
+// src/core/forms.ts
+var FIELD_KEY = /^[a-z][a-z0-9_]{0,23}$/;
+var FORM_NAME_MAX = 24;
+var FORM_UNIT_MAX = 8;
+var FORM_FIELDS_MAX = 16;
+var FORM_CARD_MAX = 6;
+var MEDIA = ["text", "image", "audio", "video"];
+var KINDS = ["text", "number", "enum", "assets", "list"];
+function text(value, max) {
+  if (typeof value !== "string") return null;
+  const clean = value.trim();
+  return clean.length === 0 || clean.length > max ? null : clean;
+}
+function normalizeField(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw;
+  const key = text(value.key, 24);
+  const label = text(value.label, 12);
+  if (key === null || !FIELD_KEY.test(key) || label === null) return null;
+  const kind = KINDS.find((item) => item === value.kind);
+  if (kind === void 0) return null;
+  if (kind === "enum") {
+    const options = Array.isArray(value.options) ? value.options.filter((item) => typeof item === "string" && item.length > 0).slice(0, 24) : [];
+    if (options.length === 0) return null;
+    return { key, label, kind, options };
+  }
+  return { key, label, kind };
+}
+function normalizeForm(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw;
+  const name = text(value.name, FORM_NAME_MAX);
+  const unit = text(value.unit, FORM_UNIT_MAX);
+  const medium = MEDIA.find((item) => item === value.medium);
+  if (name === null || unit === null || medium === void 0) return null;
+  const prefixRaw = value.prefix;
+  const prefix = prefixRaw === null || prefixRaw === void 0 ? null : typeof prefixRaw === "string" && /^[a-z]{1,3}$/.test(prefixRaw) ? prefixRaw : null;
+  const fields = Array.isArray(value.fields) ? value.fields.slice(0, FORM_FIELDS_MAX).map(normalizeField).filter((field) => field !== null) : [];
+  const keys = new Set(fields.map((field) => field.key));
+  const card = Array.isArray(value.card) ? value.card.filter((key) => typeof key === "string" && keys.has(key)).slice(0, FORM_CARD_MAX) : [];
+  const executorRaw = value.executor;
+  let executor;
+  if (executorRaw && typeof executorRaw === "object") {
+    const stage = executorRaw.stage;
+    const exts = executorRaw.outputExt;
+    const picked = stage === "image" || stage === "audio" || stage === "video" ? stage : null;
+    if (picked !== null) {
+      const outputExt = Array.isArray(exts) ? exts.filter((item) => typeof item === "string" && /^[a-z0-9]{1,5}$/.test(item)).slice(0, 6) : [];
+      executor = { stage: picked, outputExt };
+    }
+  }
+  return {
+    name,
+    unit,
+    prefix,
+    medium,
+    fields,
+    card,
+    ...executor ? { executor } : {}
+  };
+}
+var VIDEO_DRAMA = {
+  name: "\u77ED\u5267\u7248",
+  unit: "\u955C",
+  prefix: "sh",
+  medium: "video",
   fields: [
     { key: "size", label: "\u666F\u522B", kind: "enum", options: ["\u7279\u5199", "\u8FD1\u666F", "\u4E2D\u666F", "\u5168\u666F", "\u8FDC\u666F"] },
     { key: "move", label: "\u8FD0\u955C", kind: "enum", options: ["\u56FA\u5B9A", "\u63A8", "\u62C9", "\u6447", "\u79FB", "\u8DDF", "\u5347\u964D"] },
@@ -774,51 +833,57 @@ var VIDEO = {
     { key: "sfx", label: "\u97F3\u6548", kind: "text" },
     { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
   ],
-  columns: ["size", "move", "dur"],
-  timeoutMs: 15 * 60 * 1e3,
-  outputExt: ["mp4", "mov"]
+  card: ["size", "dur"],
+  executor: { stage: "video", outputExt: ["mp4", "mov"] }
 };
 var AUDIOBOOK = {
-  id: "audiobook",
-  label: "\u6709\u58F0\u4E66",
-  unit: "chapter",
-  stage: "tts",
-  itemPrefix: null,
+  name: "\u6709\u58F0\u4E66",
+  unit: "\u7AE0",
+  prefix: null,
+  medium: "audio",
   fields: [
     { key: "voice", label: "\u97F3\u8272", kind: "text" },
     { key: "dur", label: "\u65F6\u957F", kind: "number" }
   ],
-  columns: ["voice", "dur"],
-  timeoutMs: 10 * 60 * 1e3,
-  outputExt: ["m4a", "mp3", "wav"]
+  card: ["voice", "dur"],
+  executor: { stage: "audio", outputExt: ["m4a", "mp3", "wav"] }
 };
-var PICTUREBOOK = {
-  id: "picturebook",
-  label: "\u7ED8\u672C",
-  unit: "page",
-  stage: "image",
-  itemPrefix: "p",
+var PICTURE_BOOK = {
+  name: "\u7ED8\u672C",
+  unit: "\u9875",
+  prefix: "p",
+  medium: "image",
   fields: [
     { key: "layout", label: "\u7248\u5F0F", kind: "enum", options: ["\u5168\u9875", "\u5BF9\u5F00", "\u4E0A\u6A2A\u4E0B\u7AD6", "\u7559\u767D"] },
     { key: "bleed", label: "\u51FA\u8840", kind: "enum", options: ["\u5426", "\u662F"] },
     { key: "textPos", label: "\u6587\u5B57\u4F4D\u7F6E", kind: "text" },
     { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
   ],
-  columns: ["layout", "bleed"],
-  timeoutMs: 5 * 60 * 1e3,
-  outputExt: ["png", "jpg"]
+  card: ["layout"],
+  executor: { stage: "image", outputExt: ["png", "jpg"] }
 };
-var PROFILES = {
-  video: VIDEO,
+var PLAIN = {
+  name: "\u7EAF\u6587\u672C",
+  unit: "\u6BB5",
+  prefix: null,
+  medium: "text",
+  fields: [],
+  card: []
+};
+var BUILTIN_FORM_IDS = ["plain", "video-drama", "audiobook", "picturebook"];
+var BUILTIN_FORMS = {
+  plain: PLAIN,
+  "video-drama": VIDEO_DRAMA,
   audiobook: AUDIOBOOK,
-  picturebook: PICTUREBOOK
+  picturebook: PICTURE_BOOK
 };
-function getProfile(id) {
-  return Object.prototype.hasOwnProperty.call(PROFILES, id) ? PROFILES[id] : null;
+function presetForm(id) {
+  const key = BUILTIN_FORM_IDS.find((item) => item === id);
+  return key === void 0 ? null : { ...BUILTIN_FORMS[key] };
 }
-function defaultFields(profile) {
+function defaultFields(form) {
   const out = {};
-  for (const field of profile.fields) {
+  for (const field of form.fields) {
     out[field.key] = field.kind === "enum" && field.options?.length ? field.options[0] : "";
   }
   return out;
@@ -837,14 +902,14 @@ function normalize(raw) {
   return raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 function parseFrontmatter(raw) {
-  const text2 = normalize(raw);
-  if (!text2.startsWith(`${HEADER}
-`)) return emptyFrontmatter(text2);
-  const end = text2.indexOf(`
+  const text3 = normalize(raw);
+  if (!text3.startsWith(`${HEADER}
+`)) return emptyFrontmatter(text3);
+  const end = text3.indexOf(`
 ${HEADER}`, 4);
-  if (end === -1) return emptyFrontmatter(text2);
-  const header = text2.slice(4, end);
-  const body = text2.slice(end + 4).replace(/^\n/, "");
+  if (end === -1) return emptyFrontmatter(text3);
+  const header = text3.slice(4, end);
+  const body = text3.slice(end + 4).replace(/^\n/, "");
   const fm = { order: [], lists: {}, values: {}, loose: [], body, hasHeader: true };
   for (const line of header.split("\n")) {
     const trimmed = line.trim();
@@ -924,8 +989,8 @@ var ASSET_TYPES = ["cast", "scene", "prop", "style", "voice"];
 var ASSET_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
 var ASSET_MEDIA_TOTAL_BYTES = 64 * 1024 * 1024;
 var ITEM_BODY_MAX_BYTES = 256 * 1024;
-function sha8(text2) {
-  return createHash("sha1").update(text2).digest("hex").slice(0, 12);
+function sha8(text3) {
+  return createHash("sha1").update(text3).digest("hex").slice(0, 12);
 }
 function prodDir(deps, id) {
   return join(deps.root, PRODUCTIONS_DIR, assertProductionId(id));
@@ -962,8 +1027,9 @@ function normalizeMeta(id, raw) {
   if (typeof value.title !== "string" || value.title.trim().length === 0) {
     return { meta: null, warning: "production.json \u7F3A title" };
   }
-  if (getProfile(String(value.profile)) === null) {
-    return { meta: null, warning: `\u672A\u77E5\u5F62\u6001\uFF1A${String(value.profile)}` };
+  const form = normalizeForm(value.form);
+  if (form === null) {
+    return { meta: null, warning: "production.json \u7684 form \u8BFB\u4E0D\u51FA\u6765" };
   }
   const source = value.source && typeof value.source === "object" && typeof value.source.from === "string" ? {
     from: value.source.from,
@@ -974,7 +1040,7 @@ function normalizeMeta(id, raw) {
       schemaVersion: 1,
       id,
       title: value.title,
-      profile: value.profile,
+      form,
       ...source ? { source } : {},
       ...typeof value.executor === "string" && value.executor.length > 0 ? { executor: value.executor } : {},
       createdAt: typeof value.createdAt === "string" ? value.createdAt : (/* @__PURE__ */ new Date(0)).toISOString()
@@ -1012,7 +1078,8 @@ function newProductionId() {
 async function createProduction(deps, input) {
   const title = input.title.trim();
   if (title.length === 0) throw invalid("production title is empty");
-  if (getProfile(input.profile) === null) throw invalid(`unknown profile: ${input.profile}`);
+  const form = normalizeForm(input.form);
+  if (form === null) throw invalid("form is not a usable production form");
   const id = input.id ? assertProductionId(input.id) : newProductionId();
   const dir = prodDir(deps, id);
   if (await deps.repo.stat(dir)) throw invalid(`production already exists: ${id}`);
@@ -1020,7 +1087,7 @@ async function createProduction(deps, input) {
     schemaVersion: 1,
     id,
     title,
-    profile: input.profile,
+    form,
     ...input.source ? { source: input.source } : {},
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -1034,10 +1101,7 @@ async function createProduction(deps, input) {
 `);
   return meta;
 }
-function itemKindOf(profile) {
-  return profile.unit === "shot" ? "shot" : profile.unit === "chapter" ? "chapter" : "page";
-}
-function decodeItem(path, raw, profile) {
+function decodeItem(path, raw) {
   const fm = parseFrontmatter(raw);
   const title = fmString(fm, "title") ?? titleFromPath(path);
   const fields = {};
@@ -1048,7 +1112,6 @@ function decodeItem(path, raw, profile) {
   const status = fmString(fm, "status") === "approved" ? "approved" : "draft";
   return {
     path,
-    kind: profile ? itemKindOf(profile) : "shot",
     title,
     fields,
     body: fm.body,
@@ -1075,30 +1138,28 @@ function encodeItem(item) {
   return serializeFrontmatter(fm);
 }
 async function listItems(deps, productionId) {
-  const profile = await profileOf(deps, productionId);
   const paths = await walkMd(deps, itemsDir(deps, productionId));
   const out = [];
   for (const path of paths) {
     const raw = await deps.repo.readText(join(itemsDir(deps, productionId), path));
     if (raw === null) continue;
-    const item = decodeItem(path, raw, profile);
+    const item = decodeItem(path, raw);
     out.push(item);
   }
   return out;
 }
-async function profileOf(deps, productionId) {
+async function formOf(deps, productionId) {
   const loaded = await loadProduction(deps, productionId);
-  if (!loaded?.meta) return null;
-  return getProfile(loaded.meta.profile);
+  return loaded?.meta?.form ?? null;
 }
 async function readItem(deps, productionId, path) {
   const rel = assertItemPath(`${PRODUCTIONS_DIR}/${productionId}/items/${path.replace(/^\/+/, "")}`).slice(`${PRODUCTIONS_DIR}/${productionId}/items/`.length);
   const raw = await deps.repo.readText(join(itemsDir(deps, productionId), rel));
   if (raw === null) return null;
-  return decodeItem(rel, raw, await profileOf(deps, productionId));
+  return decodeItem(rel, raw);
 }
-function etagOf(text2) {
-  return sha8(text2);
+function etagOf(text3) {
+  return sha8(text3);
 }
 async function saveItem(deps, productionId, path, input) {
   const rel = assertItemPath(
@@ -1107,8 +1168,7 @@ async function saveItem(deps, productionId, path, input) {
   const absolute2 = join(itemsDir(deps, productionId), rel);
   const raw = await deps.repo.readText(absolute2);
   if (raw === null) throw notFound(`item not found: ${path}`);
-  const profile = await profileOf(deps, productionId);
-  const current = decodeItem(rel, raw, profile);
+  const current = decodeItem(rel, raw);
   if (input.etag !== void 0 && input.etag !== etagOf(raw)) {
     throw invalid("item changed elsewhere");
   }
@@ -1124,9 +1184,9 @@ async function saveItem(deps, productionId, path, input) {
     ...input.source !== void 0 ? { source: input.source } : {},
     ...input.sourceHash !== void 0 ? { sourceHash: input.sourceHash } : {}
   };
-  const text2 = encodeItem(next);
-  await deps.repo.writeText(absolute2, text2);
-  return { item: { ...next, path: rel }, etag: etagOf(text2) };
+  const text3 = encodeItem(next);
+  await deps.repo.writeText(absolute2, text3);
+  return { item: { ...next, path: rel }, etag: etagOf(text3) };
 }
 async function nextSeq(deps, dir, prefix) {
   const entries = await deps.repo.listDir(dir).catch(() => []);
@@ -1139,9 +1199,9 @@ async function nextSeq(deps, dir, prefix) {
   return max + 1;
 }
 async function createItem(deps, productionId, parent, input) {
-  const profile = await profileOf(deps, productionId);
-  if (!profile) throw notFound(`production not found: ${productionId}`);
-  const prefix = profile.itemPrefix ?? "ch";
+  const form = await formOf(deps, productionId);
+  if (!form) throw notFound(`production not found: ${productionId}`);
+  const prefix = form.prefix ?? "it";
   const cleanParent = parent.replace(/^\/+|\/+$/g, "");
   const dir = cleanParent.length > 0 ? join(itemsDir(deps, productionId), cleanParent) : itemsDir(deps, productionId);
   await deps.repo.ensureDir(dir);
@@ -1151,9 +1211,8 @@ async function createItem(deps, productionId, parent, input) {
   const rel = cleanParent.length > 0 ? `${cleanParent}/${name}` : name;
   const item = {
     path: rel,
-    kind: itemKindOf(profile),
     title,
-    fields: defaultFields(profile),
+    fields: defaultFields(form),
     body: "",
     status: "draft"
   };
@@ -1168,8 +1227,8 @@ function siblingsOf(items, path) {
   });
 }
 async function moveItem(deps, productionId, path, to) {
-  const profile = await profileOf(deps, productionId);
-  if (!profile) throw notFound(`production not found: ${productionId}`);
+  const form = await formOf(deps, productionId);
+  if (!form) throw notFound(`production not found: ${productionId}`);
   const items = await listItems(deps, productionId);
   const siblings = siblingsOf(items, path);
   const index = siblings.findIndex((item) => item.path === path);
@@ -1178,7 +1237,7 @@ async function moveItem(deps, productionId, path, to) {
   const [moved] = ordered.splice(index, 1);
   const target = Math.max(0, Math.min(ordered.length, Math.trunc(to) - 1));
   ordered.splice(target, 0, moved);
-  const prefix = profile.itemPrefix ?? "ch";
+  const prefix = form.prefix ?? "it";
   const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   const dir = parent.length > 0 ? join(itemsDir(deps, productionId), parent) : itemsDir(deps, productionId);
   const result = [];
@@ -1270,9 +1329,9 @@ async function saveAsset(deps, id, input) {
   if (input.source) fmSet(fm, "source", input.source);
   const absolute2 = join(deps.root, rel);
   await deps.repo.ensureDir(absolute2.slice(0, absolute2.lastIndexOf("/")));
-  const text2 = serializeFrontmatter(fm);
-  await deps.repo.writeText(absolute2, text2);
-  return withMissing(deps, decodeAsset(id, input.type, text2));
+  const text3 = serializeFrontmatter(fm);
+  await deps.repo.writeText(absolute2, text3);
+  return withMissing(deps, decodeAsset(id, input.type, text3));
 }
 async function putAssetMedia(deps, name, bytes) {
   if (bytes.byteLength === 0) throw invalid("media file is empty");
@@ -1327,23 +1386,35 @@ function promptSourceHash(item, assetHashesById) {
 async function staleReport(deps, productionId) {
   const assets = await assetHashes(deps);
   const items = await listItems(deps, productionId);
-  const report = { items: {}, prompts: {}, takes: {} };
+  const report = { items: {}, prompts: {}, takes: {}, coverage: {} };
   for (const item of items) {
     if (item.source) {
-      const text2 = await deps.repo.readText(join(deps.root, item.source)).catch(() => null);
-      report.items[item.path] = text2 !== null && item.sourceHash !== void 0 ? sha8(text2) !== item.sourceHash : false;
+      const text3 = await deps.repo.readText(join(deps.root, item.source)).catch(() => null);
+      report.items[item.path] = text3 !== null && item.sourceHash !== void 0 ? sha8(text3) !== item.sourceHash : false;
     } else {
       report.items[item.path] = false;
     }
     const expected = promptSourceHash(item, assets);
     const promptPath = join(promptsDir(deps, productionId), `${item.path}.md`);
     const promptRaw = await deps.repo.readText(promptPath);
+    const takes = await listTakes(deps, productionId, item.path);
+    const picked = takes.find((take) => take.picked && take.error === null) ?? null;
+    let frame;
+    if (picked !== null) {
+      const rel = picked.output.includes("/") ? picked.output : `${PRODUCTIONS_DIR}/${productionId}/takes/${item.path}/${picked.output}`;
+      if (!picked.placeholder && await deps.repo.stat(join(deps.root, rel)) !== null) frame = rel;
+    }
+    report.coverage[item.path] = {
+      prompt: promptRaw !== null,
+      takes: takes.length,
+      picked: picked !== null,
+      ...frame === void 0 ? {} : { frame }
+    };
     if (promptRaw === null) {
       report.prompts[item.path] = false;
     } else {
       const fm = parseFrontmatter(promptRaw);
       report.prompts[item.path] = fmString(fm, "sourceHash") !== expected;
-      const takes = await listTakes(deps, productionId, item.path);
       const promptHash = sha8(serializeFrontmatter(fm));
       for (const take of takes) report.takes[`${item.path}/${take.take}`] = take.promptHash !== promptHash;
     }
@@ -1435,8 +1506,8 @@ function isLayerDeclarationPath(path) {
   const segments = path.split("/");
   return segments.length === 2 && segments[1] === LAYER_DECLARATION_FILE && isLayerDirName(segments[0] ?? "");
 }
-function clip(text2, max) {
-  const clean = text2.trim();
+function clip(text3, max) {
+  const clean = text3.trim();
   const chars = [...clean];
   return chars.length > max ? chars.slice(0, max).join("") : clean;
 }
@@ -1517,24 +1588,24 @@ function assertLayerDocPath(path, layerIds) {
 // src/core/search.ts
 var CONTEXT_CHARS = 26;
 var EMPTY = { hits: [], total: 0, docs: 0, truncated: false };
-function cutBefore(text2) {
-  const at = text2.lastIndexOf("\n");
-  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(at + 1), cut: true };
+function cutBefore(text3) {
+  const at = text3.lastIndexOf("\n");
+  return at < 0 ? { text: text3, cut: false } : { text: text3.slice(at + 1), cut: true };
 }
-function cutAfter(text2) {
-  const at = text2.indexOf("\n");
-  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(0, at), cut: true };
+function cutAfter(text3) {
+  const at = text3.indexOf("\n");
+  return at < 0 ? { text: text3, cut: false } : { text: text3.slice(0, at), cut: true };
 }
-function flat(text2) {
-  return text2.replace(/\s+/g, " ");
+function flat(text3) {
+  return text3.replace(/\s+/g, " ");
 }
-function hitOf(doc, text2, offset, length) {
+function hitOf(doc, text3, offset, length) {
   const start = Math.max(0, offset - CONTEXT_CHARS);
-  const end = Math.min(text2.length, offset + length + CONTEXT_CHARS);
-  const left = cutBefore(text2.slice(start, offset));
-  const right = cutAfter(text2.slice(offset + length, end));
+  const end = Math.min(text3.length, offset + length + CONTEXT_CHARS);
+  const left = cutBefore(text3.slice(start, offset));
+  const right = cutAfter(text3.slice(offset + length, end));
   const clippedLeft = left.cut || start > 0;
-  const clippedRight = right.cut || end < text2.length;
+  const clippedRight = right.cut || end < text3.length;
   return {
     scope: doc.scope,
     id: doc.id,
@@ -1543,7 +1614,7 @@ function hitOf(doc, text2, offset, length) {
     ...doc.layer === void 0 ? {} : { layer: doc.layer },
     offset,
     before: (clippedLeft ? "\u2026" : "") + flat(left.text.trimStart()),
-    match: flat(text2.slice(offset, offset + length)),
+    match: flat(text3.slice(offset, offset + length)),
     after: flat(right.text.trimEnd()) + (clippedRight ? "\u2026" : "")
   };
 }
@@ -1648,8 +1719,8 @@ function isExpired(createdAt, now = Date.now()) {
   const created = Date.parse(createdAt);
   return Number.isNaN(created) || now - created > DOCGEN_TTL_MS;
 }
-var trimHead = (text2, max) => text2.length > max ? `${text2.slice(0, max)}\u2026` : text2;
-var trimTail = (text2, max) => text2.length > max ? `\u2026${text2.slice(-max)}` : text2;
+var trimHead = (text3, max) => text3.length > max ? `${text3.slice(0, max)}\u2026` : text3;
+var trimTail = (text3, max) => text3.length > max ? `\u2026${text3.slice(-max)}` : text3;
 function buildDocPromptText(input) {
   const titles = BUILTIN_LAYER_TITLES;
   const hints = BUILTIN_LAYER_HINTS;
@@ -1848,7 +1919,7 @@ function isoOrNull(value) {
 function minusHours(iso2, hours) {
   return new Date(new Date(iso2).getTime() - hours * 36e5).toISOString();
 }
-function text(value, max, fallback = "") {
+function text2(value, max, fallback = "") {
   if (typeof value !== "string") return fallback;
   return value.replace(/\u0000/g, "").slice(0, max);
 }
@@ -1922,7 +1993,7 @@ function normalizePlatformBook(raw, base) {
   const title = typeof overridesRaw.title === "string" && overridesRaw.title.trim().length > 0 ? overridesRaw.title.trim().slice(0, 200) : null;
   const summary = typeof overridesRaw.summary === "string" && overridesRaw.summary.trim().length > 0 ? overridesRaw.summary.trim().slice(0, 2e3) : null;
   return {
-    category: text(input.category, 40),
+    category: text2(input.category, 40),
     platformTags: tags,
     overrides: { title, summary },
     url,
@@ -1951,21 +2022,21 @@ function normalizeRecord(raw, now) {
     uploadedAt: isoOrNull(input.uploadedAt),
     scheduledAt: isoOrNull(input.scheduledAt),
     publishedAt: isoOrNull(input.publishedAt),
-    platformChapterId: text(input.platformChapterId, 120) || null,
-    platformUrl: text(input.platformUrl, 500) || null,
-    reason: text(input.reason, 500) || null,
+    platformChapterId: text2(input.platformChapterId, 120) || null,
+    platformUrl: text2(input.platformUrl, 500) || null,
+    reason: text2(input.reason, 500) || null,
     contentHash: hash2,
-    titleOverride: text(input.titleOverride, 200) || null,
-    note: text(input.note, 2e3),
+    titleOverride: text2(input.titleOverride, 200) || null,
+    note: text2(input.note, 2e3),
     updatedAt: isoOrNull(input.updatedAt) ?? now.toISOString()
   };
 }
 function normalizeLog(raw) {
   return list(raw).filter((entry) => Boolean(entry) && typeof entry === "object").map((entry) => ({
     at: isoOrNull(entry.at) ?? (/* @__PURE__ */ new Date()).toISOString(),
-    chapterId: text(entry.chapterId, 400),
-    action: text(entry.action, 40),
-    detail: text(entry.detail, 500)
+    chapterId: text2(entry.chapterId, 400),
+    action: text2(entry.action, 40),
+    detail: text2(entry.detail, 500)
   })).slice(-PUBLISH_LOG_MAX);
 }
 function normalizePublishDoc(raw, now = /* @__PURE__ */ new Date()) {
@@ -1992,7 +2063,7 @@ function normalizePublishDoc(raw, now = /* @__PURE__ */ new Date()) {
     retired[key] = {
       ...record,
       retiredAt: isoOrNull(extra.retiredAt) ?? now.toISOString(),
-      retiredReason: text(extra.retiredReason, 200) || "chapter-deleted"
+      retiredReason: text2(extra.retiredReason, 200) || "chapter-deleted"
     };
   }
   const reminderRaw = input.reminder && typeof input.reminder === "object" ? input.reminder : {};
@@ -2008,7 +2079,7 @@ function normalizePublishDoc(raw, now = /* @__PURE__ */ new Date()) {
     reminder: {
       enabled: flag(reminderRaw.enabled),
       time: isValidTime(reminderRaw.time) ? reminderRaw.time : "09:00",
-      scheduleId: text(reminderRaw.scheduleId, 120) || null
+      scheduleId: text2(reminderRaw.scheduleId, 120) || null
     },
     log: normalizeLog(input.log)
   };
@@ -2121,44 +2192,44 @@ function applyPublishTransition(input) {
     next.reason = (input.reason ?? "").trim().slice(0, 500) || "skipped";
   }
   if (input.platformChapterId !== void 0) {
-    next.platformChapterId = text(input.platformChapterId, 120) || null;
+    next.platformChapterId = text2(input.platformChapterId, 120) || null;
   }
   if (input.platformUrl !== void 0) {
-    next.platformUrl = text(input.platformUrl, 500) || null;
+    next.platformUrl = text2(input.platformUrl, 500) || null;
   }
   return next;
 }
 function publishText(markdown) {
   const warnings = [];
-  let text2 = markdown.replace(/\r\n/g, "\n");
-  text2 = text2.replace(/^---\n[\s\S]*?\n---\n?/, "");
-  text2 = text2.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt) => {
+  let text3 = markdown.replace(/\r\n/g, "\n");
+  text3 = text3.replace(/^---\n[\s\S]*?\n---\n?/, "");
+  text3 = text3.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt) => {
     warnings.push(alt.trim().length > 0 ? `\u56FE\u7247\u672A\u6253\u5305\uFF1A${alt.trim()}` : "\u56FE\u7247\u672A\u6253\u5305");
     return "";
   });
-  text2 = text2.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  text2 = text2.replace(/<[^>]+>/g, "");
-  text2 = text2.replace(/^```[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, (_match, code) => {
+  text3 = text3.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  text3 = text3.replace(/<[^>]+>/g, "");
+  text3 = text3.replace(/^```[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, (_match, code) => {
     warnings.push("\u4EE3\u7801\u56F4\u680F\u5DF2\u53BB\u6389\uFF0C\u4EC5\u4FDD\u7559\u5185\u5BB9");
     return code;
   });
-  text2 = text2.replace(/^#{1,6}[ \t]+/gm, "");
-  text2 = text2.replace(/^>[ \t]?/gm, "");
-  text2 = text2.replace(/^[ \t]*[-*+][ \t]+/gm, "");
-  text2 = text2.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
-  text2 = text2.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => {
+  text3 = text3.replace(/^#{1,6}[ \t]+/gm, "");
+  text3 = text3.replace(/^>[ \t]?/gm, "");
+  text3 = text3.replace(/^[ \t]*[-*+][ \t]+/gm, "");
+  text3 = text3.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
+  text3 = text3.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => {
     warnings.push("\u5206\u9694\u7EBF\u5DF2\u8F6C\u4E3A\u7A7A\u884C");
     return "";
   });
-  text2 = text2.replace(/`([^`]+)`/g, "$1");
-  text2 = text2.replace(/\*\*([^*]+)\*\*/g, "$1");
-  text2 = text2.replace(/__([^_]+)__/g, "$1");
-  text2 = text2.replace(/~~([^~]+)~~/g, "$1");
-  text2 = text2.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
-  text2 = text2.replace(/(^|[^_])_([^_\n]+)_/g, "$1$2");
-  text2 = text2.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
-  text2 = text2.replace(/\n{3,}/g, "\n\n").trim();
-  return { body: text2, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
+  text3 = text3.replace(/`([^`]+)`/g, "$1");
+  text3 = text3.replace(/\*\*([^*]+)\*\*/g, "$1");
+  text3 = text3.replace(/__([^_]+)__/g, "$1");
+  text3 = text3.replace(/~~([^~]+)~~/g, "$1");
+  text3 = text3.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
+  text3 = text3.replace(/(^|[^_])_([^_\n]+)_/g, "$1$2");
+  text3 = text3.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
+  text3 = text3.replace(/\n{3,}/g, "\n\n").trim();
+  return { body: text3, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
 }
 function hashPublishText(title, body) {
   return `sha256:${createHash3("sha256").update(`${title}
@@ -2229,8 +2300,8 @@ function crc32(bytes) {
   for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 255] ^ crc >>> 8;
   return (crc ^ 4294967295) >>> 0;
 }
-function utf8(text2) {
-  return new TextEncoder().encode(text2);
+function utf8(text3) {
+  return new TextEncoder().encode(text3);
 }
 function decodeUtf8(bytes) {
   return new TextDecoder("utf-8").decode(bytes);
@@ -2412,28 +2483,28 @@ function readZip(bytes, limits) {
 }
 
 // src/core/epub.ts
-function escapeXml(text2) {
-  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function escapeXml(text3) {
+  return text3.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function inlineText(text2) {
-  return escapeXml(text2).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+function inlineText(text3) {
+  return escapeXml(text3).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
 }
 var IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 function imgTag(alt, name) {
   return `<img src="${escapeXml(name)}" alt="${escapeXml(alt)}"/>`;
 }
-function inline(text2, resolveImage) {
-  if (!resolveImage) return inlineText(text2);
+function inline(text3, resolveImage) {
+  if (!resolveImage) return inlineText(text3);
   const parts = [];
   let last = 0;
   IMAGE.lastIndex = 0;
-  for (let match = IMAGE.exec(text2); match; match = IMAGE.exec(text2)) {
-    parts.push(inlineText(text2.slice(last, match.index)));
+  for (let match = IMAGE.exec(text3); match; match = IMAGE.exec(text3)) {
+    parts.push(inlineText(text3.slice(last, match.index)));
     const name = resolveImage(match[2] ?? "");
     parts.push(name ? imgTag(match[1] ?? "", name) : inlineText(match[0]));
     last = match.index + match[0].length;
   }
-  parts.push(inlineText(text2.slice(last)));
+  parts.push(inlineText(text3.slice(last)));
   return parts.join("");
 }
 function markdownToXhtml(markdown, resolveImage) {
@@ -3628,12 +3699,12 @@ function rowOf(record, index, errors) {
     body
   };
 }
-function parseCsv(text2) {
+function parseCsv(text3) {
   const rows = [];
   let row = [];
   let field = "";
   let quoted = false;
-  const source = text2.replace(/^\uFEFF/, "");
+  const source = text3.replace(/^\uFEFF/, "");
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
     if (quoted) {
@@ -3673,8 +3744,8 @@ function parseCsv(text2) {
   }
   return rows.filter((cells) => cells.some((cell) => cell.trim().length > 0));
 }
-function detectDelimiter(text2) {
-  const firstLine = text2.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
+function detectDelimiter(text3) {
+  const firstLine = text3.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
   const counts = [
     [",", (firstLine.match(/,/g) ?? []).length],
     ["	", (firstLine.match(/\t/g) ?? []).length],
@@ -3683,10 +3754,10 @@ function detectDelimiter(text2) {
   counts.sort((a, b) => b[1] - a[1]);
   return counts[0][1] > 0 ? counts[0][0] : ",";
 }
-function parseCsvRows(text2) {
+function parseCsvRows(text3) {
   const errors = [];
-  const delimiter = detectDelimiter(text2);
-  const table = parseCsv(delimiter === "," ? text2 : text2.replaceAll(delimiter, ","));
+  const delimiter = detectDelimiter(text3);
+  const table = parseCsv(delimiter === "," ? text3 : text3.replaceAll(delimiter, ","));
   if (table.length === 0) return { rows: [], errors: ["\u6587\u4EF6\u662F\u7A7A\u7684"] };
   const header = table[0].map((cell) => cell.trim());
   const rows = [];
@@ -3701,11 +3772,11 @@ function parseCsvRows(text2) {
   }
   return { rows, errors };
 }
-function parseJsonRows(text2) {
+function parseJsonRows(text3) {
   const errors = [];
   let parsed;
   try {
-    parsed = JSON.parse(text2.replace(/^\uFEFF/, ""));
+    parsed = JSON.parse(text3.replace(/^\uFEFF/, ""));
   } catch (cause) {
     return { rows: [], errors: [`JSON \u89E3\u6790\u5931\u8D25\uFF1A${cause instanceof Error ? cause.message : "\u672A\u77E5\u9519\u8BEF"}`] };
   }
@@ -3735,8 +3806,8 @@ function parseJsonRows(text2) {
   });
   return { rows, errors };
 }
-function parseLoreImport(text2, format = "auto") {
-  const trimmed = text2.replace(/^\uFEFF/, "").trim();
+function parseLoreImport(text3, format = "auto") {
+  const trimmed = text3.replace(/^\uFEFF/, "").trim();
   if (trimmed.length === 0) return { format: "csv", rows: [], errors: ["\u5185\u5BB9\u662F\u7A7A\u7684"] };
   const kind = format === "json" || format === "auto" && /^[[{]/.test(trimmed) ? "json" : "csv";
   const parsed = kind === "json" ? parseJsonRows(trimmed) : parseCsvRows(trimmed);
@@ -4296,12 +4367,12 @@ var MotaiService = class {
     });
   }
   /** Append to a setting document, creating its parent directory when needed. */
-  async appendDoc(bookId, doc, text2) {
+  async appendDoc(bookId, doc, text3) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const name = STATE_DOC_FILES[doc];
     if (!name) throw invalid(`unknown state document: ${String(doc)}`);
-    const addition = text2.trim();
+    const addition = text3.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const relative = `${SETTING_DIR}/${name}`;
     const absolute2 = this.absolute(bookId, relative);
@@ -4489,11 +4560,11 @@ var MotaiService = class {
     return { path, content, words: countWords(content) };
   }
   /** Append a block to a context document (the agent's progress/state channel). */
-  async appendContextDoc(bookId, name, text2) {
+  async appendContextDoc(bookId, name, text3) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const path = await this.contextDocPath(meta, name);
-    const addition = text2.trim();
+    const addition = text3.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const absolute2 = this.absolute(bookId, path);
     return this.withLock(`${bookId}\0${path}`, async () => {
@@ -5663,9 +5734,9 @@ ${content.content.trim()}`);
   }
   /** SVG travel as their source: no base64 bloat, and still readable in git. */
   async coverSvgUrl(absolute2) {
-    const text2 = await this.repo.readText(absolute2);
-    if (!text2) return null;
-    const body = text2.replace(/^\uFEFF/, "").trim();
+    const text3 = await this.repo.readText(absolute2);
+    if (!text3) return null;
+    const body = text3.replace(/^\uFEFF/, "").trim();
     if (!body.startsWith("<svg")) return null;
     if (/<script|foreignObject|\son[a-z]+\s*=/i.test(body)) return null;
     const url = `data:image/svg+xml;utf8,${encodeURIComponent(body)}`;
@@ -6446,15 +6517,15 @@ ${content.content.trim()}`);
       const publishedAt = record.publishedAt ? new Date(record.publishedAt).getTime() : Number.NaN;
       const changedAfterPublish = record.state === "published" && Number.isFinite(publishedAt) && (stats[chapterId]?.mtimeMs ?? 0) > publishedAt - 6e4;
       const inspectText = record.state === "ready" || record.state === "uploaded" || record.state === "scheduled" || changedAfterPublish;
-      const text2 = inspectText ? await this.publishTextOf(bookId, chapterId, title) : null;
-      const stale = text2 !== null && (record.state === "uploaded" || record.state === "scheduled" || record.state === "published") && record.contentHash !== null && record.contentHash !== text2.hash;
+      const text3 = inspectText ? await this.publishTextOf(bookId, chapterId, title) : null;
+      const stale = text3 !== null && (record.state === "uploaded" || record.state === "scheduled" || record.state === "published") && record.contentHash !== null && record.contentHash !== text3.hash;
       const flags = flagsOf({
         record,
         chapterStatus: chapter.status,
         words: chapter.words,
         title,
         stale,
-        hasImages: text2?.warnings.some((warning) => warning.startsWith("\u56FE\u7247")) ?? false,
+        hasImages: text3?.warnings.some((warning) => warning.startsWith("\u56FE\u7247")) ?? false,
         now,
         rules: doc.rules
       });
@@ -6591,12 +6662,12 @@ ${content.content.trim()}`);
       const record = doc.chapters[input.chapterId];
       if (!record) throw notFound("chapter is not in the publish queue");
       const title = record.titleOverride ?? chapter.title;
-      const text2 = await this.publishTextOf(input.bookId, input.chapterId, title);
+      const text3 = await this.publishTextOf(input.bookId, input.chapterId, title);
       const nextRecord = applyPublishTransition({
         record,
         to: input.to,
         now: /* @__PURE__ */ new Date(),
-        hash: text2.hash,
+        hash: text3.hash,
         ...input.reason === void 0 ? {} : { reason: input.reason },
         ...input.reset === void 0 ? {} : { reset: input.reset },
         ...input.platformChapterId === void 0 ? {} : { platformChapterId: input.platformChapterId },
@@ -6738,14 +6809,14 @@ ${content.content.trim()}`);
       const record = doc.chapters[chapterId];
       if (!chapter || !record) continue;
       const title = record.titleOverride ?? chapter.title;
-      const text2 = await this.publishTextOf(input.bookId, chapterId, title);
-      const chapterWarnings = [...text2.warnings];
+      const text3 = await this.publishTextOf(input.bookId, chapterId, title);
+      const chapterWarnings = [...text3.warnings];
       if (chapter.words < doc.rules.minWords) chapterWarnings.push(`\u5B57\u6570\u4F4E\u4E8E ${doc.rules.minWords}`);
       if (title.length > doc.rules.titleMax) chapterWarnings.push(`\u6807\u9898\u8D85\u8FC7 ${doc.rules.titleMax} \u5B57`);
       if (chapter.status === "draft") chapterWarnings.push("\u7AE0\u8282\u8FD8\u662F\u8349\u7A3F");
-      bytes += new TextEncoder().encode(text2.body).length;
+      bytes += new TextEncoder().encode(text3.body).length;
       if (bytes > PUBLISH_PACK_MAX_BYTES) throw limitExceeded("\u53D1\u5E03\u5305\u8D85\u8FC7 8 MiB\uFF0C\u8BF7\u5206\u6279");
-      files.push({ chapterId, title, body: text2.body, words: chapter.words, warnings: chapterWarnings });
+      files.push({ chapterId, title, body: text3.body, words: chapter.words, warnings: chapterWarnings });
       warnings.push(...chapterWarnings);
     }
     return {
@@ -7945,8 +8016,8 @@ function readConfig() {
   }
   let read;
   try {
-    const text2 = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-    const parsed = JSON.parse(text2);
+    const text3 = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    const parsed = JSON.parse(text3);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       read = { root: null, warning: `library config is not a JSON object: ${file}` };
     } else {
@@ -8615,14 +8686,14 @@ async function readJson(request) {
   if (Number.isFinite(declared) && declared > REQUEST_MAX_BYTES) {
     throw new MotaiError("limit_exceeded", "request body too large", 413);
   }
-  const text2 = await request.text();
-  if (text2.length > REQUEST_MAX_BYTES) {
+  const text3 = await request.text();
+  if (text3.length > REQUEST_MAX_BYTES) {
     throw new MotaiError("limit_exceeded", "request body too large", 413);
   }
-  if (text2.trim().length === 0) return {};
+  if (text3.trim().length === 0) return {};
   let parsed;
   try {
-    parsed = JSON.parse(text2);
+    parsed = JSON.parse(text3);
   } catch {
     throw invalid2("body must be valid JSON");
   }
@@ -8718,9 +8789,9 @@ function quoteListOf(body) {
     if (typeof item !== "object" || item === null) continue;
     const record = item;
     const chapterId = typeof record["chapterId"] === "string" ? record["chapterId"] : "";
-    const text2 = typeof record["text"] === "string" ? record["text"] : "";
-    if (chapterId.length === 0 || text2.trim().length === 0) continue;
-    quotes.push({ chapterId, text: text2 });
+    const text3 = typeof record["text"] === "string" ? record["text"] : "";
+    if (chapterId.length === 0 || text3.trim().length === 0) continue;
+    quotes.push({ chapterId, text: text3 });
   }
   return quotes.length > 0 ? quotes : void 0;
 }
@@ -9115,12 +9186,12 @@ function apply(ctx) {
     const layout = bookLayout(meta);
     const layered = layout === LAYOUT_V2;
     const readContext = async (name) => ((await service.readContextDoc(input.bookId, name))?.content ?? "").trim();
-    const trimTail2 = (text2, maxChars) => {
-      if (!text2) return "";
-      const body = text2.trim();
+    const trimTail2 = (text3, maxChars) => {
+      if (!text3) return "";
+      const body = text3.trim();
       return body.length > maxChars ? `\u2026${body.slice(-maxChars)}` : body;
     };
-    const trimHead2 = (text2, maxChars) => text2.length > maxChars ? `${text2.slice(0, maxChars)}\u2026` : text2;
+    const trimHead2 = (text3, maxChars) => text3.length > maxChars ? `${text3.slice(0, maxChars)}\u2026` : text3;
     const outlineText = await readContext("outline");
     const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const layeredLines = [];
@@ -9173,14 +9244,14 @@ ${trimTail2(tropes, 700)}` : "",
       for (const quote of input.quotes.slice(0, QUOTE_MAX_COUNT)) {
         const chapter = chapters.find((item) => item.id === quote.chapterId);
         if (!chapter) continue;
-        const text2 = quote.text.trim();
+        const text3 = quote.text.trim();
         const room = QUOTE_BUDGET_CHARS - used;
         if (room <= 0) {
           cut = true;
           break;
         }
-        const body = text2.length > room ? text2.slice(0, room) : text2;
-        if (body.length < text2.length) cut = true;
+        const body = text3.length > room ? text3.slice(0, room) : text3;
+        if (body.length < text3.length) cut = true;
         used += body.length;
         quoteLines.push(
           `[${quoteLines.length + 1}] ${chapter.title}\uFF08${countWords(body)} \u5B57\uFF09`,
@@ -9626,13 +9697,13 @@ ${lore}` : "",
     const content = message.content;
     if (typeof content === "string") return content;
     if (!Array.isArray(content)) return "";
-    let text2 = "";
+    let text3 = "";
     for (const part of content) {
       if (part === null || typeof part !== "object") continue;
       const block2 = part;
-      if (block2.type === "text" && typeof block2.text === "string") text2 += block2.text;
+      if (block2.type === "text" && typeof block2.text === "string") text3 += block2.text;
     }
-    return text2;
+    return text3;
   };
   const lastAnswer = (sessionId) => {
     const sessions = serviceOf("sessions");
@@ -9641,10 +9712,10 @@ ${lore}` : "",
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
       if (message?.role !== "assistant") continue;
-      const text2 = textOfMessage2(message).trim();
-      if (text2.length === 0) continue;
-      const bytes = new TextEncoder().encode(text2);
-      if (bytes.length <= RECEIPT_MAX_BYTES) return { text: text2, truncated: false };
+      const text3 = textOfMessage2(message).trim();
+      if (text3.length === 0) continue;
+      const bytes = new TextEncoder().encode(text3);
+      if (bytes.length <= RECEIPT_MAX_BYTES) return { text: text3, truncated: false };
       return { text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)), truncated: true };
     }
     return { text: "", truncated: false };
@@ -9665,16 +9736,16 @@ ${lore}` : "",
       }
     }
     if (at < 0) return { accepted: false, text: "", truncated: false };
-    let text2 = "";
+    let text3 = "";
     for (let index = at + 1; index < messages.length; index += 1) {
       const message = messages[index];
       if (message.role === "user" && rpcIdOf(message).length > 0) break;
       if (message.role !== "assistant") continue;
       const body = textOfMessage2(message).trim();
-      if (body.length > 0) text2 = body;
+      if (body.length > 0) text3 = body;
     }
-    const bytes = new TextEncoder().encode(text2);
-    if (bytes.length <= RECEIPT_MAX_BYTES) return { accepted: true, text: text2, truncated: false };
+    const bytes = new TextEncoder().encode(text3);
+    if (bytes.length <= RECEIPT_MAX_BYTES) return { accepted: true, text: text3, truncated: false };
     return {
       accepted: true,
       text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)),
@@ -11299,13 +11370,14 @@ ${lore}` : "",
     }),
     route("POST", "/prod/create", async (request) => {
       const body = await readJson(request);
-      const profileId = requiredString(body, "profile", 20);
-      if (!getProfile(profileId)) throw invalid2(`unknown profile: ${profileId}`);
+      const presetId = optionalString(body, "preset", 32);
+      const form = body.form !== void 0 ? normalizeForm(body.form) : presetId ? presetForm(presetId) : null;
+      if (form === null) throw invalid2("form or a known preset is required");
       const id = optionalString(body, "id", 24);
       return service.createProduction(requiredString(body, "bookId", 80), {
         ...id ? { id } : {},
         title: requiredString(body, "title", 120),
-        profile: profileId
+        form
       });
     }),
     route("POST", "/prod/item/save", async (request) => {

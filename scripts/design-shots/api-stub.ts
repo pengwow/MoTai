@@ -1071,19 +1071,20 @@ const base = {
         : state,
 
   /* ------------------------------ make desk ------------------------------ */
-  prodList: async () => [prodProduction],
+  prodList: async () => [prodProduction, prodTextProduction],
   prodMeta: async () => prodProduction,
-  prodCreate: async (input: { title: string; profile: string }) => ({
+  prodCreate: async (input: { title: string; preset?: string; form?: typeof prodForm }) => ({
     ...prodProduction.meta,
     id: 'video-02',
     title: input.title,
-    profile: input.profile as 'video',
+    form: input.form ?? prodForm,
   }),
-  prodItems: async () => prodItems,
+  prodItems: async (_bookId: string, productionId?: string) =>
+    productionId === 'text-01' ? prodTextItems : prodItems,
   prodItem: async (_bookId: string, _prodId: string, path: string) =>
     prodItems.find((item) => item.path === path) ?? null,
   prodItemCreate: async (input: { parent: string; title: string }) => {
-    const path = `${input.parent ? `${input.parent}/` : ''}sh-004-${input.title}.md`
+    const path = `${input.parent ? `${input.parent}/` : ''}sh-004-${input.title}`
     return prodItem(path, input.title, '', '', 'draft')
   },
   prodItemSave: async (input: { path: string; fields?: Record<string, string>; body?: string; title?: string }) => {
@@ -1101,13 +1102,14 @@ const base = {
   prodItemMove: async () => prodItems,
   prodItemDelete: async () => ({ deleted: true }),
   prodAssets: async () => prodAssets,
-  prodStale: async () => ({
-    items: { 'ep-01/sc-01/sh-003-雨幕': true },
-    prompts: {},
-    takes: {},
-  }),
-  prodPrompt: async () => null,
-  prodTakes: async () => [],
+  prodStale: async (_bookId: string, productionId?: string) =>
+    productionId === 'text-01'
+      ? { items: {}, prompts: {}, takes: {}, coverage: { '001-归途': { prompt: false, takes: 0, picked: false } } }
+      : prodStaleFixture,
+  prodPrompt: async (_bookId: string, _prodId: string, path: string) =>
+    path.includes('sh-001') ? prodPromptFixture : null,
+  prodTakes: async (_bookId: string, _prodId: string, path: string) =>
+    path.includes('sh-001') ? prodTakesFixture : [],
 
   publish: async () => publishViewData,
   savePublishPlan: async (input: { plan: PublishPlan }) => ({
@@ -1669,21 +1671,76 @@ function draftContentFor(path: string, action: 'replace' | 'append'): string {
 /* ------------------------------ make desk (P0–P2) ------------------------------ */
 
 /** 一条故事线：三个镜头，第一镜已采纳、第三镜过期。 */
+/** 形态是数据：这份快照存在 `production.json` 里，界面只按它渲染。 */
+const prodForm = {
+  name: '短剧版',
+  unit: '镜',
+  prefix: 'sh',
+  medium: 'video' as const,
+  fields: [
+    { key: 'size', label: '景别', kind: 'enum' as const, options: ['特写', '近景', '中景', '全景', '远景'] },
+    { key: 'move', label: '运镜', kind: 'enum' as const, options: ['固定', '推', '拉', '摇', '移'] },
+    { key: 'dur', label: '时长', kind: 'number' as const },
+    { key: 'dialogue', label: '台词', kind: 'text' as const },
+    { key: 'assets', label: '资产', kind: 'assets' as const },
+  ],
+  card: ['size', 'dur'],
+  executor: { stage: 'video' as const, outputExt: ['mp4', 'mov'] },
+}
+
 const prodProduction = {
   id: 'video-01',
   meta: {
     schemaVersion: 1 as const,
     id: 'video-01',
     title: '短剧版',
-    profile: 'video' as const,
+    form: prodForm,
+    sceneTitles: { 'ep-01/sc-01': '破庙' },
     createdAt: '2026-12-11T05:20:00.000Z',
   },
 }
 
+const prodStaleFixture = {
+  items: { 'ep-01/sc-01/sh-003-雨幕': true },
+  prompts: {},
+  takes: {},
+  coverage: {
+    'ep-01/sc-01/sh-001-破庙·雨': { prompt: true, takes: 1, picked: true },
+    'ep-01/sc-01/sh-002-抬眼': { prompt: true, takes: 1, picked: false },
+    'ep-01/sc-01/sh-003-雨幕': { prompt: false, takes: 0, picked: false },
+  },
+}
+
+const prodPromptFixture = {
+  text: '[整体设定] 破庙、雨夜、油灯将尽。\n[这一镜] 江烬半跪蒲团，雨声压过来。',
+  stage: 'video' as const,
+  sourceHash: 'aaaa1111',
+  params: { duration: '3.5' },
+  refs: ['cast/jiang-jin | 主角形象 | assets/media/jiang-jin.png'],
+  stale: false,
+  path: 'ep-01/sc-01/sh-001-破庙·雨',
+}
+
+const prodTakesFixture = [
+  {
+    take: 'tk-01',
+    item: 'ep-01/sc-01/sh-001-破庙·雨',
+    stage: 'video' as const,
+    executor: 'motai-demo',
+    model: 'demo-0',
+    params: {},
+    promptHash: 'aaaa1111',
+    output: 'tk-01.mp4',
+    ms: 8400,
+    error: null,
+    picked: true,
+    createdAt: '2026-12-11T05:30:00.000Z',
+  },
+]
+
 function prodItem(path: string, title: string, body: string, dur: string, status: 'draft' | 'approved') {
   return {
     path,
-    kind: 'shot' as const,
     title,
     fields: { size: '特写', move: '固定', dur, dialogue: '', sfx: '', assets: 'cast/jiang-jin' },
     body,
@@ -1696,6 +1753,46 @@ const prodItems = [
   prodItem('ep-01/sc-01/sh-001-破庙·雨', '破庙·雨', '破庙内。江烬半跪在蒲团上。\n', '3.5', 'approved'),
   prodItem('ep-01/sc-01/sh-002-抬眼', '抬眼', '江烬抬眼，看向门外。\n', '2.0', 'approved'),
   prodItem('ep-01/sc-01/sh-003-雨幕', '雨幕', '破庙外雨幕压下来。\n', '4.0', 'draft'),
+]
+
+/** 第二个工程用「纯文本」形态：同一套界面，没有画面也没有出片。 */
+const prodTextForm = {
+  name: '纯文本',
+  unit: '段',
+  prefix: null,
+  medium: 'text' as const,
+  fields: [],
+  card: [],
+}
+
+const prodTextProduction = {
+  id: 'text-01',
+  meta: {
+    schemaVersion: 1 as const,
+    id: 'text-01',
+    title: '纯文本版',
+    form: prodTextForm,
+    createdAt: '2026-12-11T05:40:00.000Z',
+  },
+}
+
+const prodTextItems = [
+  {
+    path: '001-归途',
+    title: '归途',
+    fields: {},
+    body: '马车出了城，雨还没停。\n他掀开帘子看了一眼。\n',
+    status: 'approved' as const,
+    etag: 'et1',
+  },
+  {
+    path: '002-夜宿',
+    title: '夜宿',
+    fields: {},
+    body: '客栈的灯只剩一盏。\n',
+    status: 'draft' as const,
+    etag: 'et2',
+  },
 ]
 
 const prodAssets = [

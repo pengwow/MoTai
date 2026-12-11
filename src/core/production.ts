@@ -31,14 +31,14 @@ import {
   serializeFrontmatter,
   type Frontmatter,
 } from './prod-format'
-import { defaultFields, getProfile, type Profile } from './profiles'
+import { defaultFields, normalizeForm } from './forms'
 import type {
   AssetCard,
   AssetType,
   ItemStatus,
   ProdItem,
+  ProductionForm,
   ProductionMeta,
-  ProfileId,
   TakeMeta,
 } from './types'
 import { invalid, limitExceeded, notFound } from './errors'
@@ -49,7 +49,7 @@ export interface ProdDeps {
   root: string
 }
 
-/** 条目 frontmatter 里由代码管理的键，其余都当 profile 字段。 */
+/** 条目 frontmatter 里由代码管理的键，其余都当形态字段。 */
 const RESERVED_ITEM_KEYS = new Set(['title', 'no', 'status', 'source', 'sourcehash'])
 
 const ASSET_TYPES: readonly AssetType[] = ['cast', 'scene', 'prop', 'style', 'voice']
@@ -115,8 +115,9 @@ function normalizeMeta(id: string, raw: unknown): { meta: ProductionMeta | null;
   if (typeof value.title !== 'string' || value.title.trim().length === 0) {
     return { meta: null, warning: 'production.json 缺 title' }
   }
-  if (getProfile(String(value.profile)) === null) {
-    return { meta: null, warning: `未知形态：${String(value.profile)}` }
+  const form = normalizeForm((value as { form?: unknown }).form)
+  if (form === null) {
+    return { meta: null, warning: 'production.json 的 form 读不出来' }
   }
   const source =
     value.source && typeof value.source === 'object' && typeof value.source.from === 'string'
@@ -130,7 +131,7 @@ function normalizeMeta(id: string, raw: unknown): { meta: ProductionMeta | null;
       schemaVersion: 1,
       id,
       title: value.title,
-      profile: value.profile as ProfileId,
+      form,
       ...(source ? { source } : {}),
       ...(typeof value.executor === 'string' && value.executor.length > 0
         ? { executor: value.executor }
@@ -176,11 +177,12 @@ function newProductionId(): string {
 
 export async function createProduction(
   deps: ProdDeps,
-  input: { id?: string; title: string; profile: ProfileId; source?: ProductionMeta['source'] },
+  input: { id?: string; title: string; form: unknown; source?: ProductionMeta['source'] },
 ): Promise<ProductionMeta> {
   const title = input.title.trim()
   if (title.length === 0) throw invalid('production title is empty')
-  if (getProfile(input.profile) === null) throw invalid(`unknown profile: ${input.profile}`)
+  const form = normalizeForm(input.form)
+  if (form === null) throw invalid('form is not a usable production form')
   const id = input.id ? assertProductionId(input.id) : newProductionId()
   const dir = prodDir(deps, id)
   if (await deps.repo.stat(dir)) throw invalid(`production already exists: ${id}`)
@@ -189,7 +191,7 @@ export async function createProduction(
     schemaVersion: 1,
     id,
     title,
-    profile: input.profile,
+    form,
     ...(input.source ? { source: input.source } : {}),
     createdAt: new Date().toISOString(),
   }
@@ -206,11 +208,7 @@ export async function createProduction(
 
 /* ---------------------------------- items --------------------------------- */
 
-function itemKindOf(profile: Profile): ProdItem['kind'] {
-  return profile.unit === 'shot' ? 'shot' : profile.unit === 'chapter' ? 'chapter' : 'page'
-}
-
-function decodeItem(path: string, raw: string, profile: Profile | null): ProdItem {
+function decodeItem(path: string, raw: string): ProdItem {
   const fm = parseFrontmatter(raw)
   const title = fmString(fm, 'title') ?? titleFromPath(path)
   const fields: Record<string, string> = {}
@@ -221,7 +219,6 @@ function decodeItem(path: string, raw: string, profile: Profile | null): ProdIte
   const status = fmString(fm, 'status') === 'approved' ? 'approved' : 'draft'
   return {
     path,
-    kind: profile ? itemKindOf(profile) : 'shot',
     title,
     fields,
     body: fm.body,
@@ -254,22 +251,21 @@ export async function listItems(
   deps: ProdDeps,
   productionId: string,
 ): Promise<ProdItem[]> {
-  const profile = await profileOf(deps, productionId)
   const paths = await walkMd(deps, itemsDir(deps, productionId))
   const out: ProdItem[] = []
   for (const path of paths) {
     const raw = await deps.repo.readText(join(itemsDir(deps, productionId), path))
     if (raw === null) continue
-    const item = decodeItem(path, raw, profile)
+    const item = decodeItem(path, raw)
     out.push(item)
   }
   return out
 }
 
-async function profileOf(deps: ProdDeps, productionId: string): Promise<Profile | null> {
+/** 读这个工程自己的形态快照；读不出来返回 `null`。 */
+async function formOf(deps: ProdDeps, productionId: string): Promise<ProductionForm | null> {
   const loaded = await loadProduction(deps, productionId)
-  if (!loaded?.meta) return null
-  return getProfile(loaded.meta.profile)
+  return loaded?.meta?.form ?? null
 }
 
 export async function readItem(
@@ -281,7 +277,7 @@ export async function readItem(
     .slice(`${PRODUCTIONS_DIR}/${productionId}/items/`.length)
   const raw = await deps.repo.readText(join(itemsDir(deps, productionId), rel))
   if (raw === null) return null
-  return decodeItem(rel, raw, await profileOf(deps, productionId))
+  return decodeItem(rel, raw)
 }
 
 export interface SavedItem {
@@ -314,8 +310,7 @@ export async function saveItem(
   const raw = await deps.repo.readText(absolute)
   if (raw === null) throw notFound(`item not found: ${path}`)
 
-  const profile = await profileOf(deps, productionId)
-  const current = decodeItem(rel, raw, profile)
+  const current = decodeItem(rel, raw)
 
   if (input.etag !== undefined && input.etag !== etagOf(raw)) {
     throw invalid('item changed elsewhere')
@@ -356,9 +351,9 @@ export async function createItem(
   parent: string,
   input: { title: string },
 ): Promise<ProdItem> {
-  const profile = await profileOf(deps, productionId)
-  if (!profile) throw notFound(`production not found: ${productionId}`)
-  const prefix = profile.itemPrefix ?? 'ch'
+  const form = await formOf(deps, productionId)
+  if (!form) throw notFound(`production not found: ${productionId}`)
+  const prefix = form.prefix ?? 'it'
   const cleanParent = parent.replace(/^\/+|\/+$/g, '')
   const dir = cleanParent.length > 0 ? join(itemsDir(deps, productionId), cleanParent) : itemsDir(deps, productionId)
   await deps.repo.ensureDir(dir)
@@ -368,9 +363,8 @@ export async function createItem(
   const rel = cleanParent.length > 0 ? `${cleanParent}/${name}` : name
   const item: ProdItem = {
     path: rel,
-    kind: itemKindOf(profile),
     title,
-    fields: defaultFields(profile),
+    fields: defaultFields(form),
     body: '',
     status: 'draft',
   }
@@ -393,8 +387,8 @@ export async function moveItem(
   path: string,
   to: number,
 ): Promise<ProdItem[]> {
-  const profile = await profileOf(deps, productionId)
-  if (!profile) throw notFound(`production not found: ${productionId}`)
+  const form = await formOf(deps, productionId)
+  if (!form) throw notFound(`production not found: ${productionId}`)
   const items = await listItems(deps, productionId)
   const siblings = siblingsOf(items, path)
   const index = siblings.findIndex((item) => item.path === path)
@@ -405,7 +399,7 @@ export async function moveItem(
   const target = Math.max(0, Math.min(ordered.length, Math.trunc(to) - 1))
   ordered.splice(target, 0, moved!)
 
-  const prefix = profile.itemPrefix ?? 'ch'
+  const prefix = form.prefix ?? 'it'
   const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
   const dir = parent.length > 0 ? join(itemsDir(deps, productionId), parent) : itemsDir(deps, productionId)
 
@@ -575,6 +569,7 @@ export interface StaleReport {
   items: Record<string, boolean>
   prompts: Record<string, boolean>
   takes: Record<string, boolean>
+  coverage: Record<string, import('./types').ItemCoverage>
 }
 
 async function assetHashes(deps: ProdDeps): Promise<Record<string, string>> {
@@ -610,7 +605,7 @@ export async function staleReport(
 ): Promise<StaleReport> {
   const assets = await assetHashes(deps)
   const items = await listItems(deps, productionId)
-  const report: StaleReport = { items: {}, prompts: {}, takes: {} }
+  const report: StaleReport = { items: {}, prompts: {}, takes: {}, coverage: {} }
 
   for (const item of items) {
     if (item.source) {
@@ -625,12 +620,26 @@ export async function staleReport(
     const expected = promptSourceHash(item, assets)
     const promptPath = join(promptsDir(deps, productionId), `${item.path}.md`)
     const promptRaw = await deps.repo.readText(promptPath)
+    const takes = await listTakes(deps, productionId, item.path)
+    const picked = takes.find((take) => take.picked && take.error === null) ?? null
+    let frame: string | undefined
+    if (picked !== null) {
+      const rel = picked.output.includes('/')
+        ? picked.output
+        : `${PRODUCTIONS_DIR}/${productionId}/takes/${item.path}/${picked.output}`
+      if (!picked.placeholder && (await deps.repo.stat(join(deps.root, rel))) !== null) frame = rel
+    }
+    report.coverage[item.path] = {
+      prompt: promptRaw !== null,
+      takes: takes.length,
+      picked: picked !== null,
+      ...(frame === undefined ? {} : { frame }),
+    }
     if (promptRaw === null) {
       report.prompts[item.path] = false
     } else {
       const fm = parseFrontmatter(promptRaw)
       report.prompts[item.path] = fmString(fm, 'sourceHash') !== expected
-      const takes = await listTakes(deps, productionId, item.path)
       const promptHash = sha8(serializeFrontmatter(fm))
       for (const take of takes) report.takes[`${item.path}/${take.take}`] = take.promptHash !== promptHash
     }

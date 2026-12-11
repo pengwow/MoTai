@@ -41,7 +41,6 @@ import type {
   PendingView,
   PendingViewSet,
   PublishView,
-  ProfileId,
   SessionStateView,
   SnapshotListResult,
   WriteMode,
@@ -61,7 +60,7 @@ import {
   type AnalysisLiveState,
 } from '../core/analysis'
 import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, assertMediaPath, bookLayout } from '../core/layout'
-import { getProfile } from '../core/profiles'
+import { normalizeForm, presetForm } from '../core/forms'
 import { ASSET_MEDIA_MAX_BYTES } from '../core/production'
 import { describeLayers } from '../core/layers'
 import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
@@ -424,7 +423,7 @@ function query(url: URL, key: string): string {
   return value
 }
 
-/** 制作条目的 `fields`：一张平铺的字符串表，前端按 profile 裁剪。 */
+/** 制作条目的 `fields`：一张平铺的字符串表，前端按形态的 `fields` 裁剪。 */
 function stringRecordOf(
   body: Record<string, unknown>,
   key: string,
@@ -3795,13 +3794,15 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/prod/create', async (request) => {
       const body = await readJson(request)
-      const profileId = requiredString(body, 'profile', 20)
-      if (!getProfile(profileId)) throw invalid(`unknown profile: ${profileId}`)
+      // 两种入口：给 `preset`（内置形态的 id）或直接给整份 `form`（自定义形态）。
+      const presetId = optionalString(body, 'preset', 32)
+      const form = body.form !== undefined ? normalizeForm(body.form) : presetId ? presetForm(presetId) : null
+      if (form === null) throw invalid('form or a known preset is required')
       const id = optionalString(body, 'id', 24)
       return service.createProduction(requiredString(body, 'bookId', 80), {
         ...(id ? { id } : {}),
         title: requiredString(body, 'title', 120),
-        profile: profileId as ProfileId,
+        form,
       })
     }),
 

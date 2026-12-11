@@ -44,7 +44,6 @@ import type {
   AssetCard,
   ProdItem,
   ProductionMeta,
-  ProfileId,
   TakeMeta,
   BookDocContent,
   BookDocRef,
@@ -4993,7 +4992,7 @@ export class MotaiService {
 
   async createProduction(
     bookId: string,
-    input: { id?: string; title: string; profile: ProfileId; source?: ProductionMeta['source'] },
+    input: { id?: string; title: string; form: unknown; source?: ProductionMeta['source'] },
   ): Promise<ProductionMeta> {
     await this.ready()
     await this.requireMeta(bookId)

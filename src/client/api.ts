@@ -15,6 +15,7 @@ import type {
   AssetCard,
   ProdItem,
   ProductionEntry,
+  ProductionForm,
   ProductionMeta,
   PromptDoc,
   StaleReport,
@@ -630,7 +631,10 @@ export const api = {
   prodCreate: (input: {
     bookId: string
     title: string
-    profile: string
+    /** 内置形态 id；与 `form` 二选一。 */
+    preset?: string
+    /** 自定义形态：整份模板。 */
+    form?: ProductionForm
     id?: string
   }): Promise<ProductionMeta> => post('/prod/create', input),
   prodItems: (bookId: string, productionId: string): Promise<ProdItem[]> =>

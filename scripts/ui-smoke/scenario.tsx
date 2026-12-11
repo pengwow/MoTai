@@ -232,30 +232,34 @@ const cases: Record<string, Case> = {
   },
 
 
-  /** 制作台：切到制作面、列出条目、选中一条、看资产页签、切回写作。 */
+  /** 制作台：切到制作面、墙上出现卡片、点开一张、看资产引用、切回写作。 */
   make: async () => {
     await openFirstBook()
     ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
     expect('切到制作面', true)
 
-    await until(() => document.querySelectorAll('.pr-tr').length === 3, '三条镜头')
-    expect('分镜表列出 3 条', true)
+    await until(() => document.querySelectorAll('.pr-card').length === 3, '三张卡')
+    expect('墙上列出 3 张卡', true)
     expect(
-      '过期的镜头有标记',
-      document.querySelectorAll('.pr-dot.warn').length >= 1,
-      `${document.querySelectorAll('.pr-dot.warn').length} 个琥珀点`,
+      '过期的卡有标记',
+      document.querySelectorAll('.pr-card.stale').length >= 1,
+      `${document.querySelectorAll('.pr-card.stale').length} 张琥珀边`,
+    )
+    expect(
+      '每张卡有三段进度',
+      document.querySelectorAll('.pr-card')[0]?.querySelectorAll('.pr-steps i').length === 3,
     )
 
-    document.querySelectorAll<HTMLElement>('.pr-tr')[0]?.click()
+    document.querySelectorAll<HTMLElement>('.pr-card')[0]?.click()
     await until(() => {
-      const input = document.querySelector<HTMLInputElement>('.pr-body input')
+      const input = document.querySelector<HTMLInputElement>('.pr-insp input[aria-label="标题"]')
       return input !== null && input.value.includes('破庙')
     }, '第一条的标题')
-    expect('选中一条会带出它的字段', true)
+    expect('点开一张卡会带出它的字段', true)
 
     await until(() => text().includes('@江烬'), '资产引用')
-    expect('资产页签列出引用', true)
+    expect('检查器列出资产引用', true)
 
     ;(document.querySelector('[data-mode="write"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') === null, '回到写作面')
@@ -268,20 +272,106 @@ const cases: Record<string, Case> = {
     await openFirstBook()
     ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
-    await until(() => document.querySelectorAll('.pr-tr').length === 3, '三条镜头')
+    await until(() => document.querySelectorAll('.pr-card').length === 3, '三张卡')
     expect('制作面有页签行', document.querySelectorAll('[data-mode]').length === 2)
-    expect('统计行写着合计', text().includes('合计'), text().slice(0, 0))
-    expect('左树按场分组', document.querySelectorAll('.pr-dir').length >= 1)
+    expect('统计行写着共几镜', text().includes('共 3 镜'), text().slice(0, 120))
+    expect('左索引按场分组', document.querySelectorAll('.pr-jump').length >= 1)
     expect(
-      '表格里有可编辑的格子',
-      document.querySelectorAll('.pr-tr select, .pr-tr input').length > 0,
-      `${document.querySelectorAll('.pr-tr select, .pr-tr input').length} 个`,
+      '墙按场分组并带场名',
+      document.querySelectorAll('.pr-scene').length === 1 && text().includes('破庙'),
+    )
+    expect('没选卡时右栏给提示', document.querySelector('.pr-insp .pr-note') !== null)
+    document.querySelectorAll<HTMLElement>('.pr-card')[0]?.click()
+    await until(
+      () => text().includes('景别') && document.querySelectorAll('.pr-insp .pr-field').length > 0,
+      '检查器的字段',
+    )
+    expect(
+      '检查器按形态渲染字段',
+      document.querySelectorAll('.pr-insp .pr-field').length === 4,
+      `${document.querySelectorAll('.pr-insp .pr-field').length} 行（资产的走引用，不算控件）`,
     )
     expect(
       '右栏三段：资产 / 提示词 / 出片',
       text().includes('资产') && text().includes('提示词') && text().includes('出片'),
     )
     expect('派发按钮先置灰', Boolean((document.querySelector('.pr-dispatch') as HTMLButtonElement | null)?.disabled))
+  },
+
+  /** 形态即数据：同一个界面切到「纯文本」形态，没有画面、没有出片，只有一段进度。 */
+  makeText: async () => {
+    await openFirstBook()
+    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
+    await until(() => document.querySelectorAll('.pr-card').length === 3, '短剧版的三张卡')
+
+    const picker = document.querySelector<HTMLSelectElement>('.pr-root select')
+    if (picker === null) throw new Failure('找不到工程选择器')
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
+    setter?.call(picker, 'text-01')
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+
+    await until(() => document.querySelectorAll('.pr-card').length === 2, '纯文本版的两张卡')
+    expect('换形态后条目跟着换', text().includes('归途') && text().includes('夜宿'))
+    expect(
+      '纯文本画成文字卡',
+      document.querySelectorAll('.pr-thumb.textcard').length === 2,
+      `${document.querySelectorAll('.pr-thumb.textcard').length} 张文字卡`,
+    )
+    expect(
+      '没有执行器的形态只有一段进度',
+      Array.from(document.querySelectorAll('.pr-card')).every(
+        (card) => card.querySelectorAll('.pr-steps i').length === 1,
+      ),
+    )
+    expect('统计行按形态的单位说话', text().includes('共 2 段'), text().slice(0, 120))
+    expect(
+      '没有前缀的形态用纯数字编号',
+      document.querySelector('.pr-card .pr-no')?.textContent === '001',
+      document.querySelector('.pr-card .pr-no')?.textContent ?? 'null',
+    )
+
+    document.querySelectorAll<HTMLElement>('.pr-card')[0]?.click()
+    await until(() => {
+      const input = document.querySelector<HTMLInputElement>('.pr-insp input[aria-label="标题"]')
+      return input !== null && input.value === '归途'
+    }, '纯文本的标题进检查器')
+    await until(() => document.querySelector('.pr-insp .pr-field') === null, '纯文本没有字段')
+    expect('没有字段就不渲染字段行', true)
+    expect(
+      '纯文本没有派发按钮',
+      document.querySelector('.pr-dispatch') === null && text().includes('没有提示词和出片'),
+      `${document.querySelectorAll('.pr-dispatch').length} 个派发按钮 / ${text().includes('没有提示词和出片')} 提示 / ${text().includes('这个形态')}`,
+    )
+  },
+
+  /** 新建弹层：四个预设 + 自定义，选自定义才出现「行尾写字段」的输入。 */
+  makeNew: async () => {
+    await openFirstBook()
+    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
+    await until(() => document.querySelector('.pr-root') !== null, '制作台')
+
+    const open = Array.from(document.querySelectorAll<HTMLButtonElement>('.pr-root button')).find(
+      (node) => node.textContent?.includes('新建制作'),
+    )
+    if (open === undefined) throw new Failure('找不到「新建制作」')
+    open.click()
+    await until(() => document.querySelector('.pr-sheet') !== null, '新建弹层')
+
+    expect(
+      '弹层列出四个预设加自定义',
+      document.querySelectorAll('.pr-preset').length === 5,
+      `${document.querySelectorAll('.pr-preset').length} 个`,
+    )
+    expect('自定义一开始不出字段输入', document.querySelector('.pr-sheet textarea') === null)
+
+    const custom = Array.from(document.querySelectorAll<HTMLButtonElement>('.pr-preset')).find(
+      (node) => node.textContent?.includes('自定义'),
+    )
+    if (custom === undefined) throw new Failure('找不到「自定义」')
+    custom.click()
+    await until(() => document.querySelector('.pr-sheet textarea') !== null, '自定义字段输入')
+    expect('选自定义能填介质与字段', document.querySelectorAll('.pr-sheet select').length === 1)
+    expect('自定义的字段提示写着格式', text().includes('标签=类型'))
   },
 
   /** The publish desk: the header pill, the modal, and every tab's fixture data. */
