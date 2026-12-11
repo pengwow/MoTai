@@ -1090,6 +1090,22 @@ const cases: Record<string, Case> = {
       nameBox !== undefined && pillBox !== undefined && pillBox.top >= nameBox.bottom - 1,
       nameBox === undefined || pillBox === undefined ? 'missing' : `${Math.round(nameBox.bottom)} / ${Math.round(pillBox.top)}`,
     )
+    // ⋯ 的菜单要贴着这一行弹出来：原来它按文档流排在整卷章节之后，点一下屏里
+    // 什么都不动（菜单在列表末尾）。菜单触发器也不再挂悬浮卡——那张卡正落在菜单
+    // 该出现的位置，看着像「点了没反应」。
+    expect('⋯ 没有悬浮卡（那里要弹菜单）', document.querySelector('.motai-tip') === null)
+    rowMore?.click()
+    await until(() => document.querySelector('.motai-menu') !== null, '章行菜单')
+    const menuBox = document.querySelector('.motai-menu')?.getBoundingClientRect()
+    const rowBox = activeRow?.getBoundingClientRect()
+    expect(
+      '章行菜单贴着这一行',
+      menuBox !== undefined && rowBox !== undefined &&
+        menuBox.top >= rowBox.top && menuBox.top <= rowBox.bottom + 40,
+      menuBox === undefined || rowBox === undefined ? 'missing' : `${Math.round(menuBox.top)} / ${Math.round(rowBox.top)}–${Math.round(rowBox.bottom)}`,
+    )
+    rowMore?.click()
+    await until(() => document.querySelector('.motai-menu') === null, '章行菜单收起')
     expect(
       '导出不再占正文上边',
       !Array.from(bar?.querySelectorAll('button') ?? []).some((node) =>

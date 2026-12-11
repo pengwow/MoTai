@@ -222,6 +222,14 @@ if (host) {
     }, 2600)
   }
 
+  // `chapterMenu=1`: open a chapter row's ⋯ menu, to see where it lands.
+  if (params.get('chapterMenu') === '1') {
+    window.setTimeout(() => {
+      const more = document.querySelector('.motai-row .motai-row-more') as HTMLElement | null
+      more?.click()
+    }, 2500)
+  }
+
   // `iconTip=1`: same idea for the chapter bar's icon buttons — their label is drawn
   // on hover, so a shot of it has to hover.
   if (params.get('iconTip') === '1') {

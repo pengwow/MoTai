@@ -226,6 +226,7 @@ const bookTitle: React.CSSProperties = {
  * letter-spaced small caps, and the chapter list hanging from a guide line below.
  */
 const volumeTitle: React.CSSProperties = {
+  position: 'relative',
   margin: '14px 4px 4px',
   padding: '0 0 5px',
   borderBottom: '1px solid var(--mt-line)',
@@ -333,11 +334,15 @@ const statusToggle = (done: boolean): React.CSSProperties => ({
   color: done ? 'var(--mt-ok)' : 'var(--mt-text-3)',
   cursor: 'pointer',
 })
-const rowMenu: React.CSSProperties = {
-  position: 'relative',
-  margin: '2px 0 6px 22px',
-  width: 'fit-content',
-}
+/**
+ * 卷行 / 章行的菜单：贴着点开它的那一行弹出来。
+ *
+ * 原来是「按文档流排在后面」的：章行的菜单排在整卷章节之后，点了一下屏里看不到
+ * 任何变化（菜单在列表末尾，甚至滚出了视野）。`.motai-menu` 本来就是 absolute，
+ * 这里只给偏移——行与卷都是定位祖先，菜单因此落在 `⋯` 的正下方。
+ */
+const chapterMenuPos: React.CSSProperties = { right: 2, top: 22 }
+const volumeMenuPos: React.CSSProperties = { right: 2, top: '100%', marginTop: 2 }
 const railPane: React.CSSProperties = {
   boxSizing: 'border-box',
   width: '100%',
@@ -2356,7 +2361,7 @@ export function Project({
   }
 
   const chapterMenu = (id: string): React.ReactElement => (
-    <div className="motai-menu" style={rowMenu}>
+    <div className="motai-menu" style={chapterMenuPos}>
       <button style={menuItem} onClick={() => void renameChapter(id)}>
         {t('renameChapter')}
       </button>
@@ -2455,7 +2460,6 @@ export function Project({
                   className="motai-menu-trigger"
                   style={{ ...linkButton, padding: '0 5px' }}
                   aria-label={t('exportBook')}
-                  {...tip.tip({ label: t('exportBook'), hint: t('exportHint') })}
                   aria-haspopup="menu"
                   aria-expanded={exportMenu}
                   onClick={() => setExportMenu((open) => !open)}
@@ -2513,7 +2517,11 @@ export function Project({
       {tree ? (
         <>
             {tree.volumes.map((volume) => (
-              <section key={volume.id || 'ungrouped'} className="motai-volume">
+              <section
+                key={volume.id || 'ungrouped'}
+                className="motai-volume"
+                style={{ position: 'relative' }}
+              >
                 <h3
                   className="motai-volume-head"
                   style={volumeTitle}
@@ -2571,7 +2579,6 @@ export function Project({
                       className="motai-menu-trigger"
                       style={{ ...linkButton, padding: '0 4px' }}
                       aria-label={t('more')}
-                      {...tip.tip({ label: t('more'), hint: t('moreHint') })}
                       aria-expanded={menuVolume === volume.id}
                       onClick={() => {
                         setMenuVolume(menuVolume === volume.id ? null : volume.id)
@@ -2581,43 +2588,43 @@ export function Project({
                       ⋯
                     </button>
                   ) : null}
+                  {menuVolume === volume.id ? (
+                    <div className="motai-menu" style={volumeMenuPos}>
+                      <button style={menuItem} onClick={() => renameVolume(volume)}>
+                        {t('renameVolume')}
+                      </button>
+                      {previousVolume(tree, volume.id) ? (
+                        <button
+                          style={menuItem}
+                          onClick={() =>
+                            void removeVolume(
+                              volume.id,
+                              previousVolume(tree, volume.id) as string,
+                            )
+                          }
+                        >
+                          {t('mergeVolume')}
+                        </button>
+                      ) : null}
+                      {confirmVolume === volume.id ? (
+                        <button
+                          style={menuItemDanger}
+                          onClick={() => void removeVolume(volume.id)}
+                        >
+                          {t('deleteVolumeConfirm')}
+                        </button>
+                      ) : (
+                        <button
+                          style={menuItemDanger}
+                          title={volume.chapters.length > 0 ? t('volumeNotEmpty') : undefined}
+                          onClick={() => setConfirmVolume(volume.id)}
+                        >
+                          {t('deleteVolume')}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
                 </h3>
-                {menuVolume === volume.id ? (
-                  <div className="motai-menu" style={rowMenu}>
-                    <button style={menuItem} onClick={() => renameVolume(volume)}>
-                      {t('renameVolume')}
-                    </button>
-                    {previousVolume(tree, volume.id) ? (
-                      <button
-                        style={menuItem}
-                        onClick={() =>
-                          void removeVolume(
-                            volume.id,
-                            previousVolume(tree, volume.id) as string,
-                          )
-                        }
-                      >
-                        {t('mergeVolume')}
-                      </button>
-                    ) : null}
-                    {confirmVolume === volume.id ? (
-                      <button
-                        style={menuItemDanger}
-                        onClick={() => void removeVolume(volume.id)}
-                      >
-                        {t('deleteVolumeConfirm')}
-                      </button>
-                    ) : (
-                      <button
-                        style={menuItemDanger}
-                        title={volume.chapters.length > 0 ? t('volumeNotEmpty') : undefined}
-                        onClick={() => setConfirmVolume(volume.id)}
-                      >
-                        {t('deleteVolume')}
-                      </button>
-                    )}
-                  </div>
-                ) : null}
                 {foldedVolumes.has(volume.id) ? null : (
                 <>
                     <ul className="motai-chapters" style={chapterList} title={t('dragHint')}>
@@ -2699,7 +2706,6 @@ export function Project({
                             className="motai-row-more motai-menu-trigger"
                             style={{ ...linkButton, padding: '2px 4px', gridColumn: 2, gridRow: 1 }}
                             aria-label={t('more')}
-                            {...tip.tip({ label: t('more'), hint: t('moreHint') })}
                             aria-expanded={menuChapter === chapter.id}
                             onClick={() => {
                               setMenuChapter(menuChapter === chapter.id ? null : chapter.id)
@@ -2709,12 +2715,10 @@ export function Project({
                           >
                             ⋯
                           </button>
+                          {menuChapter === chapter.id ? chapterMenu(chapter.id) : null}
                         </li>
                       ))}
                     </ul>
-                    {menuChapter && volume.chapters.some((chapter) => chapter.id === menuChapter)
-                      ? chapterMenu(menuChapter)
-                      : null}
                 </>
                 )}
               </section>
