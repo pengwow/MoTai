@@ -513,6 +513,8 @@ await build({
     zip: join(repoRoot, 'src/core/zip.ts'),
     archive: join(repoRoot, 'src/core/archive.ts'),
     appearance: join(repoRoot, 'src/client/appearance.ts'),
+    prodFormat: join(repoRoot, 'src/core/prod-format.ts'),
+    profiles: join(repoRoot, 'src/core/profiles.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
@@ -531,6 +533,124 @@ const zip = await import(pathToFileURL(join(bundleDir, 'zip.js')).href + stamp)
 const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href + stamp)
 const docgen = await import(pathToFileURL(join(bundleDir, 'docgen.js')).href + stamp)
 const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).href + stamp)
+const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).href + stamp)
+
+/**
+ * Production frontmatter is shared by items, prompts and asset cards (design D3).
+ * It has to round-trip hand edits, keep lines it cannot parse, and never throw on
+ * a file without a header — the author edits these files on disk directly.
+ */
+{
+  const none = prodFormat.parseFrontmatter('只有正文\n')
+  assert.equal(none.hasHeader, false, 'prod-format: no header means body-only')
+  assert.equal(none.body, '只有正文\n')
+
+  const source = `---\ntitle: 破庙·雨\nassets: cast/jiang-jin, prop/bronze-tag\nref: a | 主 | x.png\nref: b | 道 | y.png\nsize: 特写\n---\n破庙内。\n`
+  const fm = prodFormat.parseFrontmatter(source)
+  assert.equal(fm.values.title, '破庙·雨')
+  assert.deepEqual(fm.lists.ref, ['a | 主 | x.png', 'b | 道 | y.png'])
+  assert.deepEqual(
+    prodFormat.fmList(fm, 'assets'),
+    ['cast/jiang-jin', 'prop/bronze-tag'],
+    'prod-format: comma lists keep both comma styles',
+  )
+  assert.equal(prodFormat.fmString(fm, 'SIZE'), '特写', 'prod-format: keys are case-insensitive')
+  assert.equal(fm.body, '破庙内。\n')
+  assert.equal(prodFormat.serializeFrontmatter(fm), source, 'prod-format: round-trips verbatim')
+
+  const junk = prodFormat.parseFrontmatter('---\ntitle: x\n这一行没有冒号\n---\nbody')
+  assert.deepEqual(junk.loose, ['这一行没有冒号'])
+  assert.ok(
+    prodFormat.serializeFrontmatter(junk).includes('这一行没有冒号'),
+    'prod-format: unparsable lines survive the round-trip',
+  )
+
+  const crlf = prodFormat.parseFrontmatter('---\r\ntitle: y\r\n---\r\nz')
+  assert.equal(crlf.values.title, 'y', 'prod-format: CRLF input parses')
+  assert.equal(crlf.body, 'z')
+
+  const mutated = prodFormat.parseFrontmatter('---\ntitle: a\n---\n')
+  prodFormat.fmSet(mutated, 'title', 'b')
+  prodFormat.fmAppend(mutated, 'ref', 'x')
+  prodFormat.fmDelete(mutated, 'ref')
+  assert.equal(mutated.values.title, 'b')
+  assert.deepEqual(mutated.order, ['title'], 'prod-format: delete removes the key entirely')
+
+  assert.equal(prodFormat.fmNumber(prodFormat.parseFrontmatter('---\ndur: 3.5\n---\n'), 'dur'), 3.5)
+  assert.equal(
+    prodFormat.fmNumber(prodFormat.parseFrontmatter('---\ndur: abc\n---\n'), 'dur'),
+    undefined,
+    'prod-format: a non-numeric number reads as absent',
+  )
+}
+
+/**
+ * Production paths are validated before anything touches the disk, and `assets/`
+ * plus `productions/` must never be mistaken for custom layers (design §3, T3).
+ */
+{
+  const layout = await import(pathToFileURL(join(bundleDir, 'layout.js')).href + stamp)
+  const layers = await import(pathToFileURL(join(bundleDir, 'layers.js')).href + stamp)
+
+  assert.equal(
+    layout.assertItemPath('productions/video-01/items/ep-01/sc-01/sh-001.md'),
+    'productions/video-01/items/ep-01/sc-01/sh-001.md',
+  )
+  assert.equal(layout.assertItemPath('productions/video-01/items/sh-001.md').length > 0, true)
+  assert.equal(layout.assertProductionId('video-01'), 'video-01')
+
+  for (const bad of [
+    'productions/video-01/items/../x.md',
+    '/productions/video-01/items/a.md',
+    'productions/video-01/items/a.txt',
+    'productions/Video/items/a.md',
+    'chapters/vol-01/ch-0001-a.md',
+    'productions/video-01/items/_layer.json',
+  ]) {
+    assert.throws(() => layout.assertItemPath(bad), `item path rejected: ${bad}`)
+  }
+
+  assert.equal(
+    layout.assertTakePath('productions/video-01/takes/ep-01/sc-01/sh-001/tk-01.mp4'),
+    'productions/video-01/takes/ep-01/sc-01/sh-001/tk-01.mp4',
+  )
+  assert.throws(() => layout.assertTakePath('productions/video-01/takes/sc-01/tk-01.exe'))
+  assert.throws(() => layout.assertTakePath('productions/video-01/takes/sc-01/clip-01.mp4'))
+
+  assert.equal(layout.assertAssetPath('assets/cast/jiang-jin.md'), 'assets/cast/jiang-jin.md')
+  assert.throws(() => layout.assertAssetPath('assets/media/jiang-jin.png'))
+  assert.equal(layout.assertMediaPath('assets/media/jiang-jin.png'), 'assets/media/jiang-jin.png')
+  assert.throws(() => layout.assertMediaPath('assets/media/jiang-jin.exe'))
+
+  assert.equal(layers.isLayerDirName('assets'), false, 'assets is a production root, not a layer')
+  assert.equal(layers.isLayerDirName('productions'), false, 'productions is a production root')
+  assert.equal(layers.isLayerDirName('research'), true, 'a normal top-level dir can still be a layer')
+}
+
+/**
+ * A profile declares the unit, the fields and the executor stage of one output
+ * form; unknown ids must come back `null` instead of a guessed profile.
+ */
+{
+  const profiles = await import(pathToFileURL(join(bundleDir, 'profiles.js')).href + stamp)
+
+  assert.equal(profiles.PROFILES.video.unit, 'shot')
+  assert.equal(profiles.PROFILES.video.stage, 'video')
+  assert.equal(profiles.PROFILES.audiobook.unit, 'chapter')
+  assert.equal(profiles.PROFILES.audiobook.stage, 'tts')
+  assert.equal(profiles.PROFILES.picturebook.unit, 'page')
+  assert.equal(profiles.PROFILES.picturebook.stage, 'image')
+  assert.equal(profiles.getProfile('video').id, 'video')
+  assert.equal(profiles.getProfile('nope'), null, 'unknown profiles are not guessed')
+  assert.equal(profiles.getProfile('toString'), null, 'prototype keys are not profiles')
+
+  assert.deepEqual(
+    profiles.profileColumns(profiles.PROFILES.video).map((field) => field.key),
+    ['size', 'move', 'dur'],
+  )
+  assert.equal(profiles.defaultFields(profiles.PROFILES.video).size, '特写')
+  assert.equal(profiles.defaultFields(profiles.PROFILES.video).assets, '')
+}
 
 /**
  * Appearance is a device preference: unknown/corrupt storage must fall back to the

@@ -1294,3 +1294,118 @@ export const PUBLISH_PACK_MAX_CHAPTERS = 100
 export const PUBLISH_PACK_MAX_BYTES = 8 * 1024 * 1024
 /** Log entries kept in `publish.json`; older entries fall off. */
 export const PUBLISH_LOG_MAX = 200
+
+/* ------------------------------------------------------------------------- *
+ * 制作（P0–P2）
+ *
+ * 一本书内新增 `assets/` 与 `productions/` 两个增量目录（设计稿 §3）。这里只有
+ * 线上类型：客户端也会 import，所以不得带任何 Node 内建或运行期重量。
+ * ------------------------------------------------------------------------- */
+
+/** 内置形态模板。未知值按"只读 + 提示升级"处理，不猜字段。 */
+export type ProfileId = 'video' | 'audiobook' | 'picturebook'
+
+/** 一个制作工程（`productions/<id>/`）的 `production.json`。 */
+export interface ProductionMeta {
+  schemaVersion: 1
+  id: string
+  title: string
+  profile: ProfileId
+  source?: { from: string; note?: string }
+  /** 执行器 id；缺省时派发时再选，或落回内置 `motai-demo`。 */
+  executor?: string
+  createdAt: string
+}
+
+/** 条目状态；"过期"是算出来的，不落盘（设计稿 §5）。 */
+export type ItemStatus = 'draft' | 'approved'
+
+/** 序列条目：视频=镜、有声书=章、绘本=页。 */
+export interface ProdItem {
+  /** 相对 `productions/<id>/items/` 的路径，去掉 `.md`，例如 `ep-01/sc-01/sh-001`。 */
+  path: string
+  kind: 'shot' | 'chapter' | 'page'
+  title: string
+  /** frontmatter 里的全部标量字段，按 profile 声明裁剪。 */
+  fields: Record<string, string>
+  body: string
+  status: ItemStatus
+  /** 这份内容从哪段正文来（失效判定用）。 */
+  source?: string
+  sourceHash?: string
+  /** 由服务层算出来，不落盘。 */
+  stale?: boolean
+  /** 解析降级时的原因（手改坏了），有值时界面标"这一条读不出来"。 */
+  warning?: string
+}
+
+export type AssetType = 'cast' | 'scene' | 'prop' | 'style' | 'voice'
+
+/** 资产卡（`assets/<type>/<id>.md`）。 */
+export interface AssetCard {
+  /** `cast/jiang-jin` 形式，全局唯一。 */
+  id: string
+  type: AssetType
+  title: string
+  /** 相对书目录的媒体路径，例如 `assets/media/jiang-jin-front.png`。 */
+  refs: string[]
+  /** 来源与授权，必填——合规会在这一步断掉（设计稿 §3.6）。 */
+  license: string
+  status: 'ready' | 'draft' | 'incomplete'
+  body: string
+  /** 对应哪张设定卡（漂移提示用）；与条目的 `source` 不是一回事。 */
+  source?: string
+  /** 被多少条目引用，服务层算。 */
+  usage?: number
+  /** 缺失的媒体文件，服务层算。 */
+  missing?: string[]
+}
+
+export type TakeStage = 'video' | 'image' | 'tts'
+
+/** 一次生成的审计记录（`takes/.../tk-01.json`），必须进版本。 */
+export interface TakeMeta {
+  take: string
+  item: string
+  stage: TakeStage
+  executor: string
+  model?: string
+  seed?: number | null
+  params: Record<string, string | number | null>
+  promptHash: string
+  output: string
+  bytes?: number
+  ms?: number
+  cost?: number
+  error: { code: string; message: string } | null
+  picked: boolean
+  /** 假执行器产物：界面显示"占位"角标，不放播放器。 */
+  placeholder?: boolean
+  createdAt: string
+}
+
+/** 执行器配置（书库级 `state.json` 的 `executors`），墨台不存密钥。 */
+export interface ExecutorConfig {
+  label: string
+  command: string
+  /** `{order}` `{out}` `{take}` 三个占位符。 */
+  args: string[]
+  timeoutMs?: number
+}
+
+export type QueueState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
+
+export interface QueueEntry {
+  id: string
+  bookId: string
+  productionId: string
+  item: string
+  take: string
+  stage: TakeStage
+  state: QueueState
+  startedAt?: string
+  endedAt?: string
+  progress?: number
+  note?: string
+  error?: string
+}

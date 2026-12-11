@@ -1175,6 +1175,9 @@ var PLOT_BEATS_DIR = `${PLOT_DIR}/beats`;
 var STATE_DIR = "state";
 var README_FILE = "README.md";
 var CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`;
+var ASSETS_DIR = "assets";
+var ASSETS_MEDIA_DIR = `${ASSETS_DIR}/media`;
+var PRODUCTIONS_DIR = "productions";
 var DOC_LAYERS = ["world", "cast", "plot", "state"];
 var DOC_LAYER_DIR = {
   world: WORLD_DIR,
@@ -2179,7 +2182,14 @@ var LAYER_ID_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
 var LAYER_TITLE_MAX = 24;
 var LAYER_HINT_MAX = 120;
 var MAX_CUSTOM_LAYERS = 4;
-var RESERVED_LAYER_IDS = [...DOC_LAYERS, CHAPTERS_DIR, SETTING_DIR, PRIVATE_DIR];
+var RESERVED_LAYER_IDS = [
+  ...DOC_LAYERS,
+  CHAPTERS_DIR,
+  SETTING_DIR,
+  PRIVATE_DIR,
+  ASSETS_DIR,
+  PRODUCTIONS_DIR
+];
 function isReservedLayerId(id) {
   return RESERVED_LAYER_IDS.includes(id);
 }

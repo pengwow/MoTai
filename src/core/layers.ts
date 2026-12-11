@@ -13,9 +13,11 @@
  * Nothing here touches the disk; `service.ts` does the walking.
  */
 import {
+  ASSETS_DIR,
   CHAPTERS_DIR,
   DOC_LAYERS,
   PRIVATE_DIR,
+  PRODUCTIONS_DIR,
   SETTING_DIR,
   assertDocPathShape,
   type DocLayer,
@@ -46,8 +48,21 @@ export const LAYER_HINT_MAX = 120
 /** How many custom layers one book (and one skeleton) may have. */
 export const MAX_CUSTOM_LAYERS = 4
 
-/** Ids a custom layer may not take: the built-in layers own them. */
-export const RESERVED_LAYER_IDS: readonly string[] = [...DOC_LAYERS, CHAPTERS_DIR, SETTING_DIR, PRIVATE_DIR]
+/**
+ * Ids a custom layer may not take: the built-in layers own them.
+ *
+ * `assets/` and `productions/` are production roots, not layers — they hold `.md`
+ * inside subdirectories, so the "top-level directory with Markdown" rule would
+ * otherwise pick them up once a production exists.
+ */
+export const RESERVED_LAYER_IDS: readonly string[] = [
+  ...DOC_LAYERS,
+  CHAPTERS_DIR,
+  SETTING_DIR,
+  PRIVATE_DIR,
+  ASSETS_DIR,
+  PRODUCTIONS_DIR,
+]
 
 /**
  * Built-in layer titles and hints, in Chinese: this file feeds the agent's prompt,

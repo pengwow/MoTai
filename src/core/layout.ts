@@ -37,6 +37,32 @@ export const README_FILE = 'README.md'
 /** Shape of one chapter; a seed file, never a chapter itself. */
 export const CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`
 
+/**
+ * 制作内容的两个增量根目录（设计稿 §3.1）。
+ *
+ * `assets/` 是作品级资产库（跨形态复用），`productions/` 是一条形态一个制作工程。
+ * 两者都不是「层」：`layers.ts` 把它们排除在自定义层之外。
+ */
+export const ASSETS_DIR = 'assets'
+export const ASSETS_MEDIA_DIR = `${ASSETS_DIR}/media`
+export const PRODUCTIONS_DIR = 'productions'
+export const PRODUCTION_META_FILE = 'production.json'
+
+/** 资产卡与执行器产物允许的媒体扩展名。 */
+export const MEDIA_EXTENSIONS: readonly string[] = [
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+  'svg',
+  'mp4',
+  'mov',
+  'm4a',
+  'mp3',
+  'wav',
+]
+
 export const DOC_LAYERS = ['world', 'cast', 'plot', 'state'] as const
 export type DocLayer = (typeof DOC_LAYERS)[number]
 
@@ -180,6 +206,89 @@ export function lorePath(group: string, name: string): string {
 export function beatsPath(chapterId: string, layout: BookLayout = 1): string {
   const rel = assertChapterPath(chapterId)
   return `${beatsDir(layout)}/${rel.slice(CHAPTERS_DIR.length + 1)}`
+}
+
+/**
+ * Split a book-relative path into segments, rejecting anything that could escape
+ * the book directory. Shared by the production validators below.
+ */
+function relativeSegments(path: string, what: string): string[] {
+  if (!path || path.trim() !== path) throw invalid(`${what} is empty or padded`)
+  if (path.includes('\0') || path.includes('\\') || path.startsWith('/') || path.includes('..')) {
+    throw invalid(`invalid ${what}: ${path}`)
+  }
+  const segments = path.split('/').filter((part) => part.length > 0)
+  if (segments.length === 0) throw invalid(`invalid ${what}: ${path}`)
+  for (const part of segments) {
+    if (part === '.' || part === '..') throw invalid(`invalid ${what}: ${path}`)
+    if (part.startsWith('.')) throw invalid(`invalid ${what}: ${path}`)
+    if (part.toLowerCase() === '_layer.json') throw invalid(`invalid ${what}: ${path}`)
+  }
+  return segments
+}
+
+/** 制作工程 id：小写字母开头，2–24 字，可带连字符。 */
+export function assertProductionId(id: string): string {
+  if (!/^[a-z][a-z0-9-]{1,23}$/.test(id)) throw invalid(`invalid production id: ${id}`)
+  return id
+}
+
+function productionSubpath(path: string, sub: 'items' | 'prompts' | 'takes', what: string): string[] {
+  const segments = relativeSegments(path, what)
+  if (segments.length < 4 || segments[0] !== PRODUCTIONS_DIR || segments[2] !== sub) {
+    throw notFound(`${what} outside ${PRODUCTIONS_DIR}/<id>/${sub}/: ${path}`)
+  }
+  assertProductionId(segments[1] ?? '')
+  return segments
+}
+
+/** `productions/<id>/items/<...>.md` */
+export function assertItemPath(path: string): string {
+  const segments = productionSubpath(path, 'items', 'item path')
+  if (!LORE_PATTERN.test(path)) throw invalid(`item path must end with .md: ${path}`)
+  return segments.join('/')
+}
+
+/** `productions/<id>/prompts/<...>.md` */
+export function assertPromptPath(path: string): string {
+  const segments = productionSubpath(path, 'prompts', 'prompt path')
+  if (!LORE_PATTERN.test(path)) throw invalid(`prompt path must end with .md: ${path}`)
+  return segments.join('/')
+}
+
+/** `productions/<id>/takes/<...>/tk-01.mp4` 或同名 `.json`。 */
+export function assertTakePath(path: string): string {
+  const segments = productionSubpath(path, 'takes', 'take path')
+  if (segments.length < 5) throw invalid(`take path is too shallow: ${path}`)
+  const file = segments[segments.length - 1] ?? ''
+  const ext = file.includes('.') ? file.slice(file.lastIndexOf('.') + 1).toLowerCase() : ''
+  if (ext !== 'json' && !MEDIA_EXTENSIONS.includes(ext)) {
+    throw invalid(`take path has an unsupported extension: ${path}`)
+  }
+  if (!/^tk-[a-z0-9-]+\./i.test(file)) throw invalid(`take file must be named tk-*: ${path}`)
+  return segments.join('/')
+}
+
+/** `assets/<type>/<id>.md` */
+export function assertAssetPath(path: string): string {
+  const segments = relativeSegments(path, 'asset path')
+  if (segments.length < 3 || segments[0] !== ASSETS_DIR || segments[1] === 'media') {
+    throw notFound(`asset path outside ${ASSETS_DIR}/<type>/: ${path}`)
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`asset path must end with .md: ${path}`)
+  return segments.join('/')
+}
+
+/** `assets/media/<file>.<ext>`，扩展名走白名单。 */
+export function assertMediaPath(path: string): string {
+  const segments = relativeSegments(path, 'media path')
+  if (segments.length < 3 || segments[0] !== ASSETS_DIR || segments[1] !== 'media') {
+    throw notFound(`media path outside ${ASSETS_MEDIA_DIR}/: ${path}`)
+  }
+  const file = segments[segments.length - 1] ?? ''
+  const ext = file.includes('.') ? file.slice(file.lastIndexOf('.') + 1).toLowerCase() : ''
+  if (!MEDIA_EXTENSIONS.includes(ext)) throw invalid(`unsupported media extension: ${path}`)
+  return segments.join('/')
 }
 
 /**
