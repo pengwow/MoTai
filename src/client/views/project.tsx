@@ -2501,23 +2501,40 @@ export function Project({
   }
 
   /**
-   * 「引用到会话」：把这章的路径交给写作会话，明说只作参照。
+   * 「引用到会话」：把这章放进输入栏的引用条，**不发送**。
    *
-   * 不走排队（`requestWriting`）那一条：那条会给指令套上「按作者的要求处理这一章」
-   * 的任务句，读起来像让 Agent 去改稿。这里要的只是「你手上有这一章」。
+   * 引用是「下一次动作」的上下文：作者还要写要求、再点发送。点一下就投递，等于替
+   * 他把「还没说完的半句话」当成一条指令发出去，也白白跑一轮 Agent。所以这里只做
+   * 和划选引用同样的事——读回这章正文、进引用条、把焦点交给输入框——然后等作者
+   * 自己按发送。正文太长时，宿主会在拼提示词时截断并标注。
    */
   const quoteChapterToChat = async (chapter: ChapterNode): Promise<void> => {
     setMenuChapter(null)
     try {
-      setReceiptOpen(true)
-      setNotice(t('quotedToChat'))
-      const result = await api.writeRequest({
-        bookId,
-        chapterId: chapter.id,
-        mode: 'instruct',
-        instruction: `${t('quoteToChatPrompt')}\n${chapter.id}`,
+      // 正在写的这一章用缓冲区里的字：它可能比磁盘上多刚敲的几句（自动保存还没跑）。
+      const text = (
+        chapter.id === chapterRef.current ? content : (await api.readChapter(bookId, chapter.id)).content
+      ).trim()
+      if (text.length === 0) {
+        setNotice(t('chapterEmpty'))
+        return
+      }
+      setQuotes((current) => {
+        if (current.length >= QUOTE_LIMIT) return current
+        if (current.some((quote) => quote.chapterId === chapter.id)) return current
+        return [
+          ...current,
+          {
+            id: `${chapter.id}-${Date.now().toString(36)}-${current.length}`,
+            chapterId: chapter.id,
+            chapterTitle: chapter.title,
+            words: countWords(text),
+            text,
+          },
+        ]
       })
-      setHandoff({ sessionId: result.sessionId, mode: 'instruct', chapterId: chapter.id })
+      setNotice(t('quotedToChat'))
+      composerInputRef.current?.focus()
     } catch (cause) {
       onError(messageOf(cause))
     }

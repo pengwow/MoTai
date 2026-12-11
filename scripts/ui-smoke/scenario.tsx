@@ -1026,13 +1026,24 @@ const cases: Record<string, Case> = {
       String((calls.reveal[0] as { path?: string }).path),
     )
 
+    // 引用到会话只放进输入栏：不投递、不跑 Agent，等作者写完要求按发送。
+    const sentBefore = calls.writeRequest.length
     await openMenu()
     clickItem('引用到会话')
-    await until(
-      () => calls.writeRequest.some((call) => call.mode === 'instruct' && String(call.instruction).includes('引用这一章')),
-      '引用到会话',
+    await until(() => document.querySelectorAll('.motai-quotes-row').length === 1, '引用进输入栏')
+    expect('引用没有立刻发出去', calls.writeRequest.length === sentBefore, String(calls.writeRequest.length))
+    expect('提示说明还要自己按发送', text().includes('写完要求'))
+
+    await setInput('.motai-composer input', '看看这一章的节奏')
+    await press('发送')
+    await until(() => calls.writeRequest.length === sentBefore + 1, '发送带着引用')
+    const sent = calls.writeRequest[calls.writeRequest.length - 1] as Record<string, unknown>
+    const quotes = (sent.quotes ?? []) as Array<{ chapterId: string; text: string }>
+    expect(
+      '引用随这一条一起发出',
+      quotes.length === 1 && quotes[0]?.chapterId === relative && (quotes[0]?.text ?? '').length > 0,
+      JSON.stringify(quotes.map((quote) => quote.chapterId)),
     )
-    expect('引用明说只作参照', text().includes('只作参照'))
   },
 
   /** Agent hand-off: 续写 / 审稿 / 拟细纲 all deliver without leaving the page. */

@@ -230,6 +230,21 @@ if (host) {
     }, 2500)
   }
 
+  // `chapterQuote=1`: same menu, then 「引用到会话」 — the chapter lands in the
+  // composer's quote row and nothing is sent.
+  if (params.get('chapterQuote') === '1') {
+    window.setTimeout(() => {
+      const more = document.querySelector('.motai-row .motai-row-more') as HTMLElement | null
+      more?.click()
+      window.setTimeout(() => {
+        const item = Array.from(document.querySelectorAll('.motai-menu button')).find((node) =>
+          (node.textContent ?? '').includes('引用到会话'),
+        ) as HTMLButtonElement | undefined
+        item?.click()
+      }, 200)
+    }, 2500)
+  }
+
   // `iconTip=1`: same idea for the chapter bar's icon buttons — their label is drawn
   // on hover, so a shot of it has to hover.
   if (params.get('iconTip') === '1') {
