@@ -90,6 +90,125 @@ function ViewToggleIcon({ preview }: { preview: boolean }): React.ReactElement {
   )
 }
 
+/**
+ * The chapter row's menu icons: 13px strokes that inherit the item's colour.
+ *
+ * A menu of ten text rows reads as a wall of words; one glyph per row is what makes
+ * 「上移」 and 「下移」 tell apart at a glance. Kept as paths (no icon font, no sprite)
+ * so the tree stays self-contained.
+ */
+type MenuIconName =
+  | 'up'
+  | 'down'
+  | 'volume'
+  | 'chat'
+  | 'export'
+  | 'copy'
+  | 'copyRelative'
+  | 'reveal'
+  | 'rename'
+  | 'trash'
+
+const MENU_ICONS: Record<MenuIconName, React.ReactNode> = {
+  up: (
+    <>
+      <path d="M7 11.6V2.6" />
+      <path d="M3.7 5.9 7 2.6l3.3 3.3" />
+    </>
+  ),
+  down: (
+    <>
+      <path d="M7 2.4v9" />
+      <path d="M3.7 8.1 7 11.4l3.3-3.3" />
+    </>
+  ),
+  // 移到另一个卷：一个文件夹，箭头往里落
+  volume: (
+    <>
+      <path d="M2 3.4h3.2l1.1 1.5h5.7v6.5H2z" />
+      <path d="M7 6.6v2.7M5.8 8.1 7 9.3l1.2-1.2" />
+    </>
+  ),
+  // 引用到会话：一个对话气泡
+  chat: <path d="M2.4 3.2h9.2v5.9H6.5L3.9 11.4V9.1H2.4z" />,
+  // 导出：从托盘里往上送出
+  export: (
+    <>
+      <path d="M7 9.2V2.6" />
+      <path d="M4.4 5.2 7 2.6l2.6 2.6" />
+      <path d="M2.6 9.4v2.1h8.8V9.4" />
+    </>
+  ),
+  // 复制路径：两张叠起来的纸
+  copy: (
+    <>
+      <rect x="2.3" y="2.3" width="6.1" height="6.1" rx="1.3" />
+      <rect x="5.6" y="5.6" width="6.1" height="6.1" rx="1.3" />
+    </>
+  ),
+  // 相对路径：外面那张纸是虚线（它是「相对」的那一层）
+  copyRelative: (
+    <>
+      <rect x="2.3" y="2.3" width="5.4" height="5.4" rx="1.2" />
+      <path d="M9.9 5.8v5.9H5.6" strokeDasharray="1.8 1.5" />
+    </>
+  ),
+  // 在文件管理器中显示：文件夹，右上角一个往外的小箭头
+  reveal: (
+    <>
+      <path d="M2 3.4h3.2l1.1 1.5h5.7v6.5H2z" />
+      <path d="M9.1 9 11.6 6.5M10 6.5h1.6v1.6" />
+    </>
+  ),
+  rename: <path d="M9.4 2.7 11.3 4.6 5.9 10.1l-3 .9.9-3z" />,
+  trash: (
+    <>
+      <path d="M2.9 4.4h8.2" />
+      <path d="M5.6 4.4V2.8h2.8v1.6" />
+      <path d="M4.1 4.4l.6 7.1h4.6l.6-7.1" />
+    </>
+  ),
+}
+
+function MenuIcon({ name }: { name: MenuIconName }): React.ReactElement {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.15"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {MENU_ICONS[name]}
+    </svg>
+  )
+}
+
+/** Copy text, falling back to a hidden textarea where the async API is unavailable. */
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {
+    // Fall through: an http host or an old engine still has the old path.
+  }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.top = '-1000px'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  area.select()
+  const copied = document.execCommand('copy')
+  area.remove()
+  if (!copied) throw new Error('clipboard unavailable')
+}
+
 /** The tick inside a chapter row's status circle: this version is settled. */
 function CheckMarkIcon(): React.ReactElement {
   return (
@@ -858,6 +977,22 @@ export function Project({
    * `title` takes a second to show it. See `hover-tip.tsx`.
    */
   const tip = useHoverTip()
+  /** The Host's OS: the file manager has a different name on each one. */
+  const [platform, setPlatform] = React.useState('')
+  React.useEffect(() => {
+    let live = true
+    void api
+      .health()
+      .then((report) => {
+        if (live) setPlatform(report.platform)
+      })
+      .catch(() => {
+        // A failed probe only costs the precise wording of one menu item.
+      })
+    return () => {
+      live = false
+    }
+  }, [])
   const [sessionBusy, setSessionBusy] = React.useState(false)
   /** Actions waiting for the panel's turn to post them, in click order. */
   const [queue, setQueue] = React.useState<WriteJob[]>([])
@@ -2298,19 +2433,23 @@ export function Project({
   const exportBook = async (
     scope: 'book' | 'volume' | 'chapter' = 'book',
     format?: 'md' | 'txt' | 'epub',
+    /** Chapter menu: export *that* row's chapter, not the one on screen. */
+    chapterId?: string,
   ): Promise<void> => {
     setExportMenu(false)
+    setMenuChapter(null)
     try {
       await save(false)
+      const target = chapterId ?? chapterRef.current
       const volume = tree?.volumes.find((item) =>
-        item.chapters.some((chapter) => chapter.id === chapterRef.current),
+        item.chapters.some((chapter) => chapter.id === target),
       )?.id
       const result = await api.exportBook({
         bookId,
         scope,
         format: format ?? settings?.defaultExportFormat ?? 'md',
         ...(scope === 'volume' && volume ? { volume } : {}),
-        ...(scope === 'chapter' && chapterRef.current ? { chapterId: chapterRef.current } : {}),
+        ...(scope === 'chapter' && target ? { chapterId: target } : {}),
       })
       // EPUB is binary: the Host hands it back base64 so the whole export stays JSON.
       const payload =
@@ -2328,6 +2467,57 @@ export function Project({
       anchor.download = result.filename
       anchor.click()
       URL.revokeObjectURL(url)
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  /**
+   * 章行的三个「外面」动作：复制路径、复制相对路径、在文件管理器里显示。
+   *
+   * 路径由宿主算（绝对路径跟着书库走），相对路径就是章在书里的位置——也正是
+   * Agent 工作区里看到的那一串。复制走 `navigator.clipboard`，失败时退到隐藏的
+   * textarea（非 https 的宿主里 clipboard API 可能不存在）。
+   */
+  const copyChapterPath = async (chapter: ChapterNode, absolute: boolean): Promise<void> => {
+    setMenuChapter(null)
+    try {
+      const paths = await api.bookPath({ bookId, path: chapter.id })
+      await copyText(absolute ? paths.absolute : paths.relative)
+      setNotice(absolute ? t('copiedPath') : t('copiedRelativePath'))
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  /** 「在 Finder 中显示」：面板开不了系统的文件管理器，交给宿主按平台去开。 */
+  const revealChapter = async (chapter: ChapterNode): Promise<void> => {
+    setMenuChapter(null)
+    try {
+      await api.reveal({ bookId, path: chapter.id })
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  /**
+   * 「引用到会话」：把这章的路径交给写作会话，明说只作参照。
+   *
+   * 不走排队（`requestWriting`）那一条：那条会给指令套上「按作者的要求处理这一章」
+   * 的任务句，读起来像让 Agent 去改稿。这里要的只是「你手上有这一章」。
+   */
+  const quoteChapterToChat = async (chapter: ChapterNode): Promise<void> => {
+    setMenuChapter(null)
+    try {
+      setReceiptOpen(true)
+      setNotice(t('quotedToChat'))
+      const result = await api.writeRequest({
+        bookId,
+        chapterId: chapter.id,
+        mode: 'instruct',
+        instruction: `${t('quoteToChatPrompt')}\n${chapter.id}`,
+      })
+      setHandoff({ sessionId: result.sessionId, mode: 'instruct', chapterId: chapter.id })
     } catch (cause) {
       onError(messageOf(cause))
     }
@@ -2360,31 +2550,70 @@ export function Project({
     conflict: t('conflictTitle'),
   }
 
-  const chapterMenu = (id: string): React.ReactElement => (
-    <div className="motai-menu" style={chapterMenuPos}>
-      <button style={menuItem} onClick={() => void renameChapter(id)}>
-        {t('renameChapter')}
-      </button>
-      <button style={menuItem} onClick={() => void reorderChapter(id, -1)}>
-        ↑ {t('moveUp')}
-      </button>
-      <button style={menuItem} onClick={() => void reorderChapter(id, 1)}>
-        ↓ {t('moveDown')}
-      </button>
-      <button style={menuItem} onClick={() => void moveChapter(id)}>
-        {t('moveChapter')}
-      </button>
-      {confirmDelete && menuChapter === id ? (
-        <button style={menuItemDanger} onClick={() => void deleteChapter(id)}>
-          {t('deleteChapterConfirm')}
+  const chapterMenu = (id: string): React.ReactElement => {
+    const chapter = tree === null ? undefined : findChapter(tree, id)
+    const revealLabel =
+      platform === 'darwin'
+        ? t('revealInFinder')
+        : platform === 'win32'
+          ? t('revealInExplorer')
+          : t('revealInFileManager')
+    return (
+      <div className="motai-menu" style={chapterMenuPos}>
+        <button style={menuItem} onClick={() => void reorderChapter(id, -1)}>
+          <MenuIcon name="up" />
+          {t('moveUp')}
         </button>
-      ) : (
-        <button style={menuItemDanger} onClick={() => setConfirmDelete(true)}>
-          {t('deleteChapter')}
+        <button style={menuItem} onClick={() => void reorderChapter(id, 1)}>
+          <MenuIcon name="down" />
+          {t('moveDown')}
         </button>
-      )}
-    </div>
-  )
+        <button style={menuItem} onClick={() => void moveChapter(id)}>
+          <MenuIcon name="volume" />
+          {t('moveChapter')}
+        </button>
+        {chapter === undefined ? null : (
+          <>
+            <button style={menuItem} onClick={() => void quoteChapterToChat(chapter)}>
+              <MenuIcon name="chat" />
+              {t('menuQuoteChat')}
+            </button>
+            <button style={menuItem} onClick={() => void exportBook('chapter', undefined, id)}>
+              <MenuIcon name="export" />
+              {t('menuExport')}
+            </button>
+            <button style={menuItem} onClick={() => void copyChapterPath(chapter, true)}>
+              <MenuIcon name="copy" />
+              {t('menuCopyPath')}
+            </button>
+            <button style={menuItem} onClick={() => void copyChapterPath(chapter, false)}>
+              <MenuIcon name="copyRelative" />
+              {t('menuCopyRelativePath')}
+            </button>
+            <button style={menuItem} onClick={() => void revealChapter(chapter)}>
+              <MenuIcon name="reveal" />
+              {revealLabel}
+            </button>
+          </>
+        )}
+        <button style={menuItem} onClick={() => void renameChapter(id)}>
+          <MenuIcon name="rename" />
+          {t('renameChapter')}
+        </button>
+        {confirmDelete && menuChapter === id ? (
+          <button style={menuItemDanger} onClick={() => void deleteChapter(id)}>
+            <MenuIcon name="trash" />
+            {t('deleteChapterConfirm')}
+          </button>
+        ) : (
+          <button style={menuItemDanger} onClick={() => setConfirmDelete(true)}>
+            <MenuIcon name="trash" />
+            {t('deleteChapter')}
+          </button>
+        )}
+      </div>
+    )
+  }
 
   const treeBody = (
     <>
@@ -2591,6 +2820,7 @@ export function Project({
                   {menuVolume === volume.id ? (
                     <div className="motai-menu" style={volumeMenuPos}>
                       <button style={menuItem} onClick={() => renameVolume(volume)}>
+                        <MenuIcon name="rename" />
                         {t('renameVolume')}
                       </button>
                       {previousVolume(tree, volume.id) ? (
@@ -2611,6 +2841,7 @@ export function Project({
                           style={menuItemDanger}
                           onClick={() => void removeVolume(volume.id)}
                         >
+                          <MenuIcon name="trash" />
                           {t('deleteVolumeConfirm')}
                         </button>
                       ) : (
@@ -2619,6 +2850,7 @@ export function Project({
                           title={volume.chapters.length > 0 ? t('volumeNotEmpty') : undefined}
                           onClick={() => setConfirmVolume(volume.id)}
                         >
+                          <MenuIcon name="trash" />
                           {t('deleteVolume')}
                         </button>
                       )}

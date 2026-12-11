@@ -375,6 +375,15 @@ export const api = {
     chapterId?: string
     format?: 'md' | 'txt' | 'epub'
   }): Promise<ExportResult> => post('/export', input),
+  /** Absolute + book-relative path of one file in a book (章行的「复制路径」). */
+  bookPath: (input: { bookId: string; path: string }): Promise<{ absolute: string; relative: string }> =>
+    call(`/book/path?bookId=${encodeURIComponent(input.bookId)}&path=${encodeURIComponent(input.path)}`),
+  /** Let the Host open the OS file manager on this file (「在 Finder 中显示」). */
+  reveal: (input: {
+    bookId: string
+    path: string
+  }): Promise<{ platform: string; revealed: boolean; target: string; command?: string }> =>
+    post('/reveal', input),
   /**
    * Models this profile can route, plus what the default and this book use.
    *

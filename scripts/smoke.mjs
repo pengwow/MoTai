@@ -86,6 +86,8 @@ const expectedRoutes = [
   '/api/motai/chapter/rename',
   '/api/motai/chapter/save',
   '/api/motai/chapter/status',
+  '/api/motai/book/path',
+  '/api/motai/reveal',
   '/api/motai/health',
   '/api/motai/session/open',
   '/api/motai/session/state',
@@ -216,6 +218,7 @@ const expectedRoutes = [
     '/api/motai/book/readme': ['GET', 'POST'],
   }
   const GET_PATHS = ['/tree', '/chapter', '/health', '/state', '/search', '/version/list', '/lore/list',
+    '/book/path',
     '/book/layers',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/doc/generate/status', '/doc/generate/latest',
@@ -304,6 +307,39 @@ const expectedRoutes = [
   assert.equal(previewBody.data.encoding, 'utf-8', 'host: import preview encoding')
   assert.equal(previewBody.data.chapterCount, 2, 'host: import preview chapters')
   assert.equal(previewBody.data.volumeCount, 1, 'host: import preview volumes')
+
+  // 章行的两条新路由：路径查询与「在文件管理器中显示」。reveal 用 dryRun 跑，
+  // 否则跑测试的这台机器会弹出一个文件管理器窗口。
+  const pathRoute = await byPath
+    .get('/api/motai/book/path')
+    .fetch(
+      new Request(
+        `http://local/api/motai/book/path?bookId=b_000001&path=${encodeURIComponent('chapters/vol-01/ch-0001-甲.md')}`,
+      ),
+    )
+  const pathBody = await pathRoute.json()
+  assert.equal(pathBody.ok, true, 'host: book/path ok')
+  assert.equal(pathBody.data.relative, 'chapters/vol-01/ch-0001-甲.md', 'host: book/path relative')
+  assert.ok(
+    pathBody.data.absolute.endsWith(join('b_000001', 'chapters/vol-01/ch-0001-甲.md')),
+    'host: book/path absolute',
+  )
+  const revealDry = await post('/api/motai/reveal', {
+    bookId: 'b_000001',
+    path: 'chapters/vol-01/ch-0001-甲.md',
+    dryRun: true,
+  })
+  const revealBody = await revealDry.json()
+  assert.equal(revealDry.status, 200, 'host: reveal plans a command')
+  assert.equal(revealBody.data.revealed, false, 'host: dry run opens nothing')
+  assert.equal(typeof revealBody.data.command, 'string', 'host: reveal names the command')
+  assert.equal(revealBody.data.platform, process.platform, 'host: reveal reports the platform')
+  const revealEscape = await post('/api/motai/reveal', {
+    bookId: 'b_000001',
+    path: '../outside.md',
+    dryRun: true,
+  })
+  assert.equal(revealEscape.status, 400, 'host: reveal refuses to climb out')
 
   const emptyRoute = await post('/api/motai/import/preview', { fileName: 'x.txt' })
   assert.equal(emptyRoute.status, 400, 'host: import preview needs base64')
@@ -801,6 +837,27 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   )
   assert.deepEqual(source.resolveSource(ref, null), { kind: 'missing' })
   assert.deepEqual(source.resolveSource({ hash: ref.hash }, null), { kind: 'missing' })
+}
+
+/**
+ * `bookPath`: 章行的「复制路径 / 在 Finder 中显示」要拿到绝对路径，而 Host 不能
+ * 被当成文件浏览器——爬出书目录的相对路径一律拒绝。
+ */
+{
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  const root = await mkdtemp(join(tmpdir(), 'motai-path-'))
+  const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+  const created = await service.createBook({ title: '路径测试', locale: 'zh' })
+  const bookId = created.book.id
+  const absolute = service.bookPath(bookId, 'chapters/vol-01/ch-0001-开端.md')
+  assert.ok(absolute.startsWith(join(root, bookId)), 'host: bookPath stays inside the book')
+  assert.ok(absolute.endsWith('ch-0001-开端.md'), 'host: bookPath points at the file')
+  assert.equal(service.bookPath(bookId), join(root, bookId), 'host: bookPath without a file is the book dir')
+  assert.throws(
+    () => service.bookPath(bookId, '../../etc/passwd'),
+    /escapes the book/,
+    'host: bookPath refuses to climb out',
+  )
 }
 
 /**

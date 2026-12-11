@@ -72,6 +72,13 @@ export interface HealthReport {
   libraryRootDefault: string
   /** True only when the root exists and is a directory. */
   libraryExists: boolean
+  /**
+   * Host OS (`darwin` / `win32` / `linux`).
+   *
+   * The panel names the file manager from this: 「在 Finder 中显示」/「在资源管理器中显示」/
+   * 「在文件管理器中显示」.
+   */
+  platform: string
   /** A broken/newer bootstrap file, or a missing explicit root. */
   libraryRootWarning?: string
   spikes: Record<SpikeId, SpikeStatus>

@@ -3,7 +3,7 @@ import { Buffer as Buffer2 } from "node:buffer";
 import { statSync as statSync2 } from "node:fs";
 import { realpath, stat as stat4 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename3, dirname as dirname5, join as join9, resolve as resolve2, sep as sep2 } from "node:path";
+import { basename as basename3, dirname as dirname6, join as join9, resolve as resolve2, sep as sep3 } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -1964,9 +1964,24 @@ ${body.slice(-4e3)}` : body.slice(0, 6e3);
   return lines.join("\n");
 }
 
+// src/host/reveal.ts
+import { execFile } from "node:child_process";
+import { dirname } from "node:path";
+function revealPlan(target, platform = process.platform) {
+  if (platform === "darwin") return { command: "open", args: ["-R", target] };
+  if (platform === "win32") return { command: "explorer", args: [`/select,${target}`] };
+  return { command: "xdg-open", args: [dirname(target)] };
+}
+function revealInFileManager(target) {
+  const plan = revealPlan(target);
+  execFile(plan.command, plan.args, () => {
+  });
+  return plan;
+}
+
 // src/core/service.ts
 import { createHash as createHash4 } from "node:crypto";
-import { basename, dirname, extname, join as join3 } from "node:path";
+import { basename, dirname as dirname2, extname, join as join3, sep } from "node:path";
 
 // src/core/publish.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -4261,7 +4276,7 @@ var MotaiService = class {
           throw new MotaiError("not_directory", `not a directory: ${this.libraryRoot}`, 409);
         }
       } else {
-        const parent = await this.repo.stat(dirname(this.libraryRoot));
+        const parent = await this.repo.stat(dirname2(this.libraryRoot));
         if (!parent || parent.type !== "directory") {
           throw new MotaiError(
             "library_missing",
@@ -7676,6 +7691,21 @@ ${content.content.trim()}`);
   absolute(bookId, rel) {
     return join3(this.bookDir(bookId), ...rel.split("/"));
   }
+  /**
+   * Absolute path of a book, or of one file inside it.
+   *
+   * `rel` is book-relative (`chapters/vol-01/ch-0001-开端.md`) — the same string the
+   * agent sees as its workspace path. Anything that climbs out of the book is
+   * refused here, so the copy/reveal routes cannot be turned into a file browser.
+   */
+  bookPath(bookId, rel) {
+    if (rel === void 0 || rel.length === 0) return this.bookDir(bookId);
+    const target = this.absolute(bookId, rel);
+    if (!target.startsWith(`${this.bookDir(bookId)}${sep}`)) {
+      throw invalid(`path escapes the book: ${rel}`);
+    }
+    return target;
+  }
   defaultVolume(scanned) {
     const volumes = scanned.map((chapter) => chapter.volumeId).filter((id) => id.length > 0).sort((a, b) => a.localeCompare(b));
     return volumes.at(-1) ?? DEFAULT_VOLUME;
@@ -8130,7 +8160,7 @@ var nodeBookRepo = {
 };
 
 // src/host/state.ts
-import { dirname as dirname2, join as join4 } from "node:path";
+import { dirname as dirname3, join as join4 } from "node:path";
 function normalize2(parsed) {
   const sessions = {};
   const raw = parsed.sessions;
@@ -8158,7 +8188,7 @@ function createStatePort(repo, libraryRoot) {
       }
     },
     async write(state) {
-      await repo.ensureDir(dirname2(file));
+      await repo.ensureDir(dirname3(file));
       await repo.writeText(
         file,
         `${JSON.stringify(
@@ -8179,7 +8209,7 @@ function createStatePort(repo, libraryRoot) {
 // src/host/paths.ts
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname as dirname3, isAbsolute, join as join5, resolve } from "node:path";
+import { dirname as dirname4, isAbsolute, join as join5, resolve } from "node:path";
 var CONFIG_VERSION = 1;
 var configCache = null;
 function defaultLibraryRoot() {
@@ -8277,7 +8307,7 @@ function writeLibraryRoot(root) {
 `;
   const temporary = `${target}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`;
   try {
-    mkdirSync(dirname3(target), { recursive: true });
+    mkdirSync(dirname4(target), { recursive: true });
     writeFileSync(temporary, body, { encoding: "utf8", mode: 384 });
     try {
       renameSync(temporary, target);
@@ -8302,15 +8332,15 @@ async function libraryOfCwd(repo, cwd) {
   const normalized = cwd.replace(/[\\/]+$/, "");
   if (normalized.length === 0) return null;
   const info = await repo.stat(join5(normalized, "book.json")).catch(() => null);
-  return info && info.type === "file" ? dirname3(normalized) : null;
+  return info && info.type === "file" ? dirname4(normalized) : null;
 }
 
 // src/host/git.ts
-import { execFile } from "node:child_process";
+import { execFile as execFile2 } from "node:child_process";
 import { rm as rm2, stat as stat2 } from "node:fs/promises";
 import { join as join6 } from "node:path";
 import { promisify } from "node:util";
-var run = promisify(execFile);
+var run = promisify(execFile2);
 var IDENTITY = ["-c", "user.name=MoTai", "-c", "user.email=motai@local"];
 async function git(cwd, args) {
   try {
@@ -8542,7 +8572,7 @@ function actionCardsOf(get) {
 }
 
 // src/core/archive.ts
-import { basename as basename2, dirname as dirname4, extname as extname2, join as join8, sep } from "node:path";
+import { basename as basename2, dirname as dirname5, extname as extname2, join as join8, sep as sep2 } from "node:path";
 var FORMAT = "motai-library";
 var FORMAT_VERSION = 1;
 var LIBRARY_CONTENT_MAX_BYTES = 512 * 1024 * 1024;
@@ -8782,7 +8812,7 @@ function inside(root, relative) {
   if (relative.length === 0 || relative.startsWith("/") || relative.includes("\0")) return null;
   const base = root.replace(/[\\/]+$/, "");
   const target = join8(base, relative);
-  return target === base || !target.startsWith(`${base}${sep}`) ? null : target;
+  return target === base || !target.startsWith(`${base}${sep2}`) ? null : target;
 }
 async function extractBook(input) {
   const prefix = `${MANIFEST_BOOKS}/${input.id}/`;
@@ -8791,7 +8821,7 @@ async function extractBook(input) {
     const relative = entry.name.slice(prefix.length);
     const target = inside(input.destDir, relative);
     if (!target) throw corrupt2(`book entry escapes its folder: ${entry.name}`);
-    await input.repo.ensureDir(dirname4(target));
+    await input.repo.ensureDir(dirname5(target));
     await input.repo.writeBytes(target, entry.bytes);
   }
 }
@@ -8802,7 +8832,7 @@ async function extractSkeleton(input) {
     const relative = entry.name.slice(prefix.length);
     const target = inside(input.destDir, relative);
     if (!target) throw corrupt2(`skeleton entry escapes its folder: ${entry.name}`);
-    await input.repo.ensureDir(dirname4(target));
+    await input.repo.ensureDir(dirname5(target));
     await input.repo.writeBytes(target, entry.bytes);
   }
 }
@@ -8928,6 +8958,9 @@ function query(url, key) {
   const value = url.searchParams.get(key);
   if (!value) throw invalid2(`${key} is required`);
   return value;
+}
+function queryOptional(url, key) {
+  return url.searchParams.get(key) ?? "";
 }
 function sourceInputOf(body, key) {
   const value = body[key];
@@ -9104,6 +9137,7 @@ function apply(ctx) {
     libraryRootEditable: rootSource !== "env",
     libraryRootDefault: defaultLibraryRoot(),
     libraryExists: libraryExists(),
+    platform: process.platform,
     ...rootWarning ? { libraryRootWarning: rootWarning } : {},
     spikes: {
       S1: "unverified",
@@ -9996,7 +10030,7 @@ ${lore}` : "",
   const pathInside = (child, parent) => {
     const left = child.replace(/[\\/]+$/, "");
     const right = parent.replace(/[\\/]+$/, "");
-    return left !== right && left.startsWith(`${right}${sep2}`);
+    return left !== right && left.startsWith(`${right}${sep3}`);
   };
   const realOrResolved = async (value) => {
     const missing = [];
@@ -10006,7 +10040,7 @@ ${lore}` : "",
         const real = await realpath(current);
         return missing.length === 0 ? real : join9(real, ...missing.reverse());
       } catch {
-        const parent = dirname5(current);
+        const parent = dirname6(current);
         if (parent === current) return resolve2(value);
         missing.push(basename3(current));
         current = parent;
@@ -10045,9 +10079,9 @@ ${lore}` : "",
     const realTarget = await realOrResolved(path);
     const realCurrent = await realOrResolved(library);
     const home = homedir2();
-    const configDir = dirname5(configFilePath());
+    const configDir = dirname6(configFilePath());
     const dshHome = process.env.DSH_HOME?.trim() ? resolve2(process.env.DSH_HOME.trim()) : "";
-    const volumeRoot = dirname5(path) === path;
+    const volumeRoot = dirname6(path) === path;
     const unsafe = !absolute2 || volumeRoot || path === resolve2(home) || path === configDir || dshHome.length > 0 && path === dshHome;
     const sameRoot = realTarget === realCurrent;
     const insideCurrent = pathInside(realTarget, realCurrent);
@@ -10068,9 +10102,9 @@ ${lore}` : "",
       const privateDir = await nodeBookRepo.stat(join9(path, ".motai")).catch(() => null);
       isLibrary = privateDir?.type === "directory" || bookCount > 0;
     }
-    const parentInfo = await nodeBookRepo.stat(dirname5(path)).catch(() => null);
+    const parentInfo = await nodeBookRepo.stat(dirname6(path)).catch(() => null);
     const parentExists = parentInfo?.type === "directory";
-    const writable = !inspect ? false : isDirectory ? await canWrite(path) : parentExists ? await canWrite(dirname5(path)) : false;
+    const writable = !inspect ? false : isDirectory ? await canWrite(path) : parentExists ? await canWrite(dirname6(path)) : false;
     const needsConfirm = exists && isDirectory && !isEmpty && !isLibrary;
     const canUse = absolute2 && !unsafe && !insideCurrent && !sameRoot && isDirectory && writable;
     return {
@@ -10128,7 +10162,7 @@ ${lore}` : "",
     if (!checked.exists && !checked.parentExists && !create) {
       throw new MotaiError(
         "library_missing",
-        `parent folder does not exist: ${dirname5(checked.path)}`,
+        `parent folder does not exist: ${dirname6(checked.path)}`,
         409
       );
     }
@@ -10768,6 +10802,27 @@ ${lore}` : "",
         chapterId: requiredString(body, "chapterId", 400),
         status: statusOf(body)
       });
+    }),
+    /** The absolute and book-relative path of a chapter — for 复制路径 / 在 Finder 中显示. */
+    route("GET", "/book/path", async (_request, url) => {
+      const bookId = query(url, "bookId");
+      const rel = queryOptional(url, "path");
+      return {
+        relative: rel,
+        absolute: service.bookPath(bookId, rel.length > 0 ? rel : void 0)
+      };
+    }),
+    route("POST", "/reveal", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      const rel = optionalString(body, "path", 400);
+      const target = service.bookPath(bookId, rel ?? void 0);
+      const plan = revealPlan(target);
+      if (body.dryRun === true) {
+        return { platform: process.platform, revealed: false, target, command: plan.command, args: plan.args };
+      }
+      revealInFileManager(target);
+      return { platform: process.platform, revealed: true, target, command: plan.command };
     }),
     route("POST", "/session/open", async (request) => {
       const body = await readJson(request);

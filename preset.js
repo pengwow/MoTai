@@ -1,6 +1,6 @@
 // src/core/service.ts
 import { createHash as createHash4 } from "node:crypto";
-import { basename, dirname, extname, join as join3 } from "node:path";
+import { basename, dirname, extname, join as join3, sep } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -7280,6 +7280,21 @@ ${content.content.trim()}`);
   }
   absolute(bookId, rel) {
     return join3(this.bookDir(bookId), ...rel.split("/"));
+  }
+  /**
+   * Absolute path of a book, or of one file inside it.
+   *
+   * `rel` is book-relative (`chapters/vol-01/ch-0001-开端.md`) — the same string the
+   * agent sees as its workspace path. Anything that climbs out of the book is
+   * refused here, so the copy/reveal routes cannot be turned into a file browser.
+   */
+  bookPath(bookId, rel) {
+    if (rel === void 0 || rel.length === 0) return this.bookDir(bookId);
+    const target = this.absolute(bookId, rel);
+    if (!target.startsWith(`${this.bookDir(bookId)}${sep}`)) {
+      throw invalid(`path escapes the book: ${rel}`);
+    }
+    return target;
   }
   defaultVolume(scanned) {
     const volumes = scanned.map((chapter) => chapter.volumeId).filter((id) => id.length > 0).sort((a, b) => a.localeCompare(b));

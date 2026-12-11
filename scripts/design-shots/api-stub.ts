@@ -341,6 +341,7 @@ const versions: SnapshotEntry[] = [
 /** Everything the panel asked the Host to do, in order, for the UI smoke. */
 export const calls: {
   writeRequest: Array<Record<string, unknown>>
+  reveal: Array<Record<string, unknown>>
   saveChapter: Array<{ bookId: string; chapterId: string; content: string }>
   adopt: string[]
   saveBookDoc: Array<Record<string, unknown>>
@@ -368,6 +369,7 @@ export const calls: {
   readChapter: string[]
 } = {
   writeRequest: [],
+  reveal: [],
   saveChapter: [],
   adopt: [],
   saveBookDoc: [],
@@ -954,6 +956,7 @@ const base = {
     libraryRootEditable: true,
     libraryRootDefault: '/Users/liupeng/Documents/MoTai',
     libraryExists: true,
+    platform: 'darwin',
     capabilities: {},
   }),
   libraryCheck: async (path: string) => ({
@@ -1267,6 +1270,18 @@ const base = {
     exists: false,
   }),
   listVersions: async () => versions,
+  bookPath: async (input: { bookId: string; path: string }) => ({
+    relative: input.path,
+    absolute: `${libraryRoot}/${input.bookId}/${input.path}`,
+  }),
+  reveal: async (input: { bookId: string; path: string }) => {
+    calls.reveal.push(input)
+    return {
+      platform: 'darwin',
+      revealed: true,
+      target: `${libraryRoot}/${input.bookId}/${input.path}`,
+    }
+  },
   writeRequest: async (input: Record<string, unknown>) => {
     calls.writeRequest.push(input)
     lastMode = typeof input.mode === 'string' ? input.mode : 'continue'

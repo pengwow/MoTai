@@ -65,6 +65,7 @@ import { ASSET_MEDIA_MAX_BYTES } from '../core/production'
 import { describeLayers } from '../core/layers'
 import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
 import { buildDocPromptText, draftPath } from '../core/docgen'
+import { revealInFileManager, revealPlan } from './reveal'
 import { MotaiError, conflict, notFound } from '../core/errors'
 import {
   MotaiService,
@@ -423,6 +424,11 @@ function query(url: URL, key: string): string {
   return value
 }
 
+/** Same, for a param that may legitimately be absent (an empty path = the book dir). */
+function queryOptional(url: URL, key: string): string {
+  return url.searchParams.get(key) ?? ''
+}
+
 /**
  * 出处的入参：`{ path, text, para? }`。
  *
@@ -662,6 +668,7 @@ export function apply(ctx: HostContext) {
     libraryRootEditable: rootSource !== 'env',
     libraryRootDefault: defaultLibraryRoot(),
     libraryExists: libraryExists(),
+    platform: process.platform,
     ...(rootWarning ? { libraryRootWarning: rootWarning } : {}),
     spikes: {
       S1: 'unverified',
@@ -2873,6 +2880,31 @@ export function apply(ctx: HostContext) {
         chapterId: requiredString(body, 'chapterId', 400),
         status: statusOf(body),
       })
+    }),
+
+    /** The absolute and book-relative path of a chapter — for 复制路径 / 在 Finder 中显示. */
+    route('GET', '/book/path', async (_request, url) => {
+      const bookId = query(url, 'bookId')
+      const rel = queryOptional(url, 'path')
+      return {
+        relative: rel,
+        absolute: service.bookPath(bookId, rel.length > 0 ? rel : undefined),
+      }
+    }),
+
+    route('POST', '/reveal', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      const rel = optionalString(body, 'path', 400)
+      const target = service.bookPath(bookId, rel ?? undefined)
+      const plan = revealPlan(target)
+      // `dryRun` is what the smoke test uses: it reports the command this platform
+      // would run without opening anything on the machine running the tests.
+      if (body.dryRun === true) {
+        return { platform: process.platform, revealed: false, target, command: plan.command, args: plan.args }
+      }
+      revealInFileManager(target)
+      return { platform: process.platform, revealed: true, target, command: plan.command }
     }),
 
     route('POST', '/session/open', async (request) => {

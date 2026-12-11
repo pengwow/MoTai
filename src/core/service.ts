@@ -6,7 +6,7 @@
  * and safe to delete.
  */
 import { createHash } from 'node:crypto'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, sep } from 'node:path'
 import type {
   AnalysisApplyResult,
   AnalysisChapterRef,
@@ -4687,6 +4687,22 @@ export class MotaiService {
 
   private absolute(bookId: string, rel: string): string {
     return join(this.bookDir(bookId), ...rel.split('/'))
+  }
+
+  /**
+   * Absolute path of a book, or of one file inside it.
+   *
+   * `rel` is book-relative (`chapters/vol-01/ch-0001-开端.md`) — the same string the
+   * agent sees as its workspace path. Anything that climbs out of the book is
+   * refused here, so the copy/reveal routes cannot be turned into a file browser.
+   */
+  bookPath(bookId: string, rel?: string): string {
+    if (rel === undefined || rel.length === 0) return this.bookDir(bookId)
+    const target = this.absolute(bookId, rel)
+    if (!target.startsWith(`${this.bookDir(bookId)}${sep}`)) {
+      throw invalid(`path escapes the book: ${rel}`)
+    }
+    return target
   }
 
   private defaultVolume(scanned: ScannedChapter[]): string {

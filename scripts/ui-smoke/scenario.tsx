@@ -963,6 +963,78 @@ const cases: Record<string, Case> = {
     expect('应用后回到列表', text().includes('人物索引'))
   },
 
+  /**
+   * 章行 ⋯ 的十项动作：上移 / 下移 / 移动到卷 / 引用到会话 / 导出 / 复制路径 /
+   * 复制相对路径 / 在文件管理器中显示 / 重命名 / 删除，每一项都带图标。
+   *
+   * 复制用页面里的假剪贴板收结果（无头 Chrome 没有系统剪贴板权限）；「显示」
+   * 走宿主的 reveal，假传输只记调用。
+   */
+  chapterMenu: async () => {
+    await openFirstBook()
+    let copied = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (value: string) => { copied = value } },
+    })
+    const row = document.querySelector<HTMLElement>('.motai-row[data-active="1"]')
+    const more = row?.querySelector<HTMLElement>('.motai-row-more') ?? null
+    expect('章行上有 ⋯', more !== null)
+    const openMenu = async (): Promise<HTMLButtonElement[]> => {
+      more?.click()
+      await until(() => document.querySelector('.motai-menu') !== null, '章行菜单')
+      return Array.from(document.querySelectorAll<HTMLButtonElement>('.motai-menu button'))
+    }
+    const clickItem = (label: string): void => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.motai-menu button'))
+        .find((node) => (node.textContent ?? '').includes(label))
+        ?.click()
+    }
+
+    const items = await openMenu()
+    const labels = items.map((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim())
+    expect(
+      '菜单是那十项、顺序也对',
+      labels.join('|') ===
+        ['上移', '下移', '移动到卷', '引用到会话', '导出', '复制路径', '复制相对路径', '在 Finder 中显示', '重命名', '删除章节'].join('|'),
+      labels.join(' / '),
+    )
+    expect(
+      '每一项都带图标',
+      items.length === 10 && items.every((node) => node.querySelector('svg') !== null),
+      String(items.filter((node) => node.querySelector('svg') === null).length),
+    )
+
+    clickItem('复制相对路径')
+    await until(() => copied.length > 0, '复制相对路径')
+    const relative = copied
+    expect('相对路径就是章在书里的位置', /^chapters\//.test(relative), relative)
+    expect('复制后有提示', text().includes('已复制相对路径'))
+
+    copied = ''
+    await openMenu()
+    clickItem('复制路径')
+    await until(() => copied.length > 0, '复制路径')
+    expect('绝对路径从根开始，指向同一个文件', copied.startsWith('/') && copied.endsWith(relative), copied)
+
+    await openMenu()
+    clickItem('在 Finder 中显示')
+    await until(() => calls.reveal.length === 1, '在 Finder 中显示')
+    expect(
+      '「显示」把这一章交给宿主',
+      (calls.reveal[0] as { path?: string }).path === relative,
+      String((calls.reveal[0] as { path?: string }).path),
+    )
+
+    await openMenu()
+    clickItem('引用到会话')
+    await until(
+      () => calls.writeRequest.some((call) => call.mode === 'instruct' && String(call.instruction).includes('引用这一章')),
+      '引用到会话',
+    )
+    expect('引用明说只作参照', text().includes('只作参照'))
+  },
+
   /** Agent hand-off: 续写 / 审稿 / 拟细纲 all deliver without leaving the page. */
   write: async () => {
     await openFirstBook()
