@@ -118,9 +118,6 @@ const variants = [
   { id: 'light-rail-open', query: 'view=project&rail=1', width: 1180, height: 720 },
   // 左侧目录的三个 demo（只给人看，落 docs/assets_demo，不入库）。
   { id: 'demo-tree-current', query: 'view=project&dense=1', demo: true },
-  { id: 'demo-tree-book', query: 'view=project&dense=1&treeSkin=book', demo: true },
-  { id: 'demo-tree-cards', query: 'view=project&dense=1&treeSkin=cards', demo: true },
-  { id: 'demo-tree-compact', query: 'view=project&dense=1&treeSkin=compact', demo: true },
   // 目录折叠：整列收成书脊，和收起一卷的样子（入口都要一眼看到）。
   { id: 'light-tree-spine', query: 'view=project&treeCollapsed=1', demo: true },
   // 特大档：书脊的竖排标签不能断成两列（曾经在大字号下看起来像横排）。

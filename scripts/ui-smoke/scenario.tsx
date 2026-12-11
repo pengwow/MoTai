@@ -1071,6 +1071,25 @@ const cases: Record<string, Case> = {
     expect('目录行上有状态圆环', statusRing() !== undefined)
     expect('圆环写着它做什么', statusRing()?.getAttribute('aria-label') === '改回草稿')
     expect('目录行上写着这一章的状态', rowState() === '已完成')
+    // 两行卡片：第二行放字数 / 状态，⋯ 在第一行右端、圆环在第二行右端，都在行里
+    // 常显——不悬停也知道每一章多长、定没定稿、能做什么。
+    const activeRow = document.querySelector('.motai-row[data-active="1"]')
+    const rowMore = activeRow?.querySelector<HTMLElement>('.motai-row-more') ?? null
+    const rowPill = activeRow?.querySelector<HTMLElement>('.motai-chapter-state') ?? null
+    expect('行上有 ⋯ 与状态徽章', rowMore !== null && rowPill !== null)
+    expect(
+      '这两样不靠悬停才出现',
+      rowMore !== null && rowPill !== null &&
+        getComputedStyle(rowMore).opacity === '1' &&
+        getComputedStyle(rowPill).opacity === '1',
+    )
+    const nameBox = activeRow?.querySelector('.motai-chapter-title')?.getBoundingClientRect()
+    const pillBox = rowPill?.getBoundingClientRect()
+    expect(
+      '状态徽章在章名下面一行',
+      nameBox !== undefined && pillBox !== undefined && pillBox.top >= nameBox.bottom - 1,
+      nameBox === undefined || pillBox === undefined ? 'missing' : `${Math.round(nameBox.bottom)} / ${Math.round(pillBox.top)}`,
+    )
     expect(
       '导出不再占正文上边',
       !Array.from(bar?.querySelectorAll('button') ?? []).some((node) =>

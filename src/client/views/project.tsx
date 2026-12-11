@@ -246,26 +246,42 @@ const chapterList: React.CSSProperties = {
   gap: 1,
   position: 'relative',
 }
+/**
+ * 一章两行：上面是章名，下面是字数与状态。
+ *
+ * 单行放不下「字数 + 草稿/已完成 + 圆环 + ⋯」这一串——234px 的目录里，长章名会被
+ * 截成七八个字。两行之后章名拿到整行宽度，其余信息各就各位，而且全部常显：不用
+ * 悬停也知道每一章的字数、定没定稿、能做什么。
+ */
 const chapterRow = (active: boolean): React.CSSProperties => ({
-  width: '100%',
+  gridColumn: 1,
+  gridRow: '1 / span 2',
   display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  height: 29,
-  padding: '0 7px 0 9px',
-  borderRadius: 4,
+  flexDirection: 'column',
+  alignItems: 'stretch',
+  justifyContent: 'center',
+  gap: 1,
+  minWidth: 0,
+  padding: '4px 6px 5px 9px',
+  borderRadius: 5,
   border: 'none',
   textAlign: 'left',
   fontSize: uiFont(12.5),
   font: 'inherit',
-  position: 'relative',
   cursor: 'pointer',
   color: active ? 'var(--mt-text)' : 'var(--mt-text-2)',
-  background: active ? 'color-mix(in srgb, var(--mt-accent) 7%, transparent)' : 'transparent',
+  background: 'transparent',
 })
+/** 行底那一行：字数与状态徽章，都在章名下面。 */
+const chapterMeta: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  minWidth: 0,
+}
 /** A chapter title is prose, so it is set in the reading face. */
 const chapterName: React.CSSProperties = {
-  flex: '1 1 auto',
+  minWidth: 0,
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
@@ -276,11 +292,13 @@ const chapterWords: React.CSSProperties = {
   fontSize: uiFont(11),
   color: 'var(--mt-text-3)',
   flex: '0 0 auto',
+  whiteSpace: 'nowrap',
 }
 /**
  * 「草稿 / 已完成」 as a pill on the row, not a sentence in the chapter bar: the state
- * belongs to the chapter, and the row is where chapters live. It rides along with the
- * word count — the dot on the guide line already carries the same fact at rest.
+ * belongs to the chapter, and the row is where chapters live. It sits on the second
+ * line next to the word count, always visible — a 2000-chapter book should not need a
+ * hover to say which chapters are settled.
  */
 const chapterState: React.CSSProperties = {
   flex: '0 0 auto',
@@ -297,9 +315,9 @@ const chapterState: React.CSSProperties = {
  *
  * The reference card puts this circle on the right of the row, where a chapter's own
  * state is one click away, instead of a `标记完成` button pinned to the manuscript bar
- * (which described the chapter from far away). Kept faint at rest so 2000 rows do not
- * turn into a column of rings; it comes to full contrast on hover and on the open
- * chapter.
+ * (which described the chapter from far away). Always visible: with the pill saying
+ * the state in words, the control should sit right next to it rather than appear only
+ * when the pointer arrives.
  */
 const statusToggle = (done: boolean): React.CSSProperties => ({
   flex: '0 0 auto',
@@ -313,7 +331,6 @@ const statusToggle = (done: boolean): React.CSSProperties => ({
   border: `1px solid ${done ? 'var(--mt-ok)' : 'var(--mt-line-3)'}`,
   background: 'transparent',
   color: done ? 'var(--mt-ok)' : 'var(--mt-text-3)',
-  opacity: 0.5,
   cursor: 'pointer',
 })
 const rowMenu: React.CSSProperties = {
@@ -702,9 +719,9 @@ const PREVIEW_CSS = `
 .motai-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--mt-surface-2); }
 .motai-preview pre { padding: 12px; border-radius: 8px; background: var(--mt-surface-2); overflow-x: auto; }
 .motai-preview hr { border: none; border-top: 1px solid var(--mt-line); margin: 1.6em 0; }
-.motai-row .motai-row-more { opacity: 0; transition: opacity .12s ease; }
-.motai-row:hover .motai-row-more, .motai-row-more:focus-visible { opacity: 1; }
-.motai-row { display: flex; align-items: center; gap: 2px; }
+.motai-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 2px;
+}
 `
 
 /**
@@ -723,22 +740,18 @@ const TREE_CSS = `
 }
 .motai-row { position: relative; }
 .motai-row::before {
-  content: ''; position: absolute; left: 5px; top: calc(50% - 2px);
+  content: ''; position: absolute; left: 5px; top: 13px;
   width: 4px; height: 4px; border-radius: 50%; background: var(--mt-line-3);
 }
 .motai-row[data-status="done"]::before { background: var(--mt-ok); }
 .motai-row[data-active="1"]::before { background: var(--mt-accent); }
 .motai-volume-fold:hover, .motai-volume-fold:focus-visible { color: var(--mt-text); }
 .motai-row > button:first-child:hover { background: var(--mt-surface-2); }
-.motai-chapter-words { opacity: 0; transition: opacity .12s ease; }
-.motai-row:hover .motai-chapter-words,
-.motai-row[data-active="1"] .motai-chapter-words { opacity: .75; }
-.motai-chapter-state { opacity: 0; transition: opacity .12s ease; }
-.motai-row:hover .motai-chapter-state,
-.motai-row[data-active="1"] .motai-chapter-state { opacity: 1; }
-.motai-row-status:hover, .motai-row-status:focus-visible,
-.motai-row:hover .motai-row-status,
-.motai-row[data-active="1"] .motai-row-status { opacity: 1; }
+/* 底色画在整行上：章名、⋯ 与圆环同属一行，悬停/当前章的底不该在中间断掉。 */
+.motai-row { border-radius: 5px; }
+.motai-row:hover { background: var(--mt-surface-2); }
+.motai-row[data-active="1"] { background: color-mix(in srgb, var(--mt-accent) 7%, transparent); }
+.motai-row > button:first-child:hover, .motai-row > button:first-child { background: transparent; }
 `
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
@@ -2657,16 +2670,18 @@ export function Project({
                             <span className="motai-chapter-title" style={chapterName}>
                               {chapter.title}
                             </span>
-                            <span className="motai-chapter-words" style={chapterWords}>
-                              {chapter.words || ''}
-                            </span>
-                            <span className="motai-chapter-state" style={chapterState}>
-                              {chapter.status === 'done' ? t('chapterDone') : t('chapterDraft')}
+                            <span className="motai-chapter-meta" style={chapterMeta}>
+                              <span className="motai-chapter-words" style={chapterWords}>
+                                {chapter.words ? `${formatCount(chapter.words)} ${t('wordsUnit')}` : ''}
+                              </span>
+                              <span className="motai-chapter-state" style={chapterState}>
+                                {chapter.status === 'done' ? t('chapterDone') : t('chapterDraft')}
+                              </span>
                             </span>
                           </button>
                           <button
                             className="motai-row-status"
-                            style={statusToggle(chapter.status === 'done')}
+                            style={{ ...statusToggle(chapter.status === 'done'), gridColumn: 2, gridRow: 2 }}
                             aria-label={
                               chapter.status === 'done' ? t('markDraft') : t('markDone')
                             }
@@ -2682,7 +2697,7 @@ export function Project({
                           </button>
                           <button
                             className="motai-row-more motai-menu-trigger"
-                            style={{ ...linkButton, padding: '2px 4px' }}
+                            style={{ ...linkButton, padding: '2px 4px', gridColumn: 2, gridRow: 1 }}
                             aria-label={t('more')}
                             {...tip.tip({ label: t('more'), hint: t('moreHint') })}
                             aria-expanded={menuChapter === chapter.id}
