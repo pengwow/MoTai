@@ -1278,6 +1278,79 @@ function normalizeForm(raw) {
     ...executor ? { executor } : {}
   };
 }
+var VIDEO_DRAMA = {
+  name: "\u77ED\u5267\u7248",
+  unit: "\u955C",
+  prefix: "sh",
+  medium: "video",
+  fields: [
+    { key: "size", label: "\u666F\u522B", kind: "enum", options: ["\u7279\u5199", "\u8FD1\u666F", "\u4E2D\u666F", "\u5168\u666F", "\u8FDC\u666F"] },
+    { key: "move", label: "\u8FD0\u955C", kind: "enum", options: ["\u56FA\u5B9A", "\u63A8", "\u62C9", "\u6447", "\u79FB", "\u8DDF", "\u5347\u964D"] },
+    { key: "dur", label: "\u65F6\u957F", kind: "number" },
+    { key: "transition", label: "\u8F6C\u573A", kind: "enum", options: ["\u786C\u5207", "\u53E0\u5316", "\u6DE1\u5165", "\u6DE1\u51FA"] },
+    { key: "dialogue", label: "\u53F0\u8BCD", kind: "text" },
+    { key: "sfx", label: "\u97F3\u6548", kind: "text" },
+    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
+  ],
+  card: ["size", "dur"],
+  executor: { stage: "video", outputExt: ["mp4", "mov"] }
+};
+var AUDIOBOOK = {
+  name: "\u6709\u58F0\u4E66",
+  unit: "\u7AE0",
+  prefix: null,
+  medium: "audio",
+  fields: [
+    { key: "voice", label: "\u97F3\u8272", kind: "text" },
+    { key: "dur", label: "\u65F6\u957F", kind: "number" }
+  ],
+  card: ["voice", "dur"],
+  executor: { stage: "audio", outputExt: ["m4a", "mp3", "wav"] }
+};
+var PICTURE_BOOK = {
+  name: "\u7ED8\u672C",
+  unit: "\u9875",
+  prefix: "p",
+  medium: "image",
+  fields: [
+    { key: "layout", label: "\u7248\u5F0F", kind: "enum", options: ["\u5168\u9875", "\u5BF9\u5F00", "\u4E0A\u6A2A\u4E0B\u7AD6", "\u7559\u767D"] },
+    { key: "bleed", label: "\u51FA\u8840", kind: "enum", options: ["\u5426", "\u662F"] },
+    { key: "textPos", label: "\u6587\u5B57\u4F4D\u7F6E", kind: "text" },
+    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
+  ],
+  card: ["layout"],
+  executor: { stage: "image", outputExt: ["png", "jpg"] }
+};
+var PLAIN = {
+  name: "\u7EAF\u6587\u672C",
+  unit: "\u6BB5",
+  prefix: null,
+  medium: "text",
+  fields: [],
+  card: []
+};
+var BUILTIN_FORM_IDS = ["plain", "video-drama", "audiobook", "picturebook"];
+var BUILTIN_FORMS = {
+  plain: PLAIN,
+  "video-drama": VIDEO_DRAMA,
+  audiobook: AUDIOBOOK,
+  picturebook: PICTURE_BOOK
+};
+var LEGACY_PROFILES = {
+  video: "video-drama",
+  audiobook: "audiobook",
+  picturebook: "picturebook",
+  plain: "plain"
+};
+function formFromProfile(raw) {
+  if (typeof raw !== "string") return null;
+  const key = LEGACY_PROFILES[raw];
+  return key === void 0 ? null : presetForm(key);
+}
+function presetForm(id) {
+  const key = BUILTIN_FORM_IDS.find((item) => item === id);
+  return key === void 0 ? null : { ...BUILTIN_FORMS[key] };
+}
 function defaultFields(form) {
   const out = {};
   for (const field of form.fields) {
@@ -1330,7 +1403,9 @@ function normalizeMeta(id, raw) {
   if (typeof value.title !== "string" || value.title.trim().length === 0) {
     return { meta: null, warning: "production.json \u7F3A title" };
   }
-  const form = normalizeForm(value.form);
+  let form = normalizeForm(value.form);
+  const legacy = form === null;
+  if (form === null) form = formFromProfile(value.profile);
   if (form === null) {
     return { meta: null, warning: "production.json \u7684 form \u8BFB\u4E0D\u51FA\u6765" };
   }
@@ -1347,7 +1422,8 @@ function normalizeMeta(id, raw) {
       ...source ? { source } : {},
       ...typeof value.executor === "string" && value.executor.length > 0 ? { executor: value.executor } : {},
       createdAt: typeof value.createdAt === "string" ? value.createdAt : (/* @__PURE__ */ new Date(0)).toISOString()
-    }
+    },
+    ...legacy ? { legacy: true } : {}
   };
 }
 async function loadProduction(deps, id) {
@@ -1358,7 +1434,12 @@ async function loadProduction(deps, id) {
   if (raw === null) return { id, meta: null, warning: `\u7F3A ${PRODUCTION_META_FILE}` };
   try {
     const parsed = normalizeMeta(id, JSON.parse(raw));
-    return { id, meta: parsed.meta, ...parsed.warning ? { warning: parsed.warning } : {} };
+    return {
+      id,
+      meta: parsed.meta,
+      ...parsed.warning ? { warning: parsed.warning } : {},
+      ...parsed.legacy ? { legacy: true } : {}
+    };
   } catch {
     return { id, meta: null, warning: `${PRODUCTION_META_FILE} \u8BFB\u4E0D\u51FA\u6765` };
   }
@@ -1370,9 +1451,20 @@ async function listProductions(deps) {
     if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
     if (!/^[a-z][a-z0-9_-]{1,23}$/.test(entry.name)) continue;
     const loaded = await loadProduction(deps, entry.name);
-    if (loaded) out.push(loaded);
+    if (!loaded) continue;
+    if (loaded.legacy && loaded.meta) {
+      await writeMeta(deps, loaded.meta).catch(() => void 0);
+      out.push({ id: loaded.id, meta: loaded.meta });
+      continue;
+    }
+    out.push(loaded);
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+async function writeMeta(deps, meta) {
+  const dir = prodDir(deps, meta.id);
+  await deps.repo.writeText(join(dir, PRODUCTION_META_FILE), `${JSON.stringify(meta, null, 2)}
+`);
 }
 function newProductionId() {
   const id = `p_${Date.now().toString(36).slice(-6)}${Math.floor(Math.random() * 1296).toString(36)}`;
@@ -1400,8 +1492,7 @@ async function createProduction(deps, input) {
   for (const sub of ["items", "prompts", "takes"]) {
     await deps.repo.writeText(join(prodDir(deps, id), sub, ".keep"), "");
   }
-  await deps.repo.writeText(join(dir, PRODUCTION_META_FILE), `${JSON.stringify(meta, null, 2)}
-`);
+  await writeMeta(deps, meta);
   return meta;
 }
 function decodeItem(path, raw) {

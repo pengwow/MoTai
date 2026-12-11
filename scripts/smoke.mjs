@@ -734,6 +734,48 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
       'production: takes stay out of git',
     )
 
+    /* ---- 0.2.x 的老文件只有一个 profile ---- */
+    const legacyDir = join(root, bookId, 'productions', 'legacy-01')
+    await nodeBookRepo.ensureDir(join(legacyDir, 'items'))
+    await nodeBookRepo.writeText(
+      join(legacyDir, 'production.json'),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          id: 'legacy-01',
+          title: '旧有声书',
+          profile: 'audiobook',
+          createdAt: '2026-12-11T00:00:00.000Z',
+        },
+        null,
+        2,
+      )}\n`,
+    )
+    const legacyEntry = (await service.listProductions(bookId)).find(
+      (entry) => entry.id === 'legacy-01',
+    )
+    assert.equal(legacyEntry.meta.form.medium, 'audio', 'production: legacy profile reads as a form')
+    assert.equal(legacyEntry.meta.form.unit, '章', 'production: the legacy preset keeps its unit')
+    assert.equal(legacyEntry.warning, undefined, 'production: a legacy file is not an error')
+    const upgraded = JSON.parse(
+      await nodeBookRepo.readText(join(legacyDir, 'production.json')),
+    )
+    assert.equal(upgraded.profile, undefined, 'production: the upgrade drops the old profile key')
+    assert.equal(upgraded.form.name, '有声书', 'production: the upgrade writes the whole form')
+    const upgradedAgain = (await service.listProductions(bookId)).find(
+      (entry) => entry.id === 'legacy-01',
+    )
+    assert.equal(upgradedAgain.meta.form.medium, 'audio', 'production: the upgraded file reads back')
+
+    // 认不出的 profile 仍然是"读不出来"，不猜。
+    await nodeBookRepo.writeText(
+      join(legacyDir, 'production.json'),
+      `${JSON.stringify({ id: 'legacy-01', title: '怪形态', profile: 'hologram' }, null, 2)}\n`,
+    )
+    const broken = (await service.listProductions(bookId)).find((entry) => entry.id === 'legacy-01')
+    assert.equal(broken.meta, null, 'production: an unknown profile is not guessed')
+    assert.match(broken.warning, /form 读不出来/)
+
     /* ---- items ---- */
     const first = await service.createProdItem(bookId, 'video-01', 'ep-01/sc-01', { title: '破庙·雨' })
     assert.ok(first.path.startsWith('ep-01/sc-01/sh-001-'), 'production: first shot is sh-001')

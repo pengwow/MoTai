@@ -31,7 +31,7 @@ import {
   serializeFrontmatter,
   type Frontmatter,
 } from './prod-format'
-import { defaultFields, normalizeForm } from './forms'
+import { defaultFields, formFromProfile, normalizeForm } from './forms'
 import type {
   AssetCard,
   AssetType,
@@ -107,15 +107,23 @@ export interface LoadedProduction {
   meta: ProductionMeta | null
   /** 读不出来时的原因；`meta` 为 null 时界面按"只读 + 提示升级"处理。 */
   warning?: string
+  /** 老文件只有 `profile`：已按内置预设换算，`listProductions` 会写回整份 form。 */
+  legacy?: boolean
 }
 
-function normalizeMeta(id: string, raw: unknown): { meta: ProductionMeta | null; warning?: string } {
+function normalizeMeta(
+  id: string,
+  raw: unknown,
+): { meta: ProductionMeta | null; warning?: string; legacy?: boolean } {
   if (!raw || typeof raw !== 'object') return { meta: null, warning: 'production.json 不是对象' }
   const value = raw as Partial<ProductionMeta>
   if (typeof value.title !== 'string' || value.title.trim().length === 0) {
     return { meta: null, warning: 'production.json 缺 title' }
   }
-  const form = normalizeForm((value as { form?: unknown }).form)
+  // 新文件有整份 `form`；0.2.x 的老文件只有一个 `profile`，按内置预设换算。
+  let form = normalizeForm((value as { form?: unknown }).form)
+  const legacy = form === null
+  if (form === null) form = formFromProfile((value as { profile?: unknown }).profile)
   if (form === null) {
     return { meta: null, warning: 'production.json 的 form 读不出来' }
   }
@@ -138,6 +146,7 @@ function normalizeMeta(id: string, raw: unknown): { meta: ProductionMeta | null;
         : {}),
       createdAt: typeof value.createdAt === 'string' ? value.createdAt : new Date(0).toISOString(),
     },
+    ...(legacy ? { legacy: true } : {}),
   }
 }
 
@@ -152,7 +161,12 @@ export async function loadProduction(
   if (raw === null) return { id, meta: null, warning: `缺 ${PRODUCTION_META_FILE}` }
   try {
     const parsed = normalizeMeta(id, JSON.parse(raw))
-    return { id, meta: parsed.meta, ...(parsed.warning ? { warning: parsed.warning } : {}) }
+    return {
+      id,
+      meta: parsed.meta,
+      ...(parsed.warning ? { warning: parsed.warning } : {}),
+      ...(parsed.legacy ? { legacy: true } : {}),
+    }
   } catch {
     return { id, meta: null, warning: `${PRODUCTION_META_FILE} 读不出来` }
   }
@@ -165,9 +179,21 @@ export async function listProductions(deps: ProdDeps): Promise<LoadedProduction[
     if (entry.type !== 'directory' || entry.name.startsWith('.')) continue
     if (!/^[a-z][a-z0-9_-]{1,23}$/.test(entry.name)) continue
     const loaded = await loadProduction(deps, entry.name)
-    if (loaded) out.push(loaded)
+    if (!loaded) continue
+    // 老文件顺手升级成"整份 form"的新形状：一次写回，之后就是普通文件。
+    if (loaded.legacy && loaded.meta) {
+      await writeMeta(deps, loaded.meta).catch(() => undefined)
+      out.push({ id: loaded.id, meta: loaded.meta })
+      continue
+    }
+    out.push(loaded)
   }
   return out.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+async function writeMeta(deps: ProdDeps, meta: ProductionMeta): Promise<void> {
+  const dir = prodDir(deps, meta.id)
+  await deps.repo.writeText(join(dir, PRODUCTION_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
 }
 
 function newProductionId(): string {
@@ -202,7 +228,7 @@ export async function createProduction(
   for (const sub of ['items', 'prompts', 'takes']) {
     await deps.repo.writeText(join(prodDir(deps, id), sub, '.keep'), '')
   }
-  await deps.repo.writeText(join(dir, PRODUCTION_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
+  await writeMeta(deps, meta)
   return meta
 }
 

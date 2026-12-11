@@ -167,6 +167,24 @@ export const BUILTIN_FORMS: Record<BuiltinFormId, ProductionForm> = {
   picturebook: PICTURE_BOOK,
 }
 
+/**
+ * 0.2.x 的 `production.json` 只写了 `profile: 'video' | 'audiobook' | 'picturebook'`。
+ * 老文件打开时按这张表换算成一份内置形态——这不是"猜"，是把已知的旧值读成新形状。
+ * 换算过一次之后文件里就有整份 `form` 了（`listProductions` 会顺手写回）。
+ */
+const LEGACY_PROFILES: Record<string, BuiltinFormId> = {
+  video: 'video-drama',
+  audiobook: 'audiobook',
+  picturebook: 'picturebook',
+  plain: 'plain',
+}
+
+export function formFromProfile(raw: unknown): ProductionForm | null {
+  if (typeof raw !== 'string') return null
+  const key = LEGACY_PROFILES[raw]
+  return key === undefined ? null : presetForm(key)
+}
+
 /** 新建时的预设列表（顺序即界面顺序）。 */
 export const FORM_PRESETS: ReadonlyArray<{ id: BuiltinFormId; form: ProductionForm }> = [
   { id: 'video-drama', form: VIDEO_DRAMA },

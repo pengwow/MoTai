@@ -22,11 +22,9 @@ export function leafOf(path: string): string {
  */
 export function shotLabel(path: string, form: ProductionForm | null): string {
   const stem = leafOf(path).replace(/\.[^.]+$/, '')
-  const parts = stem.split('-')
-  const prefix = form?.prefix ?? null
-  const serial = prefix !== null && parts[0] === prefix ? (parts[1] ?? '') : (parts[0] ?? '')
-  if (!/^\d+$/.test(serial)) return stem
-  return prefix === null ? serial : `${prefix}-${serial}`
+  const serial = stem.split('-').find((part) => /^\d+$/.test(part))
+  if (serial === undefined) return stem
+  return form?.prefix ? `${form.prefix}-${serial}` : serial
 }
 
 export function firstLine(body: string): string {
