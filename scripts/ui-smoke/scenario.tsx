@@ -235,7 +235,7 @@ const cases: Record<string, Case> = {
   /** 制作台：切到制作面、列出条目、选中一条、看资产页签、切回写作。 */
   make: async () => {
     await openFirstBook()
-    await press('制作', true)
+    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
     expect('切到制作面', true)
 
@@ -254,13 +254,34 @@ const cases: Record<string, Case> = {
     }, '第一条的标题')
     expect('选中一条会带出它的字段', true)
 
-    await press('资产', true)
-    await until(() => text().includes('@cast/jiang-jin'), '资产引用')
+    await until(() => text().includes('@江烬'), '资产引用')
     expect('资产页签列出引用', true)
 
-    await press('写作', true)
+    ;(document.querySelector('[data-mode="write"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') === null, '回到写作面')
     expect('切回写作面', true)
+  },
+
+
+  /** 制作台版式：页签行、统计行、三栏、右栏三段落，都停在制作面上看。 */
+  makeDesk: async () => {
+    await openFirstBook()
+    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
+    await until(() => document.querySelector('.pr-root') !== null, '制作台')
+    await until(() => document.querySelectorAll('.pr-tr').length === 3, '三条镜头')
+    expect('制作面有页签行', document.querySelectorAll('[data-mode]').length === 2)
+    expect('统计行写着合计', text().includes('合计'), text().slice(0, 0))
+    expect('左树按场分组', document.querySelectorAll('.pr-dir').length >= 1)
+    expect(
+      '表格里有可编辑的格子',
+      document.querySelectorAll('.pr-tr select, .pr-tr input').length > 0,
+      `${document.querySelectorAll('.pr-tr select, .pr-tr input').length} 个`,
+    )
+    expect(
+      '右栏三段：资产 / 提示词 / 出片',
+      text().includes('资产') && text().includes('提示词') && text().includes('出片'),
+    )
+    expect('派发按钮先置灰', Boolean((document.querySelector('.pr-dispatch') as HTMLButtonElement | null)?.disabled))
   },
 
   /** The publish desk: the header pill, the modal, and every tab's fixture data. */

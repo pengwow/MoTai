@@ -10,7 +10,7 @@ export type Dict = Record<string, string>
 
 export const zh: Dict = {
   title: '墨台',
-  subtitle: '小说写作工作台',
+  subtitle: '叙事创作与制作',
 
   shelfTitle: '书架',
   newBook: '新建书',
@@ -736,7 +736,7 @@ export const zh: Dict = {
   prodNoItems: '还没有条目',
   prodColNo: '镜',
   prodColFrame: '画面',
-  prodCounts: '共 {total} 条 · 已采纳 {approved} · 过期 {stale}',
+  prodCounts: '共 {total} 条 · 已采纳 {approved} · 过期 {stale} · 合计 {seconds}s',
   prodTabEdit: '编辑',
   prodTabAssets: '资产',
   prodTabPrompt: '提示词',
@@ -744,6 +744,13 @@ export const zh: Dict = {
   prodSelectOne: '选一条开始编辑',
   prodStaleItem: '源文本改过，这一条已过期；重新采纳会覆盖当前内容。',
   prodStalePrompt: '这一条改过，渲染单已过期。',
+  prodApproved: '已采纳',
+  prodDraft: '草稿',
+  prodUp: '上移',
+  prodDown: '下移',
+  prodDispatch: '派发这一镜',
+  prodDispatchBlocked: '派发要等执行器接入（阶段 5），现在只做分镜与提示词。',
+  prodBodyPlaceholder: '这一镜的画面：谁、在哪、在做什么。',
   prodFieldTitle: '标题',
   prodFieldBody: '画面 / 正文',
   prodSave: '保存',
@@ -772,7 +779,7 @@ export const zh: Dict = {
 
 export const en: Dict = {
   title: 'MoTai',
-  subtitle: 'A novel-writing workbench',
+  subtitle: 'Narrative studio',
 
   shelfTitle: 'Bookshelf',
   newBook: 'New book',
@@ -1504,7 +1511,7 @@ export const en: Dict = {
   prodNoItems: 'No entries yet',
   prodColNo: 'Shot',
   prodColFrame: 'Frame',
-  prodCounts: '{total} entries · {approved} approved · {stale} stale',
+  prodCounts: '{total} entries · {approved} approved · {stale} stale · {seconds}s total',
   prodTabEdit: 'Edit',
   prodTabAssets: 'Assets',
   prodTabPrompt: 'Prompt',
@@ -1512,6 +1519,13 @@ export const en: Dict = {
   prodSelectOne: 'Pick an entry to edit',
   prodStaleItem: 'The source changed; this entry is stale. Saving overwrites what is here now.',
   prodStalePrompt: 'This entry changed; the prompt is stale.',
+  prodApproved: 'Approved',
+  prodDraft: 'Draft',
+  prodUp: 'Move up',
+  prodDown: 'Move down',
+  prodDispatch: 'Dispatch this shot',
+  prodDispatchBlocked: 'Dispatch waits for the executor (stage 5); frames and prompts only for now.',
+  prodBodyPlaceholder: 'What happens in this shot: who, where, doing what.',
   prodFieldTitle: 'Title',
   prodFieldBody: 'Frame / body',
   prodSave: 'Save',

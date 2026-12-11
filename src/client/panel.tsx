@@ -11,6 +11,7 @@ import { readMemory, remember, type PanelMemory } from './memo'
 import { button, spacer, uiFont } from './styles'
 import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
 import { MakeDesk } from './views/make-desk'
+import { ModeTabs, type WorkMode } from './views/mode-tabs'
 import { Project } from './views/project'
 import { SettingsView } from './views/settings'
 import { Shelf } from './views/shelf'
@@ -86,6 +87,14 @@ const banner: React.CSSProperties = {
   fontSize: uiFont(12),
 }
 const body: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'auto' }
+/** 写作面：页签一行 + 下面整个写作台，两者一起填满面板高度。 */
+const projectShell: React.CSSProperties = {
+  flex: '1 1 auto',
+  minHeight: 0,
+  display: 'flex',
+  flexDirection: 'column',
+}
+const projectFill: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }
 
 export interface MotaiPanelProps {
   ctx: ClientContext
@@ -154,6 +163,17 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
     void refresh()
   }
 
+  /** 写作 / 制作 两个面之间切换；章节与制作工程各自记住。 */
+  const setProjectMode = (mode: WorkMode): void => {
+    if (view.kind !== 'project' || (view.mode ?? 'write') === mode) return
+    show({
+      kind: 'project',
+      bookId: view.bookId,
+      ...(view.chapterId === undefined ? {} : { chapterId: view.chapterId }),
+      ...(mode === 'make' ? { mode: 'make' as const } : {}),
+    })
+  }
+
   return (
     <div className={MT_ROOT_CLASS} style={{ ...page, ...appearanceStyle(appearance) }}>
       <style>{MT_THEME_CSS}</style>
@@ -163,35 +183,6 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
         <span className="motai-sep" />
         <span style={subtitle}>{t('subtitle')}</span>
         <span style={spacer} />
-        {view.kind === 'project' ? (
-          <span style={{ display: 'flex', gap: 2, marginRight: 8 }}>
-            {(['write', 'make'] as const).map((mode) => {
-              const on = (view.mode ?? 'write') === mode
-              return (
-                <button
-                  key={mode}
-                  style={{
-                    ...ghost,
-                    ...(on
-                      ? { color: 'var(--mt-text)', borderBottom: '2px solid var(--mt-accent)' }
-                      : {}),
-                  }}
-                  onClick={() => {
-                    if (on) return
-                    show({
-                      kind: 'project',
-                      bookId: view.bookId,
-                      ...(view.chapterId === undefined ? {} : { chapterId: view.chapterId }),
-                      ...(mode === 'make' ? { mode: 'make' as const } : {}),
-                    })
-                  }}
-                >
-                  {t(mode === 'write' ? 'prodModeWrite' : 'prodModeMake')}
-                </button>
-              )
-            })}
-          </span>
-        ) : null}
         <span style={status}>
           <span
             style={{
@@ -252,17 +243,27 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
           />
         ) : view.kind === 'project' ? (
           view.mode === 'make' ? (
-            <MakeDesk ctx={ctx} bookId={view.bookId} onError={(message) => setError(message)} />
-          ) : (
-            <Project
+            <MakeDesk
               ctx={ctx}
               bookId={view.bookId}
-              initialChapterId={view.chapterId}
-              settings={state?.settings ?? null}
-              onBack={backToShelf}
+              onMode={setProjectMode}
               onError={(message) => setError(message)}
-              onOpenSettings={() => show({ kind: 'settings' })}
             />
+          ) : (
+            <div style={projectShell}>
+              <ModeTabs mode="write" onMode={setProjectMode} />
+              <div style={projectFill}>
+                <Project
+                  ctx={ctx}
+                  bookId={view.bookId}
+                  initialChapterId={view.chapterId}
+                  settings={state?.settings ?? null}
+                  onBack={backToShelf}
+                  onError={(message) => setError(message)}
+                  onOpenSettings={() => show({ kind: 'settings' })}
+                />
+              </div>
+            </div>
           )
         ) : (
           <Shelf

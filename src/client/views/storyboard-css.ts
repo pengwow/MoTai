@@ -49,9 +49,8 @@ export const PROD_CSS = `
 .pr-tree .pr-dir {
   ${uiFontCss(11)}
   color: var(--mt-text-3);
-  letter-spacing: .05em;
+  letter-spacing: .04em;
   padding: 8px 6px 2px;
-  text-transform: uppercase;
 }
 .pr-tree .pr-item {
   display: flex;
@@ -78,7 +77,7 @@ export const PROD_CSS = `
 .pr-table { min-width: 100%; }
 .pr-thead, .pr-tr {
   display: grid;
-  grid-template-columns: 34px repeat(var(--pr-cols, 3), minmax(52px, 84px)) minmax(160px, 1fr) 18px;
+  grid-template-columns: 58px repeat(var(--pr-cols, 3), minmax(48px, 76px)) minmax(120px, 1fr) 14px;
   gap: 6px;
   align-items: center;
   padding: 4px 10px;
@@ -95,7 +94,7 @@ export const PROD_CSS = `
 .pr-tr { border-bottom: 1px solid var(--mt-line); color: var(--mt-text-2); cursor: pointer; }
 .pr-tr:hover { background: var(--mt-surface-2); }
 .pr-tr.on { background: var(--mt-sel); color: var(--mt-text); }
-.pr-tr .pr-no { color: var(--mt-text-3); font-variant-numeric: tabular-nums; }
+.pr-tr .pr-no { color: var(--mt-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pr-tr .pr-shot { color: var(--mt-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-empty { padding: 24px 16px; color: var(--mt-text-3); ${uiFontCss(12)} }
 
@@ -125,6 +124,8 @@ export const PROD_CSS = `
 .pr-label:first-child { margin-top: 0; }
 .pr-body input, .pr-body select, .pr-body textarea {
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   font: inherit;
   ${uiFontCss(12)}
   color: var(--mt-text);
@@ -155,6 +156,12 @@ export const PROD_CSS = `
 }
 .pr-btn:hover { border-color: var(--mt-line-3); }
 .pr-btn:disabled { opacity: .5; cursor: default; }
+.pr-btn.pri:disabled {
+  background: var(--mt-surface-2);
+  border-color: var(--mt-line-2);
+  color: var(--mt-text-3);
+  opacity: 1;
+}
 .pr-btn.pri { background: var(--mt-accent); border-color: var(--mt-accent); color: var(--mt-on-accent); }
 .pr-note { ${uiFontCss(11.5)} color: var(--mt-text-3); line-height: 1.6; }
 .pr-warn { color: var(--mt-warn); }
@@ -196,4 +203,90 @@ export const PROD_CSS = `
 }
 .pr-card .pr-name { color: var(--mt-text); ${uiFontCss(12)} }
 .pr-card .pr-sub { color: var(--mt-text-3); ${uiFontCss(11)} }
+`
+
+/** 第二版：照原型补齐的几块（格内编辑、详情头、提示词块、派发按钮）。 */
+export const PROD_CSS_V2 = `
+/* 第二行统计带 */
+.pr-bar { padding: 5px 14px; background: var(--mt-bg); }
+.pr-bar .pr-counts { color: var(--mt-text-3); ${uiFontCss(11.5)} }
+
+/* 左树：目录行 + 右侧 ＋ */
+.pr-dir {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+.pr-dir:hover { color: var(--mt-text-2); }
+.pr-dir .pr-caret { flex: 0 0 auto; width: 10px; }
+.pr-dir span { flex: 1 1 auto; }
+.pr-plus {
+  padding: 0 5px;
+  line-height: 1.3;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.pr-dir:hover .pr-plus { opacity: 1; }
+
+/* 表格：格内编辑 */
+.pr-cell {
+  width: 100%;
+  font: inherit;
+  ${uiFontCss(12)}
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 1px 4px;
+  min-width: 0;
+}
+.pr-cell:hover { border-color: var(--mt-line-2); }
+.pr-cell:focus {
+  outline: none;
+  border-color: var(--mt-accent);
+  background: var(--mt-surface);
+}
+select.pr-cell { cursor: pointer; }
+.pr-tr .pr-shot { color: var(--mt-text-2); }
+.pr-tr.on .pr-shot { color: var(--mt-text); }
+
+/* 右栏详情 */
+.pr-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+.pr-head-no {
+  color: var(--mt-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  ${uiFontCss(11.5)}
+}
+.pr-head-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  ${uiFontCss(13.5)}
+  font-weight: 600;
+  color: var(--mt-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.pr-head-title:hover { border-color: var(--mt-line-2); }
+.pr-head-title:focus { outline: none; border-color: var(--mt-accent); background: var(--mt-surface-2); }
+.pr-chip-state { cursor: pointer; }
+.pr-chip-state.on { border-color: var(--mt-ok); color: var(--mt-ok); }
+.pr-prompt {
+  border: 1px solid var(--mt-line-2);
+  border-radius: 6px;
+  background: var(--mt-surface-2);
+  padding: 6px 8px;
+  color: var(--mt-text-2);
+  ${uiFontCss(11.5)}
+  max-height: 132px;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.pr-body textarea { min-height: 84px; }
 `
