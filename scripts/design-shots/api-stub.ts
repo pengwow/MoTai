@@ -362,6 +362,8 @@ export const calls: {
   discardDocGeneration: Array<Record<string, unknown>>
   search: Array<Record<string, unknown>>
   answerQuestion: Array<Record<string, unknown>>
+  prodItemDelete: Array<Record<string, unknown>>
+  prodSceneDelete: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -385,6 +387,8 @@ export const calls: {
   discardDocGeneration: [],
   search: [],
   answerQuestion: [],
+  prodItemDelete: [],
+  prodSceneDelete: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -1080,7 +1084,7 @@ const base = {
     form: input.form ?? prodForm,
   }),
   prodItems: async (_bookId: string, productionId?: string) =>
-    productionId === 'text-01' ? prodTextItems : prodItems,
+    productionId === 'text-01' ? prodTextItems : liveItems(),
   prodItem: async (_bookId: string, _prodId: string, path: string) =>
     prodItems.find((item) => item.path === path) ?? null,
   prodItemCreate: async (input: { parent: string; title: string }) => {
@@ -1100,7 +1104,21 @@ const base = {
     }
   },
   prodItemMove: async () => prodItems,
-  prodItemDelete: async () => ({ deleted: true }),
+  prodItemDelete: async (input: { path: string }) => {
+    calls.prodItemDelete.push({ path: input.path })
+    // Deletes really delete: the reload after one has to show one card fewer.
+    const all = liveItems().filter((item) => item.path !== input.path)
+    setLiveItems(all)
+    return { deleted: true }
+  },
+  prodSceneDelete: async (input: { dir: string }) => {
+    calls.prodSceneDelete.push({ dir: input.dir })
+    const prefix = `${input.dir}/`
+    const all = liveItems()
+    const kept = all.filter((item) => !item.path.startsWith(prefix))
+    setLiveItems(kept)
+    return { removed: all.length - kept.length }
+  },
   prodAssets: async () => prodAssets,
   prodStale: async (_bookId: string, productionId?: string) =>
     productionId === 'text-01'
@@ -1754,6 +1772,18 @@ const prodItems = [
   prodItem('ep-01/sc-01/sh-002-抬眼', '抬眼', '江烬抬眼，看向门外。\n', '2.0', 'approved'),
   prodItem('ep-01/sc-01/sh-003-雨幕', '雨幕', '破庙外雨幕压下来。\n', '4.0', 'draft'),
 ]
+
+/**
+ * The item list is mutable once a case deletes something: the desk reloads after
+ * every delete, and a reload has to reflect it or the empty state is unreachable.
+ */
+let liveProdItems: typeof prodItems | null = null
+function liveItems(): typeof prodItems {
+  return liveProdItems ?? prodItems
+}
+function setLiveItems(items: typeof prodItems): void {
+  liveProdItems = items
+}
 
 /** 第二个工程用「纯文本」形态：同一套界面，没有画面也没有出片。 */
 const prodTextForm = {

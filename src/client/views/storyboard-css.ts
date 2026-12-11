@@ -117,7 +117,7 @@ export const PROD_CSS = `
 .pr-index .pr-jump .pr-count { color: var(--mt-text-3); font-size: ${uiFontCss(10)}; margin-left: auto; }
 /* 一场一行：整行跳转，右端悬停出"在这一场加一条" */
 .pr-index .pr-row { position: relative; display: flex; }
-.pr-index .pr-row .pr-jump { flex: 1 1 auto; padding-right: 20px; }
+.pr-index .pr-row .pr-jump { flex: 1 1 auto; padding-right: 38px; }
 .pr-index .pr-add {
   position: absolute;
   right: 3px;
@@ -140,6 +140,28 @@ export const PROD_CSS = `
 .pr-index .pr-row:hover .pr-add { opacity: 1; }
 .pr-index .pr-row:hover .pr-count { opacity: 0; }
 .pr-index .pr-add:hover { color: var(--mt-text); border-color: var(--mt-line-3); }
+/* 与「＋」左右对称：「－」删整场，只在悬停时露出来 */
+.pr-index .pr-rm {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  line-height: 1;
+  padding: 0;
+  border: 1px solid var(--mt-line-2);
+  border-radius: 4px;
+  background: var(--mt-surface-2);
+  color: var(--mt-text-2);
+  font: inherit;
+  font-size: ${uiFontCss(10)};
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s;
+}
+.pr-index .pr-row:hover .pr-rm { opacity: .38; }
+.pr-index .pr-row .pr-rm:hover { opacity: 1; color: #d2685c; border-color: rgba(210, 104, 92, .55); }
 .pr-index-foot { padding: 8px 3px 2px; }
 /* 「＋ 新场」长得像索引里的一行，而不是又一个按钮 */
 .pr-index-foot .pr-btn {
@@ -154,6 +176,7 @@ export const PROD_CSS = `
 
 /* 分镜墙 */
 .pr-board { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 9px 12px 12px; }
+.pr-board-empty { padding: 34px 6px; text-align: left; }
 .pr-scene {
   display: flex;
   align-items: center;
@@ -186,6 +209,7 @@ export const PROD_CSS = `
 
 /* 一张卡 */
 .pr-card {
+  position: relative;
   border: 1px solid var(--mt-line-2);
   border-radius: 7px;
   background: var(--mt-surface-2);
@@ -194,6 +218,30 @@ export const PROD_CSS = `
   min-width: 0;
 }
 .pr-card:hover { border-color: var(--mt-line-3); }
+/* 卡片右上角的「×」：和索引里那个「－」一样，悬停才出现，避免误触 */
+.pr-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, .25);
+  border-radius: 4px;
+  background: rgba(20, 16, 13, .72);
+  color: rgba(255, 245, 230, .62);
+  font: inherit;
+  font-size: ${uiFontCss(11)};
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s, color .12s;
+}
+.pr-card:hover .pr-del { opacity: 1; }
+.pr-del:hover { color: #ffd9d4; border-color: rgba(210, 104, 92, .7); background: rgba(120, 40, 34, .9); }
 .pr-card.on .pr-ghost { color: rgba(255, 245, 230, .3); }
 .pr-card.on { border-color: var(--mt-accent); box-shadow: inset 0 0 0 1px var(--mt-accent); }
 .pr-card.stale { border-color: rgba(201, 154, 78, .6); }
@@ -253,7 +301,10 @@ export const PROD_CSS = `
   top: 4px;
   font-size: ${uiFontCss(9)};
   color: var(--mt-warn);
+  transition: right .12s;
 }
+/* 悬停出「×」时把过期角标让开，两个都不遮 */
+.pr-card:hover .pr-thumb .pr-flag { right: 24px; }
 .pr-thumb .pr-typeline {
   font-size: ${uiFontCss(10.5)};
   color: var(--mt-text-2);

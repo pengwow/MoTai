@@ -676,6 +676,11 @@ export const api = {
     productionId: string
     path: string
   }): Promise<{ deleted: boolean }> => post('/prod/item/delete', input),
+  prodSceneDelete: (input: {
+    bookId: string
+    productionId: string
+    dir: string
+  }): Promise<{ removed: number }> => post('/prod/scene/delete', input),
   prodAssets: (bookId: string): Promise<AssetCard[]> =>
     call(`/prod/assets?bookId=${encodeURIComponent(bookId)}`),
   prodAssetSave: (input: {

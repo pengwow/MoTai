@@ -3892,6 +3892,15 @@ export function apply(ctx: HostContext) {
       return { deleted: true }
     }),
 
+    route('POST', '/prod/scene/delete', async (request) => {
+      const body = await readJson(request)
+      return service.deleteProdScene(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'productionId', 24),
+        requiredString(body, 'dir', 200),
+      )
+    }),
+
     route('POST', '/prod/asset/save', async (request) => {
       const body = await readJson(request)
       const type = requiredString(body, 'type', 20)

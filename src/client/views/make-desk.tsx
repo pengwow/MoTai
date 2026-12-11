@@ -338,12 +338,39 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     await addItem(dir)
   }
 
-  const removeItem = async (): Promise<void> => {
-    if (prodId === null || current === null) return
+  /** 删一条：检查器、卡片 `×` 都走这里。 */
+  const removeItem = async (path: string): Promise<void> => {
+    if (prodId === null) return
     if (!window.confirm(t('prodDeleteConfirm'))) return
     setBusy(true)
     try {
-      await api.prodItemDelete({ bookId, productionId: prodId, path: current.path })
+      await api.prodItemDelete({ bookId, productionId: prodId, path })
+      if (selected === path) setSelected(null)
+      await loadItems(prodId)
+    } catch (cause) {
+      onError(messageOf(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * 删一整场。先数清里面几条再问——确认框里写着数字，删起来才不心虚。
+   * 删完把选中落在这场的清掉，否则检查器会指着一条已经不存在的条目。
+   */
+  const removeScene = async (dir: string, count: number): Promise<void> => {
+    if (prodId === null) return
+    const name = sceneLabel(dir, sceneTitles, t)
+    const line =
+      count === 0
+        ? t('prodSceneDeleteEmptyConfirm').replace('{name}', name)
+        : t('prodSceneDeleteConfirm').replace('{name}', name).replace('{n}', String(count))
+    if (!window.confirm(line)) return
+    setBusy(true)
+    try {
+      await api.prodSceneDelete({ bookId, productionId: prodId, dir })
+      if (selected !== null && parentOf(selected) === dir) setSelected(null)
+      setNotice(null)
       await loadItems(prodId)
     } catch (cause) {
       onError(messageOf(cause))
@@ -523,6 +550,13 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
                         >
                           ＋
                         </button>
+                        <button
+                          className="pr-rm"
+                          title={t('prodSceneDeleteTip')}
+                          onClick={() => void removeScene(scene.dir, scene.items.length)}
+                        >
+                          －
+                        </button>
                       </div>
                     ))}
                   </React.Fragment>
@@ -549,6 +583,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               selected={selected}
               onSelect={setSelected}
               onAdd={(dir) => void addItem(dir)}
+              onRemove={(item) => void removeItem(item.path)}
             />
 
             <MakeInspector
@@ -568,7 +603,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               onPatchField={(key, value) => void patchField(key, value)}
               onStatus={(status) => void setStatus(status)}
               onMove={(delta) => void move(delta)}
-              onRemove={() => void removeItem()}
+              onRemove={(item) => void removeItem(item.path)}
             />
           </div>
         </>

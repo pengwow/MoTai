@@ -692,6 +692,13 @@ function productionSubpath(path, sub, what) {
   assertProductionId(segments[1] ?? "");
   return segments;
 }
+function assertSceneDir(dir) {
+  const clean = dir.trim();
+  if (clean.length === 0) throw invalid("refusing to delete the items root");
+  const segments = relativeSegments(clean, "scene dir");
+  if (segments.length > 3) throw invalid(`scene dir is too deep: ${dir}`);
+  return segments.join("/");
+}
 function assertItemPath(path) {
   const segments = productionSubpath(path, "items", "item path");
   if (!LORE_PATTERN.test(path)) throw invalid(`item path must end with .md: ${path}`);
@@ -1431,6 +1438,16 @@ async function deleteItem(deps, productionId, path) {
   const absolute2 = join2(itemsDir(deps, productionId), rel);
   if (!await deps.repo.stat(absolute2)) throw notFound(`item not found: ${path}`);
   await deps.repo.remove(absolute2);
+}
+async function deleteScene(deps, productionId, dir) {
+  const rel = assertSceneDir(dir);
+  const absolute2 = join2(itemsDir(deps, productionId), rel);
+  const info = await deps.repo.stat(absolute2);
+  if (!info) throw notFound(`scene not found: ${dir}`);
+  if (info.type !== "directory") throw invalid(`not a scene directory: ${dir}`);
+  const removed = (await walkMd(deps, absolute2)).length;
+  await deps.repo.remove(absolute2);
+  return { dir: rel, removed };
 }
 function assetDirOf(type) {
   return `${ASSETS_DIR}/${type}`;
@@ -7965,6 +7982,15 @@ ${content.content.trim()}`);
       () => deleteItem(this.prodDeps(bookId), productionId, path)
     );
   }
+  async deleteProdScene(bookId, productionId, dir) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const result = await this.withLock(
+      `prod\0${bookId}\0${productionId}`,
+      () => deleteScene(this.prodDeps(bookId), productionId, dir)
+    );
+    return { removed: result.removed };
+  }
   /** 资产列表，附上"被多少条目引用"——改形象前要让人知道影响面。 */
   async listAssets(bookId) {
     await this.ready();
@@ -11628,6 +11654,14 @@ ${lore}` : "",
         requiredString(body, "path", 400)
       );
       return { deleted: true };
+    }),
+    route("POST", "/prod/scene/delete", async (request) => {
+      const body = await readJson(request);
+      return service.deleteProdScene(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "productionId", 24),
+        requiredString(body, "dir", 200)
+      );
     }),
     route("POST", "/prod/asset/save", async (request) => {
       const body = await readJson(request);

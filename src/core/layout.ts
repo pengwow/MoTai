@@ -264,6 +264,20 @@ function productionSubpath(path: string, sub: 'items' | 'prompts' | 'takes', wha
   return segments
 }
 
+/**
+ * 场目录相对 `items/` 的段：`sc-02` 或 `ep-01/sc-02`。
+ *
+ * 空串是条目根，删它会清空整个工程的条目，所以在这里就拒掉——删除入口只能
+ * 指向一个真的"场"。
+ */
+export function assertSceneDir(dir: string): string {
+  const clean = dir.trim()
+  if (clean.length === 0) throw invalid('refusing to delete the items root')
+  const segments = relativeSegments(clean, 'scene dir')
+  if (segments.length > 3) throw invalid(`scene dir is too deep: ${dir}`)
+  return segments.join('/')
+}
+
 /** `productions/<id>/items/<...>.md` */
 export function assertItemPath(path: string): string {
   const segments = productionSubpath(path, 'items', 'item path')

@@ -18,6 +18,7 @@ import {
   assertMediaPath,
   assertProductionId,
   assertPromptPath,
+  assertSceneDir,
   assertTakePath,
   sanitizeTitle,
 } from './layout'
@@ -501,6 +502,22 @@ export async function deleteItem(
   const absolute = join(itemsDir(deps, productionId), rel)
   if (!(await deps.repo.stat(absolute))) throw notFound(`item not found: ${path}`)
   await deps.repo.remove(absolute)
+}
+
+/** 删一整场：`items/` 下的目录连同里面的条目一起消失。 */
+export async function deleteScene(
+  deps: ProdDeps,
+  productionId: string,
+  dir: string,
+): Promise<{ dir: string; removed: number }> {
+  const rel = assertSceneDir(dir)
+  const absolute = join(itemsDir(deps, productionId), rel)
+  const info = await deps.repo.stat(absolute)
+  if (!info) throw notFound(`scene not found: ${dir}`)
+  if (info.type !== 'directory') throw invalid(`not a scene directory: ${dir}`)
+  const removed = (await walkMd(deps, absolute)).length
+  await deps.repo.remove(absolute)
+  return { dir: rel, removed }
 }
 
 /* --------------------------------- assets --------------------------------- */

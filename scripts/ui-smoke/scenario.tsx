@@ -315,6 +315,49 @@ const cases: Record<string, Case> = {
       text().includes('资产') && text().includes('提示词') && text().includes('出片'),
     )
     expect('派发按钮先置灰', Boolean((document.querySelector('.pr-dispatch') as HTMLButtonElement | null)?.disabled))
+
+    // ＋ 在哪，－ / × 就在哪：删除入口与新建入口一一对应。
+    expect(
+      '每张卡都有删除角标',
+      document.querySelectorAll('.pr-card[data-item] .pr-del').length ===
+        document.querySelectorAll('.pr-card[data-item]').length,
+    )
+    expect(
+      '每一场都有删除行尾',
+      document.querySelectorAll('.pr-row .pr-rm').length ===
+        document.querySelectorAll('.pr-row .pr-jump').length,
+    )
+
+    // 真点一下：确认框先说清楚，请求带对路径。Chromium 的确认框会卡住用例，换成记账的。
+    const asked: string[] = []
+    window.confirm = ((message?: string) => {
+      asked.push(String(message))
+      return true
+    }) as typeof window.confirm
+
+    document.querySelector<HTMLElement>('.pr-card[data-item] .pr-del')?.click()
+    await until(() => calls.prodItemDelete.length === 1, '删一条的请求')
+    expect(
+      '卡片上的 × 删的就是那一张',
+      calls.prodItemDelete[0]?.path === 'ep-01/sc-01/sh-001-破庙·雨',
+      String(calls.prodItemDelete[0]?.path),
+    )
+
+    // 等墙刷新完再删整场：确认框里的条数读的是刷新后的场。
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 2, '删一张后剩两张')
+    document.querySelector<HTMLElement>('.pr-row .pr-rm')?.click()
+    await until(() => calls.prodSceneDelete.length === 1, '删整场的请求')
+    expect('删整场时确认框写明里面几条', /2 条/.test(asked[1] ?? ''), asked[1] ?? '没有确认文案')
+    expect('删整场请求带着场名', calls.prodSceneDelete[0]?.dir === 'ep-01/sc-01', String(calls.prodSceneDelete[0]?.dir))
+
+    // 删完最后一场：索引空、墙给一句话，而不是一片白。
+    await until(() => document.querySelector('.pr-board-empty') !== null, '删空后的墙')
+    expect('删空之后墙上有说明', text().includes('还没有条目'))
+    expect(
+      '删空之后索引只剩「新场」',
+      document.querySelectorAll('.pr-row').length === 0 &&
+        (document.querySelector('.pr-index-foot')?.textContent ?? '').includes('新场'),
+    )
   },
 
   /** 形态即数据：同一个界面切到「纯文本」形态，没有画面、没有出片，只有一段进度。 */

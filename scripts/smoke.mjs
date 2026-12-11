@@ -177,6 +177,7 @@ const expectedRoutes = [
   '/api/motai/prod/item/create',
   '/api/motai/prod/item/move',
   '/api/motai/prod/item/delete',
+  '/api/motai/prod/scene/delete',
   '/api/motai/prod/asset/save',
   '/api/motai/prod/media/upload',
 ]
@@ -643,6 +644,12 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   assert.equal(layout.assertMediaPath('assets/media/jiang-jin.png'), 'assets/media/jiang-jin.png')
   assert.throws(() => layout.assertMediaPath('assets/media/jiang-jin.exe'))
 
+  assert.equal(layout.assertSceneDir('sc-01'), 'sc-01')
+  assert.equal(layout.assertSceneDir('ep-01/sc-01'), 'ep-01/sc-01', 'a scene can sit in an episode')
+  for (const bad of ['', '  ', '..', '../x', '/abs', '.git', 'ep-01/sc-01/sh-01/x', 'a\\b']) {
+    assert.throws(() => layout.assertSceneDir(bad), `scene dir rejected: ${JSON.stringify(bad)}`)
+  }
+
   assert.equal(layout.assertSourcePath('chapters/vol-01/ch-0001-开端.md'), 'chapters/vol-01/ch-0001-开端.md')
   assert.equal(layout.assertSourcePath('world/script.md'), 'world/script.md', 'any .md document can be a source')
   assert.throws(() => layout.assertSourcePath('../escape.md'), /invalid/)
@@ -895,6 +902,27 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     await service.deleteProdItem(bookId, 'video-01', afterMove[2].path)
     assert.equal((await service.listProdItems(bookId, 'video-01')).length, 2)
 
+    /* ---- 删整场：连同里面的条目一起走 ---- */
+    await service.createProdItem(bookId, 'video-01', 'ep-01/sc-02', { title: '回廊' })
+    const oneOff = await service.deleteProdScene(bookId, 'video-01', 'ep-01/sc-02')
+    assert.equal(oneOff.removed, 1, 'scene delete: reports how many entries went with it')
+    assert.equal((await service.listProdItems(bookId, 'video-01')).length, 2)
+    await assert.rejects(
+      () => service.deleteProdScene(bookId, 'video-01', 'ep-01/sc-02'),
+      /not found/,
+      'scene delete: a scene that is already gone is not found',
+    )
+    await service.createProdItem(bookId, 'video-01', 'ep-01/sc-03', { title: '甲' })
+    await service.createProdItem(bookId, 'video-01', 'ep-01/sc-03', { title: '乙' })
+    const many = await service.deleteProdScene(bookId, 'video-01', 'ep-01/sc-03')
+    assert.equal(many.removed, 2, 'scene delete: counts every entry in the tree')
+    assert.equal((await service.listProdItems(bookId, 'video-01')).length, 2)
+    await assert.rejects(
+      () => service.deleteProdScene(bookId, 'video-01', ''),
+      /items root/,
+      'scene delete: the items root is never deletable',
+    )
+
     /* ---- assets ---- */
     const asset = await service.saveAsset(bookId, 'cast/jiang-jin', {
       type: 'cast',
@@ -1129,6 +1157,27 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
       productionId: 'video-01',
       path: fromItem.body.data.path,
     })
+
+    // 删整场：路由把删掉几条如实报回来，根目录拒收。
+    await call('/api/motai/prod/item/create', {
+      bookId,
+      productionId: 'video-01',
+      parent: 'ep-01/sc-02',
+      title: '顺带',
+    })
+    const sceneDelete = await call('/api/motai/prod/scene/delete', {
+      bookId,
+      productionId: 'video-01',
+      dir: 'ep-01/sc-02',
+    })
+    assert.equal(sceneDelete.body.ok, true, 'prod routes: a scene can be deleted')
+    assert.equal(sceneDelete.body.data.removed, 1, 'prod routes: scene delete counts the entries')
+    const rootDelete = await call('/api/motai/prod/scene/delete', {
+      bookId,
+      productionId: 'video-01',
+      dir: '',
+    })
+    assert.equal(rootDelete.status, 400, 'prod routes: the items root cannot be deleted')
 
     const asset = await call('/api/motai/prod/asset/save', {
       bookId,

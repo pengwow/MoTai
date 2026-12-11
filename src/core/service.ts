@@ -5066,6 +5066,19 @@ export class MotaiService {
     )
   }
 
+  async deleteProdScene(
+    bookId: string,
+    productionId: string,
+    dir: string,
+  ): Promise<{ removed: number }> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const result = await this.withLock(`prod\0${bookId}\0${productionId}`, () =>
+      production.deleteScene(this.prodDeps(bookId), productionId, dir),
+    )
+    return { removed: result.removed }
+  }
+
   /** 资产列表，附上"被多少条目引用"——改形象前要让人知道影响面。 */
   async listAssets(bookId: string): Promise<AssetCard[]> {
     await this.ready()

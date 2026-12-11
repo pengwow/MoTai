@@ -41,7 +41,8 @@ export interface MakeInspectorProps {
   onPatchField: (key: string, value: string) => void
   onStatus: (status: 'draft' | 'approved') => void
   onMove: (delta: number) => void
-  onRemove: () => void
+  /** 删掉传进来的这一条（视图那边据此确认、删盘、重载）。 */
+  onRemove: (item: ProdItem) => void
 }
 
 /** 短属性做成胶囊：枚举、数字；其余（文本 / 列表）留给正文底下的行。 */
@@ -178,7 +179,7 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
             ↓
           </button>
           <span className="pr-grow" />
-          <button className="pr-btn gh sm" disabled={busy} onClick={props.onRemove}>
+          <button className="pr-btn gh sm" disabled={busy} onClick={() => props.onRemove(item)}>
             {t('prodDelete')}
           </button>
         </div>

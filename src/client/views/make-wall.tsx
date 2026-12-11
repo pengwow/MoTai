@@ -24,6 +24,8 @@ export interface MakeWallProps {
   selected: string | null
   onSelect: (path: string) => void
   onAdd: (dir: string) => void
+  /** 删一张卡：视图那边统一确认、删盘、重载。 */
+  onRemove: (item: ProdItem) => void
 }
 
 /** 索引跳转用的锚点 id：目录里可能有 `/`，换成 `-`。 */
@@ -43,6 +45,7 @@ export function MakeWall({
   selected,
   onSelect,
   onAdd,
+  onRemove,
 }: MakeWallProps): React.JSX.Element {
   const t = useTranslate(ctx)
   const groups = React.useMemo(() => groupItems(items), [items])
@@ -50,6 +53,13 @@ export function MakeWall({
 
   return (
     <div className="pr-board">
+      {/* 删掉最后一场之后也会走到这里：给一句话，不让人对着一片空白。 */}
+      {groups.length === 0 ? (
+        <div className="pr-empty pr-board-empty">
+          <div className="pr-empty-t">{t('prodNoItems')}</div>
+          <div className="pr-note">{t('prodNoItemsHint')}</div>
+        </div>
+      ) : null}
       {groups.map((group) => {
         const leaf = group.dir.slice(group.dir.lastIndexOf('/') + 1)
         const named = sceneTitles[group.dir]
@@ -85,6 +95,7 @@ export function MakeWall({
                   variant={(flat += 1) % 3}
                   on={item.path === selected}
                   onSelect={onSelect}
+                  onRemove={onRemove}
                 />
               ))}
               <Vacant
@@ -117,6 +128,7 @@ function Card({
   variant,
   on,
   onSelect,
+  onRemove,
 }: {
   ctx: ClientContext
   bookId: string
@@ -126,6 +138,7 @@ function Card({
   variant: number
   on: boolean
   onSelect: (path: string) => void
+  onRemove: (item: ProdItem) => void
 }): React.JSX.Element {
   const t = useTranslate(ctx)
   const isStale = stale?.items[item.path] === true
@@ -165,6 +178,16 @@ function Card({
         {isStale ? <span className="pr-flag">{t('prodStaleShort')}</span> : null}
         {dur > 0 && form.medium !== 'text' ? <span className="pr-dur">{dur}s</span> : null}
       </div>
+      <button
+        className="pr-del"
+        title={t('prodDeleteTip')}
+        onClick={(event) => {
+          event.stopPropagation()
+          onRemove(item)
+        }}
+      >
+        ×
+      </button>
       <div className={`pr-cap${line.length === 0 ? ' none' : ''}`}>
         {form.medium === 'text' ? item.title : (line || item.title)}
       </div>
