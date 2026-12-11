@@ -93,8 +93,8 @@ const variants = [
   { id: 'light-layer-state', query: 'view=project&layout=2&rail=state', demo: true },
   { id: 'light-layer-doc', query: 'view=project&layout=2&rail=world&doc=1&dark=1', demo: true },
   // 章号锚点：资料里写 ch-0002，读出来是「第 2 章」，悬浮带标题，点了切章。
-  { id: 'light-layer-citations', query: 'view=project&layout=2&rail=plot&doc=plot' },
-  { id: 'light-layer-citations-hover', query: 'view=project&layout=2&rail=plot&doc=plot&hover=1' },
+  { id: 'light-layer-citations', query: 'view=project&layout=2&rail=plot&doc=plot', demo: true },
+  { id: 'light-layer-citations-hover', query: 'view=project&layout=2&rail=plot&doc=plot&hover=1', demo: true },
   // The document pane's two modes, and the table rule (3 columns keep, 4 become cards).
   { id: 'light-doc-cards', query: 'view=project&layout=2&rail=plot&doc=plot', width: 1180, height: 860 },
   { id: 'light-doc-edit', query: 'view=project&layout=2&rail=world&doc=1&edit=1', width: 1180, height: 860 },
@@ -106,11 +106,11 @@ const variants = [
   // The repair strip: directories that hold a manuscript but cannot be listed.
   { id: 'light-shelf-broken', query: 'view=shelf&broken=1', width: 1180, height: 820 },
   { id: 'light-project', query: 'view=project' },
-  { id: 'dark-shelf', query: 'view=shelf&dark=1' },
+  { id: 'dark-shelf', query: 'view=shelf&dark=1', demo: true },
   { id: 'dark-project', query: 'view=project&dark=1' },
-  { id: 'light-preview', query: 'view=project&preview=1' },
-  { id: 'dark-preview', query: 'view=project&preview=1&dark=1' },
-  { id: 'light-book', query: 'view=shelf&dialog=edit' },
+  { id: 'light-preview', query: 'view=project&preview=1', demo: true },
+  { id: 'dark-preview', query: 'view=project&preview=1&dark=1', demo: true },
+  { id: 'light-book', query: 'view=shelf&dialog=edit', demo: true },
   { id: 'dark-book', query: 'view=shelf&dialog=edit&dark=1', demo: true },
   // Layout regression shots: menus open, rail expanded, squeezed panel.
   { id: 'light-shelf-menu', query: 'view=shelf&menu=1', width: 1180, height: 720 },
@@ -121,10 +121,10 @@ const variants = [
   { id: 'demo-tree-cards', query: 'view=project&dense=1&treeSkin=cards', demo: true },
   { id: 'demo-tree-compact', query: 'view=project&dense=1&treeSkin=compact', demo: true },
   // 目录折叠：整列收成书脊，和收起一卷的样子（入口都要一眼看到）。
-  { id: 'light-tree-spine', query: 'view=project&treeCollapsed=1' },
+  { id: 'light-tree-spine', query: 'view=project&treeCollapsed=1', demo: true },
   // 特大档：书脊的竖排标签不能断成两列（曾经在大字号下看起来像横排）。
-  { id: 'light-tree-spine-xlarge', query: 'view=project&treeCollapsed=1&ui=xlarge' },
-  { id: 'light-volume-folded', query: 'view=project&foldVolume=1' },
+  { id: 'light-tree-spine-xlarge', query: 'view=project&treeCollapsed=1&ui=xlarge', demo: true },
+  { id: 'light-volume-folded', query: 'view=project&foldVolume=1', demo: true },
   { id: 'light-export-menu', query: 'view=project&export=1', width: 1180, height: 720 },
   { id: 'light-shelf-dismissed', query: 'view=shelf&menu=1&dismiss=1', width: 1180, height: 720 },
   { id: 'light-settings', query: 'view=settings', width: 1180, height: 720 },
@@ -135,17 +135,17 @@ const variants = [
   { id: 'light-book-new', query: 'view=shelf&dialog=new', width: 1180, height: 800 },
   { id: 'light-book-edit', query: 'view=shelf&dialog=edit', width: 1180, height: 800 },
   // 选区浮条：划线之后手边的「编辑 / 引用」，以及两步之后的样子。
-  { id: 'light-select-edit', query: 'view=project&select=1&edit=1' },
-  { id: 'light-select-quote', query: 'view=project&select=1&quote=1' },
+  { id: 'light-select-edit', query: 'view=project&select=1&edit=1', demo: true },
+  { id: 'light-select-quote', query: 'view=project&select=1&quote=1', demo: true },
   { id: 'light-search-panel', query: 'view=project&search=1' },
   { id: 'light-search-bar', query: 'view=project&search=1&jump=1' },
-  { id: 'light-search-docs', query: 'view=project&search=1&scope=docs' },
+  { id: 'light-search-docs', query: 'view=project&search=1&scope=docs', demo: true },
   // 识别运行态：四步 + 当前动作；再过 90 秒没有动静会变琥珀。
-  { id: 'light-analysis-running', query: 'view=project&layout=2&rail=cast&analysis=1' },
-  { id: 'light-analysis-stale', query: 'view=project&layout=2&rail=cast&analysis=1&analysisStale=1' },
+  { id: 'light-analysis-running', query: 'view=project&layout=2&rail=cast&analysis=1', demo: true },
+  { id: 'light-analysis-stale', query: 'view=project&layout=2&rail=cast&analysis=1&analysisStale=1', demo: true },
   // 会话在等你：`ask_user_question` 的同一道题，摆在输入栏上（左）与识别面板里（右）。
-  { id: 'light-pending-question', query: 'view=project&pending=writing' },
-  { id: 'light-analysis-pending', query: 'view=project&layout=2&rail=cast&analysis=1&pending=analysis' },
+  { id: 'light-pending-question', query: 'view=project&pending=writing', demo: true },
+  { id: 'light-analysis-pending', query: 'view=project&layout=2&rail=cast&analysis=1&pending=analysis', demo: true },
   // 输入栏：引了一条原文、打了要求，发送按钮亮起来（定稿章先改回草稿，看到的是续写）。
   { id: 'light-composer-send', query: 'view=project&draft=1&select=1&quote=1&compose=把这段的冷写实一点', demo: true },
   // 输入栏本身：窄而矮的窗口只留下这一条卡片（进 .tmp，裁好再放进文档）。
