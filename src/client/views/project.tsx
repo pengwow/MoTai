@@ -31,7 +31,7 @@ import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { useDismissOnOutside } from '../dismiss'
 import { useHoverTip } from '../hover-tip'
-import { PromptDialog } from '../dialog'
+import { ConfirmDialog, PromptDialog } from '../dialog'
 import { PendingCard, usePendingQuestions } from '../pending'
 import type { ChapterAnchors } from '../doc-render'
 import { useFocusTrap } from '../focus'
@@ -831,6 +831,21 @@ const banner = (tone: 'warn' | 'error'): React.CSSProperties => ({
   flexWrap: 'wrap',
 })
 
+/** 定稿章上方那条只读说明：一行字 + 「继续编辑」。 */
+const settledBar: React.CSSProperties = {
+  margin: '10px 16px 0',
+  padding: '7px 12px',
+  borderRadius: 8,
+  border: '1px solid var(--mt-line)',
+  background: 'var(--mt-surface-2)',
+  color: 'var(--mt-text-2)',
+  fontSize: uiFont(12),
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  flexWrap: 'wrap',
+}
+
 const PREVIEW_CSS = `
 .motai-composer:focus-within { border-color: var(--mt-line-3); box-shadow: var(--mt-shadow-lift); }
 .motai-composer input:focus-visible { outline: none; }
@@ -1210,6 +1225,12 @@ export function Project({
   /** Drag & drop: the chapter being dragged and the row it would land on. */
   const dragging = React.useRef<string | null>(null)
   const [dropHint, setDropHint] = React.useState<{ chapterId?: string; volume: string; after: boolean } | null>(null)
+  /**
+   * 定稿章的「继续编辑」：先确认，确认后退回草稿再放开编辑。
+   *
+   * `run` 是确认后接着要做的事（比如「发送」按下的那一条要求）；为空就是单纯的解锁。
+   */
+  const [unlockAsk, setUnlockAsk] = React.useState<null | { run: (() => void) | null }>(null)
   const [asking, setAsking] = React.useState<null | {
     title: string
     label?: string
@@ -1505,6 +1526,21 @@ export function Project({
     [instruction, quotes, selection],
   )
 
+  /**
+   * 定稿章的闸门：会改正文的动作（「按我的要求」发送、选区改写）先确认。
+   *
+   * 返回 true 表示已经拦下并弹了确认框——确认后退回草稿，再把原动作重跑一遍。
+   * 「续写 / 审稿 / 拟细纲」不走这里：前者写完这一章会去下一章，后两者不改这一章的正文。
+   */
+  const gateSettled = (run: () => void): boolean => {
+    const treeNow = treeRef.current
+    const open = chapterRef.current
+    const chapter = treeNow !== null && open ? findChapter(treeNow, open) : undefined
+    if (chapter?.status !== 'done') return false
+    setUnlockAsk({ run })
+    return true
+  }
+
   /** Post one job and wait for its own answer; the queue holds everyone behind it. */
   const startJob = React.useCallback(
     async (job: WriteJob): Promise<void> => {
@@ -1716,8 +1752,9 @@ export function Project({
   /** 「发送」: the composer's words *are* the task, with whatever was quoted as context. */
   const sendNow = React.useCallback(async (): Promise<void> => {
     if (instruction.trim().length === 0) return
+    if (gateSettled(() => void requestWriting('instruct'))) return
     await requestWriting('instruct')
-  }, [instruction, requestWriting])
+  }, [gateSettled, instruction, requestWriting])
 
   /**
    * Book search: the query is debounced into one Host call, and a jump either moves
@@ -1859,6 +1896,8 @@ export function Project({
    */
   const submitEdit = React.useCallback(async (): Promise<void> => {
     if (selection.trim().length === 0) return
+    // 定稿章先确认再改写；确认后退回草稿，这一条要求照原样再发一次。
+    if (gateSettled(() => void submitEdit())) return
     setEditError(undefined)
     const failure = await requestWriting('rewrite', editText)
     if (failure === null) {
@@ -1867,7 +1906,7 @@ export function Project({
       return
     }
     setEditError(failure)
-  }, [editText, requestWriting, selection])
+  }, [editText, gateSettled, requestWriting, selection])
 
   /** Quoting: the passage becomes context for the next action, not its target. */
   const addQuote = React.useCallback((): void => {
@@ -2293,6 +2332,27 @@ export function Project({
       if (next === 'done') setNotice(t('chapterSettled'))
       else setSyncedReopen(false)
       await refreshTree()
+    } catch (cause) {
+      onError(messageOf(cause))
+    }
+  }
+
+  /**
+   * 确认「继续编辑」：把这一章退回草稿，然后接着做作者本来想做的事。
+   *
+   * 退回草稿是显式的（不是等正文变了才自动退），所以进度条、目录点的颜色在
+   * 确认的那一刻就跟着变，作者不会在「以为还定着稿」的状态里改了半天。
+   */
+  const confirmUnlock = async (): Promise<void> => {
+    const pending = unlockAsk
+    setUnlockAsk(null)
+    const id = chapterRef.current
+    if (id === null) return
+    try {
+      await api.setChapterStatus({ bookId, chapterId: id, status: 'draft' })
+      await refreshTree()
+      setNotice(t('chapterUnlocked'))
+      pending?.run?.()
     } catch (cause) {
       onError(messageOf(cause))
     }
@@ -3204,6 +3264,15 @@ export function Project({
           />
         )}
 
+        {preview || current?.status !== 'done' ? null : (
+          <div style={settledBar}>
+            <span>{t('settledLock')}</span>
+            <button style={button} onClick={() => setUnlockAsk({ run: null })}>
+              {t('editSettled')}
+            </button>
+          </div>
+        )}
+
         {preview ? (
           <div style={previewWrap}>
             <div
@@ -3216,6 +3285,7 @@ export function Project({
             {chapterId ? (
               <MarkdownEditor
                 value={content}
+                readOnly={current?.status === 'done'}
                 placeholderText={t('untitledChapter')}
                 onChange={handleChange}
                 onSelectionChange={onEditorSelection}
@@ -3553,6 +3623,17 @@ export function Project({
           tree={tree}
           onClose={() => setPublishOpen(false)}
           onChanged={() => void refreshPublish()}
+        />
+      ) : null}
+
+      {unlockAsk !== null ? (
+        <ConfirmDialog
+          title={t('unlockTitle')}
+          body={t('unlockBody')}
+          confirmLabel={t('editSettled')}
+          cancelLabel={t('cancel')}
+          onConfirm={() => void confirmUnlock()}
+          onCancel={() => setUnlockAsk(null)}
         />
       ) : null}
 

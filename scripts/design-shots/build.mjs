@@ -112,6 +112,7 @@ const variants = [
   { id: 'demo-icon-tip', query: 'view=project&iconTip=1', demo: true },
   { id: 'demo-chapter-menu', query: 'view=project&chapterMenu=1', demo: true },
   { id: 'demo-chapter-quote', query: 'view=project&chapterQuote=1', demo: true },
+  { id: 'demo-settled-unlock', query: 'view=project&unlock=1', demo: true },
   { id: 'dark-preview', query: 'view=project&preview=1&dark=1', demo: true },
   { id: 'light-book', query: 'view=shelf&dialog=edit', demo: true },
   { id: 'dark-book', query: 'view=shelf&dialog=edit&dark=1', demo: true },

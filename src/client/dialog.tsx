@@ -95,3 +95,50 @@ export function PromptDialog({
     </div>
   )
 }
+
+/** A yes/no dialog: no input, one decision. */
+export interface ConfirmDialogProps {
+  title: string
+  body?: string
+  confirmLabel: string
+  cancelLabel: string
+  onConfirm: () => void
+  onCancel: () => void
+}
+
+export function ConfirmDialog({
+  title: heading,
+  body,
+  confirmLabel,
+  cancelLabel,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
+  const trapped = useFocusTrap<HTMLDivElement>(true, onCancel)
+  return (
+    <div
+      style={dialogOverlay}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onCancel()
+      }}
+    >
+      <div ref={trapped} style={narrowCard} role="dialog" aria-modal="true" aria-label={heading}>
+        <h2 style={dialogTitle}>{heading}</h2>
+        {body === undefined ? null : (
+          <p style={{ margin: 0, color: 'var(--mt-text-2)', fontSize: 'inherit', lineHeight: 1.7 }}>
+            {body}
+          </p>
+        )}
+        <div style={row}>
+          <span style={spacer} />
+          <button style={button} onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button style={primary} onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

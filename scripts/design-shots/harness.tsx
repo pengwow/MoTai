@@ -230,6 +230,16 @@ if (host) {
     }, 2500)
   }
 
+  // `unlock=1`: a settled chapter is read-only; press 「继续编辑」 to see the confirm.
+  if (params.get('unlock') === '1') {
+    window.setTimeout(() => {
+      const reopen = Array.from(document.querySelectorAll('button')).find(
+        (node) => (node.textContent ?? '').trim() === '继续编辑',
+      ) as HTMLButtonElement | undefined
+      reopen?.click()
+    }, 2600)
+  }
+
   // `chapterQuote=1`: same menu, then 「引用到会话」 — the chapter lands in the
   // composer's quote row and nothing is sent.
   if (params.get('chapterQuote') === '1') {

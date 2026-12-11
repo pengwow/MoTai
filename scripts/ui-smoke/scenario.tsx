@@ -184,6 +184,22 @@ function rowState(): string {
   )
 }
 
+/**
+ * 定稿章默认只读：点「继续编辑」、确认，退回草稿后才可编辑。
+ *
+ * 只读是这一版的行为——正文点不进去，上方写明后果；测试里凡是「在定稿章上动手」
+ * 的地方都要先过这一道门。
+ */
+async function unlockSettled(): Promise<void> {
+  const editing = (): string | null =>
+    document.querySelector('.cm-content')?.getAttribute('contenteditable') ?? null
+  if (editing() !== 'false') return
+  await press('继续编辑')
+  await until(() => document.querySelector('[role="dialog"]') !== null, '继续编辑的确认框')
+  await pressDialog('继续编辑')
+  await until(() => editing() === 'true', '确认后恢复可编辑')
+}
+
 async function pressStatus(label: '标记完成' | '改回草稿'): Promise<void> {
   await until(() => statusRing()?.getAttribute('aria-label') === label, `目录行里的「${label}」`)
   statusRing()?.click()
@@ -972,6 +988,7 @@ const cases: Record<string, Case> = {
    */
   chapterMenu: async () => {
     await openFirstBook()
+    await unlockSettled()
     let copied = ''
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -1248,6 +1265,7 @@ const cases: Record<string, Case> = {
   /** Selection rewrite: the review card decides, and 采纳 is what writes. */
   rewrite: async () => {
     await openFirstBook()
+    await unlockSettled()
     const editor = document.querySelector('.cm-content') as HTMLElement
     editor.focus()
     const key = (name: string, shift = false): void => {
@@ -1602,6 +1620,32 @@ const cases: Record<string, Case> = {
     await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '回到完成态')
     await until(() => text().includes('已定稿：之后正文一改就自动退回草稿'), '定稿说明')
     expect('标完成时说明「正文一改就退回草稿」', true)
+
+    // 定稿章默认是只读的：正文点不进去，上方写明要「继续编辑」，确认后退回草稿。
+    const editable = (): string | null =>
+      document.querySelector('.cm-content')?.getAttribute('contenteditable') ?? null
+    expect('定稿章正文不可编辑', editable() === 'false', String(editable()))
+    expect('上方写着定稿说明', text().includes('这一章已标记完成（定稿）'))
+
+    await press('继续编辑')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '继续编辑的确认框')
+    expect('确认框写清后果', text().includes('退回草稿'))
+    await pressDialog('继续编辑')
+    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '确认后退回草稿')
+    expect('确认后可以编辑', editable() === 'true', String(editable()))
+    expect('退回草稿也说了', text().includes('已退回草稿，可以编辑了'))
+
+    // 「发送」走同一道门：定稿章里的要求先确认，确认后才发出去。
+    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '先回到可标记态')
+    await pressStatus('标记完成')
+    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '再次定稿')
+    await setInput('.motai-composer input', '看看这一段的节奏')
+    await press('发送')
+    await until(() => document.querySelector('[role="dialog"]') !== null, '发送前的确认')
+    expect('定稿章的要求没有直接发出', calls.writeRequest.length === 0, String(calls.writeRequest.length))
+    await pressDialog('继续编辑')
+    await until(() => calls.writeRequest.length === 1, '确认后才发出去')
+    expect('确认后这一章退回草稿', rowState() === '草稿')
   },
 
   /**
@@ -1614,10 +1658,16 @@ const cases: Record<string, Case> = {
     // 定稿章不会被「续写」追加（那会写下一章），要改它得按作者的要求明说。
     await setInput('.motai-composer input', '把结尾再压低一点')
     await press('发送')
-    await until(() => text().includes('正文被改过，这一章已退回草稿'), '退回草稿回执')
-    expect('会话改了正文，回执说明这一章退回草稿', true)
-    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '徽章变回草稿')
-    expect('徽章和圆环跟着变回草稿', rowState() === '草稿')
+    // 定稿章的新规矩：先把这一章退回草稿，确认后才把要求投出去。
+    await until(() => document.querySelector('[role="dialog"]') !== null, '定稿章的确认框')
+    expect('定稿章的要求没有偷偷发出去', calls.writeRequest.length === 0)
+    await pressDialog('继续编辑')
+    await until(() => calls.writeRequest.length === 1, '确认后才投递')
+    // 作者已经亲手把这一章退回草稿，所以回执不再需要写「退回草稿」——会话改完的
+    // 正文照常被采纳，状态仍是草稿。
+    await until(() => text().includes('她把灯芯剪短了一寸'), '会话改的正文被采纳')
+    expect('确认后退回草稿、会话改的正文照常采纳', rowState() === '草稿')
+    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '圆环仍是草稿')
     expect('没有倒退成"哪本书"的错误', !text().includes('加载失败'))
   },
 

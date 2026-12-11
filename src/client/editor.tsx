@@ -9,7 +9,7 @@
 
 import { uiFont } from './styles'
 import * as React from 'react'
-import { EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
 import {
   Decoration,
   EditorView,
@@ -126,6 +126,12 @@ const matchField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 })
 
+/** Locked: no edits from typing, paste or programmatic transactions. */
+const lockExtension = (locked: boolean): Extension[] => [
+  EditorState.readOnly.of(locked),
+  EditorView.editable.of(!locked),
+]
+
 const container: React.CSSProperties = { height: '100%', minHeight: 0 }
 
 /** Where a selection ends on screen, in pixels relative to the editor host. */
@@ -180,6 +186,13 @@ export interface MarkdownEditorProps {
   matches?: ReadonlyArray<{ from: number; to: number }> | null
   /** Bring a range into view and park the caret at its end (no selection, no tools). */
   reveal?: { from: number; to: number; key: number } | null
+  /**
+   * Read the chapter without being able to change it.
+   *
+   * A settled chapter opens locked: selecting and copying still work, typing does
+   * not — the author has to say 「继续编辑」 first, which reopens it as a draft.
+   */
+  readOnly?: boolean
 }
 
 export function MarkdownEditor({
@@ -191,17 +204,27 @@ export function MarkdownEditor({
   hold,
   matches,
   reveal,
+  readOnly = false,
 }: MarkdownEditorProps) {
   const host = React.useRef<HTMLDivElement | null>(null)
   const view = React.useRef<EditorView | null>(null)
   const initialValue = React.useRef(value)
+  /** Reconfigurable: locking/unlocking must not rebuild the document under the author. */
+  const lock = React.useRef(new Compartment())
   const handlers = React.useRef({ onChange, onCompositionChange, onSelectionChange })
   handlers.current = { onChange, onCompositionChange, onSelectionChange }
+
+  React.useEffect(() => {
+    const instance = view.current
+    if (instance === null) return
+    instance.dispatch({ effects: lock.current.reconfigure(lockExtension(readOnly)) })
+  }, [readOnly])
 
   React.useEffect(() => {
     const parent = host.current
     if (!parent) return
     const extensions = [
+      lock.current.of(lockExtension(readOnly)),
       history(),
       drawSelection(),
       highlightActiveLine(),
