@@ -1069,6 +1069,46 @@ const base = {
             broken: [...broken],
           }
         : state,
+
+  /* ------------------------------ make desk ------------------------------ */
+  prodList: async () => [prodProduction],
+  prodMeta: async () => prodProduction,
+  prodCreate: async (input: { title: string; profile: string }) => ({
+    ...prodProduction.meta,
+    id: 'video-02',
+    title: input.title,
+    profile: input.profile as 'video',
+  }),
+  prodItems: async () => prodItems,
+  prodItem: async (_bookId: string, _prodId: string, path: string) =>
+    prodItems.find((item) => item.path === path) ?? null,
+  prodItemCreate: async (input: { parent: string; title: string }) => {
+    const path = `${input.parent ? `${input.parent}/` : ''}sh-004-${input.title}.md`
+    return prodItem(path, input.title, '', '', 'draft')
+  },
+  prodItemSave: async (input: { path: string; fields?: Record<string, string>; body?: string; title?: string }) => {
+    const found = prodItems.find((item) => item.path === input.path) ?? prodItems[0]!
+    return {
+      item: {
+        ...found,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.fields === undefined ? {} : { fields: input.fields }),
+        ...(input.body === undefined ? {} : { body: input.body }),
+      },
+      etag: 'saved',
+    }
+  },
+  prodItemMove: async () => prodItems,
+  prodItemDelete: async () => ({ deleted: true }),
+  prodAssets: async () => prodAssets,
+  prodStale: async () => ({
+    items: { 'ep-01/sc-01/sh-003-雨幕': true },
+    prompts: {},
+    takes: {},
+  }),
+  prodPrompt: async () => null,
+  prodTakes: async () => [],
+
   publish: async () => publishViewData,
   savePublishPlan: async (input: { plan: PublishPlan }) => ({
     ...publishViewData,
@@ -1625,6 +1665,62 @@ function draftContentFor(path: string, action: 'replace' | 'append'): string {
 }
 
 /** Any api method the harness did not enumerate resolves to a benign success. */
+
+/* ------------------------------ make desk (P0–P2) ------------------------------ */
+
+/** 一条故事线：三个镜头，第一镜已采纳、第三镜过期。 */
+const prodProduction = {
+  id: 'video-01',
+  meta: {
+    schemaVersion: 1 as const,
+    id: 'video-01',
+    title: '短剧版',
+    profile: 'video' as const,
+    createdAt: '2026-12-11T05:20:00.000Z',
+  },
+}
+
+function prodItem(path: string, title: string, body: string, dur: string, status: 'draft' | 'approved') {
+  return {
+    path,
+    kind: 'shot' as const,
+    title,
+    fields: { size: '特写', move: '固定', dur, dialogue: '', sfx: '', assets: 'cast/jiang-jin' },
+    body,
+    status,
+    etag: `e${path.length}`,
+  }
+}
+
+const prodItems = [
+  prodItem('ep-01/sc-01/sh-001-破庙·雨', '破庙·雨', '破庙内。江烬半跪在蒲团上。\n', '3.5', 'approved'),
+  prodItem('ep-01/sc-01/sh-002-抬眼', '抬眼', '江烬抬眼，看向门外。\n', '2.0', 'approved'),
+  prodItem('ep-01/sc-01/sh-003-雨幕', '雨幕', '破庙外雨幕压下来。\n', '4.0', 'draft'),
+]
+
+const prodAssets = [
+  {
+    id: 'cast/jiang-jin',
+    type: 'cast' as const,
+    title: '江烬',
+    refs: [],
+    license: '自绘',
+    status: 'ready' as const,
+    body: '窄脸。\n',
+    usage: 3,
+  },
+  {
+    id: 'prop/bronze-tag',
+    type: 'prop' as const,
+    title: '铜牌',
+    refs: ['assets/media/bronze.png'],
+    license: '',
+    status: 'incomplete' as const,
+    body: '\n',
+    usage: 1,
+  },
+]
+
 export const api = new Proxy(base as Record<string, unknown>, {
   get(target, key: string) {
     if (key in target) return target[key]

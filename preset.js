@@ -1418,6 +1418,7 @@ function decodeItem(path, raw, profile) {
     fields,
     body: fm.body,
     status,
+    etag: sha8(raw),
     ...fmString(fm, "source") ? { source: fmString(fm, "source") } : {},
     ...fmString(fm, "sourceHash") ? { sourceHash: fmString(fm, "sourceHash") } : {}
   };

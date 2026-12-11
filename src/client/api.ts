@@ -12,6 +12,13 @@ import type {
   AnalysisStartInput,
   AnalysisStatus,
   ApiResult,
+  AssetCard,
+  ProdItem,
+  ProductionEntry,
+  ProductionMeta,
+  PromptDoc,
+  StaleReport,
+  TakeMeta,
   BeatsContent,
   BeatsOverview,
   BookMeta,
@@ -611,6 +618,125 @@ export const api = {
   }): Promise<AnalysisApplyResult> => post('/analysis/apply', input),
   discardAnalysis: (input: { bookId: string; runId: string }): Promise<unknown> =>
     post('/analysis/discard', input),
+
+  /* -------------------------------- 制作 -------------------------------- */
+
+  prodList: (bookId: string): Promise<ProductionEntry[]> =>
+    call(`/prod/list?bookId=${encodeURIComponent(bookId)}`),
+  prodMeta: (bookId: string, productionId: string): Promise<ProductionEntry | null> =>
+    call(
+      `/prod/meta?bookId=${encodeURIComponent(bookId)}&productionId=${encodeURIComponent(productionId)}`,
+    ),
+  prodCreate: (input: {
+    bookId: string
+    title: string
+    profile: string
+    id?: string
+  }): Promise<ProductionMeta> => post('/prod/create', input),
+  prodItems: (bookId: string, productionId: string): Promise<ProdItem[]> =>
+    call(
+      `/prod/items?bookId=${encodeURIComponent(bookId)}&productionId=${encodeURIComponent(productionId)}`,
+    ),
+  prodItem: (bookId: string, productionId: string, path: string): Promise<ProdItem | null> =>
+    call(
+      `/prod/item?bookId=${encodeURIComponent(bookId)}&productionId=${encodeURIComponent(
+        productionId,
+      )}&path=${encodeURIComponent(path)}`,
+    ),
+  prodItemCreate: (input: {
+    bookId: string
+    productionId: string
+    parent: string
+    title: string
+  }): Promise<ProdItem> => post('/prod/item/create', input),
+  prodItemSave: (input: {
+    bookId: string
+    productionId: string
+    path: string
+    title?: string
+    fields?: Record<string, string>
+    body?: string
+    status?: string
+    source?: string
+    sourceHash?: string
+    etag?: string
+  }): Promise<{ item: ProdItem; etag: string }> => post('/prod/item/save', input),
+  prodItemMove: (input: {
+    bookId: string
+    productionId: string
+    path: string
+    to: number
+  }): Promise<ProdItem[]> => post('/prod/item/move', input),
+  prodItemDelete: (input: {
+    bookId: string
+    productionId: string
+    path: string
+  }): Promise<{ deleted: boolean }> => post('/prod/item/delete', input),
+  prodAssets: (bookId: string): Promise<AssetCard[]> =>
+    call(`/prod/assets?bookId=${encodeURIComponent(bookId)}`),
+  prodAssetSave: (input: {
+    bookId: string
+    id: string
+    type: string
+    title: string
+    refs: string[]
+    license: string
+    body: string
+    source?: string
+  }): Promise<AssetCard> => post('/prod/asset/save', input),
+  prodStale: (bookId: string, productionId: string): Promise<StaleReport> =>
+    call(
+      `/prod/stale?bookId=${encodeURIComponent(bookId)}&productionId=${encodeURIComponent(productionId)}`,
+    ),
+  prodPrompt: (bookId: string, productionId: string, path: string): Promise<PromptDoc | null> =>
+    call(
+      `/prod/prompt?bookId=${encodeURIComponent(bookId)}&productionId=${encodeURIComponent(
+        productionId,
+      )}&path=${encodeURIComponent(path)}`,
+    ),
+  prodTakes: (bookId: string, productionId: string, path: string): Promise<TakeMeta[]> =>
+    call(
+      `/prod/takes?bookId=${encodeURIComponent(bookId)}&productionId=${encodeURIComponent(
+        productionId,
+      )}&path=${encodeURIComponent(path)}`,
+    ),
+  /** 媒体直链：`<img src>` / `<video src>` 直接用，不需要先取成 blob。 */
+  prodMediaUrl: (bookId: string, path: string): string =>
+    `${BASE}/prod/media?bookId=${encodeURIComponent(bookId)}&path=${encodeURIComponent(path)}`,
+  /** 分片上传一张参考图：切 2 MiB，最后一片带 `last: true`。 */
+  prodUploadMedia: async (
+    bookId: string,
+    file: { name: string; bytes: Uint8Array },
+    chunkBytes: number,
+  ): Promise<{ path: string; bytes: number }> => {
+    const uploadId = `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    let index = 0
+    for (let offset = 0; offset < file.bytes.length; offset += chunkBytes) {
+      const slice = file.bytes.subarray(offset, offset + chunkBytes)
+      const last = offset + chunkBytes >= file.bytes.length
+      const reply = await post<{ path?: string; bytes?: number; done: boolean }>(
+        '/prod/media/upload',
+        {
+          bookId,
+          uploadId,
+          index,
+          name: file.name,
+          contentBase64: bytesToBase64(slice),
+          last,
+        },
+      )
+      if (last) return { path: reply.path ?? '', bytes: reply.bytes ?? 0 }
+      index += 1
+    }
+    throw new ApiError('invalid_argument', 'empty upload', 400)
+  },
+}
+
+/** base64 without pulling a Buffer into the client bundle. */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
 }
 
 /** Human-readable message for an unknown failure. */

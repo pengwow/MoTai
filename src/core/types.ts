@@ -1333,6 +1333,8 @@ export interface ProdItem {
   /** 这份内容从哪段正文来（失效判定用）。 */
   source?: string
   sourceHash?: string
+  /** 正文 + 字段的 hash，写回时当乐观锁用。 */
+  etag?: string
   /** 由服务层算出来，不落盘。 */
   stale?: boolean
   /** 解析降级时的原因（手改坏了），有值时界面标"这一条读不出来"。 */
@@ -1408,4 +1410,24 @@ export interface QueueEntry {
   progress?: number
   note?: string
   error?: string
+}
+
+/** 制作工程列表的一行：`meta` 为 null 时表示目录在但读不出来，界面按只读处理。 */
+export interface ProductionEntry {
+  id: string
+  meta: ProductionMeta | null
+  warning?: string
+}
+
+/** 过期报告：三张表都按"条目路径 → 是否过期"给出，全部算出来、不落盘。 */
+export interface StaleReport {
+  items: Record<string, boolean>
+  prompts: Record<string, boolean>
+  takes: Record<string, boolean>
+}
+
+/** 渲染单的读回结果。 */
+export interface PromptDoc {
+  text: string
+  sourceHash?: string
 }

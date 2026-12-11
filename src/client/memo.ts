@@ -17,10 +17,22 @@ import type { RailTab } from './views/rail'
 
 export type PanelScreen = 'shelf' | 'project' | 'settings'
 
+/**
+ * 项目视图的两个面：写作台与制作台。
+ *
+ * 制作台不是一个新页面——`screen` 只有三个值，新增页面要改路由、首屏恢复与三处
+ * 窄屏分支。这里只记住"这本书上次在哪个面"，其余状态由各自的视图自己管。
+ */
+export type ProjectMode = 'write' | 'make'
+
 export interface PanelMemory {
   screen: PanelScreen
   /** Last opened book; kept while on the shelf so re-entry lands in the same place. */
   bookId?: string
+  /** 写作面 / 制作面。缺省即写作面（老记录不需要迁移）。 */
+  mode?: ProjectMode
+  /** 制作面里选中的制作工程 id。 */
+  productionId?: string
   /** Last chapter of `bookId`. */
   chapterId?: string
   /** Right rail tab id (`lore`, `outline`, …). */
@@ -84,6 +96,8 @@ export function parseMemory(raw: unknown): PanelMemory {
   return {
     screen,
     ...(bookId === undefined ? {} : { bookId }),
+    ...(source.mode === 'make' ? { mode: 'make' as const } : {}),
+    ...(text(source.productionId) === undefined ? {} : { productionId: text(source.productionId)! }),
     ...(chapterId === undefined ? {} : { chapterId }),
     ...(railTab === undefined ? {} : { railTab }),
     ...(treeWidth === undefined ? {} : { treeWidth }),

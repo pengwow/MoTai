@@ -231,6 +231,38 @@ const cases: Record<string, Case> = {
     expect('从项目页返回书架', true)
   },
 
+
+  /** 制作台：切到制作面、列出条目、选中一条、看资产页签、切回写作。 */
+  make: async () => {
+    await openFirstBook()
+    await press('制作', true)
+    await until(() => document.querySelector('.pr-root') !== null, '制作台')
+    expect('切到制作面', true)
+
+    await until(() => document.querySelectorAll('.pr-tr').length === 3, '三条镜头')
+    expect('分镜表列出 3 条', true)
+    expect(
+      '过期的镜头有标记',
+      document.querySelectorAll('.pr-dot.warn').length >= 1,
+      `${document.querySelectorAll('.pr-dot.warn').length} 个琥珀点`,
+    )
+
+    document.querySelectorAll<HTMLElement>('.pr-tr')[0]?.click()
+    await until(() => {
+      const input = document.querySelector<HTMLInputElement>('.pr-body input')
+      return input !== null && input.value.includes('破庙')
+    }, '第一条的标题')
+    expect('选中一条会带出它的字段', true)
+
+    await press('资产', true)
+    await until(() => text().includes('@cast/jiang-jin'), '资产引用')
+    expect('资产页签列出引用', true)
+
+    await press('写作', true)
+    await until(() => document.querySelector('.pr-root') === null, '回到写作面')
+    expect('切回写作面', true)
+  },
+
   /** The publish desk: the header pill, the modal, and every tab's fixture data. */
   publish: async () => {
     await openFirstBook()

@@ -79,6 +79,7 @@ const cases = [
   { id: 'queue', query: 'hold=1' },
   { id: 'held', query: 'hold=1&busy=1' },
   { id: 'publish', query: '' },
+  { id: 'make', query: '' },
   { id: 'settings', query: '' },
   // Narrow panel: the settings cards must go back to one column.
   { id: 'settingsNarrow', query: '', width: 900, height: 1000 },

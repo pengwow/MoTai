@@ -10,13 +10,14 @@ import { useTranslate, type ClientContext } from './ctx'
 import { readMemory, remember, type PanelMemory } from './memo'
 import { button, spacer, uiFont } from './styles'
 import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
+import { MakeDesk } from './views/make-desk'
 import { Project } from './views/project'
 import { SettingsView } from './views/settings'
 import { Shelf } from './views/shelf'
 
 type View =
   | { kind: 'shelf' }
-  | { kind: 'project'; bookId: string; chapterId?: string }
+  | { kind: 'project'; bookId: string; chapterId?: string; mode?: 'write' | 'make' }
   | { kind: 'settings' }
 
 /**
@@ -34,6 +35,7 @@ function viewOf(memory: PanelMemory): View {
       kind: 'project',
       bookId: memory.bookId,
       ...(memory.chapterId === undefined ? {} : { chapterId: memory.chapterId }),
+      ...(memory.mode === 'make' ? { mode: 'make' as const } : {}),
     }
   }
   return { kind: 'shelf' }
@@ -130,6 +132,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
       screen: 'project',
       bookId: next.bookId,
       ...(next.chapterId === undefined ? {} : { chapterId: next.chapterId }),
+      ...(next.mode === 'make' ? { mode: 'make' as const } : { mode: undefined }),
     })
   }, [])
 
@@ -160,6 +163,35 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
         <span className="motai-sep" />
         <span style={subtitle}>{t('subtitle')}</span>
         <span style={spacer} />
+        {view.kind === 'project' ? (
+          <span style={{ display: 'flex', gap: 2, marginRight: 8 }}>
+            {(['write', 'make'] as const).map((mode) => {
+              const on = (view.mode ?? 'write') === mode
+              return (
+                <button
+                  key={mode}
+                  style={{
+                    ...ghost,
+                    ...(on
+                      ? { color: 'var(--mt-text)', borderBottom: '2px solid var(--mt-accent)' }
+                      : {}),
+                  }}
+                  onClick={() => {
+                    if (on) return
+                    show({
+                      kind: 'project',
+                      bookId: view.bookId,
+                      ...(view.chapterId === undefined ? {} : { chapterId: view.chapterId }),
+                      ...(mode === 'make' ? { mode: 'make' as const } : {}),
+                    })
+                  }}
+                >
+                  {t(mode === 'write' ? 'prodModeWrite' : 'prodModeMake')}
+                </button>
+              )
+            })}
+          </span>
+        ) : null}
         <span style={status}>
           <span
             style={{
@@ -219,15 +251,19 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             onError={(message) => setError(message)}
           />
         ) : view.kind === 'project' ? (
-          <Project
-            ctx={ctx}
-            bookId={view.bookId}
-            initialChapterId={view.chapterId}
-            settings={state?.settings ?? null}
-            onBack={backToShelf}
-            onError={(message) => setError(message)}
-            onOpenSettings={() => show({ kind: 'settings' })}
-          />
+          view.mode === 'make' ? (
+            <MakeDesk ctx={ctx} bookId={view.bookId} onError={(message) => setError(message)} />
+          ) : (
+            <Project
+              ctx={ctx}
+              bookId={view.bookId}
+              initialChapterId={view.chapterId}
+              settings={state?.settings ?? null}
+              onBack={backToShelf}
+              onError={(message) => setError(message)}
+              onOpenSettings={() => show({ kind: 'settings' })}
+            />
+          )
         ) : (
           <Shelf
             ctx={ctx}

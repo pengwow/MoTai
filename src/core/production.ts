@@ -226,6 +226,7 @@ function decodeItem(path: string, raw: string, profile: Profile | null): ProdIte
     fields,
     body: fm.body,
     status,
+    etag: sha8(raw),
     ...(fmString(fm, 'source') ? { source: fmString(fm, 'source')! } : {}),
     ...(fmString(fm, 'sourceHash') ? { sourceHash: fmString(fm, 'sourceHash')! } : {}),
   }
