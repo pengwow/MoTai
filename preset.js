@@ -5353,15 +5353,21 @@ var MotaiService = class {
     const tree = await this.readTree(input.bookId);
     const title = tree.book.title;
     const scope = input.scope === "volume" || input.scope === "chapter" ? input.scope : "book";
+    const volumeHeading = (volume2) => {
+      if (volume2.id.length === 0) return volume2.title;
+      const named = volume2.title.trim().length > 0 && volume2.title !== volume2.id;
+      return named ? `${volumeDisplayNumber(volume2.id)} \xB7 ${volume2.title}` : `\u7B2C${volumeDisplayNumber(volume2.id)}\u5377`;
+    };
+    const allChapters = tree.volumes.flatMap((volume2) => volume2.chapters);
     const blocks = [];
     let chapters = 0;
     let words = 0;
-    for (const volume of tree.volumes) {
-      if (scope === "volume" && input.volume && volume.id !== input.volume) continue;
+    for (const volume2 of tree.volumes) {
+      if (scope === "volume" && input.volume && volume2.id !== input.volume) continue;
       const volumes = [];
-      for (const node of volume.chapters) {
+      for (const node of volume2.chapters) {
         if (scope === "chapter" && input.chapterId && node.id !== input.chapterId) continue;
-        if (scope === "volume" && input.volume && volume.id !== input.volume) continue;
+        if (scope === "volume" && input.volume && volume2.id !== input.volume) continue;
         const content = await this.readChapter(input.bookId, node.id);
         volumes.push(`## ${node.title}
 
@@ -5370,28 +5376,28 @@ ${content.content.trim()}`);
         words += node.words;
       }
       if (volumes.length === 0) continue;
-      const named = volume.title.trim().length > 0 && volume.title !== volume.id;
-      const heading2 = volume.id.length === 0 ? volume.title : named ? `${volumeDisplayNumber(volume.id)} \xB7 ${volume.title}` : `\u7B2C${volumeDisplayNumber(volume.id)}\u5377`;
-      blocks.push([`# ${heading2}`, "", volumes.join("\n\n")].join("\n"));
+      blocks.push([`# ${volumeHeading(volume2)}`, "", volumes.join("\n\n")].join("\n"));
     }
     const heading = scope === "book" ? `# ${title}
 
 ` : `# ${title}
 
 `;
-    const name2 = scope === "book" ? title : scope === "chapter" ? "\u5355\u7AE0\u5BFC\u51FA" : "\u5355\u5377\u5BFC\u51FA";
+    const chapter = scope === "chapter" && input.chapterId ? allChapters.find((node) => node.id === input.chapterId) : void 0;
+    const volume = scope === "volume" && input.volume ? tree.volumes.find((item) => item.id === input.volume) : void 0;
+    const name2 = scope === "book" ? title : scope === "chapter" ? chapter?.title ?? title : volume !== void 0 ? volumeHeading(volume) : title;
     const format = input.format === "txt" || input.format === "epub" ? input.format : "md";
     if (format === "epub") {
       const collected = [];
-      for (const volume of tree.volumes) {
-        if (scope === "volume" && input.volume && volume.id !== input.volume) continue;
-        for (const node of volume.chapters) {
+      for (const volume2 of tree.volumes) {
+        if (scope === "volume" && input.volume && volume2.id !== input.volume) continue;
+        for (const node of volume2.chapters) {
           if (scope === "chapter" && input.chapterId && node.id !== input.chapterId) continue;
           const content = await this.readChapter(input.bookId, node.id);
           collected.push({
             title: node.title,
             markdown: content.content,
-            volume: volume.title,
+            volume: volume2.title,
             chapterRel: node.id
           });
         }
@@ -5401,9 +5407,9 @@ ${content.content.trim()}`);
       const images = [];
       const readFor = /* @__PURE__ */ new Map();
       let imageBytes = 0;
-      for (const chapter of collected) {
-        const dir = chapter.chapterRel.replace(/[^/]+$/, "");
-        for (const match of chapter.markdown.matchAll(IMAGE_REF)) {
+      for (const chapter2 of collected) {
+        const dir = chapter2.chapterRel.replace(/[^/]+$/, "");
+        for (const match of chapter2.markdown.matchAll(IMAGE_REF)) {
           const src = (match[2] ?? "").trim();
           if (src.length === 0) continue;
           if (/^[a-z]+:/i.test(src) || src.startsWith("//")) {
@@ -5417,7 +5423,7 @@ ${content.content.trim()}`);
           }
           const known = readFor.get(relative);
           if (known) {
-            entryOf.set(`${chapter.chapterRel}\0${src}`, known);
+            entryOf.set(`${chapter2.chapterRel}\0${src}`, known);
             continue;
           }
           const extension = relative.split(".").pop()?.toLowerCase() ?? "";
@@ -5443,7 +5449,7 @@ ${content.content.trim()}`);
           const entry = `images/img-${String(images.length + 1).padStart(4, "0")}.${extension}`;
           images.push({ name: entry, mediaType, bytes });
           readFor.set(relative, entry);
-          entryOf.set(`${chapter.chapterRel}\0${src}`, entry);
+          entryOf.set(`${chapter2.chapterRel}\0${src}`, entry);
         }
       }
       const epub = buildEpub({

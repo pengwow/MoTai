@@ -1017,6 +1017,17 @@ const cases: Record<string, Case> = {
     await until(() => copied.length > 0, '复制路径')
     expect('绝对路径从根开始，指向同一个文件', copied.startsWith('/') && copied.endsWith(relative), copied)
 
+    // 导出：导的是这一章，不是正在读的那一章（这里是同一章，但 chId 必须显式传）
+    await openMenu()
+    clickItem('导出')
+    await until(() => calls.exportBook.length === 1, '导出这一章')
+    const exported = calls.exportBook[0] as Record<string, unknown>
+    expect(
+      '导出针对这一章',
+      exported.scope === 'chapter' && exported.chapterId === relative,
+      JSON.stringify({ scope: exported.scope, chapterId: exported.chapterId }),
+    )
+
     await openMenu()
     clickItem('在 Finder 中显示')
     await until(() => calls.reveal.length === 1, '在 Finder 中显示')

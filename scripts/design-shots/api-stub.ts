@@ -342,6 +342,7 @@ const versions: SnapshotEntry[] = [
 export const calls: {
   writeRequest: Array<Record<string, unknown>>
   reveal: Array<Record<string, unknown>>
+  exportBook: Array<Record<string, unknown>>
   saveChapter: Array<{ bookId: string; chapterId: string; content: string }>
   adopt: string[]
   saveBookDoc: Array<Record<string, unknown>>
@@ -370,6 +371,7 @@ export const calls: {
 } = {
   writeRequest: [],
   reveal: [],
+  exportBook: [],
   saveChapter: [],
   adopt: [],
   saveBookDoc: [],
@@ -1270,6 +1272,10 @@ const base = {
     exists: false,
   }),
   listVersions: async () => versions,
+  exportBook: async (input: Record<string, unknown>) => {
+    calls.exportBook.push(input)
+    return { filename: '无籍.md', content: '# 无籍\n\n正文。', encoding: 'text', chapters: 1, words: 2 }
+  },
   bookPath: async (input: { bookId: string; path: string }) => ({
     relative: input.path,
     absolute: `${libraryRoot}/${input.bookId}/${input.path}`,

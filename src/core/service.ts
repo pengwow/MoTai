@@ -2403,6 +2403,15 @@ export class MotaiService {
     const title = tree.book.title
     const scope: ExportScope =
       input.scope === 'volume' || input.scope === 'chapter' ? input.scope : 'book'
+    /** 卷在导出里的标题：有自己名字就「第 1 卷 · 灯芯」，否则「第1卷」。 */
+    const volumeHeading = (volume: VolumeNode): string => {
+      if (volume.id.length === 0) return volume.title
+      const named = volume.title.trim().length > 0 && volume.title !== volume.id
+      return named
+        ? `${volumeDisplayNumber(volume.id)} · ${volume.title}`
+        : `第${volumeDisplayNumber(volume.id)}卷`
+    }
+    const allChapters = tree.volumes.flatMap((volume) => volume.chapters)
     const blocks: string[] = []
     let chapters = 0
     let words = 0
@@ -2418,17 +2427,28 @@ export class MotaiService {
         words += node.words
       }
       if (volumes.length === 0) continue
-      const named = volume.title.trim().length > 0 && volume.title !== volume.id
-      const heading =
-        volume.id.length === 0
-          ? volume.title
-          : named
-            ? `${volumeDisplayNumber(volume.id)} · ${volume.title}`
-            : `第${volumeDisplayNumber(volume.id)}卷`
-      blocks.push([`# ${heading}`, '', volumes.join('\n\n')].join('\n'))
+      blocks.push([`# ${volumeHeading(volume)}`, '', volumes.join('\n\n')].join('\n'))
     }
     const heading = scope === 'book' ? `# ${title}\n\n` : `# ${title}\n\n`
-    const name = scope === 'book' ? title : scope === 'chapter' ? '单章导出' : '单卷导出'
+    /*
+     * 导出文件叫什么，是作者第一眼看到的东西：整书用书名，单章用这一章的章名，
+     * 单卷用卷名（和正文里那个一级标题一致）。「单章导出.md」那种占位名没有任何
+     * 信息，下载下来还得自己改。
+     */
+    const chapter = scope === 'chapter' && input.chapterId
+      ? allChapters.find((node) => node.id === input.chapterId)
+      : undefined
+    const volume = scope === 'volume' && input.volume
+      ? tree.volumes.find((item) => item.id === input.volume)
+      : undefined
+    const name =
+      scope === 'book'
+        ? title
+        : scope === 'chapter'
+          ? chapter?.title ?? title
+          : volume !== undefined
+            ? volumeHeading(volume)
+            : title
     const format: ExportFormat =
       input.format === 'txt' || input.format === 'epub' ? input.format : 'md'
     if (format === 'epub') {

@@ -4989,6 +4989,38 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   assert.equal(text.encoding, 'text', 'epub: markdown export still reports text')
 }
 
+/* ------------------------- 导出文件叫什么 ------------------------------- */
+
+/*
+ * 导出的文件名是作者第一眼看到的东西：整书用书名、单章用章名、单卷用卷名。
+ * 之前单章 / 单卷都叫「单章导出.md」「单卷导出.md」，下载下来还得自己改名。
+ */
+{
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  const root = await mkdtemp(join(tmpdir(), 'motai-export-name-'))
+  const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+  const created = await service.createBook({ title: '命名测试', author: '墨客', locale: 'zh' })
+  const bookId = created.book.id
+  const first = created.tree.volumes[0].chapters[0]
+  await service.renameChapter({ bookId, chapterId: first.id, title: '灯下无人' })
+  const tree = await service.readTree(bookId)
+  const chapter = tree.volumes[0].chapters[0]
+
+  const single = await service.exportBook({ bookId, scope: 'chapter', chapterId: chapter.id })
+  assert.equal(single.filename, '灯下无人.md', 'export: 单章用章名')
+  assert.ok(single.content.includes(chapter.title), 'export: 单章正文里也有章名')
+
+  const whole = await service.exportBook({ bookId, scope: 'book' })
+  assert.equal(whole.filename, '命名测试.md', 'export: 整书用书名')
+
+  const volume = await service.exportBook({
+    bookId,
+    scope: 'volume',
+    volume: tree.volumes[0].id,
+  })
+  assert.ok(/^第0?1卷\.md$/.test(volume.filename), `export: 单卷用卷名（${volume.filename}）`)
+}
+
 /* ---------------------------- EPUB image embedding ------------------------ */
 
 {
