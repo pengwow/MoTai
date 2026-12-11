@@ -536,6 +536,7 @@ export const PROD_CSS = `
 .pr-source-kind.missing { color: #d2685c; border-color: rgba(210, 104, 92, .45); }
 .pr-link { border: 0; background: transparent; color: var(--mt-text-2); font: inherit; font-size: ${uiFontCss(10)}; cursor: pointer; padding: 1px 3px; border-radius: 3px; white-space: nowrap; }
 .pr-link:hover { color: var(--mt-text); background: var(--mt-surface-3); }
+.pr-now { margin-top: 5px; padding: 1px 0; border-bottom: 1px dashed var(--mt-line-3); border-radius: 0; }
 .pr-quote {
   margin: 5px 0 0;
   padding: 3px 0 3px 7px;

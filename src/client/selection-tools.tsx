@@ -2,7 +2,7 @@
  * Floating tools over a text selection — and nothing else.
  *
  * Two states, one anchor:
- *  - `bar`  : ✎ 编辑 ｜ ❝ 引用, right under the selection.
+ *  - `bar`  : ✎ 编辑 ｜ ❝ 引用 ｜ ▤ 建一镜, right under the selection.
  *  - `edit` : the same anchor, replaced by a card that asks *how* to edit this
  *             passage and sends it through the existing rewrite channel.
  *
@@ -32,6 +32,8 @@ export interface SelectionToolsProps {
   onInstruction: (value: string) => void
   onEdit: () => void
   onQuote: () => void
+  /** 把这段原文变成一镜（打开建条目面板）。 */
+  onMakeItem: () => void
   onSend: () => void
   onClose: () => void
   t: (key: string) => string
@@ -43,7 +45,7 @@ const PRESETS = ['selPresetShort', 'selPresetCold', 'selPresetDetail', 'selPrese
 const GAP = 8
 const MARGIN = 8
 const BAR_HEIGHT = 34
-const BAR_WIDTH = 132
+const BAR_WIDTH = 214
 const CARD_HEIGHT = 176
 const CARD_WIDTH = 426
 
@@ -140,6 +142,7 @@ export function SelectionTools({
   onInstruction,
   onEdit,
   onQuote,
+  onMakeItem,
   onSend,
   onClose,
   t,
@@ -174,6 +177,11 @@ export function SelectionTools({
         <button type="button" onClick={onQuote}>
           <span className="ico" aria-hidden="true">❝</span>
           {t('selQuote')}
+        </button>
+        <span className="sep" aria-hidden="true" />
+        <button type="button" onClick={onMakeItem}>
+          <span className="ico" aria-hidden="true">▤</span>
+          {t('selMakeItem')}
         </button>
       </section>
     )

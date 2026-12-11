@@ -652,6 +652,8 @@ export const api = {
     productionId: string
     parent: string
     title: string
+    /** 出处：这一段原文与它在文档里的段号（指纹由宿主算，客户端不提交）。 */
+    from?: { path: string; text: string; para?: number }
   }): Promise<ProdItem> => post('/prod/item/create', input),
   prodItemSave: (input: {
     bookId: string

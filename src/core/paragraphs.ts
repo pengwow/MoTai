@@ -103,6 +103,29 @@ export function paragraphsOf(raw: string): Paragraph[] {
 }
 
 /**
+ * 某个字符位置落在第几段：选区转成"第 N 段"用。
+ *
+ * 段内与段尾那个换行算这一段；再往后（空行后半）算下一段——选区是从哪一段
+ * 开始划的，落在分隔空行上时按"即将写的下一段"算更贴近作者的意图。
+ */
+export function paragraphAt(content: string, offset: number): ParagraphRange | null {
+  const { text, start } = bodyOf(content)
+  const at = Math.max(0, Math.min(offset, content.length)) - start
+  let last: ParagraphRange | null = null
+  let index = 0
+  for (const block of blocksOf(text)) {
+    const span = trimmed(text, block)
+    if (span.start >= span.end) continue
+    index += 1
+    if (at <= span.end) {
+      return { index, from: start + span.start, to: start + span.end }
+    }
+    last = { index, from: start + span.start, to: start + span.end }
+  }
+  return last
+}
+
+/**
  * 找到一段在原文里的区间，用于"在写作面打开"的跳转高亮。
  *
  * 先按记下的段号核对（规范化文本要包含引文前 12 字），不对再按引文全文搜——

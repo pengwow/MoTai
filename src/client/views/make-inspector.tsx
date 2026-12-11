@@ -15,6 +15,7 @@ import type {
   StaleReport,
   TakeMeta,
 } from '../../core/types'
+import { paragraphsOf } from '../../core/paragraphs'
 import { api } from '../api'
 import { useTranslate, type ClientContext, type Translate } from '../ctx'
 import { assetIdsOf, frameOf, shotLabel, sourceLabel } from './prod-lib'
@@ -210,6 +211,8 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
           <div className="pr-note">{t('prodNoSource')}</div>
         ) : (
           <SourceBlock
+            key={item.path}
+            bookId={bookId}
             t={t}
             item={item}
             state={stale?.sources[item.path]}
@@ -290,14 +293,17 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
  * 出处：一句人话 + 建立时那段引文 + 「在写作面打开」。
  *
  * 界面上不出现哈希：作者要知道的是"原文那一段还在不在、变成什么样了"，
- * 不是指纹。`edited` 的「现在」那一行要读原文，等 P3 按需展开，这里不预取。
+ * 不是指纹。被改过时多一个「看看现在那段」——点它才去读原文，一次、之后缓存，
+ * 不为了一行字在每次选中条目时读整章。
  */
 function SourceBlock({
+  bookId,
   t,
   item,
   state,
   onOpen,
 }: {
+  bookId: string
   t: Translate
   item: ProdItem
   state: ItemSourceState | undefined
@@ -318,6 +324,31 @@ function SourceBlock({
       ? ''
       : t(lost ? 'prodSourceParaOld' : 'prodSourcePara').replace('{n}', String(current))
 
+  /** 「现在」那一段：点过一次就一直留着，切到别的条目再回来也不重复读。 */
+  const [now, setNow] = React.useState<string | null>(null)
+  const [reading, setReading] = React.useState(false)
+  const [unread, setUnread] = React.useState(false)
+  React.useEffect(() => {
+    setNow(null)
+    setUnread(false)
+  }, [item.path])
+
+  const loadNow = async (): Promise<void> => {
+    if (item.source === undefined || reading) return
+    setReading(true)
+    setUnread(false)
+    try {
+      const doc = await api.readChapter(bookId, item.source)
+      const hit = paragraphsOf(doc.content).find((paragraph) => paragraph.index === current)
+      setNow(hit === undefined ? '' : hit.text.slice(0, 60))
+    } catch {
+      // 出处不一定是章节（剧本、设定文档），写作面读不了它——说实话，不装成功。
+      setUnread(true)
+    } finally {
+      setReading(false)
+    }
+  }
+
   return (
     <div className={`pr-source ${kind ?? ''}`}>
       <div className="pr-source-head">
@@ -337,7 +368,24 @@ function SourceBlock({
           {item.sourceExcerpt}
         </blockquote>
       )}
-      {kind === 'edited' ? <div className="pr-note">{t('prodSourceEditedHint')}</div> : null}
+      {kind === 'edited' ? (
+        <>
+          {now === null ? (
+            <button className="pr-link pr-now" onClick={() => void loadNow()} disabled={reading}>
+              {reading ? t('prodLoading') : t('prodSourceShowNow')}
+            </button>
+          ) : now.length === 0 ? (
+            <div className="pr-note">{t('prodSourceGone')}</div>
+          ) : (
+            <blockquote className="pr-quote">
+              <span className="pr-quote-lb">{t('prodSourceNow')}</span>
+              {now}
+            </blockquote>
+          )}
+          {unread ? <div className="pr-note">{t('prodSourceNotChapter')}</div> : null}
+          <div className="pr-note">{t('prodSourceEditedHint')}</div>
+        </>
+      ) : null}
     </div>
   )
 }

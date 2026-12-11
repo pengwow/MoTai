@@ -364,6 +364,7 @@ export const calls: {
   answerQuestion: Array<Record<string, unknown>>
   prodItemDelete: Array<Record<string, unknown>>
   prodSceneDelete: Array<Record<string, unknown>>
+  prodItemCreate: Array<Record<string, unknown>>
   readChapter: string[]
 } = {
   writeRequest: [],
@@ -390,6 +391,7 @@ export const calls: {
   answerQuestion: [],
   prodItemDelete: [],
   prodSceneDelete: [],
+  prodItemCreate: [],
   readChapter: [],
 }
 
@@ -1089,9 +1091,32 @@ const base = {
     productionId === 'text-01' ? prodTextItems : liveItems(),
   prodItem: async (_bookId: string, _prodId: string, path: string) =>
     prodItems.find((item) => item.path === path) ?? null,
-  prodItemCreate: async (input: { parent: string; title: string }) => {
-    const path = `${input.parent ? `${input.parent}/` : ''}sh-004-${input.title}`
-    return prodItem(path, input.title, '', '', 'draft')
+  prodItemCreate: async (input: {
+    parent: string
+    title: string
+    from?: { path: string; text: string; para?: number }
+  }) => {
+    calls.prodItemCreate.push({ ...input })
+    const prefix = input.parent.length > 0 ? `${input.parent}/` : ''
+    const serial = String(
+      liveItems().filter((item) => item.path.startsWith(prefix)).length + 1,
+    ).padStart(3, '0')
+    const path = `${prefix}sh-${serial}-${input.title}`
+    const item = prodItem(path, input.title, '', '', 'draft')
+    if (input.from !== undefined) {
+      Object.assign(item, {
+        source: input.from.path,
+        sourceHash: 'from0000from',
+        sourcePara: input.from.para ?? 1,
+        sourceExcerpt: input.from.text.replace(/\s+/g, ' ').trim().slice(0, 40),
+      })
+      sourcesOf[path] = {
+        kind: 'fresh' as const,
+        index: input.from.para ?? 1,
+      }
+    }
+    setLiveItems([...liveItems(), item])
+    return item
   },
   prodItemSave: async (input: { path: string; fields?: Record<string, string>; body?: string; title?: string }) => {
     const found = prodItems.find((item) => item.path === input.path) ?? prodItems[0]!
@@ -1125,7 +1150,7 @@ const base = {
   prodStale: async (_bookId: string, productionId?: string) =>
     productionId === 'text-01'
       ? { items: {}, prompts: {}, takes: {}, coverage: { '001-归途': { prompt: false, takes: 0, picked: false } } }
-      : prodStaleFixture,
+      : { ...prodStaleFixture, sources: { ...prodStaleFixture.sources, ...sourcesOf } },
   prodPrompt: async (_bookId: string, _prodId: string, path: string) =>
     path.includes('sh-001') ? prodPromptFixture : null,
   prodTakes: async (_bookId: string, _prodId: string, path: string) =>
@@ -1810,6 +1835,9 @@ Object.assign(prodItems[2]!, {
  * every delete, and a reload has to reflect it or the empty state is unreachable.
  */
 let liveProdItems: typeof prodItems | null = null
+/** 新建条目带进来的出处状态；只增不减，页面每次都是新的。 */
+const sourcesOf: Record<string, { kind: 'fresh'; index: number }> = {}
+
 function liveItems(): typeof prodItems {
   return liveProdItems ?? prodItems
 }

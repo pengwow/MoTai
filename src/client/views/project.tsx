@@ -26,7 +26,7 @@ import { parseRewriteAnswer,
 } from '../../core/rewrite'
 import { countWords, formatCount } from '../../core/words'
 import { chapterNumberOf } from '../../core/chapter-file'
-import { locateParagraph } from '../../core/paragraphs'
+import { locateParagraph, paragraphAt } from '../../core/paragraphs'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { useDismissOnOutside } from '../dismiss'
@@ -51,6 +51,7 @@ import {
 import { MarkdownEditor, type EditorSelection, type SelectionRect } from '../editor'
 import { QuoteList, type Quote } from '../quotes'
 import { SelectionTools } from '../selection-tools'
+import { MakeItemDialog } from './make-item'
 import { SearchBar, SearchIcon, SearchPanel } from '../search'
 import type { SearchResult, SearchScope } from '../../core/search'
 import type { PendingAnswerItem, PendingView } from '../../core/types'
@@ -714,6 +715,8 @@ export interface ProjectProps {
   revealSource?: { path: string; index?: number; excerpt?: string; key: number } | null
   /** 目标用掉了：面板据此清空，避免每次重渲染都重新定位。 */
   onSourceRevealed?: () => void
+  /** 切到制作面（建条目面板里"没有工程"时的出口）。 */
+  onGoMake?: () => void
 }
 
 export function Project({
@@ -726,6 +729,7 @@ export function Project({
   onOpenSettings,
   revealSource,
   onSourceRevealed,
+  onGoMake,
 }: ProjectProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
@@ -790,6 +794,11 @@ export function Project({
    */
   const [selectionRect, setSelectionRect] = React.useState<SelectionRect | null>(null)
   const [toolsMode, setToolsMode] = React.useState<'bar' | 'edit' | null>(null)
+  /** 选中的这一段 → 「建一镜」面板；`null` 表示面板没开。 */
+  const [makeItem, setMakeItem] = React.useState<{
+    text: string
+    para?: number
+  } | null>(null)
   /** Instruction typed in the floating card; separate from the composer's box. */
   const [editText, setEditText] = React.useState('')
   const [editError, setEditError] = React.useState<string | undefined>(undefined)
@@ -2862,6 +2871,22 @@ export function Project({
                 </button>
               </div>
             )}
+            {makeItem !== null && chapterId !== null ? (
+              <MakeItemDialog
+                ctx={ctx}
+                bookId={bookId}
+                chapterId={chapterId}
+                chapterTitle={tree === null ? '' : findChapter(tree, chapterId)?.title ?? ''}
+                selection={makeItem}
+                onClose={() => setMakeItem(null)}
+                onGoMake={() => {
+                  setMakeItem(null)
+                  onGoMake?.()
+                }}
+                onError={onError}
+              />
+            ) : null}
+
             {/* 浮条只在编辑态存在：预览是只读的，没有"选中"这回事。 */}
             {!preview && selectionRect !== null && toolsMode !== null && chapterId !== null ? (
               <SelectionTools
@@ -2879,6 +2904,15 @@ export function Project({
                   setToolsMode('edit')
                 }}
                 onQuote={addQuote}
+                onMakeItem={() => {
+                  const span = selectionRange.current
+                  const para = span === null ? undefined : paragraphAt(content, span.from)?.index
+                  setMakeItem({
+                    text: selection,
+                    ...(para === undefined ? {} : { para }),
+                  })
+                  closeTools()
+                }}
                 onSend={() => void submitEdit()}
                 onClose={closeTools}
                 t={t}

@@ -757,6 +757,24 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     'locate: nothing matches, nothing guessed',
   )
 
+  // 选区 → 第几段：位置落在段内、段末、空行、frontmatter 之后都要对。
+  const at = (offset) => paragraphs.paragraphAt(withHeader, offset)?.index
+  assert.equal(at(withHeader.indexOf('第一段')), 1, 'paragraphAt: inside the first paragraph')
+  assert.equal(at(withHeader.indexOf('第一段') + 2), 1, 'paragraphAt: middle of a paragraph')
+  assert.equal(at(withHeader.indexOf('第二段')), 2, 'paragraphAt: frontmatter offsets are skipped')
+  assert.equal(
+    at(withHeader.indexOf('\n\n第二段')),
+    1,
+    'paragraphAt: the newline that ends a paragraph still belongs to it',
+  )
+  assert.equal(
+    at(withHeader.indexOf('\n\n第二段') + 1),
+    2,
+    'paragraphAt: deeper into the blank line belongs to the next paragraph',
+  )
+  assert.equal(at(withHeader.length), 2, 'paragraphAt: the very end belongs to the last paragraph')
+  assert.equal(paragraphs.paragraphAt('', 0), null, 'paragraphAt: empty text has no paragraph')
+
   const text = '甲。\n\n乙。'
   const ref = { hash: source.hashParagraph('甲。'), excerpt: '甲。', para: 1 }
   assert.equal(source.hashParagraph(' 甲。 '), ref.hash, 'source: whitespace does not change the fingerprint')
