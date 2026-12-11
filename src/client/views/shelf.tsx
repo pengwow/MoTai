@@ -564,7 +564,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
                   onOpen(book.id)
                 }}
               >
-                {book.chapterCount > 0 ? t('continueWriting') : t('openBook')}
+                {t('openBook')}
               </button>
             </div>
 

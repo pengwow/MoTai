@@ -258,6 +258,11 @@ const cases: Record<string, Case> = {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '三张书卡')
     expect('书架列出 3 本书', true)
     expect('继续写卡片指向最近一章', text().includes('继续写') && text().includes('第一盏灯'))
+    const cardOpen = Array.from(document.querySelectorAll('.motai-book button')).map(
+      (node) => (node.textContent || '').trim(),
+    )
+    expect('书卡按钮写「打开」而不是「继续写」', cardOpen.filter((label) => label === '打开').length === 3)
+    expect('书卡按钮不再出现「继续写」', !cardOpen.includes('继续写'))
 
     ;(document.querySelector('.motai-more') as HTMLElement).click()
     await until(() => document.querySelector('.motai-menu') !== null, '卡片菜单')
