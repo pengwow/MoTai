@@ -81,11 +81,8 @@ const TREE_SKINS: Record<string, string> = {
   width: 1px; background: var(--mt-line-2);
 }
 .motai-pane-tree .motai-row { position: relative !important; }
-.motai-pane-tree .motai-row::before {
-  content: ''; position: absolute; left: 5px; top: calc(50% - 1.5px);
-  width: 4px; height: 4px; border-radius: 50%; background: var(--mt-line-3);
-}
-.motai-pane-tree .motai-row[data-active="1"]::before { background: var(--mt-accent) !important; }
+/* 书脊线上的点与行右端的圆环由面板自己的 TREE_CSS 画，这里不再复制一份：
+  复制出来的那份会滞后——换成圆环后，演示图里的旧灰点还在。 */
 .motai-pane-tree .motai-row > button:first-child { padding: 0 7px 0 9px !important; border-radius: 4px !important; }
 .motai-pane-tree .motai-row > button:first-child:hover { background: var(--mt-surface-2) !important; }
 .motai-pane-tree .motai-row[data-active="1"] > button:first-child {
@@ -93,8 +90,6 @@ const TREE_SKINS: Record<string, string> = {
 }
 .motai-pane-tree .motai-chapter-active { display: none !important; }
 .motai-pane-tree .motai-chapter-done { display: none !important; }
-.motai-pane-tree .motai-row[data-status="done"]::before { background: var(--mt-ok) !important; }
-.motai-pane-tree .motai-row[data-active="1"]::before { background: var(--mt-accent) !important; }
 .motai-pane-tree .motai-chapter-title {
   font-family: var(--mt-serif) !important; font-size: 13px !important;
 }

@@ -91,6 +91,21 @@ function ViewToggleIcon({ preview }: { preview: boolean }): React.ReactElement {
   )
 }
 
+/** The tick inside a chapter row's status circle: this version is settled. */
+function CheckMarkIcon(): React.ReactElement {
+  return (
+    <svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+      <path
+        d="M1.7 5.2 3.9 7.4 8.3 2.9"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 /**
  * True while the viewport matches `query`. The panel can be squeezed by the host
  * layout (a split console, a small window), so the project view watches its own
@@ -263,6 +278,45 @@ const chapterWords: React.CSSProperties = {
   color: 'var(--mt-text-3)',
   flex: '0 0 auto',
 }
+/**
+ * 「草稿 / 已完成」 as a pill on the row, not a sentence in the chapter bar: the state
+ * belongs to the chapter, and the row is where chapters live. It rides along with the
+ * word count — the dot on the guide line already carries the same fact at rest.
+ */
+const chapterState: React.CSSProperties = {
+  flex: '0 0 auto',
+  fontSize: uiFont(10.5),
+  lineHeight: '15px',
+  padding: '0 5px',
+  borderRadius: 999,
+  border: '1px solid var(--mt-line-2)',
+  color: 'var(--mt-text-3)',
+  whiteSpace: 'nowrap',
+}
+/**
+ * The row's status toggle: an empty circle for a draft, a tick for a settled chapter.
+ *
+ * The reference card puts this circle on the right of the row, where a chapter's own
+ * state is one click away, instead of a `标记完成` button pinned to the manuscript bar
+ * (which described the chapter from far away). Kept faint at rest so 2000 rows do not
+ * turn into a column of rings; it comes to full contrast on hover and on the open
+ * chapter.
+ */
+const statusToggle = (done: boolean): React.CSSProperties => ({
+  flex: '0 0 auto',
+  width: 15,
+  height: 15,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: 0,
+  borderRadius: '50%',
+  border: `1px solid ${done ? 'var(--mt-ok)' : 'var(--mt-line-3)'}`,
+  background: 'transparent',
+  color: done ? 'var(--mt-ok)' : 'var(--mt-text-3)',
+  opacity: 0.5,
+  cursor: 'pointer',
+})
 const rowMenu: React.CSSProperties = {
   position: 'relative',
   margin: '2px 0 6px 22px',
@@ -680,6 +734,12 @@ const TREE_CSS = `
 .motai-chapter-words { opacity: 0; transition: opacity .12s ease; }
 .motai-row:hover .motai-chapter-words,
 .motai-row[data-active="1"] .motai-chapter-words { opacity: .75; }
+.motai-chapter-state { opacity: 0; transition: opacity .12s ease; }
+.motai-row:hover .motai-chapter-state,
+.motai-row[data-active="1"] .motai-chapter-state { opacity: 1; }
+.motai-row-status:hover, .motai-row-status:focus-visible,
+.motai-row:hover .motai-row-status,
+.motai-row[data-active="1"] .motai-row-status { opacity: 1; }
 `
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
@@ -2609,6 +2669,25 @@ export function Project({
                             <span className="motai-chapter-words" style={chapterWords}>
                               {chapter.words || ''}
                             </span>
+                            <span className="motai-chapter-state" style={chapterState}>
+                              {chapter.status === 'done' ? t('chapterDone') : t('chapterDraft')}
+                            </span>
+                          </button>
+                          <button
+                            className="motai-row-status"
+                            style={statusToggle(chapter.status === 'done')}
+                            aria-label={
+                              chapter.status === 'done' ? t('markDraft') : t('markDone')
+                            }
+                            aria-pressed={chapter.status === 'done'}
+                            {...tip.tip(
+                              chapter.status === 'done'
+                                ? { label: t('markDraft'), hint: t('reopenHint') }
+                                : { label: t('markDone'), hint: t('settleHint') },
+                            )}
+                            onClick={() => void toggleStatus(chapter.id)}
+                          >
+                            {chapter.status === 'done' ? <CheckMarkIcon /> : null}
                           </button>
                           <button
                             className="motai-row-more motai-menu-trigger"
@@ -2820,17 +2899,8 @@ export function Project({
           >
             <ViewToggleIcon preview={preview} />
           </button>
-          {/* The chapter's own state, marked from the chapter itself. Export used
-              to sit here; it ships the whole manuscript, so it moved to the tree. */}
-          {current ? (
-            <button
-              style={button}
-              title={current.status === 'done' ? undefined : t('settleHint')}
-              onClick={() => void toggleStatus(current.id)}
-            >
-              {current.status === 'done' ? t('markDraft') : t('markDone')}
-            </button>
-          ) : null}
+          {/* 章节自己的状态在左侧那一行上（圆环 + 「草稿 / 已完成」），章头只留
+              它就是什么：标题、字数、状态、读的视图。导出发的是整本书，也在树里。 */}
           <button
             style={button}
             disabled={sessionBusy}

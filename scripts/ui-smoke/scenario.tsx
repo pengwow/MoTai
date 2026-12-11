@@ -161,6 +161,34 @@ async function press(label: string, exact = false): Promise<void> {
   ;(exact ? byExact(label) : byText(label))?.click()
 }
 
+/**
+ * 「标记完成 / 改回草稿」现在是目录里当前那一行右端的圆环。
+ *
+ * 章头上那个按钮撤掉了：状态属于章节，就该长在章节所在的那一行。所以测试要点的是
+ * 目录行里的圆环，而不是页面顶部的文字按钮。
+ */
+function statusRing(): HTMLButtonElement | undefined {
+  return (
+    document
+      .querySelector<HTMLElement>('.motai-row[data-active="1"]')
+      ?.querySelector<HTMLButtonElement>('.motai-row-status') ?? undefined
+  )
+}
+
+/** 行上徽章的文字（草稿 / 已完成）；章头那行只是同一件事的只读回声。 */
+function rowState(): string {
+  return (
+    document
+      .querySelector('.motai-row[data-active="1"] .motai-chapter-state')
+      ?.textContent?.trim() ?? ''
+  )
+}
+
+async function pressStatus(label: '标记完成' | '改回草稿'): Promise<void> {
+  await until(() => statusRing()?.getAttribute('aria-label') === label, `目录行里的「${label}」`)
+  statusRing()?.click()
+}
+
 /** A button inside the topmost `[role="dialog"]`, so a page control with the same label cannot win. */
 const dialogButtons = (): HTMLButtonElement[] =>
   Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
@@ -1082,7 +1110,7 @@ const cases: Record<string, Case> = {
     const bookExport = Array.from(document.querySelectorAll('aside button')).find(
       (node) => node.getAttribute('aria-label') === '导出',
     ) as HTMLElement | undefined
-    const mark = buttons().find((node) =>
+    const settledInBar = Array.from(bar?.querySelectorAll('button') ?? []).some((node) =>
       ['标记完成', '改回草稿'].includes((node.textContent ?? '').trim()))
     expect('导出在左侧章节栏的 ⋯ 里', bookExport !== undefined)
     expect('这个 ⋯ 只有省略号，不占一整行按钮', (bookExport?.textContent ?? '').trim() === '⋯')
@@ -1127,7 +1155,11 @@ const cases: Record<string, Case> = {
     bookExport?.click()
     await until(() => menuItems().length === 0, '导出菜单收起')
     expect('再点一次收起', true)
-    expect('章节状态标记在正文上边', mark !== undefined && mark.parentElement === bar)
+    // 状态从章头撤到目录行：章头只剩标题、字数、状态文字与视图按钮。
+    expect('章头不再有「标记完成」按钮', settledInBar === false)
+    expect('目录行上有状态圆环', statusRing() !== undefined)
+    expect('圆环写着它做什么', statusRing()?.getAttribute('aria-label') === '改回草稿')
+    expect('目录行上写着这一章的状态', rowState() === '已完成')
     expect(
       '导出不再占正文上边',
       !Array.from(bar?.querySelectorAll('button') ?? []).some((node) =>
@@ -1137,8 +1169,9 @@ const cases: Record<string, Case> = {
     // 定稿章的「续写」叫「写下一章」：这一版已经交付，再写就写下一章去。
     expect('定稿章的按钮写着写下一章', byText('写下一章') !== undefined)
     expect('定稿章不再叫续写', byText('续写') === undefined)
-    await press('改回草稿')
+    await pressStatus('改回草稿')
     await until(() => byText('续写') !== undefined, '改回草稿后的续写按钮')
+    expect('圆环变回空圈，徽章写草稿', rowState() === '草稿')
     expect('草稿章的按钮还是续写', true)
 
     await press('续写')
@@ -1237,9 +1270,9 @@ const cases: Record<string, Case> = {
     expect('采纳后提示已保存并打快照', true)
     await until(() => document.querySelector('.motai-review') === null, '改写卡片收起')
     expect('采纳后改写卡片收起', true)
-    // 正文变了就不该还挂着「完成」：编辑器上面那一格自动变回「标记完成」。
-    await until(() => byExact('标记完成') !== undefined, '采纳后这一章退回草稿')
-    expect('采纳改写后这一章自动退回草稿', true)
+    // 正文变了就不该还挂着「完成」：目录行上的圆环自动变回空圈。
+    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '采纳后这一章退回草稿')
+    expect('采纳改写后这一章自动退回草稿', rowState() === '草稿')
   },
 
   /**
@@ -1251,7 +1284,7 @@ const cases: Record<string, Case> = {
   quote: async () => {
     await openFirstBook()
     // 引用进的是输入栏；这一章默认定稿态，先改回草稿，续写才写进本章。
-    await press('改回草稿')
+    await pressStatus('改回草稿')
     await until(() => byText('续写') !== undefined, '草稿章的续写按钮')
     const editor = document.querySelector('.cm-content') as HTMLElement
     editor.focus()
@@ -1319,7 +1352,7 @@ const cases: Record<string, Case> = {
    */
   send: async () => {
     await openFirstBook()
-    await press('改回草稿')
+    await pressStatus('改回草稿')
     await until(() => byText('续写') !== undefined, '草稿章的续写按钮')
 
     const input = document.querySelector('.motai-composer input') as HTMLInputElement
@@ -1357,7 +1390,7 @@ const cases: Record<string, Case> = {
    */
   held: async () => {
     await openFirstBook()
-    await press('改回草稿')
+    await pressStatus('改回草稿')
     await until(() => byText('续写') !== undefined, '草稿章')
     await press('审稿')
     await until(() => calls.writeRequest.length === 1, '投出去')
@@ -1377,7 +1410,7 @@ const cases: Record<string, Case> = {
    */
   queue: async () => {
     await openFirstBook()
-    await press('改回草稿')
+    await pressStatus('改回草稿')
     await until(() => byText('续写') !== undefined, '草稿章')
 
     await press('审稿')
@@ -1478,8 +1511,8 @@ const cases: Record<string, Case> = {
         (node.textContent ?? '').includes(title)) as HTMLElement | undefined
     rowOf('夜瘾')?.click()
     await until(() => text().includes('夜瘾'), '切到最后一章')
-    await until(() => byText('标记完成') !== undefined, '最后一章是草稿')
-    await press('标记完成')
+    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '最后一章是草稿')
+    await pressStatus('标记完成')
     await until(() => byText('写下一章') !== undefined, '最后一章定稿')
     await press('写下一章')
     await until(() => calls.createChapter.length === 1, '新建一章')
@@ -1498,15 +1531,17 @@ const cases: Record<string, Case> = {
    */
   settle: async () => {
     await openFirstBook()
-    await until(() => byExact('改回草稿') !== undefined, '这一章的完成态')
-    expect('第一张章的徽章写着已完成', text().includes('已完成'))
+    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '这一章的完成态')
+    expect('目录行上的徽章写着已完成', rowState() === '已完成')
+    expect('已完成的行有勾', (document.querySelector('.motai-row[data-active="1"] .motai-row-status svg') ?? null) !== null)
+    expect('章头那行也写着已完成', document.querySelector('.motai-row[data-active="1"]')?.getAttribute('data-status') === 'done')
 
-    await press('改回草稿')
-    await until(() => byExact('标记完成') !== undefined, '改回草稿后的按钮')
-    expect('点「改回草稿」立刻变草稿', !text().includes('已完成'))
+    await pressStatus('改回草稿')
+    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '改回草稿后的圆环')
+    expect('点圆环立刻变草稿', rowState() === '草稿' && (document.querySelector('.motai-row[data-active="1"] .motai-row-status svg') ?? null) === null)
 
-    await press('标记完成')
-    await until(() => byExact('改回草稿') !== undefined, '回到完成态')
+    await pressStatus('标记完成')
+    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '回到完成态')
     await until(() => text().includes('已定稿：之后正文一改就自动退回草稿'), '定稿说明')
     expect('标完成时说明「正文一改就退回草稿」', true)
   },
@@ -1517,14 +1552,14 @@ const cases: Record<string, Case> = {
    */
   sync: async () => {
     await openFirstBook()
-    await until(() => byExact('改回草稿') !== undefined, '进来时这一章是完成态')
+    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '进来时这一章是完成态')
     // 定稿章不会被「续写」追加（那会写下一章），要改它得按作者的要求明说。
     await setInput('.motai-composer input', '把结尾再压低一点')
     await press('发送')
     await until(() => text().includes('正文被改过，这一章已退回草稿'), '退回草稿回执')
     expect('会话改了正文，回执说明这一章退回草稿', true)
-    await until(() => byExact('标记完成') !== undefined, '徽章变回草稿')
-    expect('徽章和按钮跟着变回草稿', true)
+    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '徽章变回草稿')
+    expect('徽章和圆环跟着变回草稿', rowState() === '草稿')
     expect('没有倒退成"哪本书"的错误', !text().includes('加载失败'))
   },
 
