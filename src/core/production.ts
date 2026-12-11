@@ -5,7 +5,6 @@
  * 校验器再落盘；坏文件按单条降级，绝不让整张表打不开——用户在磁盘上直接改这些
  * 文件是墨台的前提。
  */
-import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { BookRepo } from './repo'
 import {
@@ -50,7 +49,15 @@ export interface ProdDeps {
 }
 
 /** 条目 frontmatter 里由代码管理的键，其余都当形态字段。 */
-const RESERVED_ITEM_KEYS = new Set(['title', 'no', 'status', 'source', 'sourcehash'])
+const RESERVED_ITEM_KEYS = new Set([
+  'title',
+  'no',
+  'status',
+  'source',
+  'sourcehash',
+  'sourcepara',
+  'sourceexcerpt',
+])
 
 const ASSET_TYPES: readonly AssetType[] = ['cast', 'scene', 'prop', 'style', 'voice']
 
@@ -61,9 +68,10 @@ export const ASSET_MEDIA_TOTAL_BYTES = 64 * 1024 * 1024
 /** 单条条目正文上限（前端编辑器的实际约束，不是传输上限）。 */
 export const ITEM_BODY_MAX_BYTES = 256 * 1024
 
-export function sha8(text: string): string {
-  return createHash('sha1').update(text).digest('hex').slice(0, 12)
-}
+import { sha8 } from './hash'
+import { linkSource, resolveSource } from './source'
+
+export { sha8 }
 
 function prodDir(deps: ProdDeps, id: string): string {
   return join(deps.root, PRODUCTIONS_DIR, assertProductionId(id))
@@ -243,6 +251,7 @@ function decodeItem(path: string, raw: string): ProdItem {
     for (const value of fm.lists[key] ?? []) fields[key] = value
   }
   const status = fmString(fm, 'status') === 'approved' ? 'approved' : 'draft'
+  const para = Number(fmString(fm, 'sourcePara'))
   return {
     path,
     title,
@@ -252,6 +261,8 @@ function decodeItem(path: string, raw: string): ProdItem {
     etag: sha8(raw),
     ...(fmString(fm, 'source') ? { source: fmString(fm, 'source')! } : {}),
     ...(fmString(fm, 'sourceHash') ? { sourceHash: fmString(fm, 'sourceHash')! } : {}),
+    ...(Number.isFinite(para) && para > 0 ? { sourcePara: Math.floor(para) } : {}),
+    ...(fmString(fm, 'sourceExcerpt') ? { sourceExcerpt: fmString(fm, 'sourceExcerpt')! } : {}),
   }
 }
 
@@ -270,6 +281,8 @@ function encodeItem(item: ProdItem): string {
   fmSet(fm, 'status', item.status)
   if (item.source) fmSet(fm, 'source', item.source)
   if (item.sourceHash) fmSet(fm, 'sourceHash', item.sourceHash)
+  if (item.sourcePara !== undefined) fmSet(fm, 'sourcePara', String(item.sourcePara))
+  if (item.sourceExcerpt) fmSet(fm, 'sourceExcerpt', item.sourceExcerpt)
   return serializeFrontmatter(fm)
 }
 
@@ -324,8 +337,10 @@ export async function saveItem(
     fields?: Record<string, string>
     body?: string
     status?: ItemStatus
-    source?: string
-    sourceHash?: string
+    /** 绑定（或重绑）出处；与 `unlink` 互斥。 */
+    link?: { path: string; text: string; para?: number }
+    /** 解除出处：四个字段一起清掉。 */
+    unlink?: boolean
     etag?: string
   },
 ): Promise<SavedItem> {
@@ -345,14 +360,27 @@ export async function saveItem(
     throw limitExceeded(`item body over ${ITEM_BODY_MAX_BYTES} bytes`)
   }
 
+  if (input.link !== undefined && input.unlink === true) {
+    throw invalid('link and unlink cannot be used together')
+  }
+  const linked = input.link === undefined ? null : await linkSource(deps, input.link)
   const next: ProdItem = {
     ...current,
     ...(input.title !== undefined ? { title: input.title.trim() || current.title } : {}),
     ...(input.fields !== undefined ? { fields: input.fields } : {}),
     ...(input.body !== undefined ? { body: input.body } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
-    ...(input.source !== undefined ? { source: input.source } : {}),
-    ...(input.sourceHash !== undefined ? { sourceHash: input.sourceHash } : {}),
+  }
+  if (linked !== null) {
+    next.source = linked.path
+    next.sourceHash = linked.hash
+    next.sourcePara = linked.para
+    next.sourceExcerpt = linked.excerpt
+  } else if (input.unlink === true) {
+    delete next.source
+    delete next.sourceHash
+    delete next.sourcePara
+    delete next.sourceExcerpt
   }
   const text = encodeItem(next)
   await deps.repo.writeText(absolute, text)
@@ -375,7 +403,7 @@ export async function createItem(
   deps: ProdDeps,
   productionId: string,
   parent: string,
-  input: { title: string },
+  input: { title: string; from?: { path: string; text: string; para?: number } },
 ): Promise<ProdItem> {
   const form = await formOf(deps, productionId)
   if (!form) throw notFound(`production not found: ${productionId}`)
@@ -387,12 +415,22 @@ export async function createItem(
   const title = input.title.trim() || '未命名'
   const name = `${prefix}-${String(seq).padStart(3, '0')}-${sanitizeTitle(title)}.md`
   const rel = cleanParent.length > 0 ? `${cleanParent}/${name}` : name
+  // 出处先算：拿不到就抛错，不留下半个条目（文件还没写）。
+  const linked = input.from === undefined ? null : await linkSource(deps, input.from)
   const item: ProdItem = {
     path: rel,
     title,
     fields: defaultFields(form),
     body: '',
     status: 'draft',
+    ...(linked === null
+      ? {}
+      : {
+          source: linked.path,
+          sourceHash: linked.hash,
+          sourcePara: linked.para,
+          sourceExcerpt: linked.excerpt,
+        }),
   }
   await deps.repo.writeText(join(itemsDir(deps, productionId), rel), encodeItem(item))
   return item
@@ -596,6 +634,7 @@ export interface StaleReport {
   prompts: Record<string, boolean>
   takes: Record<string, boolean>
   coverage: Record<string, import('./types').ItemCoverage>
+  sources: Record<string, import('./types').ItemSourceState>
 }
 
 async function assetHashes(deps: ProdDeps): Promise<Record<string, string>> {
@@ -631,16 +670,27 @@ export async function staleReport(
 ): Promise<StaleReport> {
   const assets = await assetHashes(deps)
   const items = await listItems(deps, productionId)
-  const report: StaleReport = { items: {}, prompts: {}, takes: {}, coverage: {} }
+  const report: StaleReport = { items: {}, prompts: {}, takes: {}, coverage: {}, sources: {} }
 
+  // 同一篇文档一次调用只读一次：一章 20 镜不能读 20 遍。
+  const docs = new Map<string, string | null>()
   for (const item of items) {
-    if (item.source) {
-      const text = await deps.repo.readText(join(deps.root, item.source)).catch(() => null)
-      report.items[item.path] = text !== null && item.sourceHash !== undefined
-        ? sha8(text) !== item.sourceHash
-        : false
-    } else {
+    if (item.source === undefined || item.sourceHash === undefined) {
       report.items[item.path] = false
+    } else {
+      if (!docs.has(item.source)) {
+        docs.set(item.source, await deps.repo.readText(join(deps.root, item.source)).catch(() => null))
+      }
+      const state = resolveSource(
+        {
+          hash: item.sourceHash,
+          ...(item.sourceExcerpt === undefined ? {} : { excerpt: item.sourceExcerpt }),
+          ...(item.sourcePara === undefined ? {} : { para: item.sourcePara }),
+        },
+        docs.get(item.source) ?? null,
+      )
+      report.sources[item.path] = state
+      report.items[item.path] = state.kind !== 'fresh'
     }
 
     const expected = promptSourceHash(item, assets)

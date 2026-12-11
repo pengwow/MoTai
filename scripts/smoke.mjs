@@ -533,6 +533,8 @@ await build({
     appearance: join(repoRoot, 'src/client/appearance.ts'),
     prodFormat: join(repoRoot, 'src/core/prod-format.ts'),
     forms: join(repoRoot, 'src/core/forms.ts'),
+    paragraphs: join(repoRoot, 'src/core/paragraphs.ts'),
+    source: join(repoRoot, 'src/core/source.ts'),
     production: join(repoRoot, 'src/core/production.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
@@ -641,6 +643,13 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   assert.equal(layout.assertMediaPath('assets/media/jiang-jin.png'), 'assets/media/jiang-jin.png')
   assert.throws(() => layout.assertMediaPath('assets/media/jiang-jin.exe'))
 
+  assert.equal(layout.assertSourcePath('chapters/vol-01/ch-0001-开端.md'), 'chapters/vol-01/ch-0001-开端.md')
+  assert.equal(layout.assertSourcePath('world/script.md'), 'world/script.md', 'any .md document can be a source')
+  assert.throws(() => layout.assertSourcePath('../escape.md'), /invalid/)
+  assert.throws(() => layout.assertSourcePath('/abs/ch.md'), /invalid/)
+  assert.throws(() => layout.assertSourcePath('chapters/x.txt'), /must be a .md/)
+  assert.throws(() => layout.assertSourcePath('productions/p_1/items/a.md'), /cannot be inside/)
+
   assert.equal(layers.isLayerDirName('assets'), false, 'assets is a production root, not a layer')
   assert.equal(layers.isLayerDirName('productions'), false, 'productions is a production root')
   assert.equal(layers.isLayerDirName('research'), true, 'a normal top-level dir can still be a layer')
@@ -695,6 +704,78 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     null, 'a non-lowercase prefix falls back to none')
   assert.equal(forms.normalizeForm({ name: 'x', unit: 'y', medium: 'text', executor: { stage: 'tts' } })
     .executor, undefined, 'an unknown executor stage drops the executor')
+}
+
+/**
+ * 段落切分与出处判定（设计稿 §1）。这两块都是纯函数：切段规则只有一份，
+ * 客户端的跳转与宿主的判定才不会各说各话。
+ */
+{
+  const paragraphs = await import(pathToFileURL(join(bundleDir, 'paragraphs.js')).href + stamp)
+  const source = await import(pathToFileURL(join(bundleDir, 'source.js')).href + stamp)
+
+  const body = '第一段。\n\n第二段有\n软换行。\n\n\n第四段。'
+  const list = paragraphs.paragraphsOf(body)
+  assert.equal(list.length, 3, 'paragraphs: blank lines split, empty blocks dropped')
+  assert.equal(list[0].index, 1, 'paragraphs: index starts at 1')
+  assert.equal(list[1].text, '第二段有 软换行。', 'paragraphs: soft wraps join with one space')
+  assert.equal(list[2].index, 3, 'paragraphs: indices stay contiguous across empty blocks')
+
+  const crlf = paragraphs.paragraphsOf('甲。\r\n\r\n乙。')
+  assert.equal(crlf.length, 2, 'paragraphs: CRLF splits the same way')
+  assert.equal(crlf[0].text, '甲。')
+
+  const withHeader = '---\ntitle: 铜牌\n---\n\n第一段。\n\n第二段。'
+  const headerParas = paragraphs.paragraphsOf(withHeader)
+  assert.equal(headerParas.length, 2, 'paragraphs: frontmatter is not a paragraph')
+  assert.equal(headerParas[0].text, '第一段。')
+
+  assert.equal(
+    paragraphs.normalizeParagraph('  甲\u00a0 乙 \n 丙  '),
+    '甲 乙 丙',
+    'paragraphs: nbsp and whitespace collapse, nothing else',
+  )
+
+  const located = paragraphs.locateParagraph(withHeader, { index: 2, excerpt: '第二段' })
+  assert.equal(located.index, 2, 'locate: index wins when the excerpt matches')
+  assert.equal(withHeader.slice(located.from, located.to), '第二段。', 'locate: offsets point into the raw text')
+  assert.equal(
+    paragraphs.locateParagraph(withHeader, { index: 1, excerpt: '第二段' }).index,
+    2,
+    'locate: a stale index falls back to the excerpt',
+  )
+  assert.equal(
+    paragraphs.locateParagraph(withHeader, { index: 1, excerpt: '不存在' }),
+    null,
+    'locate: nothing matches, nothing guessed',
+  )
+
+  const text = '甲。\n\n乙。'
+  const ref = { hash: source.hashParagraph('甲。'), excerpt: '甲。', para: 1 }
+  assert.equal(source.hashParagraph(' 甲。 '), ref.hash, 'source: whitespace does not change the fingerprint')
+  assert.deepEqual(source.resolveSource(ref, text), { kind: 'fresh', index: 1 })
+  assert.deepEqual(
+    source.resolveSource(ref, '甲改了。\n\n乙。'),
+    { kind: 'edited', index: 1 },
+    'source: an edited paragraph is reported as edited, not stale',
+  )
+  assert.deepEqual(
+    source.resolveSource(ref, '甲。\n\n乙。\n\n丙。'),
+    { kind: 'fresh', index: 1 },
+    'source: adding a paragraph below does not stale the fingerprint',
+  )
+  assert.deepEqual(
+    source.resolveSource(ref, '丙。\n\n甲。'),
+    { kind: 'fresh', index: 2 },
+    'source: inserting above only moves the index',
+  )
+  assert.deepEqual(
+    source.resolveSource(ref, '乙。'),
+    { kind: 'stale' },
+    'source: a deleted paragraph is stale, not edited',
+  )
+  assert.deepEqual(source.resolveSource(ref, null), { kind: 'missing' })
+  assert.deepEqual(source.resolveSource({ hash: ref.hash }, null), { kind: 'missing' })
 }
 
 /**
@@ -846,13 +927,25 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
 
     /* ---- stale chain ---- */
     const chapterId = created.tree.volumes[0].chapters[0].id
-    const chapterText = await nodeBookRepo.readText(join(root, bookId, chapterId))
+    // 这一段由测试自己写，段落切分与指纹才可预期。
+    const para = '破庙内。江烬半跪在蒲团上。'
+    const chapterText = `${para}\n\n雨声压过来。\n`
+    await nodeBookRepo.writeText(join(root, bookId, chapterId), chapterText)
     const item = await service.readProdItem(bookId, 'video-01', target.path)
+    // 出处从正文里的一段来：客户端只说"哪篇 + 哪段文字"，指纹由宿主算。
     await service.saveProdItem(bookId, 'video-01', target.path, {
       fields: { ...item.fields, assets: '' },
-      source: chapterId,
-      sourceHash: production.sha8(chapterText),
+      link: { path: chapterId, text: para },
     })
+    const withSource = await service.readProdItem(bookId, 'video-01', target.path)
+    assert.equal(withSource.source, chapterId, 'production: the item remembers its source document')
+    assert.equal(withSource.sourcePara, 1, 'production: the paragraph number is stored')
+    assert.equal(
+      withSource.sourceHash,
+      production.sha8(para),
+      'production: the host computes the paragraph fingerprint',
+    )
+    assert.ok(withSource.sourceExcerpt.length > 0, 'production: an excerpt is kept for explanation')
     const linked = await service.readProdItem(bookId, 'video-01', target.path)
     const promptHash = production.promptSourceHash(linked, {})
     await service.writeProdPrompt(bookId, 'video-01', target.path, {
@@ -869,11 +962,28 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
 
     let report = await service.prodStaleReport(bookId, 'video-01')
     assert.equal(report.items[target.path], false, 'production: fresh item is not stale')
+    assert.deepEqual(
+      report.sources[target.path],
+      { kind: 'fresh', index: 1 },
+      'production: the source report points at the paragraph',
+    )
     assert.equal(report.prompts[target.path], false, 'production: fresh prompt is not stale')
 
+    // 在末尾补一段：指纹没变，只是多了一段，不该报过期。
     await nodeBookRepo.writeText(join(root, bookId, chapterId), `${chapterText}\n补一段。\n`)
     report = await service.prodStaleReport(bookId, 'video-01')
+    assert.equal(report.items[target.path], false, 'production: appending a paragraph is not a change')
+    assert.equal(report.sources[target.path].kind, 'fresh')
+
+    // 改掉被引用的那一段：才是真的过期，并且能说出是哪一段。
+    await nodeBookRepo.writeText(
+      join(root, bookId, chapterId),
+      `${para}（改）${chapterText.split(para)[1] ?? ''}`,
+    )
+    report = await service.prodStaleReport(bookId, 'video-01')
     assert.equal(report.items[target.path], true, 'production: editing the source stales the item')
+    assert.equal(report.sources[target.path].kind, 'edited', 'production: an edited paragraph is named')
+    assert.equal(report.sources[target.path].index, 1, 'production: the index follows the paragraph')
 
     const fresh = await service.readProdItem(bookId, 'video-01', target.path)
     await service.saveProdItem(bookId, 'video-01', target.path, {
@@ -968,6 +1078,57 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
       .then((r) => r.json())
     assert.equal(report.ok, true, 'prod routes: stale report answers')
     assert.equal(Object.keys(report.data.items).length, 1)
+    assert.ok(
+      report.data.sources !== undefined,
+      `prod routes: stale report has a sources table (keys: ${Object.keys(report.data).join(',')})`,
+    )
+
+    // 出处：带 from 建立，指纹由宿主算；直写 source 一律 400。
+    await nodeBookRepo.ensureDir(join(root, bookId, 'world'))
+    await nodeBookRepo.writeText(
+      join(root, bookId, 'world/script.md'),
+      '第一段。\n\n第二段。\n',
+    )
+    const fromItem = await call('/api/motai/prod/item/create', {
+      bookId,
+      productionId: 'video-01',
+      parent: 'ep-01/sc-02',
+      title: '来自剧本',
+      from: { path: 'world/script.md', text: '第二段。' },
+    })
+    assert.equal(fromItem.body.ok, true, 'prod routes: an item can be created with a source')
+    assert.equal(fromItem.body.data.source, 'world/script.md')
+    assert.equal(fromItem.body.data.sourcePara, 2, 'prod routes: the paragraph comes from the host')
+    assert.match(
+      fromItem.body.data.sourceHash,
+      /^[0-9a-f]{12}$/,
+      'prod routes: the fingerprint is a short hash',
+    )
+
+    const directSource = await call('/api/motai/prod/item/save', {
+      bookId,
+      productionId: 'video-01',
+      path: itemPath,
+      source: 'world/script.md',
+    })
+    assert.equal(directSource.status, 400, 'prod routes: writing source directly is refused')
+    assert.equal(directSource.body.code, 'invalid_argument')
+
+    const unlinked = await call('/api/motai/prod/item/save', {
+      bookId,
+      productionId: 'video-01',
+      path: fromItem.body.data.path,
+      unlink: true,
+    })
+    assert.equal(unlinked.body.ok, true, 'prod routes: unlink clears the source')
+    assert.equal(unlinked.body.data.item.source, undefined)
+
+    // 这一条只为断言出处，删掉它，后面的"删除后列表为空"才成立。
+    await call('/api/motai/prod/item/delete', {
+      bookId,
+      productionId: 'video-01',
+      path: fromItem.body.data.path,
+    })
 
     const asset = await call('/api/motai/prod/asset/save', {
       bookId,

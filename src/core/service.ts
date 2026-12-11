@@ -5036,7 +5036,7 @@ export class MotaiService {
     bookId: string,
     productionId: string,
     parent: string,
-    input: { title: string },
+    input: Parameters<typeof production.createItem>[3],
   ): Promise<ProdItem> {
     await this.ready()
     await this.requireMeta(bookId)

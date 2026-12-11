@@ -301,6 +301,24 @@ export function assertAssetPath(path: string): string {
   return segments.join('/')
 }
 
+/**
+ * 制作条目的出处：书目录里的一篇 Markdown。
+ *
+ * 章节、剧本、自定义层文档都算，所以这里**不**检查"是不是章节"；只保证它是书内
+ * 相对路径、`.md` 结尾，且不在 `productions/` 里（避免条目引用自己的产物）。
+ */
+export function assertSourcePath(path: string): string {
+  const segments = relativeSegments(path, 'source path')
+  const file = segments[segments.length - 1] ?? ''
+  if (!file.toLowerCase().endsWith('.md')) {
+    throw invalid(`source path must be a .md document: ${path}`)
+  }
+  if (segments[0] === PRODUCTIONS_DIR) {
+    throw invalid(`source path cannot be inside ${PRODUCTIONS_DIR}/: ${path}`)
+  }
+  return segments.join('/')
+}
+
 /** `assets/media/<file>.<ext>`，扩展名走白名单。 */
 export function assertMediaPath(path: string): string {
   const segments = relativeSegments(path, 'media path')

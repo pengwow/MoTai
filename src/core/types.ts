@@ -1366,9 +1366,14 @@ export interface ProdItem {
   fields: Record<string, string>
   body: string
   status: ItemStatus
-  /** 这份内容从哪段正文来（失效判定用）。 */
+  /** 出处：书目录相对路径（章节 / 剧本 / 设定文档都算）。 */
   source?: string
+  /** 出处那一段的指纹；判定只看它，不看段号。 */
   sourceHash?: string
+  /** 建立时的段号，只用于显示与跳转。 */
+  sourcePara?: number
+  /** 建立时那段的前 40 字，指纹对不上时说明"原本是哪一段"。 */
+  sourceExcerpt?: string
   /** 正文 + 字段的 hash，写回时当乐观锁用。 */
   etag?: string
   /** 由服务层算出来，不落盘。 */
@@ -1467,12 +1472,23 @@ export interface ItemCoverage {
   frame?: string
 }
 
+/** 出处状态：原文那一段还在不在、改成什么样了。 */
+export type SourceKind = 'fresh' | 'edited' | 'stale' | 'missing'
+
+export interface ItemSourceState {
+  kind: SourceKind
+  /** 那一段现在的序号；`stale` / `missing` 时没有。 */
+  index?: number
+}
+
 /** 过期报告：三张表都按"条目路径 → 是否过期"给出，全部算出来、不落盘。 */
 export interface StaleReport {
   items: Record<string, boolean>
   prompts: Record<string, boolean>
   takes: Record<string, boolean>
   coverage: Record<string, ItemCoverage>
+  /** 有出处的条目才有：出处现在是什么状态。 */
+  sources: Record<string, ItemSourceState>
 }
 
 /** 渲染单的读回结果。 */

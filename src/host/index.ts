@@ -423,6 +423,31 @@ function query(url: URL, key: string): string {
   return value
 }
 
+/**
+ * 出处的入参：`{ path, text, para? }`。
+ *
+ * 客户端只说"哪篇文档 + 选中的文字"，指纹由宿主从原文算——所以这里不接 `hash`。
+ */
+function sourceInputOf(
+  body: Record<string, unknown>,
+  key: string,
+): { path: string; text: string; para?: number } | undefined {
+  const value = body[key]
+  if (value === undefined || value === null) return undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalid(`${key} must be an object`)
+  }
+  const raw = value as Record<string, unknown>
+  const path = requiredString(raw, 'path', 400)
+  const text = requiredString(raw, 'text', 4000)
+  const para = Number(raw.para)
+  return {
+    path,
+    text,
+    ...(Number.isInteger(para) && para > 0 ? { para } : {}),
+  }
+}
+
 /** 制作条目的 `fields`：一张平铺的字符串表，前端按形态的 `fields` 裁剪。 */
 function stringRecordOf(
   body: Record<string, unknown>,
@@ -3808,7 +3833,12 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/prod/item/save', async (request) => {
       const body = await readJson(request)
+      // 出处只能整体绑定或解除；单独写路径/指纹会留下"路径对、哈希错"的半坏条目。
+      if (body.source !== undefined || body.sourceHash !== undefined) {
+        throw invalid('source cannot be written directly; use `link` or `unlink`')
+      }
       const fields = stringRecordOf(body, 'fields')
+      const link = sourceInputOf(body, 'link')
       const status = body.status === 'approved' ? 'approved' : body.status === 'draft' ? 'draft' : undefined
       return service.saveProdItem(
         requiredString(body, 'bookId', 80),
@@ -3819,8 +3849,8 @@ export function apply(ctx: HostContext) {
           ...(fields ? { fields } : {}),
           ...(typeof body.body === 'string' ? { body: body.body } : {}),
           ...(status ? { status } : {}),
-          ...(optionalString(body, 'source', 400) ? { source: optionalString(body, 'source', 400)! } : {}),
-          ...(optionalString(body, 'sourceHash', 40) ? { sourceHash: optionalString(body, 'sourceHash', 40)! } : {}),
+          ...(link ? { link } : {}),
+          ...(body.unlink === true ? { unlink: true } : {}),
           ...(optionalString(body, 'etag', 40) ? { etag: optionalString(body, 'etag', 40)! } : {}),
         },
       )
@@ -3828,11 +3858,15 @@ export function apply(ctx: HostContext) {
 
     route('POST', '/prod/item/create', async (request) => {
       const body = await readJson(request)
+      const from = sourceInputOf(body, 'from')
       return service.createProdItem(
         requiredString(body, 'bookId', 80),
         requiredString(body, 'productionId', 24),
         optionalString(body, 'parent', 300) ?? '',
-        { title: optionalString(body, 'title', 200) ?? '' },
+        {
+          title: optionalString(body, 'title', 200) ?? '',
+          ...(from ? { from } : {}),
+        },
       )
     }),
 
