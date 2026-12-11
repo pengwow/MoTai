@@ -294,7 +294,6 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
                   onOpenSettings={() => show({ kind: 'settings' })}
                   revealSource={reveal !== null && reveal.bookId === view.bookId ? reveal : null}
                   onSourceRevealed={() => setReveal(null)}
-                  onGoMake={() => setProjectMode('make')}
                 />
               </div>
             </div>

@@ -32,8 +32,6 @@ export interface SelectionToolsProps {
   onInstruction: (value: string) => void
   onEdit: () => void
   onQuote: () => void
-  /** 把这段原文变成一镜（打开建条目面板）。 */
-  onMakeItem: () => void
   onSend: () => void
   onClose: () => void
   t: (key: string) => string
@@ -147,7 +145,6 @@ export function SelectionTools({
   onInstruction,
   onEdit,
   onQuote,
-  onMakeItem,
   onSend,
   onClose,
   t,
@@ -202,11 +199,6 @@ export function SelectionTools({
         <button type="button" onClick={onQuote}>
           <span className="ico" aria-hidden="true">❝</span>
           {t('selQuote')}
-        </button>
-        <span className="sep" aria-hidden="true" />
-        <button type="button" onClick={onMakeItem}>
-          <span className="ico" aria-hidden="true">▤</span>
-          {t('selMakeItem')}
         </button>
       </section>
     )

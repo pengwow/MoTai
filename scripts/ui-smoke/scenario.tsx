@@ -226,30 +226,6 @@ function setSelect(selector: string, value: string): void {
 }
 
 /** A book card opens the project view, whose editor has to have text in it. */
-/**
- * 在正文里划出一段，让 CodeMirror 从 DOM 选区读回自己的 selection。
- *
- * 文本按"整段是一个文本节点"找；找不到就继续往下找，找不到返回 false。
- */
-function selectInEditor(needle: string): boolean {
-  const host = document.querySelector('.cm-content')
-  if (host === null) return false
-  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    const at = (node.textContent ?? '').indexOf(needle)
-    if (at < 0) continue
-    const range = document.createRange()
-    range.setStart(node, at)
-    range.setEnd(node, at + needle.length)
-    const selection = window.getSelection()
-    selection?.removeAllRanges()
-    selection?.addRange(range)
-    // CM6 只在 selectionchange 时把 DOM 选区同步进自己的 state。
-    document.dispatchEvent(new Event('selectionchange'))
-    return true
-  }
-  return false
-}
 
 async function openFirstBook(): Promise<void> {
   await until(() => document.querySelectorAll('.motai-book').length > 0, '书架卡片')
@@ -503,80 +479,6 @@ const cases: Record<string, Case> = {
       '纯文本没有派发按钮',
       document.querySelector('.pr-dispatch') === null && text().includes('没有提示词和出片'),
       `${document.querySelectorAll('.pr-dispatch').length} 个派发按钮 / ${text().includes('没有提示词和出片')} 提示 / ${text().includes('这个形态')}`,
-    )
-  },
-
-  /**
-   * 全链路：划一段 → 建一镜 → 去制作面看到它带着出处。
-   *
-   * 选区是拿 DOM 划的，让 CodeMirror 自己把 selection 读回状态里——和真人划选
-   * 走的是同一条路；直接改 React state 就测不到"浮条什么时候出来"了。
-   */
-  makeLink: async () => {
-    await openFirstBook()
-    await until(() => selectInEditor('雨停的时候'), '在正文里划出一段')
-    await until(
-      () => document.querySelector('[data-motai-selection-tools]') !== null,
-      '选区浮条',
-    )
-    const bar = Array.from(document.querySelectorAll<HTMLButtonElement>('.motai-sel-tools.bar button'))
-    const make = bar.find((node) => (node.textContent ?? '').includes('建一镜'))
-    if (make === undefined) throw new Failure('浮条上没有「建一镜」')
-    expect('浮条第三项是「建一镜」', bar.length === 3, `${bar.length} 项`)
-    make.click()
-
-    await until(() => document.querySelector('[role="dialog"]') !== null, '建一镜面板')
-    expect('面板说明这段从哪里来', text().includes('来自《'), text().slice(0, 80))
-    expect('面板说明这段来自哪一篇第几段', /第 2 段/.test(text()), text().slice(0, 120))
-    expect(
-      '标题默认取这段开头',
-      document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value.startsWith('雨停的时候'),
-      document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value ?? '没有输入框',
-    )
-
-    const add = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
-      (node) => (node.textContent ?? '').includes('加入这一镜'),
-    )
-    if (add === undefined) throw new Failure('面板上没有「加入这一镜」')
-    add.click()
-
-    await until(() => text().includes('已加入《短剧版》'), '加入成功的回执')
-    const payload = calls.prodItemCreate[0]?.from as
-      | { path?: string; text?: string; para?: number }
-      | undefined
-    expect(
-      '建立时把出处的四件事交给宿主',
-      calls.prodItemCreate.length === 1 &&
-        typeof payload?.path === 'string' &&
-        payload.path.startsWith('chapters/vol-01/') &&
-        payload.text === '雨停的时候',
-      JSON.stringify(payload),
-    )
-    expect('段号由选区算出来，不是猜的', payload?.para === 2, String(payload?.para))
-    expect(
-      '加入没有偷偷改正文',
-      calls.saveChapter.length === 0,
-      `${calls.saveChapter.length} 次保存`,
-    )
-
-    const go = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
-      (node) => (node.textContent ?? '').includes('去制作面'),
-    )
-    if (go === undefined) throw new Failure('回执上没有「去制作面」')
-    go.click()
-
-    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 4, '制作面多出一张卡')
-    const made = document.querySelector<HTMLElement>(
-      '.pr-card[data-item="ep-01/sc-01/sh-004-雨停的时候"]',
-    )
-    expect('新建的卡落在选过的场里', made !== null)
-    made?.click()
-    await until(() => document.querySelector('.pr-source-kind.fresh') !== null, '新卡的出处')
-    expect(
-      '新卡的出处是刚划的那一段',
-      document.querySelector('.pr-source-doc')?.textContent !== null &&
-        text().includes('第 2 段'),
-      text().slice(0, 160),
     )
   },
 
@@ -1236,12 +1138,12 @@ const cases: Record<string, Case> = {
     const bar = document.querySelector('.motai-sel-tools') as HTMLElement
     expect('选中后在选区旁出现浮条', true)
     expect('浮条上是编辑 / 引用两个动作', (bar.textContent ?? '').includes('编辑') && (bar.textContent ?? '').includes('引用'))
-    // 三个动作（编辑 / 引用 / 建一镜）必须一行放下：宽度按估的固定值算时，
-    // 按钮会被压窄、标签折成两行，字号越大越明显。
+    // 两个动作（编辑 / 引用）必须一行放下：宽度按估的固定值算时，按钮会被压窄、
+    // 标签折成两行，字号越大越明显。
     const barButtons = Array.from(bar.querySelectorAll('button')).map((node) =>
       Math.round(node.getBoundingClientRect().height),
     )
-    expect('浮条三个动作都在', barButtons.length === 3, String(barButtons.length))
+    expect('浮条就是编辑 / 引用两个动作', barButtons.length === 2, String(barButtons.length))
     expect(
       '按钮文字不换行（高度一致且是一行）',
       new Set(barButtons).size === 1 && barButtons[0] <= 40,
