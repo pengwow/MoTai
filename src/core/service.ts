@@ -41,6 +41,11 @@ import type {
   BookCover,
   BrokenBook,
   BookTree,
+  AssetCard,
+  ProdItem,
+  ProductionMeta,
+  ProfileId,
+  TakeMeta,
   BookDocContent,
   BookDocRef,
   BookDocSlot,
@@ -97,6 +102,7 @@ import {
 } from './publish'
 import { countWords } from './words'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
+import * as production from './production'
 import { buildEpub, type EpubChapter, type EpubImage } from './epub'
 import {
   DOC_SLOTS,
@@ -174,6 +180,7 @@ import {
   ANALYSIS_SNAPSHOT_DIR,
   ANALYSIS_STAGED_DIR,
   BOOK_META_FILE,
+  BOOK_GITIGNORE,
   CHAPTERS_DIR,
   LAYOUT_V2,
   LORE_DIR,
@@ -2728,7 +2735,7 @@ export class MotaiService {
     // does not exist yet is the usual reason a drawing lands somewhere else.
     await this.repo.ensureDir(join(dir, COVERS_DIR))
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
-    await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
+    await this.repo.writeText(join(dir, '.gitignore'), BOOK_GITIGNORE)
     await this.writeSkeleton(id, locale, title)
     await this.createChapter({
       bookId: id,
@@ -2808,7 +2815,7 @@ export class MotaiService {
     // does not exist yet is the usual reason a drawing lands somewhere else.
     await this.repo.ensureDir(join(dir, COVERS_DIR))
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
-    await this.repo.writeText(join(dir, '.gitignore'), '.motai/\n*.tmp\n.DS_Store\n')
+    await this.repo.writeText(join(dir, '.gitignore'), BOOK_GITIGNORE)
     await this.writeSkeleton(id, locale, title)
     // The imported chapter list belongs in the outline, above the skeleton's hints.
     await this.repo.writeText(
@@ -4965,6 +4972,179 @@ export class MotaiService {
     } finally {
       if (this.writeLocks.get(key) === next) this.writeLocks.delete(key)
     }
+  }
+
+  /* -------------------------------- 制作 -------------------------------- */
+
+  /**
+   * 制作内容（`assets/` 与 `productions/`）的薄门面。业务规则在 `production.ts`，
+   * 这里只负责：确认书存在、串行锁、以及把资产的"被引用次数"补上。
+   */
+
+  private prodDeps(bookId: string): production.ProdDeps {
+    return { repo: this.repo, root: join(this.libraryRoot, bookId) }
+  }
+
+  async listProductions(bookId: string): Promise<production.LoadedProduction[]> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.listProductions(this.prodDeps(bookId))
+  }
+
+  async createProduction(
+    bookId: string,
+    input: { id?: string; title: string; profile: ProfileId; source?: ProductionMeta['source'] },
+  ): Promise<ProductionMeta> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return this.withLock(`prod\0${bookId}`, () =>
+      production.createProduction(this.prodDeps(bookId), input),
+    )
+  }
+
+  async readProduction(bookId: string, productionId: string): Promise<production.LoadedProduction | null> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.loadProduction(this.prodDeps(bookId), productionId)
+  }
+
+  async listProdItems(bookId: string, productionId: string): Promise<ProdItem[]> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.listItems(this.prodDeps(bookId), productionId)
+  }
+
+  async readProdItem(bookId: string, productionId: string, path: string): Promise<ProdItem | null> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.readItem(this.prodDeps(bookId), productionId, path)
+  }
+
+  async saveProdItem(
+    bookId: string,
+    productionId: string,
+    path: string,
+    input: Parameters<typeof production.saveItem>[3],
+  ): Promise<production.SavedItem> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return this.withLock(`prod\0${bookId}\0${productionId}`, () =>
+      production.saveItem(this.prodDeps(bookId), productionId, path, input),
+    )
+  }
+
+  async createProdItem(
+    bookId: string,
+    productionId: string,
+    parent: string,
+    input: { title: string },
+  ): Promise<ProdItem> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return this.withLock(`prod\0${bookId}\0${productionId}`, () =>
+      production.createItem(this.prodDeps(bookId), productionId, parent, input),
+    )
+  }
+
+  async moveProdItem(
+    bookId: string,
+    productionId: string,
+    path: string,
+    to: number,
+  ): Promise<ProdItem[]> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return this.withLock(`prod\0${bookId}\0${productionId}`, () =>
+      production.moveItem(this.prodDeps(bookId), productionId, path, to),
+    )
+  }
+
+  async deleteProdItem(bookId: string, productionId: string, path: string): Promise<void> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    await this.withLock(`prod\0${bookId}\0${productionId}`, () =>
+      production.deleteItem(this.prodDeps(bookId), productionId, path),
+    )
+  }
+
+  /** 资产列表，附上"被多少条目引用"——改形象前要让人知道影响面。 */
+  async listAssets(bookId: string): Promise<AssetCard[]> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const deps = this.prodDeps(bookId)
+    const [assets, productions] = await Promise.all([
+      production.listAssets(deps),
+      production.listProductions(deps),
+    ])
+    const usage: Record<string, number> = {}
+    for (const loaded of productions) {
+      if (!loaded.meta) continue
+      for (const item of await production.listItems(deps, loaded.id)) {
+        for (const id of production.assetIdsOf(item)) usage[id] = (usage[id] ?? 0) + 1
+      }
+    }
+    return assets.map((asset) => ({ ...asset, usage: usage[asset.id] ?? 0 }))
+  }
+
+  async readAsset(bookId: string, id: string): Promise<AssetCard | null> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.readAsset(this.prodDeps(bookId), id)
+  }
+
+  async saveAsset(
+    bookId: string,
+    id: string,
+    input: Parameters<typeof production.saveAsset>[2],
+  ): Promise<AssetCard> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return this.withLock(`prod\0${bookId}`, () =>
+      production.saveAsset(this.prodDeps(bookId), id, input),
+    )
+  }
+
+  async putAssetMedia(
+    bookId: string,
+    name: string,
+    bytes: Uint8Array,
+  ): Promise<{ path: string; bytes: number }> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return this.withLock(`prod\0${bookId}`, () =>
+      production.putAssetMedia(this.prodDeps(bookId), name, bytes),
+    )
+  }
+
+  async prodStaleReport(bookId: string, productionId: string): Promise<production.StaleReport> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.staleReport(this.prodDeps(bookId), productionId)
+  }
+
+  async readProdPrompt(bookId: string, productionId: string, itemPath: string) {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.readPrompt(this.prodDeps(bookId), productionId, itemPath)
+  }
+
+  async writeProdPrompt(
+    bookId: string,
+    productionId: string,
+    itemPath: string,
+    input: Parameters<typeof production.writePrompt>[3],
+  ): Promise<void> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    await this.withLock(`prod\0${bookId}\0${productionId}`, () =>
+      production.writePrompt(this.prodDeps(bookId), productionId, itemPath, input),
+    )
+  }
+
+  async listProdTakes(bookId: string, productionId: string, itemPath: string): Promise<TakeMeta[]> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    return production.listTakes(this.prodDeps(bookId), productionId, itemPath)
   }
 
   /** Exposed for the Host's state file implementation. */

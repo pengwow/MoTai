@@ -515,6 +515,7 @@ await build({
     appearance: join(repoRoot, 'src/client/appearance.ts'),
     prodFormat: join(repoRoot, 'src/core/prod-format.ts'),
     profiles: join(repoRoot, 'src/core/profiles.ts'),
+    production: join(repoRoot, 'src/core/production.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
@@ -650,6 +651,151 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   )
   assert.equal(profiles.defaultFields(profiles.PROFILES.video).size, '特写')
   assert.equal(profiles.defaultFields(profiles.PROFILES.video).assets, '')
+}
+
+/**
+ * Production content lives on disk under `productions/<id>/` and `assets/`
+ * (design §3). This walks the whole P0–P2 surface: create, edit with etag,
+ * reorder, delete, asset usage, media limits, and the stale chain.
+ */
+{
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+  const production = await import(pathToFileURL(join(bundleDir, 'production.js')).href + stamp)
+  const root = await mkdtemp(join(tmpdir(), 'motai-prod-'))
+  try {
+    const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+    const created = await service.createBook({ title: '制作测试', author: '墨客', locale: 'zh' })
+    const bookId = created.book.id
+
+    /* ---- production ---- */
+    const meta = await service.createProduction(bookId, {
+      id: 'video-01',
+      title: '短剧版',
+      profile: 'video',
+    })
+    assert.equal(meta.profile, 'video')
+    const listed = await service.listProductions(bookId)
+    assert.equal(listed.length, 1)
+    assert.equal(listed[0].meta.title, '短剧版')
+    await assert.rejects(
+      () => service.createProduction(bookId, { id: 'video-01', title: 'x', profile: 'video' }),
+      /already exists/,
+    )
+
+    const gitignore = await nodeBookRepo.readText(join(root, bookId, '.gitignore'))
+    assert.ok(
+      gitignore.includes('productions/*/takes/**/*.mp4'),
+      'production: takes stay out of git',
+    )
+
+    /* ---- items ---- */
+    const first = await service.createProdItem(bookId, 'video-01', 'ep-01/sc-01', { title: '破庙·雨' })
+    assert.ok(first.path.startsWith('ep-01/sc-01/sh-001-'), 'production: first shot is sh-001')
+    const second = await service.createProdItem(bookId, 'video-01', 'ep-01/sc-01', { title: '抬眼' })
+    const third = await service.createProdItem(bookId, 'video-01', 'ep-01/sc-01', { title: '雨幕' })
+    assert.ok(second.path.startsWith('ep-01/sc-01/sh-002-'))
+    assert.ok(third.path.startsWith('ep-01/sc-01/sh-003-'))
+    assert.equal((await service.listProdItems(bookId, 'video-01')).length, 3)
+
+    const saved = await service.saveProdItem(bookId, 'video-01', first.path, {
+      fields: { ...first.fields, size: '特写', move: '固定', dur: '3.5' },
+      body: '破庙内。江烬半跪在蒲团上。\n',
+      status: 'approved',
+    })
+    assert.equal(saved.item.status, 'approved')
+    const reread = await service.readProdItem(bookId, 'video-01', first.path)
+    assert.equal(reread.fields.dur, '3.5')
+    assert.equal(reread.body, '破庙内。江烬半跪在蒲团上。\n')
+
+    await assert.rejects(
+      () => service.saveProdItem(bookId, 'video-01', first.path, { body: 'x', etag: 'stale' }),
+      'production: a stale etag is refused',
+    )
+    const updated = await service.saveProdItem(bookId, 'video-01', first.path, {
+      fields: { ...reread.fields, dur: '4.0' },
+      etag: saved.etag,
+    })
+    assert.equal(updated.item.fields.dur, '4.0')
+
+    /* ---- reorder / delete ---- */
+    const reordered = await service.moveProdItem(bookId, 'video-01', third.path, 1)
+    assert.equal(reordered.length, 3)
+    assert.ok(reordered[0].path.includes('sh-001-'), 'production: moved shot becomes sh-001')
+    const afterMove = await service.listProdItems(bookId, 'video-01')
+    assert.equal(afterMove[0].title, '雨幕', 'production: order follows the move')
+    await service.deleteProdItem(bookId, 'video-01', afterMove[2].path)
+    assert.equal((await service.listProdItems(bookId, 'video-01')).length, 2)
+
+    /* ---- assets ---- */
+    const asset = await service.saveAsset(bookId, 'cast/jiang-jin', {
+      type: 'cast',
+      title: '江烬',
+      refs: ['assets/media/missing.png'],
+      license: '自绘 · 商用可用',
+      body: '二十五岁上下，窄脸。\n',
+    })
+    assert.equal(asset.status, 'incomplete', 'production: a missing ref marks the card incomplete')
+    const assets = await service.listAssets(bookId)
+    assert.equal(assets.length, 1)
+    assert.equal(assets[0].usage, 0)
+    assert.deepEqual(assets[0].missing, ['assets/media/missing.png'])
+
+    const target = (await service.listProdItems(bookId, 'video-01'))[0]
+    await service.saveProdItem(bookId, 'video-01', target.path, {
+      fields: { ...target.fields, assets: 'cast/jiang-jin' },
+    })
+    assert.equal((await service.listAssets(bookId))[0].usage, 1, 'production: usage counts references')
+
+    const media = await service.putAssetMedia(
+      bookId,
+      'front.png',
+      Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    )
+    assert.ok(media.path.startsWith('assets/media/'))
+    assert.ok(media.path.endsWith('.png'))
+    await assert.rejects(() => service.putAssetMedia(bookId, 'front.exe', Uint8Array.from([1])))
+    await assert.rejects(() => service.putAssetMedia(bookId, 'empty.png', new Uint8Array()))
+
+    /* ---- stale chain ---- */
+    const chapterId = created.tree.volumes[0].chapters[0].id
+    const chapterText = await nodeBookRepo.readText(join(root, bookId, chapterId))
+    const item = await service.readProdItem(bookId, 'video-01', target.path)
+    await service.saveProdItem(bookId, 'video-01', target.path, {
+      fields: { ...item.fields, assets: '' },
+      source: chapterId,
+      sourceHash: production.sha8(chapterText),
+    })
+    const linked = await service.readProdItem(bookId, 'video-01', target.path)
+    const promptHash = production.promptSourceHash(linked, {})
+    await service.writeProdPrompt(bookId, 'video-01', target.path, {
+      text: '[整体设定] 破庙、雨夜。\n',
+      sourceHash: promptHash,
+      stage: 'video',
+      params: { duration: '3.5' },
+      refs: ['cast/jiang-jin | 主角形象 | assets/media/jiang-jin-front.png'],
+    })
+    const promptText = await nodeBookRepo.readText(
+      join(root, bookId, 'productions', 'video-01', 'prompts', `${target.path}.md`),
+    )
+    assert.ok(promptText.includes('ref: cast/jiang-jin'), 'production: refs are written one per line')
+
+    let report = await service.prodStaleReport(bookId, 'video-01')
+    assert.equal(report.items[target.path], false, 'production: fresh item is not stale')
+    assert.equal(report.prompts[target.path], false, 'production: fresh prompt is not stale')
+
+    await nodeBookRepo.writeText(join(root, bookId, chapterId), `${chapterText}\n补一段。\n`)
+    report = await service.prodStaleReport(bookId, 'video-01')
+    assert.equal(report.items[target.path], true, 'production: editing the source stales the item')
+
+    const fresh = await service.readProdItem(bookId, 'video-01', target.path)
+    await service.saveProdItem(bookId, 'video-01', target.path, {
+      fields: { ...fresh.fields, dur: '9.9' },
+    })
+    report = await service.prodStaleReport(bookId, 'video-01')
+    assert.equal(report.prompts[target.path], true, 'production: editing the item stales the prompt')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 }
 
 /**

@@ -3,7 +3,7 @@ import { Buffer as Buffer2 } from "node:buffer";
 import { statSync as statSync2 } from "node:fs";
 import { realpath, stat as stat4 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename3, dirname as dirname5, join as join7, resolve as resolve2, sep as sep2 } from "node:path";
+import { basename as basename3, dirname as dirname5, join as join8, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/core/types.ts
 var IMPORT_MAX_BYTES = 64 * 1024 * 1024;
@@ -559,6 +559,35 @@ var CHAPTER_TEMPLATE_FILE = `${CHAPTERS_DIR}/_template.md`;
 var ASSETS_DIR = "assets";
 var ASSETS_MEDIA_DIR = `${ASSETS_DIR}/media`;
 var PRODUCTIONS_DIR = "productions";
+var PRODUCTION_META_FILE = "production.json";
+var MEDIA_EXTENSIONS = [
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "svg",
+  "mp4",
+  "mov",
+  "m4a",
+  "mp3",
+  "wav"
+];
+var BOOK_GITIGNORE = [
+  ".motai/",
+  "*.tmp",
+  ".DS_Store",
+  "",
+  "# \u6210\u7247\u4E0D\u8FDB\u7248\u672C\uFF0C\u53EA\u7559\u540C\u76EE\u5F55\u7684 tk-*.json",
+  "productions/*/takes/**/*.mp4",
+  "productions/*/takes/**/*.mov",
+  "productions/*/takes/**/*.m4a",
+  "productions/*/takes/**/*.mp3",
+  "productions/*/takes/**/*.wav",
+  "productions/*/takes/**/*.png",
+  "productions/*/takes/**/*.jpg",
+  ""
+].join("\n");
 var DOC_LAYERS = ["world", "cast", "plot", "state"];
 var DOC_LAYER_DIR = {
   world: WORLD_DIR,
@@ -636,6 +665,60 @@ function lorePath(group, name) {
 function beatsPath(chapterId, layout = 1) {
   const rel = assertChapterPath(chapterId);
   return `${beatsDir(layout)}/${rel.slice(CHAPTERS_DIR.length + 1)}`;
+}
+function relativeSegments(path, what) {
+  if (!path || path.trim() !== path) throw invalid(`${what} is empty or padded`);
+  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || path.includes("..")) {
+    throw invalid(`invalid ${what}: ${path}`);
+  }
+  const segments = path.split("/").filter((part) => part.length > 0);
+  if (segments.length === 0) throw invalid(`invalid ${what}: ${path}`);
+  for (const part of segments) {
+    if (part === "." || part === "..") throw invalid(`invalid ${what}: ${path}`);
+    if (part.startsWith(".")) throw invalid(`invalid ${what}: ${path}`);
+    if (part.toLowerCase() === "_layer.json") throw invalid(`invalid ${what}: ${path}`);
+  }
+  return segments;
+}
+function assertProductionId(id) {
+  if (!/^[a-z][a-z0-9_-]{1,23}$/.test(id)) throw invalid(`invalid production id: ${id}`);
+  return id;
+}
+function productionSubpath(path, sub, what) {
+  const segments = relativeSegments(path, what);
+  if (segments.length < 4 || segments[0] !== PRODUCTIONS_DIR || segments[2] !== sub) {
+    throw notFound(`${what} outside ${PRODUCTIONS_DIR}/<id>/${sub}/: ${path}`);
+  }
+  assertProductionId(segments[1] ?? "");
+  return segments;
+}
+function assertItemPath(path) {
+  const segments = productionSubpath(path, "items", "item path");
+  if (!LORE_PATTERN.test(path)) throw invalid(`item path must end with .md: ${path}`);
+  return segments.join("/");
+}
+function assertPromptPath(path) {
+  const segments = productionSubpath(path, "prompts", "prompt path");
+  if (!LORE_PATTERN.test(path)) throw invalid(`prompt path must end with .md: ${path}`);
+  return segments.join("/");
+}
+function assertAssetPath(path) {
+  const segments = relativeSegments(path, "asset path");
+  if (segments.length < 3 || segments[0] !== ASSETS_DIR || segments[1] === "media") {
+    throw notFound(`asset path outside ${ASSETS_DIR}/<type>/: ${path}`);
+  }
+  if (!LORE_PATTERN.test(path)) throw invalid(`asset path must end with .md: ${path}`);
+  return segments.join("/");
+}
+function assertMediaPath(path) {
+  const segments = relativeSegments(path, "media path");
+  if (segments.length < 3 || segments[0] !== ASSETS_DIR || segments[1] !== "media") {
+    throw notFound(`media path outside ${ASSETS_MEDIA_DIR}/: ${path}`);
+  }
+  const file = segments[segments.length - 1] ?? "";
+  const ext = file.includes(".") ? file.slice(file.lastIndexOf(".") + 1).toLowerCase() : "";
+  if (!MEDIA_EXTENSIONS.includes(ext)) throw invalid(`unsupported media extension: ${path}`);
+  return segments.join("/");
 }
 function assertDocPathShape(path) {
   if (!path || path.trim() !== path) throw invalid("doc path is empty or padded");
@@ -987,8 +1070,8 @@ ${body.slice(-4e3)}` : body.slice(0, 6e3);
 }
 
 // src/core/service.ts
-import { createHash as createHash3 } from "node:crypto";
-import { basename, dirname, extname, join } from "node:path";
+import { createHash as createHash4 } from "node:crypto";
+import { basename, dirname, extname, join as join2 } from "node:path";
 
 // src/core/publish.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -1496,6 +1579,635 @@ function flagsOf(input) {
 }
 function pushPublishLog(doc, entry) {
   return { ...doc, log: [...doc.log, entry].slice(-PUBLISH_LOG_MAX) };
+}
+
+// src/core/production.ts
+import { createHash as createHash3 } from "node:crypto";
+import { join } from "node:path";
+
+// src/core/prod-format.ts
+var HEADER = "---";
+function emptyFrontmatter(body = "") {
+  return { order: [], lists: {}, values: {}, loose: [], body, hasHeader: false };
+}
+function normalize(raw) {
+  return raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
+function parseFrontmatter(raw) {
+  const text2 = normalize(raw);
+  if (!text2.startsWith(`${HEADER}
+`)) return emptyFrontmatter(text2);
+  const end = text2.indexOf(`
+${HEADER}`, 4);
+  if (end === -1) return emptyFrontmatter(text2);
+  const header = text2.slice(4, end);
+  const body = text2.slice(end + 4).replace(/^\n/, "");
+  const fm = { order: [], lists: {}, values: {}, loose: [], body, hasHeader: true };
+  for (const line of header.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+    const separator = line.indexOf(":");
+    if (separator <= 0) {
+      fm.loose.push(line);
+      continue;
+    }
+    const key = line.slice(0, separator).trim();
+    if (key.length === 0) {
+      fm.loose.push(line);
+      continue;
+    }
+    addValue(fm, key, line.slice(separator + 1).trim());
+  }
+  return fm;
+}
+function addValue(fm, key, value) {
+  const existing = findKey(fm, key);
+  if (existing === null) {
+    fm.order.push(key);
+    fm.lists[key] = [value];
+    fm.values[key] = value;
+    return;
+  }
+  fm.lists[existing].push(value);
+  fm.values[existing] = value;
+}
+function findKey(fm, key) {
+  const lower = key.toLowerCase();
+  for (const candidate of fm.order) {
+    if (candidate.toLowerCase() === lower) return candidate;
+  }
+  return null;
+}
+function serializeFrontmatter(fm) {
+  if (!fm.hasHeader && fm.order.length === 0 && fm.loose.length === 0) return fm.body;
+  const lines = [HEADER];
+  for (const key of fm.order) {
+    for (const value of fm.lists[key] ?? []) lines.push(`${key}: ${value}`);
+  }
+  for (const line of fm.loose) lines.push(line);
+  lines.push(HEADER, "");
+  return `${lines.join("\n")}${fm.body.replace(/^\n+/, "")}`;
+}
+function fmString(fm, key) {
+  const actual = findKey(fm, key);
+  return actual === null ? void 0 : fm.values[actual];
+}
+function fmList(fm, key) {
+  const actual = findKey(fm, key);
+  if (actual === null) return [];
+  const out = [];
+  for (const value of fm.lists[actual]) {
+    for (const part of value.split(/[,，]/)) {
+      const item = part.trim();
+      if (item.length > 0) out.push(item);
+    }
+  }
+  return out;
+}
+function fmSet(fm, key, value) {
+  const actual = findKey(fm, key);
+  if (actual === null) {
+    fm.order.push(key);
+    fm.lists[key] = [value];
+  } else {
+    fm.lists[actual] = [value];
+  }
+  fm.values[key] = value;
+}
+
+// src/core/profiles.ts
+var VIDEO = {
+  id: "video",
+  label: "\u77ED\u5267\u7248",
+  unit: "shot",
+  stage: "video",
+  itemPrefix: "sh",
+  fields: [
+    { key: "size", label: "\u666F\u522B", kind: "enum", options: ["\u7279\u5199", "\u8FD1\u666F", "\u4E2D\u666F", "\u5168\u666F", "\u8FDC\u666F"] },
+    { key: "move", label: "\u8FD0\u955C", kind: "enum", options: ["\u56FA\u5B9A", "\u63A8", "\u62C9", "\u6447", "\u79FB", "\u8DDF", "\u5347\u964D"] },
+    { key: "dur", label: "\u65F6\u957F", kind: "number" },
+    { key: "transition", label: "\u8F6C\u573A", kind: "enum", options: ["\u786C\u5207", "\u53E0\u5316", "\u6DE1\u5165", "\u6DE1\u51FA"] },
+    { key: "dialogue", label: "\u53F0\u8BCD", kind: "text" },
+    { key: "sfx", label: "\u97F3\u6548", kind: "text" },
+    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
+  ],
+  columns: ["size", "move", "dur"],
+  timeoutMs: 15 * 60 * 1e3,
+  outputExt: ["mp4", "mov"]
+};
+var AUDIOBOOK = {
+  id: "audiobook",
+  label: "\u6709\u58F0\u4E66",
+  unit: "chapter",
+  stage: "tts",
+  itemPrefix: null,
+  fields: [
+    { key: "voice", label: "\u97F3\u8272", kind: "text" },
+    { key: "dur", label: "\u65F6\u957F", kind: "number" }
+  ],
+  columns: ["voice", "dur"],
+  timeoutMs: 10 * 60 * 1e3,
+  outputExt: ["m4a", "mp3", "wav"]
+};
+var PICTUREBOOK = {
+  id: "picturebook",
+  label: "\u7ED8\u672C",
+  unit: "page",
+  stage: "image",
+  itemPrefix: "p",
+  fields: [
+    { key: "layout", label: "\u7248\u5F0F", kind: "enum", options: ["\u5168\u9875", "\u5BF9\u5F00", "\u4E0A\u6A2A\u4E0B\u7AD6", "\u7559\u767D"] },
+    { key: "bleed", label: "\u51FA\u8840", kind: "enum", options: ["\u5426", "\u662F"] },
+    { key: "textPos", label: "\u6587\u5B57\u4F4D\u7F6E", kind: "text" },
+    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
+  ],
+  columns: ["layout", "bleed"],
+  timeoutMs: 5 * 60 * 1e3,
+  outputExt: ["png", "jpg"]
+};
+var PROFILES = {
+  video: VIDEO,
+  audiobook: AUDIOBOOK,
+  picturebook: PICTUREBOOK
+};
+function getProfile(id) {
+  return Object.prototype.hasOwnProperty.call(PROFILES, id) ? PROFILES[id] : null;
+}
+function defaultFields(profile) {
+  const out = {};
+  for (const field of profile.fields) {
+    out[field.key] = field.kind === "enum" && field.options?.length ? field.options[0] : "";
+  }
+  return out;
+}
+
+// src/core/production.ts
+var RESERVED_ITEM_KEYS = /* @__PURE__ */ new Set(["title", "no", "status", "source", "sourcehash"]);
+var ASSET_TYPES = ["cast", "scene", "prop", "style", "voice"];
+var ASSET_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
+var ASSET_MEDIA_TOTAL_BYTES = 64 * 1024 * 1024;
+var ITEM_BODY_MAX_BYTES = 256 * 1024;
+function sha8(text2) {
+  return createHash3("sha1").update(text2).digest("hex").slice(0, 12);
+}
+function prodDir(deps, id) {
+  return join(deps.root, PRODUCTIONS_DIR, assertProductionId(id));
+}
+function itemsDir(deps, id) {
+  return join(prodDir(deps, id), "items");
+}
+function promptsDir(deps, id) {
+  return join(prodDir(deps, id), "prompts");
+}
+function takesDir(deps, id) {
+  return join(prodDir(deps, id), "takes");
+}
+async function walkMd(deps, dir) {
+  const out = [];
+  const visit = async (absolute2, prefix) => {
+    const entries = await deps.repo.listDir(absolute2).catch(() => []);
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
+      const next = prefix.length > 0 ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.type === "directory") {
+        await visit(join(absolute2, entry.name), next);
+      } else if (entry.type === "file" && entry.name.toLowerCase().endsWith(".md")) {
+        out.push(next);
+      }
+    }
+  };
+  await visit(dir, "");
+  return out.sort();
+}
+function normalizeMeta(id, raw) {
+  if (!raw || typeof raw !== "object") return { meta: null, warning: "production.json \u4E0D\u662F\u5BF9\u8C61" };
+  const value = raw;
+  if (typeof value.title !== "string" || value.title.trim().length === 0) {
+    return { meta: null, warning: "production.json \u7F3A title" };
+  }
+  if (getProfile(String(value.profile)) === null) {
+    return { meta: null, warning: `\u672A\u77E5\u5F62\u6001\uFF1A${String(value.profile)}` };
+  }
+  const source = value.source && typeof value.source === "object" && typeof value.source.from === "string" ? {
+    from: value.source.from,
+    ...typeof value.source.note === "string" ? { note: value.source.note } : {}
+  } : void 0;
+  return {
+    meta: {
+      schemaVersion: 1,
+      id,
+      title: value.title,
+      profile: value.profile,
+      ...source ? { source } : {},
+      ...typeof value.executor === "string" && value.executor.length > 0 ? { executor: value.executor } : {},
+      createdAt: typeof value.createdAt === "string" ? value.createdAt : (/* @__PURE__ */ new Date(0)).toISOString()
+    }
+  };
+}
+async function loadProduction(deps, id) {
+  const dir = prodDir(deps, id);
+  const stat5 = await deps.repo.stat(dir);
+  if (!stat5 || stat5.type !== "directory") return null;
+  const raw = await deps.repo.readText(join(dir, PRODUCTION_META_FILE));
+  if (raw === null) return { id, meta: null, warning: `\u7F3A ${PRODUCTION_META_FILE}` };
+  try {
+    const parsed = normalizeMeta(id, JSON.parse(raw));
+    return { id, meta: parsed.meta, ...parsed.warning ? { warning: parsed.warning } : {} };
+  } catch {
+    return { id, meta: null, warning: `${PRODUCTION_META_FILE} \u8BFB\u4E0D\u51FA\u6765` };
+  }
+}
+async function listProductions(deps) {
+  const entries = await deps.repo.listDir(join(deps.root, PRODUCTIONS_DIR)).catch(() => []);
+  const out = [];
+  for (const entry of entries) {
+    if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
+    if (!/^[a-z][a-z0-9_-]{1,23}$/.test(entry.name)) continue;
+    const loaded = await loadProduction(deps, entry.name);
+    if (loaded) out.push(loaded);
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+function newProductionId() {
+  const id = `p_${Date.now().toString(36).slice(-6)}${Math.floor(Math.random() * 1296).toString(36)}`;
+  return assertProductionId(id);
+}
+async function createProduction(deps, input) {
+  const title = input.title.trim();
+  if (title.length === 0) throw invalid("production title is empty");
+  if (getProfile(input.profile) === null) throw invalid(`unknown profile: ${input.profile}`);
+  const id = input.id ? assertProductionId(input.id) : newProductionId();
+  const dir = prodDir(deps, id);
+  if (await deps.repo.stat(dir)) throw invalid(`production already exists: ${id}`);
+  const meta = {
+    schemaVersion: 1,
+    id,
+    title,
+    profile: input.profile,
+    ...input.source ? { source: input.source } : {},
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  await deps.repo.ensureDir(itemsDir(deps, id));
+  await deps.repo.ensureDir(promptsDir(deps, id));
+  await deps.repo.ensureDir(takesDir(deps, id));
+  for (const sub of ["items", "prompts", "takes"]) {
+    await deps.repo.writeText(join(prodDir(deps, id), sub, ".keep"), "");
+  }
+  await deps.repo.writeText(join(dir, PRODUCTION_META_FILE), `${JSON.stringify(meta, null, 2)}
+`);
+  return meta;
+}
+function itemKindOf(profile) {
+  return profile.unit === "shot" ? "shot" : profile.unit === "chapter" ? "chapter" : "page";
+}
+function decodeItem(path, raw, profile) {
+  const fm = parseFrontmatter(raw);
+  const title = fmString(fm, "title") ?? titleFromPath(path);
+  const fields = {};
+  for (const key of fm.order) {
+    if (RESERVED_ITEM_KEYS.has(key.toLowerCase())) continue;
+    for (const value of fm.lists[key] ?? []) fields[key] = value;
+  }
+  const status = fmString(fm, "status") === "approved" ? "approved" : "draft";
+  return {
+    path,
+    kind: profile ? itemKindOf(profile) : "shot",
+    title,
+    fields,
+    body: fm.body,
+    status,
+    ...fmString(fm, "source") ? { source: fmString(fm, "source") } : {},
+    ...fmString(fm, "sourceHash") ? { sourceHash: fmString(fm, "sourceHash") } : {}
+  };
+}
+function titleFromPath(path) {
+  const file = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
+  const parts = file.split("-");
+  return parts.length > 2 ? parts.slice(2).join("-") : file;
+}
+function encodeItem(item) {
+  const fm = emptyFrontmatter(item.body);
+  fm.hasHeader = true;
+  fmSet(fm, "title", item.title);
+  fmSet(fm, "no", item.path.slice(item.path.lastIndexOf("/") + 1).split("-")[0] ?? "");
+  for (const [key, value] of Object.entries(item.fields)) fmSet(fm, key, value);
+  fmSet(fm, "status", item.status);
+  if (item.source) fmSet(fm, "source", item.source);
+  if (item.sourceHash) fmSet(fm, "sourceHash", item.sourceHash);
+  return serializeFrontmatter(fm);
+}
+async function listItems(deps, productionId) {
+  const profile = await profileOf(deps, productionId);
+  const paths = await walkMd(deps, itemsDir(deps, productionId));
+  const out = [];
+  for (const path of paths) {
+    const raw = await deps.repo.readText(join(itemsDir(deps, productionId), path));
+    if (raw === null) continue;
+    const item = decodeItem(path, raw, profile);
+    out.push(item);
+  }
+  return out;
+}
+async function profileOf(deps, productionId) {
+  const loaded = await loadProduction(deps, productionId);
+  if (!loaded?.meta) return null;
+  return getProfile(loaded.meta.profile);
+}
+async function readItem(deps, productionId, path) {
+  const rel = assertItemPath(`${PRODUCTIONS_DIR}/${productionId}/items/${path.replace(/^\/+/, "")}`).slice(`${PRODUCTIONS_DIR}/${productionId}/items/`.length);
+  const raw = await deps.repo.readText(join(itemsDir(deps, productionId), rel));
+  if (raw === null) return null;
+  return decodeItem(rel, raw, await profileOf(deps, productionId));
+}
+function etagOf(text2) {
+  return sha8(text2);
+}
+async function saveItem(deps, productionId, path, input) {
+  const rel = assertItemPath(
+    `${PRODUCTIONS_DIR}/${productionId}/items/${path.replace(/^\/+/, "")}`
+  ).slice(`${PRODUCTIONS_DIR}/${productionId}/items/`.length);
+  const absolute2 = join(itemsDir(deps, productionId), rel);
+  const raw = await deps.repo.readText(absolute2);
+  if (raw === null) throw notFound(`item not found: ${path}`);
+  const profile = await profileOf(deps, productionId);
+  const current = decodeItem(rel, raw, profile);
+  if (input.etag !== void 0 && input.etag !== etagOf(raw)) {
+    throw invalid("item changed elsewhere");
+  }
+  if (input.body !== void 0 && Buffer.byteLength(input.body, "utf8") > ITEM_BODY_MAX_BYTES) {
+    throw limitExceeded(`item body over ${ITEM_BODY_MAX_BYTES} bytes`);
+  }
+  const next = {
+    ...current,
+    ...input.title !== void 0 ? { title: input.title.trim() || current.title } : {},
+    ...input.fields !== void 0 ? { fields: input.fields } : {},
+    ...input.body !== void 0 ? { body: input.body } : {},
+    ...input.status !== void 0 ? { status: input.status } : {},
+    ...input.source !== void 0 ? { source: input.source } : {},
+    ...input.sourceHash !== void 0 ? { sourceHash: input.sourceHash } : {}
+  };
+  const text2 = encodeItem(next);
+  await deps.repo.writeText(absolute2, text2);
+  return { item: { ...next, path: rel }, etag: etagOf(text2) };
+}
+async function nextSeq(deps, dir, prefix) {
+  const entries = await deps.repo.listDir(dir).catch(() => []);
+  let max = 0;
+  for (const entry of entries) {
+    if (entry.type !== "file") continue;
+    const match = new RegExp(`^${prefix}-(\\d{3})-`).exec(entry.name);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return max + 1;
+}
+async function createItem(deps, productionId, parent, input) {
+  const profile = await profileOf(deps, productionId);
+  if (!profile) throw notFound(`production not found: ${productionId}`);
+  const prefix = profile.itemPrefix ?? "ch";
+  const cleanParent = parent.replace(/^\/+|\/+$/g, "");
+  const dir = cleanParent.length > 0 ? join(itemsDir(deps, productionId), cleanParent) : itemsDir(deps, productionId);
+  await deps.repo.ensureDir(dir);
+  const seq = await nextSeq(deps, dir, prefix);
+  const title = input.title.trim() || "\u672A\u547D\u540D";
+  const name = `${prefix}-${String(seq).padStart(3, "0")}-${sanitizeTitle(title)}.md`;
+  const rel = cleanParent.length > 0 ? `${cleanParent}/${name}` : name;
+  const item = {
+    path: rel,
+    kind: itemKindOf(profile),
+    title,
+    fields: defaultFields(profile),
+    body: "",
+    status: "draft"
+  };
+  await deps.repo.writeText(join(itemsDir(deps, productionId), rel), encodeItem(item));
+  return item;
+}
+function siblingsOf(items, path) {
+  const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  return items.filter((item) => {
+    const own = item.path.includes("/") ? item.path.slice(0, item.path.lastIndexOf("/")) : "";
+    return own === parent;
+  });
+}
+async function moveItem(deps, productionId, path, to) {
+  const profile = await profileOf(deps, productionId);
+  if (!profile) throw notFound(`production not found: ${productionId}`);
+  const items = await listItems(deps, productionId);
+  const siblings = siblingsOf(items, path);
+  const index = siblings.findIndex((item) => item.path === path);
+  if (index === -1) throw notFound(`item not found: ${path}`);
+  const ordered = [...siblings];
+  const [moved] = ordered.splice(index, 1);
+  const target = Math.max(0, Math.min(ordered.length, Math.trunc(to) - 1));
+  ordered.splice(target, 0, moved);
+  const prefix = profile.itemPrefix ?? "ch";
+  const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  const dir = parent.length > 0 ? join(itemsDir(deps, productionId), parent) : itemsDir(deps, productionId);
+  const result = [];
+  for (const [position, item] of ordered.entries()) {
+    const seq = String(position + 1).padStart(3, "0");
+    const name = `${prefix}-${seq}-${sanitizeTitle(item.title)}.md`;
+    const nextPath = parent.length > 0 ? `${parent}/${name}` : name;
+    if (nextPath !== item.path) {
+      await deps.repo.rename(join(itemsDir(deps, productionId), item.path), join(dir, name));
+    }
+    result.push({ ...item, path: nextPath });
+  }
+  for (const [position, item] of result.entries()) {
+    const raw = await deps.repo.readText(join(itemsDir(deps, productionId), item.path));
+    if (raw === null) continue;
+    const fm = parseFrontmatter(raw);
+    fmSet(fm, "no", String(position + 1).padStart(3, "0"));
+    await deps.repo.writeText(join(itemsDir(deps, productionId), item.path), serializeFrontmatter(fm));
+  }
+  return result;
+}
+async function deleteItem(deps, productionId, path) {
+  const rel = assertItemPath(
+    `${PRODUCTIONS_DIR}/${productionId}/items/${path.replace(/^\/+/, "")}`
+  ).slice(`${PRODUCTIONS_DIR}/${productionId}/items/`.length);
+  const absolute2 = join(itemsDir(deps, productionId), rel);
+  if (!await deps.repo.stat(absolute2)) throw notFound(`item not found: ${path}`);
+  await deps.repo.remove(absolute2);
+}
+function assetDirOf(type) {
+  return `${ASSETS_DIR}/${type}`;
+}
+function decodeAsset(id, type, raw) {
+  const fm = parseFrontmatter(raw);
+  const refs = fmList(fm, "refs");
+  const license = fmString(fm, "license") ?? "";
+  return {
+    id,
+    type,
+    title: fmString(fm, "title") ?? id.slice(id.lastIndexOf("/") + 1),
+    refs,
+    license,
+    status: license.length > 0 ? refs.length > 0 ? "ready" : "draft" : "incomplete",
+    body: fm.body,
+    ...fmString(fm, "source") ? { source: fmString(fm, "source") } : {}
+  };
+}
+async function withMissing(deps, card) {
+  const missing = [];
+  for (const ref of card.refs) {
+    if (!await deps.repo.stat(join(deps.root, ref))) missing.push(ref);
+  }
+  return missing.length > 0 ? { ...card, missing, status: "incomplete" } : card;
+}
+async function listAssets(deps) {
+  const out = [];
+  for (const type of ASSET_TYPES) {
+    const dir = join(deps.root, assetDirOf(type));
+    for (const rel of await walkMd(deps, dir)) {
+      const raw = await deps.repo.readText(join(dir, rel));
+      if (raw === null) continue;
+      const id = `${type}/${rel.replace(/\.md$/i, "")}`;
+      out.push(await withMissing(deps, decodeAsset(id, type, raw)));
+    }
+  }
+  return out;
+}
+async function readAsset(deps, id) {
+  const [type, ...rest] = id.split("/");
+  if (!ASSET_TYPES.includes(type) || rest.length === 0) return null;
+  const rel = assertAssetPath(`${assetDirOf(type)}/${rest.join("/")}.md`);
+  const raw = await deps.repo.readText(join(deps.root, rel));
+  if (raw === null) return null;
+  return decodeAsset(id, type, raw);
+}
+function assetRelOf(id, type) {
+  const bare = id.includes("/") ? id.split("/").slice(1).join("/") : id;
+  if (bare.length === 0) throw invalid(`invalid asset id: ${id}`);
+  return assertAssetPath(`${assetDirOf(type)}/${bare}.md`);
+}
+async function saveAsset(deps, id, input) {
+  const rel = assetRelOf(id, input.type);
+  const fm = emptyFrontmatter(input.body);
+  fm.hasHeader = true;
+  fmSet(fm, "title", input.title);
+  fmSet(fm, "type", input.type);
+  if (input.refs.length > 0) fmSet(fm, "refs", input.refs.join(", "));
+  fmSet(fm, "license", input.license);
+  if (input.source) fmSet(fm, "source", input.source);
+  const absolute2 = join(deps.root, rel);
+  await deps.repo.ensureDir(absolute2.slice(0, absolute2.lastIndexOf("/")));
+  const text2 = serializeFrontmatter(fm);
+  await deps.repo.writeText(absolute2, text2);
+  return withMissing(deps, decodeAsset(id, input.type, text2));
+}
+async function putAssetMedia(deps, name, bytes) {
+  if (bytes.byteLength === 0) throw invalid("media file is empty");
+  if (bytes.byteLength > ASSET_MEDIA_MAX_BYTES) {
+    throw limitExceeded(`media file over ${ASSET_MEDIA_MAX_BYTES} bytes`);
+  }
+  const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  if (!name.includes(".") || !MEDIA_EXTENSIONS.includes(ext)) {
+    throw invalid(`unsupported media extension: ${name}`);
+  }
+  const usage = await mediaUsage(deps);
+  if (usage + bytes.byteLength > ASSET_MEDIA_TOTAL_BYTES) {
+    throw limitExceeded(`book media over ${ASSET_MEDIA_TOTAL_BYTES} bytes`);
+  }
+  const stem = sanitizeTitle(name.slice(0, name.lastIndexOf("."))).slice(0, 40) || "media";
+  const file = `${stem}-${sha8(Buffer.from(bytes).toString("base64")).slice(0, 6)}.${ext}`;
+  const rel = assertMediaPath(`${ASSETS_MEDIA_DIR}/${file}`);
+  await deps.repo.ensureDir(join(deps.root, ASSETS_MEDIA_DIR));
+  await deps.repo.writeBytes(join(deps.root, rel), bytes);
+  return { path: rel, bytes: bytes.byteLength };
+}
+async function mediaUsage(deps) {
+  const entries = await deps.repo.listDir(join(deps.root, ASSETS_MEDIA_DIR)).catch(() => []);
+  let total = 0;
+  for (const entry of entries) {
+    if (entry.type !== "file") continue;
+    const stat5 = await deps.repo.stat(join(deps.root, ASSETS_MEDIA_DIR, entry.name));
+    if (stat5) total += stat5.size;
+  }
+  return total;
+}
+async function assetHashes(deps) {
+  const out = {};
+  for (const asset of await listAssets(deps)) {
+    const media = [];
+    for (const ref of asset.refs) {
+      const bytes = await deps.repo.readBytes(join(deps.root, ref)).catch(() => null);
+      media.push(bytes ? sha8(Buffer.from(bytes).toString("base64")) : "missing");
+    }
+    out[asset.id] = sha8(`${asset.title}|${asset.license}|${media.join(",")}|${asset.body}`);
+  }
+  return out;
+}
+function assetIdsOf(item) {
+  return (item.fields.assets ?? "").split(/[,，]/).map((part) => part.trim()).filter((part) => part.length > 0);
+}
+function promptSourceHash(item, assetHashesById) {
+  const ids = [...new Set(assetIdsOf(item))].sort();
+  const assetPart = ids.map((id) => `${id}:${assetHashesById[id] ?? "absent"}`).join(",");
+  return sha8(`${encodeItem(item)}|${assetPart}`);
+}
+async function staleReport(deps, productionId) {
+  const assets = await assetHashes(deps);
+  const items = await listItems(deps, productionId);
+  const report = { items: {}, prompts: {}, takes: {} };
+  for (const item of items) {
+    if (item.source) {
+      const text2 = await deps.repo.readText(join(deps.root, item.source)).catch(() => null);
+      report.items[item.path] = text2 !== null && item.sourceHash !== void 0 ? sha8(text2) !== item.sourceHash : false;
+    } else {
+      report.items[item.path] = false;
+    }
+    const expected = promptSourceHash(item, assets);
+    const promptPath = join(promptsDir(deps, productionId), `${item.path}.md`);
+    const promptRaw = await deps.repo.readText(promptPath);
+    if (promptRaw === null) {
+      report.prompts[item.path] = false;
+    } else {
+      const fm = parseFrontmatter(promptRaw);
+      report.prompts[item.path] = fmString(fm, "sourceHash") !== expected;
+      const takes = await listTakes(deps, productionId, item.path);
+      const promptHash = sha8(serializeFrontmatter(fm));
+      for (const take of takes) report.takes[`${item.path}/${take.take}`] = take.promptHash !== promptHash;
+    }
+  }
+  return report;
+}
+async function listTakes(deps, productionId, itemPath) {
+  const dir = join(takesDir(deps, productionId), itemPath);
+  const entries = await deps.repo.listDir(dir).catch(() => []);
+  const out = [];
+  for (const entry of entries) {
+    if (entry.type !== "file" || !entry.name.endsWith(".json")) continue;
+    const raw = await deps.repo.readText(join(dir, entry.name));
+    if (raw === null) continue;
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.take === "string" && typeof parsed.output === "string") out.push(parsed);
+    } catch {
+    }
+  }
+  return out.sort((a, b) => a.take.localeCompare(b.take));
+}
+async function readPrompt(deps, productionId, itemPath) {
+  const rel = assertPromptPath(`${PRODUCTIONS_DIR}/${productionId}/prompts/${itemPath}.md`);
+  const raw = await deps.repo.readText(join(deps.root, rel));
+  if (raw === null) return null;
+  const fm = parseFrontmatter(raw);
+  const sourceHash = fmString(fm, "sourceHash");
+  return { text: fm.body, ...sourceHash ? { sourceHash } : {} };
+}
+async function writePrompt(deps, productionId, itemPath, input) {
+  const rel = assertPromptPath(`${PRODUCTIONS_DIR}/${productionId}/prompts/${itemPath}.md`);
+  const fm = emptyFrontmatter(input.text);
+  fm.hasHeader = true;
+  fmSet(fm, "spec", "1");
+  fmSet(fm, "stage", input.stage);
+  fmSet(fm, "sourceHash", input.sourceHash);
+  for (const [key, value] of Object.entries(input.params ?? {})) fmSet(fm, `param.${key}`, value);
+  for (const ref of input.refs ?? []) fmSet(fm, "ref", ref);
+  const absolute2 = join(deps.root, rel);
+  await deps.repo.ensureDir(absolute2.slice(0, absolute2.lastIndexOf("/")));
+  await deps.repo.writeText(absolute2, serializeFrontmatter(fm));
 }
 
 // src/core/zip.ts
@@ -3180,7 +3892,7 @@ var TEMPLATES = {
   }
 };
 function hash(content) {
-  return createHash3("sha1").update(content, "utf8").digest("hex").slice(0, 16);
+  return createHash4("sha1").update(content, "utf8").digest("hex").slice(0, 16);
 }
 function byteLength(content) {
   return new TextEncoder().encode(content).length;
@@ -3293,7 +4005,7 @@ var MotaiService = class {
         }
         await this.repo.ensureDir(this.libraryRoot);
       }
-      await this.repo.ensureDir(join(this.libraryRoot, PRIVATE_DIR));
+      await this.repo.ensureDir(join2(this.libraryRoot, PRIVATE_DIR));
     })().catch((cause) => {
       this.init = null;
       throw cause;
@@ -3417,8 +4129,8 @@ var MotaiService = class {
    * broken, or a `chapters/` directory with Markdown in it.
    */
   async describeBroken(dir, meta, owned) {
-    const absolute2 = join(this.libraryRoot, dir);
-    const raw = await this.repo.readText(join(absolute2, BOOK_META_FILE));
+    const absolute2 = join2(this.libraryRoot, dir);
+    const raw = await this.repo.readText(join2(absolute2, BOOK_META_FILE));
     const chapters = (await this.scanChapters(dir)).length;
     if (meta) {
       const fallback = meta.id.length > 0 ? meta.id : void 0;
@@ -3548,7 +4260,7 @@ var MotaiService = class {
     const leaf = basename(normalized);
     const parent = basename(normalized.slice(0, Math.max(0, normalized.length - leaf.length - 1)));
     const books = await this.listBooks();
-    const hit = books.find((entry) => join(this.libraryRoot, entry.id) === normalized || leaf === entry.id && parent === basename(this.libraryRoot));
+    const hit = books.find((entry) => join2(this.libraryRoot, entry.id) === normalized || leaf === entry.id && parent === basename(this.libraryRoot));
     return hit ? this.readBook(hit.id) : null;
   }
   /** Read one setting document; `null` when the file is absent (e.g. `style.md`). */
@@ -3576,7 +4288,7 @@ var MotaiService = class {
     const lockKey = `${bookId}\0${relative}`;
     return this.withLock(lockKey, async () => {
       const next = content.replace(/\r\n/g, "\n");
-      await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR));
+      await this.repo.ensureDir(join2(this.bookDir(bookId), SETTING_DIR));
       await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { doc, path: relative, content: next, words: countWords(next) };
@@ -3601,7 +4313,7 @@ var MotaiService = class {
       if (byteLength(next) > STATE_DOC_MAX_BYTES) {
         throw limitExceeded(`${relative} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
       }
-      await this.repo.ensureDir(join(this.bookDir(bookId), SETTING_DIR));
+      await this.repo.ensureDir(join2(this.bookDir(bookId), SETTING_DIR));
       await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { doc, path: relative, content: next, words: countWords(next) };
@@ -3634,7 +4346,7 @@ var MotaiService = class {
       builtin: true
     }));
     for (const id of await this.customLayerDirsAt(root)) {
-      const raw = await this.repo.readText(join(root, id, LAYER_DECLARATION_FILE));
+      const raw = await this.repo.readText(join2(root, id, LAYER_DECLARATION_FILE));
       const declaration = parseLayerDeclaration(raw, id);
       layers.push({ id, title: declaration.title, hint: declaration.hint, builtin: false });
     }
@@ -3652,8 +4364,8 @@ var MotaiService = class {
     for (const entry of entries) {
       if (entry.type !== "directory") continue;
       if (!isLayerDirName(entry.name)) continue;
-      const absolute2 = join(root, entry.name);
-      const declared = await this.repo.stat(join(absolute2, LAYER_DECLARATION_FILE)) !== null;
+      const absolute2 = join2(root, entry.name);
+      const declared = await this.repo.stat(join2(absolute2, LAYER_DECLARATION_FILE)) !== null;
       if (!declared && (await this.walkLore(absolute2, "")).length === 0) continue;
       dirs.push(entry.name);
     }
@@ -3792,7 +4504,7 @@ var MotaiService = class {
         throw limitExceeded(`${path} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
       }
       const parent = path.split("/").slice(0, -1).join("/");
-      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      if (parent.length > 0) await this.repo.ensureDir(join2(this.bookDir(bookId), parent));
       await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { path, words: countWords(next) };
@@ -3820,7 +4532,7 @@ var MotaiService = class {
     const absolute2 = this.absolute(bookId, path);
     return this.withLock(`${bookId}\0${path}`, async () => {
       const parent = path.split("/").slice(0, -1).join("/");
-      await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.ensureDir(join2(this.bookDir(bookId), parent));
       await this.repo.writeText(absolute2, content);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       const tier = target.id === "cast" ? tierOfContent(content) : void 0;
@@ -3862,7 +4574,7 @@ var MotaiService = class {
     const absolute2 = this.absolute(bookId, definition.path);
     return this.withLock(`${bookId}\0${definition.path}`, async () => {
       const parent = definition.path.split("/").slice(0, -1).join("/");
-      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      if (parent.length > 0) await this.repo.ensureDir(join2(this.bookDir(bookId), parent));
       await this.repo.writeText(absolute2, content);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       return { ref, content, words: countWords(content) };
@@ -3878,10 +4590,10 @@ var MotaiService = class {
    * private `.motai/`, which the shelf scan skips because it starts with a dot.
    */
   skeletonDir() {
-    return join(this.libraryRoot, PRIVATE_DIR, "skeleton");
+    return join2(this.libraryRoot, PRIVATE_DIR, "skeleton");
   }
   skeletonPath(path) {
-    return join(this.skeletonDir(), ...path.split("/"));
+    return join2(this.skeletonDir(), ...path.split("/"));
   }
   /** Every file under `root`; `walkLore` only sees Markdown, and a layer declares itself in JSON. */
   async walkFiles(root, prefix) {
@@ -3890,7 +4602,7 @@ var MotaiService = class {
     for (const entry of entries) {
       const relative = prefix.length > 0 ? `${prefix}/${entry.name}` : entry.name;
       if (entry.type === "directory") {
-        found.push(...await this.walkFiles(join(root, entry.name), relative));
+        found.push(...await this.walkFiles(join2(root, entry.name), relative));
       } else {
         found.push(relative);
       }
@@ -3972,7 +4684,7 @@ var MotaiService = class {
   async writeSkeletonFile(path, content) {
     const parent = path.split("/").slice(0, -1);
     await this.repo.ensureDir(
-      parent.length > 0 ? join(this.skeletonDir(), ...parent) : this.skeletonDir()
+      parent.length > 0 ? join2(this.skeletonDir(), ...parent) : this.skeletonDir()
     );
     await this.repo.writeText(this.skeletonPath(path), content);
   }
@@ -4272,9 +4984,9 @@ var MotaiService = class {
     for (const path of sortSkeletonPaths([...files.keys()])) {
       const segments = path.split("/");
       if (segments.length > 1) {
-        await this.repo.ensureDir(join(temp, ...segments.slice(0, -1)));
+        await this.repo.ensureDir(join2(temp, ...segments.slice(0, -1)));
       }
-      await this.repo.writeText(join(temp, ...segments), files.get(path) ?? "");
+      await this.repo.writeText(join2(temp, ...segments), files.get(path) ?? "");
     }
     const replacing = await this.repo.stat(dir) !== null;
     try {
@@ -4348,7 +5060,7 @@ var MotaiService = class {
     return this.withLock(`${bookId}\0${ref.path}`, async () => {
       const next = input.content.replace(/\r\n/g, "\n");
       const parent = ref.path.split("/").slice(0, -1).join("/");
-      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      if (parent.length > 0) await this.repo.ensureDir(join2(this.bookDir(bookId), parent));
       await this.repo.writeText(absolute2, next);
       await this.writeMeta(bookId, { ...meta, updatedAt: iso() });
       const title = ref.slot === void 0 ? titleFromContent(ref.path, next) : ref.title;
@@ -4493,7 +5205,7 @@ var MotaiService = class {
         throw limitExceeded(`${path} exceeds ${STATE_DOC_MAX_BYTES} bytes`);
       }
       const parent = path.split("/").slice(0, -1).join("/");
-      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(input.bookId), parent));
+      if (parent.length > 0) await this.repo.ensureDir(join2(this.bookDir(input.bookId), parent));
       await this.repo.writeText(absolute2, next);
       await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
       await this.removeDocgenFiles(input.bookId, requestId);
@@ -4596,7 +5308,7 @@ var MotaiService = class {
         level,
         body
       });
-      await this.repo.ensureDir(join(absolute2, ".."));
+      await this.repo.ensureDir(join2(absolute2, ".."));
       await this.repo.writeText(absolute2, serialized);
       await this.writeMeta(input.bookId, { ...meta, updatedAt: iso() });
       return this.readLore(input.bookId, relative);
@@ -4739,7 +5451,7 @@ var MotaiService = class {
     for (const entry of entries) {
       const relative = prefix.length > 0 ? `${prefix}/${entry.name}` : entry.name;
       if (entry.type === "directory") {
-        found.push(...await this.walkLore(join(root, entry.name), relative));
+        found.push(...await this.walkLore(join2(root, entry.name), relative));
       } else if (/\.md$/i.test(entry.name)) {
         found.push(relative);
       }
@@ -4928,13 +5640,13 @@ ${content.content.trim()}`);
       if (entry.type !== "file") continue;
       const kind = coverKindOf(entry.name);
       if (!kind) continue;
-      const info = await this.repo.stat(join(dir, entry.name));
+      const info = await this.repo.stat(join2(dir, entry.name));
       if (!info || info.size === 0 || info.size > COVER_SOURCE_MAX_BYTES) continue;
       candidates.push({ name: entry.name, kind, mtimeMs: info.mtimeMs, size: info.size });
     }
     candidates.sort((left, right) => right.mtimeMs - left.mtimeMs);
     for (const candidate of candidates) {
-      const absolute2 = join(dir, candidate.name);
+      const absolute2 = join2(dir, candidate.name);
       const url = candidate.kind === "svg" ? await this.coverSvgUrl(absolute2) : await this.coverImageUrl(absolute2, candidate.name);
       if (!url) continue;
       return {
@@ -5001,7 +5713,7 @@ ${content.content.trim()}`);
   async listBeats(bookId) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
-    const root = join(this.bookDir(bookId), ...beatsDir(bookLayout(meta)).split("/"));
+    const root = join2(this.bookDir(bookId), ...beatsDir(bookLayout(meta)).split("/"));
     const relative = await this.walkLore(root, "");
     return relative.map((path) => `${CHAPTERS_DIR}/${path}`);
   }
@@ -5023,7 +5735,7 @@ ${content.content.trim()}`);
     }
     const beatsRoot = beatsDir(bookLayout(meta));
     await this.repo.ensureDir(
-      join(this.bookDir(input.bookId), beatsRoot, ...path.split("/").slice(2, -1))
+      join2(this.bookDir(input.bookId), beatsRoot, ...path.split("/").slice(2, -1))
     );
     await this.repo.writeText(absolute2, input.content);
     return {
@@ -5060,15 +5772,15 @@ ${content.content.trim()}`);
       createdAt: now,
       updatedAt: now
     };
-    await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
+    await this.repo.ensureDir(join2(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
     for (const relative of SKELETON_DIRS) {
-      await this.repo.ensureDir(join(dir, ...relative.split("/")));
+      await this.repo.ensureDir(join2(dir, ...relative.split("/")));
     }
-    await this.repo.ensureDir(join(dir, PRIVATE_DIR));
-    await this.repo.ensureDir(join(dir, COVERS_DIR));
-    await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
+    await this.repo.ensureDir(join2(dir, PRIVATE_DIR));
+    await this.repo.ensureDir(join2(dir, COVERS_DIR));
+    await this.repo.writeText(join2(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
-    await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
+    await this.repo.writeText(join2(dir, ".gitignore"), BOOK_GITIGNORE);
     await this.writeSkeleton(id, locale, title);
     await this.createChapter({
       bookId: id,
@@ -5091,8 +5803,8 @@ ${content.content.trim()}`);
     for (const file of await this.skeletonFiles(locale, title)) {
       const segments = file.path.split("/");
       const parent = segments.slice(0, -1);
-      if (parent.length > 0) await this.repo.ensureDir(join(dir, ...parent));
-      await this.repo.writeText(join(dir, ...segments), file.content);
+      if (parent.length > 0) await this.repo.ensureDir(join2(dir, ...parent));
+      await this.repo.writeText(join2(dir, ...segments), file.content);
     }
   }
   /**
@@ -5136,18 +5848,18 @@ ${content.content.trim()}`);
       createdAt: now,
       updatedAt: now
     };
-    await this.repo.ensureDir(join(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
+    await this.repo.ensureDir(join2(dir, CHAPTERS_DIR, DEFAULT_VOLUME));
     for (const relative of SKELETON_DIRS) {
-      await this.repo.ensureDir(join(dir, ...relative.split("/")));
+      await this.repo.ensureDir(join2(dir, ...relative.split("/")));
     }
-    await this.repo.ensureDir(join(dir, PRIVATE_DIR));
-    await this.repo.ensureDir(join(dir, COVERS_DIR));
-    await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
+    await this.repo.ensureDir(join2(dir, PRIVATE_DIR));
+    await this.repo.ensureDir(join2(dir, COVERS_DIR));
+    await this.repo.writeText(join2(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}
 `);
-    await this.repo.writeText(join(dir, ".gitignore"), ".motai/\n*.tmp\n.DS_Store\n");
+    await this.repo.writeText(join2(dir, ".gitignore"), BOOK_GITIGNORE);
     await this.writeSkeleton(id, locale, title);
     await this.repo.writeText(
-      join(dir, "plot", "outline.md"),
+      join2(dir, "plot", "outline.md"),
       outlineFromImport(title, split.chapters, locale)
     );
     const unfiled = split.chapters.some((chapter) => chapter.volume.length === 0);
@@ -5165,7 +5877,7 @@ ${content.content.trim()}`);
           volumeId = `vol-${String(nextVolume).padStart(2, "0")}`;
           nextVolume += 1;
           volumeIds.set(chapter.volume, volumeId);
-          await this.repo.ensureDir(join(dir, CHAPTERS_DIR, volumeId));
+          await this.repo.ensureDir(join2(dir, CHAPTERS_DIR, volumeId));
         }
       }
       const number = (counters.get(volumeId) ?? 0) + 1;
@@ -5243,14 +5955,14 @@ ${content.content.trim()}`);
   async adoptBook(dir) {
     await this.ready();
     if (!isBookDirName(dir)) throw invalid("not a book directory name");
-    const absolute2 = join(this.libraryRoot, dir);
+    const absolute2 = join2(this.libraryRoot, dir);
     const info = await this.repo.stat(absolute2);
     if (!info || info.type !== "directory") throw notFound(`no such directory: ${dir}`);
     const previous = await this.readMeta(dir);
     const now = iso();
     const order = previous?.order ?? (await this.allMetas()).reduce((max, meta2) => Math.max(max, meta2.order), 0) + 1;
     const title = previous?.title?.trim() || dir;
-    const legacy = await this.repo.stat(join(absolute2, SETTING_DIR)) !== null;
+    const legacy = await this.repo.stat(join2(absolute2, SETTING_DIR)) !== null;
     const layout = legacy ? 1 : LAYOUT_V2;
     const meta = {
       schemaVersion: layout,
@@ -5268,31 +5980,31 @@ ${content.content.trim()}`);
       ...previous?.model ? { model: previous.model } : {}
     };
     const locale = /[\u4e00-\u9fff]/.test(title) ? "zh" : "en";
-    await this.repo.ensureDir(join(absolute2, CHAPTERS_DIR, DEFAULT_VOLUME));
-    await this.repo.ensureDir(join(absolute2, PRIVATE_DIR));
-    await this.repo.ensureDir(join(absolute2, COVERS_DIR));
+    await this.repo.ensureDir(join2(absolute2, CHAPTERS_DIR, DEFAULT_VOLUME));
+    await this.repo.ensureDir(join2(absolute2, PRIVATE_DIR));
+    await this.repo.ensureDir(join2(absolute2, COVERS_DIR));
     await this.writeMeta(dir, meta);
     if (layout === LAYOUT_V2) {
       for (const relative of SKELETON_DIRS) {
-        await this.repo.ensureDir(join(absolute2, ...relative.split("/")));
+        await this.repo.ensureDir(join2(absolute2, ...relative.split("/")));
       }
       for (const file of await this.skeletonFiles(locale, title)) {
         const segments = file.path.split("/");
-        const path = join(absolute2, ...segments);
+        const path = join2(absolute2, ...segments);
         if (segments.length > 1) {
-          await this.repo.ensureDir(join(absolute2, ...segments.slice(0, -1)));
+          await this.repo.ensureDir(join2(absolute2, ...segments.slice(0, -1)));
         }
         if (await this.repo.stat(path) === null) await this.repo.writeText(path, file.content);
       }
     } else {
       const template = TEMPLATES[locale];
-      await this.repo.ensureDir(join(absolute2, SETTING_DIR, "lore"));
+      await this.repo.ensureDir(join2(absolute2, SETTING_DIR, "lore"));
       for (const [name, content] of [
         ["outline.md", template.outline],
         ["progress.md", template.progress],
         ["character-states.md", template.characterStates]
       ]) {
-        const path = join(absolute2, SETTING_DIR, name);
+        const path = join2(absolute2, SETTING_DIR, name);
         if (await this.repo.stat(path) === null) {
           await this.repo.writeText(path, content);
         }
@@ -5335,7 +6047,7 @@ ${content.content.trim()}`);
     const name = chapterFileName(nextNumber, title);
     const id = `${CHAPTERS_DIR}/${volume}/${name}`;
     const absolute2 = this.absolute(input.bookId, id);
-    await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
+    await this.repo.ensureDir(join2(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
     await this.repo.writeText(absolute2, "");
     const stat5 = await this.repo.stat(absolute2);
     await this.patchStats(input.bookId, id, {
@@ -5432,7 +6144,7 @@ ${content.content.trim()}`);
     if (await this.repo.stat(this.absolute(input.bookId, nextRel)) !== null) {
       throw conflict(`chapter already exists in ${target}: ${fileName}`);
     }
-    await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
+    await this.repo.ensureDir(join2(this.bookDir(input.bookId), CHAPTERS_DIR, target));
     await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, nextRel));
     await this.moveBeats(input.bookId, rel, nextRel);
     await this.moveStats(input.bookId, rel, nextRel);
@@ -5487,7 +6199,7 @@ ${content.content.trim()}`);
       throw conflict(`volume still has ${inVolume.length} chapters: merge them first`);
     }
     if (target) {
-      await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
+      await this.repo.ensureDir(join2(this.bookDir(input.bookId), CHAPTERS_DIR, target));
       let number = scanned.filter((chapter) => chapter.volumeId === target).reduce((max, chapter) => Math.max(max, chapter.number), 0);
       for (const chapter of inVolume) {
         number += 1;
@@ -5499,7 +6211,7 @@ ${content.content.trim()}`);
       }
       await this.renumberVolume(input.bookId, target);
     }
-    await this.repo.remove(join(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
+    await this.repo.remove(join2(this.bookDir(input.bookId), CHAPTERS_DIR, volume));
     const titles = { ...meta.volumeTitles ?? {} };
     delete titles[volume];
     await this.writeMeta(input.bookId, { ...meta, volumeTitles: titles, updatedAt: iso() });
@@ -5521,7 +6233,7 @@ ${content.content.trim()}`);
     const inTarget = scanned.filter((chapter) => chapter.volumeId === target).sort((a, b) => a.number - b.number);
     let movedId = rel;
     if (source.volumeId !== target) {
-      await this.repo.ensureDir(join(this.bookDir(input.bookId), CHAPTERS_DIR, target));
+      await this.repo.ensureDir(join2(this.bookDir(input.bookId), CHAPTERS_DIR, target));
       const number = inTarget.reduce((max, chapter) => Math.max(max, chapter.number), 0) + 1;
       movedId = `${CHAPTERS_DIR}/${target}/${chapterFileName(number, source.title)}`;
       await this.repo.rename(this.absolute(input.bookId, rel), this.absolute(input.bookId, movedId));
@@ -5635,7 +6347,7 @@ ${content.content.trim()}`);
   }
   /* -------------------------------- publish -------------------------------- */
   publishPath(bookId) {
-    return join(this.bookDir(bookId), PUBLISH_FILE);
+    return join2(this.bookDir(bookId), PUBLISH_FILE);
   }
   async readPublish(bookId) {
     await this.requireMeta(bookId);
@@ -6188,7 +6900,7 @@ ${content.content.trim()}`);
         const content = await this.repo.readText(this.absolute(bookId, chapter.id)) ?? "";
         chapters.push({
           id: chapter.id,
-          hash: createHash3("sha256").update(content).digest("hex"),
+          hash: createHash4("sha256").update(content).digest("hex"),
           words: chapter.words,
           volume: volume.id,
           title: chapter.title,
@@ -6215,7 +6927,7 @@ ${content.content.trim()}`);
     const runs = [];
     for (const entry of entries) {
       if (entry.type !== "directory") continue;
-      const raw = await this.repo.readText(join(root, entry.name, ANALYSIS_RUN_META));
+      const raw = await this.repo.readText(join2(root, entry.name, ANALYSIS_RUN_META));
       if (raw === null) continue;
       try {
         const parsed = JSON.parse(raw);
@@ -6266,7 +6978,7 @@ ${content.content.trim()}`);
     const found = [];
     const walk2 = async (relative) => {
       const entries = await this.repo.listDir(
-        relative.length === 0 ? root : join(root, ...relative.split("/"))
+        relative.length === 0 ? root : join2(root, ...relative.split("/"))
       ).catch(() => []);
       for (const entry of entries) {
         const next = relative.length === 0 ? entry.name : `${relative}/${entry.name}`;
@@ -6340,7 +7052,7 @@ ${content.content.trim()}`);
       if ((await this.repo.stat(from))?.type !== "file") continue;
       if ((await this.repo.stat(this.absolute(bookId, canonical)))?.type === "file") continue;
       const parent = canonical.split("/").slice(0, -1).join("/");
-      await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      await this.repo.ensureDir(join2(this.bookDir(bookId), parent));
       await this.repo.rename(from, this.absolute(bookId, canonical));
     }
   }
@@ -6450,7 +7162,7 @@ ${content.content.trim()}`);
     for (const chapter of picked) {
       const snapshot = analysisSnapshotRelPath(runId, chapter.id);
       const snapshotDir = snapshot.split("/").slice(0, -1).join("/");
-      await this.repo.ensureDir(join(this.bookDir(bookId), snapshotDir));
+      await this.repo.ensureDir(join2(this.bookDir(bookId), snapshotDir));
       await this.repo.writeText(this.absolute(bookId, snapshot), chapter.content);
       if (!scope.extract.includes(chapter.id)) continue;
       pending.push(
@@ -6590,7 +7302,7 @@ ${content.content.trim()}`);
       }
       const absolute2 = this.absolute(bookId, path);
       const parent = path.split("/").slice(0, -1).join("/");
-      if (parent.length > 0) await this.repo.ensureDir(join(this.bookDir(bookId), parent));
+      if (parent.length > 0) await this.repo.ensureDir(join2(this.bookDir(bookId), parent));
       await this.repo.writeText(absolute2, merged.content);
       applied += 1;
     }
@@ -6693,10 +7405,10 @@ ${content.content.trim()}`);
     if (!bookIdPattern(bookId) && !isBookDirName(bookId)) {
       throw invalid(`invalid book id: ${bookId}`);
     }
-    return join(this.libraryRoot, bookId);
+    return join2(this.libraryRoot, bookId);
   }
   absolute(bookId, rel) {
-    return join(this.bookDir(bookId), ...rel.split("/"));
+    return join2(this.bookDir(bookId), ...rel.split("/"));
   }
   defaultVolume(scanned) {
     const volumes = scanned.map((chapter) => chapter.volumeId).filter((id) => id.length > 0).sort((a, b) => a.localeCompare(b));
@@ -6709,7 +7421,7 @@ ${content.content.trim()}`);
   }
   async readMeta(bookId) {
     if (!isBookDirName(bookId)) return null;
-    const raw = await this.repo.readText(join(this.libraryRoot, bookId, BOOK_META_FILE));
+    const raw = await this.repo.readText(join2(this.libraryRoot, bookId, BOOK_META_FILE));
     if (raw === null) return null;
     try {
       const parsed = JSON.parse(raw);
@@ -6739,7 +7451,7 @@ ${content.content.trim()}`);
   }
   async writeMeta(bookId, meta) {
     await this.repo.writeText(
-      join(this.libraryRoot, bookId, BOOK_META_FILE),
+      join2(this.libraryRoot, bookId, BOOK_META_FILE),
       `${JSON.stringify(meta, null, 2)}
 `
     );
@@ -6755,7 +7467,7 @@ ${content.content.trim()}`);
     return metas;
   }
   async scanChapters(bookId) {
-    const root = join(this.libraryRoot, bookId, CHAPTERS_DIR);
+    const root = join2(this.libraryRoot, bookId, CHAPTERS_DIR);
     const entries = await this.repo.listDir(root).catch(() => []);
     const out = [];
     const takeFile = (volumeId, name) => {
@@ -6774,7 +7486,7 @@ ${content.content.trim()}`);
         takeFile("", entry.name);
         continue;
       }
-      const inner = await this.repo.listDir(join(root, entry.name)).catch(() => []);
+      const inner = await this.repo.listDir(join2(root, entry.name)).catch(() => []);
       for (const child of inner) {
         if (child.type !== "file") continue;
         if (child.name.startsWith(".") || child.name.startsWith("_")) continue;
@@ -6813,7 +7525,7 @@ ${content.content.trim()}`);
     return next;
   }
   async readStats(bookId) {
-    const raw = await this.repo.readText(join(this.libraryRoot, bookId, STATS_FILE));
+    const raw = await this.repo.readText(join2(this.libraryRoot, bookId, STATS_FILE));
     if (raw === null) return {};
     try {
       const parsed = JSON.parse(raw);
@@ -6836,9 +7548,9 @@ ${content.content.trim()}`);
     }
   }
   async writeStats(bookId, chapters) {
-    await this.repo.ensureDir(join(this.libraryRoot, bookId, PRIVATE_DIR));
+    await this.repo.ensureDir(join2(this.libraryRoot, bookId, PRIVATE_DIR));
     await this.repo.writeText(
-      join(this.libraryRoot, bookId, STATS_FILE),
+      join2(this.libraryRoot, bookId, STATS_FILE),
       `${JSON.stringify({ chapters }, null, 2)}
 `
     );
@@ -6883,7 +7595,7 @@ ${content.content.trim()}`);
     if (await this.repo.stat(from) === null) return;
     try {
       await this.repo.ensureDir(
-        join(this.bookDir(bookId), beatsDir(layout), ...toRel.split("/").slice(2, -1))
+        join2(this.bookDir(bookId), beatsDir(layout), ...toRel.split("/").slice(2, -1))
       );
       await this.repo.rename(from, to);
     } catch {
@@ -6936,9 +7648,139 @@ ${content.content.trim()}`);
       if (this.writeLocks.get(key) === next) this.writeLocks.delete(key);
     }
   }
+  /* -------------------------------- 制作 -------------------------------- */
+  /**
+   * 制作内容（`assets/` 与 `productions/`）的薄门面。业务规则在 `production.ts`，
+   * 这里只负责：确认书存在、串行锁、以及把资产的"被引用次数"补上。
+   */
+  prodDeps(bookId) {
+    return { repo: this.repo, root: join2(this.libraryRoot, bookId) };
+  }
+  async listProductions(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return listProductions(this.prodDeps(bookId));
+  }
+  async createProduction(bookId, input) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return this.withLock(
+      `prod\0${bookId}`,
+      () => createProduction(this.prodDeps(bookId), input)
+    );
+  }
+  async readProduction(bookId, productionId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return loadProduction(this.prodDeps(bookId), productionId);
+  }
+  async listProdItems(bookId, productionId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return listItems(this.prodDeps(bookId), productionId);
+  }
+  async readProdItem(bookId, productionId, path) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return readItem(this.prodDeps(bookId), productionId, path);
+  }
+  async saveProdItem(bookId, productionId, path, input) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return this.withLock(
+      `prod\0${bookId}\0${productionId}`,
+      () => saveItem(this.prodDeps(bookId), productionId, path, input)
+    );
+  }
+  async createProdItem(bookId, productionId, parent, input) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return this.withLock(
+      `prod\0${bookId}\0${productionId}`,
+      () => createItem(this.prodDeps(bookId), productionId, parent, input)
+    );
+  }
+  async moveProdItem(bookId, productionId, path, to) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return this.withLock(
+      `prod\0${bookId}\0${productionId}`,
+      () => moveItem(this.prodDeps(bookId), productionId, path, to)
+    );
+  }
+  async deleteProdItem(bookId, productionId, path) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    await this.withLock(
+      `prod\0${bookId}\0${productionId}`,
+      () => deleteItem(this.prodDeps(bookId), productionId, path)
+    );
+  }
+  /** 资产列表，附上"被多少条目引用"——改形象前要让人知道影响面。 */
+  async listAssets(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const deps = this.prodDeps(bookId);
+    const [assets, productions] = await Promise.all([
+      listAssets(deps),
+      listProductions(deps)
+    ]);
+    const usage = {};
+    for (const loaded of productions) {
+      if (!loaded.meta) continue;
+      for (const item of await listItems(deps, loaded.id)) {
+        for (const id of assetIdsOf(item)) usage[id] = (usage[id] ?? 0) + 1;
+      }
+    }
+    return assets.map((asset) => ({ ...asset, usage: usage[asset.id] ?? 0 }));
+  }
+  async readAsset(bookId, id) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return readAsset(this.prodDeps(bookId), id);
+  }
+  async saveAsset(bookId, id, input) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return this.withLock(
+      `prod\0${bookId}`,
+      () => saveAsset(this.prodDeps(bookId), id, input)
+    );
+  }
+  async putAssetMedia(bookId, name, bytes) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return this.withLock(
+      `prod\0${bookId}`,
+      () => putAssetMedia(this.prodDeps(bookId), name, bytes)
+    );
+  }
+  async prodStaleReport(bookId, productionId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return staleReport(this.prodDeps(bookId), productionId);
+  }
+  async readProdPrompt(bookId, productionId, itemPath) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return readPrompt(this.prodDeps(bookId), productionId, itemPath);
+  }
+  async writeProdPrompt(bookId, productionId, itemPath, input) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    await this.withLock(
+      `prod\0${bookId}\0${productionId}`,
+      () => writePrompt(this.prodDeps(bookId), productionId, itemPath, input)
+    );
+  }
+  async listProdTakes(bookId, productionId, itemPath) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    return listTakes(this.prodDeps(bookId), productionId, itemPath);
+  }
   /** Exposed for the Host's state file implementation. */
   get stateFile() {
-    return join(this.libraryRoot, PRIVATE_DIR, "state.json");
+    return join2(this.libraryRoot, PRIVATE_DIR, "state.json");
   }
 };
 
@@ -7013,8 +7855,8 @@ var nodeBookRepo = {
 };
 
 // src/host/state.ts
-import { dirname as dirname2, join as join2 } from "node:path";
-function normalize(parsed) {
+import { dirname as dirname2, join as join3 } from "node:path";
+function normalize2(parsed) {
   const sessions = {};
   const raw = parsed.sessions;
   if (raw && typeof raw === "object") {
@@ -7029,13 +7871,13 @@ function normalize(parsed) {
   };
 }
 function createStatePort(repo, libraryRoot) {
-  const file = join2(libraryRoot, PLUGIN_STATE_FILE);
+  const file = join3(libraryRoot, PLUGIN_STATE_FILE);
   return {
     async read() {
       const raw = await repo.readText(file);
       if (raw === null) return { lastBookId: null, sessions: {} };
       try {
-        return normalize(JSON.parse(raw));
+        return normalize2(JSON.parse(raw));
       } catch {
         return { lastBookId: null, sessions: {} };
       }
@@ -7062,19 +7904,19 @@ function createStatePort(repo, libraryRoot) {
 // src/host/paths.ts
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname as dirname3, isAbsolute, join as join3, resolve } from "node:path";
+import { dirname as dirname3, isAbsolute, join as join4, resolve } from "node:path";
 var CONFIG_VERSION = 1;
 var configCache = null;
 function defaultLibraryRoot() {
-  return join3(homedir(), "Documents", "MoTai");
+  return join4(homedir(), "Documents", "MoTai");
 }
 function configFilePath() {
   const override = process.env.MOTAI_CONFIG_FILE?.trim();
-  return override ? resolve(process.cwd(), override) : join3(homedir(), ".motai", "config.json");
+  return override ? resolve(process.cwd(), override) : join4(homedir(), ".motai", "config.json");
 }
 function expandHome(value) {
   if (value === "~") return homedir();
-  if (value.startsWith("~/") || value.startsWith("~\\")) return join3(homedir(), value.slice(2));
+  if (value.startsWith("~/") || value.startsWith("~\\")) return join4(homedir(), value.slice(2));
   return value;
 }
 function absolute(value) {
@@ -7184,14 +8026,14 @@ async function libraryOfCwd(repo, cwd) {
   if (!cwd) return null;
   const normalized = cwd.replace(/[\\/]+$/, "");
   if (normalized.length === 0) return null;
-  const info = await repo.stat(join3(normalized, "book.json")).catch(() => null);
+  const info = await repo.stat(join4(normalized, "book.json")).catch(() => null);
   return info && info.type === "file" ? dirname3(normalized) : null;
 }
 
 // src/host/git.ts
 import { execFile } from "node:child_process";
 import { rm as rm2, stat as stat2 } from "node:fs/promises";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 import { promisify } from "node:util";
 var run = promisify(execFile);
 var IDENTITY = ["-c", "user.name=MoTai", "-c", "user.email=motai@local"];
@@ -7207,7 +8049,7 @@ async function git(cwd, args) {
 }
 async function isRepo(dir) {
   try {
-    const info = await stat2(join4(dir, ".git"));
+    const info = await stat2(join5(dir, ".git"));
     return info.isDirectory() || info.isFile();
   } catch {
     return false;
@@ -7251,23 +8093,23 @@ async function restoreSnapshot(dir, ref) {
   const status = await git(dir, ["diff", "--name-status", target.ref, baseline]);
   for (const line of status.split("\n")) {
     const [kind, ...rest] = line.split("	");
-    if (kind === "A" && rest[0]) await rm2(join4(dir, rest[0]), { force: true });
+    if (kind === "A" && rest[0]) await rm2(join5(dir, rest[0]), { force: true });
   }
   return commitSnapshot(dir, `restore ${target.short}`);
 }
 
 // src/host/upload.ts
 import { appendFile, mkdir as mkdir2, readFile as readFile2, readdir as readdir2, rm as rm3, stat as stat3 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 var UPLOAD_ID = /^[a-z0-9]{8,40}$/;
 var UPLOAD_TTL_MS = 60 * 60 * 1e3;
 function stagingDir(libraryRoot) {
-  return join5(libraryRoot, PRIVATE_DIR, "uploads");
+  return join6(libraryRoot, PRIVATE_DIR, "uploads");
 }
 function stagingPath(libraryRoot, uploadId) {
   const id = uploadId.trim().toLowerCase();
   if (!UPLOAD_ID.test(id)) throw invalid(`invalid uploadId: ${uploadId}`);
-  return join5(stagingDir(libraryRoot), `${id}.bin`);
+  return join6(stagingDir(libraryRoot), `${id}.bin`);
 }
 async function sizeOf(path) {
   const info = await stat3(path).catch(() => null);
@@ -7305,7 +8147,7 @@ async function sweepStaged(libraryRoot) {
   let swept = 0;
   for (const name of names) {
     if (!name.endsWith(".bin")) continue;
-    const path = join5(dir, name);
+    const path = join6(dir, name);
     const info = await stat3(path).catch(() => null);
     if (!info) continue;
     if (now - info.mtimeMs < UPLOAD_TTL_MS) continue;
@@ -7425,7 +8267,7 @@ function actionCardsOf(get) {
 }
 
 // src/core/archive.ts
-import { basename as basename2, dirname as dirname4, extname as extname2, join as join6, sep } from "node:path";
+import { basename as basename2, dirname as dirname4, extname as extname2, join as join7, sep } from "node:path";
 var FORMAT = "motai-library";
 var FORMAT_VERSION = 1;
 var LIBRARY_CONTENT_MAX_BYTES = 512 * 1024 * 1024;
@@ -7477,7 +8319,7 @@ async function walk(repo, absolute2, prefix, state, limits) {
       state.warnings.push(`symlink was skipped: ${prefix}/${entry.name}`);
       continue;
     }
-    const absolutePath = join6(absolute2, entry.name);
+    const absolutePath = join7(absolute2, entry.name);
     const name = `${prefix}/${entry.name}`;
     if (entry.type === "directory") {
       if (BOOK_SKIP_DIRS.has(entry.name)) continue;
@@ -7514,7 +8356,7 @@ async function collectLibrary(input) {
     const prefix = `${MANIFEST_BOOKS}/${book.id}`;
     const before = state.entriesCount;
     const bytesBefore = state.contentBytes;
-    await walk(input.repo, join6(input.libraryRoot, book.id), prefix, state, limits);
+    await walk(input.repo, join7(input.libraryRoot, book.id), prefix, state, limits);
     books.push({
       id: book.id,
       title: book.title,
@@ -7528,7 +8370,7 @@ async function collectLibrary(input) {
     }
   }
   let skeleton = false;
-  const skeletonRoot = join6(input.libraryRoot, ".motai", "skeleton");
+  const skeletonRoot = join7(input.libraryRoot, ".motai", "skeleton");
   const skeletonInfo = await input.repo.stat(skeletonRoot).catch(() => null);
   if (skeletonInfo?.type === "directory") {
     skeleton = true;
@@ -7664,7 +8506,7 @@ function parseLibraryPackage(bytes, limits = LIBRARY_LIMITS) {
 function inside(root, relative) {
   if (relative.length === 0 || relative.startsWith("/") || relative.includes("\0")) return null;
   const base = root.replace(/[\\/]+$/, "");
-  const target = join6(base, relative);
+  const target = join7(base, relative);
   return target === base || !target.startsWith(`${base}${sep}`) ? null : target;
 }
 async function extractBook(input) {
@@ -7944,7 +8786,7 @@ function apply(ctx) {
     reminder: { ...view.reminder, available: scheduleReady() }
   });
   const publishReply = async (pending) => publishViewNow(await pending);
-  const bookDirOf = (bookId) => join7(library, bookId);
+  const bookDirOf = (bookId) => join8(library, bookId);
   const sessionControllerOf = () => serviceOf("sessionController");
   const defaultSelection = async () => {
     const settings = await service.readSettings();
@@ -8086,7 +8928,7 @@ function apply(ctx) {
         }
         if (!(await sessionService.readSettings()).snapshotPerTurn) return;
         const turn = typeof payload.turn === "number" ? payload.turn : 0;
-        await trySnapshot(join7(root, book.id), `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
+        await trySnapshot(join8(root, book.id), `\u7B2C ${turn} \u8F6E\uFF08Agent\uFF09`);
       } catch (cause) {
         console.warn("[motai] turn snapshot skipped:", cause instanceof Error ? cause.message : cause);
       }
@@ -8096,7 +8938,7 @@ function apply(ctx) {
     const registry = serviceOf("workspaceRegistry");
     if (!registry) return void 0;
     const meta = await service.readBook(bookId);
-    const dir = join7(library, bookId);
+    const dir = join8(library, bookId);
     const existing = await registry.resolveByPath(dir);
     if (!existing) return { workspace: await registry.create(dir, meta.title), created: true };
     const automatic = !existing.title || existing.title === basename3(dir);
@@ -8137,7 +8979,7 @@ function apply(ctx) {
       return { sessionId: stored, sessionCreated: false };
     }
     const created = await controller.create({
-      ...target ? { workspaceId: target.id } : { cwd: join7(library, bookId) },
+      ...target ? { workspaceId: target.id } : { cwd: join8(library, bookId) },
       agentPreset: WRITER_PRESET
     });
     if (target) await attachToWorkspace(target, created.sessionId);
@@ -8419,7 +9261,7 @@ ${lore}` : "",
       outline: outline?.content ?? "",
       cast: cast?.content ?? "",
       facts: facts?.content ?? "",
-      draftFile: join7(library, input.bookId, draftPath(input.requestId, "md"))
+      draftFile: join8(library, input.bookId, draftPath(input.requestId, "md"))
     });
   };
   const analysisWatches = /* @__PURE__ */ new Map();
@@ -8827,7 +9669,7 @@ ${lore}` : "",
     for (; ; ) {
       try {
         const real = await realpath(current);
-        return missing.length === 0 ? real : join7(real, ...missing.reverse());
+        return missing.length === 0 ? real : join8(real, ...missing.reverse());
       } catch {
         const parent = dirname5(current);
         if (parent === current) return resolve2(value);
@@ -8842,7 +9684,7 @@ ${lore}` : "",
     let count2 = 0;
     for (const entry of entries) {
       if (entry.type !== "directory" || entry.name.startsWith(".")) continue;
-      const raw = await nodeBookRepo.readText(join7(root, entry.name, "book.json")).catch(() => null);
+      const raw = await nodeBookRepo.readText(join8(root, entry.name, "book.json")).catch(() => null);
       if (!raw) continue;
       try {
         const meta = JSON.parse(raw);
@@ -8853,7 +9695,7 @@ ${lore}` : "",
     return count2;
   };
   const canWrite = async (path) => {
-    const probe = join7(path, `.motai-write-test-${process.pid.toString(36)}-${Date.now().toString(36)}`);
+    const probe = join8(path, `.motai-write-test-${process.pid.toString(36)}-${Date.now().toString(36)}`);
     try {
       await nodeBookRepo.writeText(probe, "ok");
       await nodeBookRepo.remove(probe);
@@ -8888,7 +9730,7 @@ ${lore}` : "",
       entryCount = entries.length;
       isEmpty = entryCount === 0;
       bookCount = await countBooks(path);
-      const privateDir = await nodeBookRepo.stat(join7(path, ".motai")).catch(() => null);
+      const privateDir = await nodeBookRepo.stat(join8(path, ".motai")).catch(() => null);
       isLibrary = privateDir?.type === "directory" || bookCount > 0;
     }
     const parentInfo = await nodeBookRepo.stat(dirname5(path)).catch(() => null);
@@ -8921,8 +9763,8 @@ ${lore}` : "",
     const entries = await repo.listDir(from);
     for (const entry of entries) {
       if (entry.type === "symlink") continue;
-      const source = join7(from, entry.name);
-      const target = join7(to, entry.name);
+      const source = join8(from, entry.name);
+      const target = join8(to, entry.name);
       if (entry.type === "directory") {
         await copyTree(repo, source, target);
       } else {
@@ -8984,7 +9826,7 @@ ${lore}` : "",
       warnings.push(`previous settings could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
     const seeded = { settings: false, skeleton: false };
-    const nextStateFile = join7(checked.path, ".motai", "state.json");
+    const nextStateFile = join8(checked.path, ".motai", "state.json");
     const nextStateInfo = await nodeBookRepo.stat(nextStateFile).catch(() => null);
     if (!nextStateInfo && previousSettings) {
       await createStatePort(nodeBookRepo, checked.path).write({
@@ -8994,8 +9836,8 @@ ${lore}` : "",
       });
       seeded.settings = true;
     }
-    const previousSkeleton = join7(library, ".motai", "skeleton");
-    const nextSkeleton = join7(checked.path, ".motai", "skeleton");
+    const previousSkeleton = join8(library, ".motai", "skeleton");
+    const nextSkeleton = join8(checked.path, ".motai", "skeleton");
     const skeletonInfo = await nodeBookRepo.stat(previousSkeleton).catch(() => null);
     const nextSkeletonInfo = await nodeBookRepo.stat(nextSkeleton).catch(() => null);
     if (skeletonInfo?.type === "directory" && !nextSkeletonInfo) {
@@ -9040,7 +9882,7 @@ ${lore}` : "",
     return false;
   };
   const titleOfInstalledBook = async (id) => {
-    const raw = await nodeBookRepo.readText(join7(library, id, "book.json")).catch(() => null);
+    const raw = await nodeBookRepo.readText(join8(library, id, "book.json")).catch(() => null);
     if (raw === null) return void 0;
     try {
       const meta = JSON.parse(raw);
@@ -9074,7 +9916,7 @@ ${lore}` : "",
     const base = `MoTai-${localDate(/* @__PURE__ */ new Date())}`;
     for (let index = 1; index <= 99; index += 1) {
       const name = index === 1 ? `${base}.zip` : `${base}-${index}.zip`;
-      const info = await nodeBookRepo.stat(join7(dest, name)).catch(() => null);
+      const info = await nodeBookRepo.stat(join8(dest, name)).catch(() => null);
       if (!info) return name;
     }
     throw new MotaiError("conflict", "too many backups in this folder for today", 409);
@@ -9084,7 +9926,7 @@ ${lore}` : "",
     return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   };
   const verifyImportedBook = async (dir, id) => {
-    const raw = await nodeBookRepo.readText(join7(dir, "book.json")).catch(() => null);
+    const raw = await nodeBookRepo.readText(join8(dir, "book.json")).catch(() => null);
     if (raw === null) throw new MotaiError("archive_corrupt", `imported book has no book.json: ${id}`, 400);
     let meta;
     try {
@@ -9157,8 +9999,8 @@ ${lore}` : "",
         );
       }
       const name = await uniqueExportName(dest);
-      const target = join7(dest, name);
-      const temporary = join7(dest, `.${name}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`);
+      const target = join8(dest, name);
+      const temporary = join8(dest, `.${name}.tmp-${process.pid.toString(36)}-${Date.now().toString(36)}`);
       try {
         await nodeBookRepo.writeBytes(temporary, bytes);
         await nodeBookRepo.rename(temporary, target);
@@ -9199,7 +10041,7 @@ ${lore}` : "",
       }
       const books = [];
       for (const book of parsed.books) {
-        const dir = join7(library, book.id);
+        const dir = join8(library, book.id);
         const existing = await nodeBookRepo.stat(dir).catch(() => null);
         const conflict2 = existing !== null;
         const sameTitle = state.books.find(
@@ -9218,7 +10060,7 @@ ${lore}` : "",
           ...sameTitle ? { sameTitleAs: sameTitle.title } : {}
         });
       }
-      const skeletonDir = await nodeBookRepo.stat(join7(library, ".motai", "skeleton")).catch(() => null);
+      const skeletonDir = await nodeBookRepo.stat(join8(library, ".motai", "skeleton")).catch(() => null);
       return {
         formatVersion: parsed.manifest.formatVersion,
         createdAt: parsed.manifest.createdAt,
@@ -9252,8 +10094,8 @@ ${lore}` : "",
       const missing = selected.filter((id) => !available.has(id));
       if (missing.length > 0) throw invalid2(`library package has no book: ${missing.join(", ")}`);
       const stamp = `${importTimestamp(/* @__PURE__ */ new Date())}-${Math.random().toString(36).slice(2, 6)}`;
-      const tempRoot = join7(library, ".motai", "import", stamp);
-      const trashRoot = join7(library, ".motai", "trash", stamp);
+      const tempRoot = join8(library, ".motai", "import", stamp);
+      const trashRoot = join8(library, ".motai", "trash", stamp);
       try {
         await nodeBookRepo.ensureDir(tempRoot);
       } catch (cause) {
@@ -9277,7 +10119,7 @@ ${lore}` : "",
         });
       };
       for (const id of selected) {
-        const dir = join7(library, id);
+        const dir = join8(library, id);
         const existing = await nodeBookRepo.stat(dir).catch(() => null);
         const wantsReplace = replace.has(id) && existing !== null;
         try {
@@ -9291,7 +10133,7 @@ ${lore}` : "",
           if (wantsReplace && agents.available && await bookBusy(dir, agents.cwds)) {
             throw new MotaiError("book_busy", `a writing session is using this book: ${id}`, 409);
           }
-          const stagingBook = join7(tempRoot, id);
+          const stagingBook = join8(tempRoot, id);
           await nodeBookRepo.remove(stagingBook).catch(() => void 0);
           await extractBook({
             repo: nodeBookRepo,
@@ -9305,7 +10147,7 @@ ${lore}` : "",
               throw new MotaiError("book_busy", `a writing session is using this book: ${id}`, 409);
             }
             await nodeBookRepo.ensureDir(trashRoot);
-            const trashBook = join7(trashRoot, id);
+            const trashBook = join8(trashRoot, id);
             await nodeBookRepo.remove(trashBook).catch(() => void 0);
             await nodeBookRepo.rename(dir, trashBook);
             try {
@@ -9342,7 +10184,7 @@ ${lore}` : "",
         }
       }
       if (parsed.skeleton) {
-        const skeletonTarget = join7(library, ".motai", "skeleton");
+        const skeletonTarget = join8(library, ".motai", "skeleton");
         const existing = await nodeBookRepo.stat(skeletonTarget).catch(() => null);
         if (!existing) {
           try {
@@ -10399,7 +11241,7 @@ ${lore}` : "",
         cards,
         serviceFor,
         libraryOfCwd: (cwd) => libraryOfCwd(nodeBookRepo, cwd),
-        bookDir: (root, bookId) => join7(root, bookId),
+        bookDir: (root, bookId) => join8(root, bookId),
         snapshot: commitSnapshot
       });
       return () => dispose?.();

@@ -63,6 +63,28 @@ export const MEDIA_EXTENSIONS: readonly string[] = [
   'wav',
 ]
 
+/**
+ * 新建/导入书时写入的 `.gitignore`。
+ *
+ * 成片按扩展名排除：当前每轮 Agent 结束都会 `git add -A` 提交一次，一段 1080p
+ * 片段几 MB，几轮就是几个 G，而且不可逆。同目录的 `tk-*.json` 是审计记录，必须跟着版本。
+ */
+export const BOOK_GITIGNORE = [
+  '.motai/',
+  '*.tmp',
+  '.DS_Store',
+  '',
+  '# 成片不进版本，只留同目录的 tk-*.json',
+  'productions/*/takes/**/*.mp4',
+  'productions/*/takes/**/*.mov',
+  'productions/*/takes/**/*.m4a',
+  'productions/*/takes/**/*.mp3',
+  'productions/*/takes/**/*.wav',
+  'productions/*/takes/**/*.png',
+  'productions/*/takes/**/*.jpg',
+  '',
+].join('\n')
+
 export const DOC_LAYERS = ['world', 'cast', 'plot', 'state'] as const
 export type DocLayer = (typeof DOC_LAYERS)[number]
 
@@ -227,9 +249,9 @@ function relativeSegments(path: string, what: string): string[] {
   return segments
 }
 
-/** 制作工程 id：小写字母开头，2–24 字，可带连字符。 */
+/** 制作工程 id：小写字母开头，2–24 字，可带连字符与下划线（默认 `p_xxxxxxxx`）。 */
 export function assertProductionId(id: string): string {
-  if (!/^[a-z][a-z0-9-]{1,23}$/.test(id)) throw invalid(`invalid production id: ${id}`)
+  if (!/^[a-z][a-z0-9_-]{1,23}$/.test(id)) throw invalid(`invalid production id: ${id}`)
   return id
 }
 
