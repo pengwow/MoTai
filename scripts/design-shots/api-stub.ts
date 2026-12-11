@@ -1695,7 +1695,7 @@ const prodProduction = {
     id: 'video-01',
     title: '短剧版',
     form: prodForm,
-    sceneTitles: { 'ep-01/sc-01': '破庙' },
+    sceneTitles: { 'ep-01': '第 1 集', 'ep-01/sc-01': '破庙' },
     createdAt: '2026-12-11T05:20:00.000Z',
   },
 }

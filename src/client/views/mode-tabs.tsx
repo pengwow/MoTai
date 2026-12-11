@@ -23,7 +23,7 @@ const bar: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 10,
-  padding: '6px 14px 0',
+  padding: '5px 12px 0',
   borderBottom: '1px solid var(--mt-line)',
   background: 'var(--mt-surface)',
   flexWrap: 'wrap',
@@ -40,7 +40,7 @@ function tabStyle(on: boolean): React.CSSProperties {
     marginBottom: -1,
     cursor: 'pointer',
     font: 'inherit',
-    fontSize: uiFont(13),
+    fontSize: uiFont(12),
     fontWeight: on ? 600 : 400,
   }
 }

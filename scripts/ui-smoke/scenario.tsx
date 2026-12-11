@@ -239,7 +239,7 @@ const cases: Record<string, Case> = {
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
     expect('切到制作面', true)
 
-    await until(() => document.querySelectorAll('.pr-card').length === 3, '三张卡')
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     expect('墙上列出 3 张卡', true)
     expect(
       '过期的卡有标记',
@@ -251,7 +251,7 @@ const cases: Record<string, Case> = {
       document.querySelectorAll('.pr-card')[0]?.querySelectorAll('.pr-steps i').length === 3,
     )
 
-    document.querySelectorAll<HTMLElement>('.pr-card')[0]?.click()
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
     await until(() => {
       const input = document.querySelector<HTMLInputElement>('.pr-insp input[aria-label="标题"]')
       return input !== null && input.value.includes('破庙')
@@ -272,7 +272,7 @@ const cases: Record<string, Case> = {
     await openFirstBook()
     ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
-    await until(() => document.querySelectorAll('.pr-card').length === 3, '三张卡')
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     expect('制作面有页签行', document.querySelectorAll('[data-mode]').length === 2)
     expect('统计行写着共几镜', text().includes('共 3 镜'), text().slice(0, 120))
     expect('左索引按场分组', document.querySelectorAll('.pr-jump').length >= 1)
@@ -281,16 +281,22 @@ const cases: Record<string, Case> = {
       document.querySelectorAll('.pr-scene').length === 1 && text().includes('破庙'),
     )
     expect('没选卡时右栏给提示', document.querySelector('.pr-insp .pr-note') !== null)
-    document.querySelectorAll<HTMLElement>('.pr-card')[0]?.click()
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
     await until(
-      () => text().includes('景别') && document.querySelectorAll('.pr-insp .pr-field').length > 0,
-      '检查器的字段',
+      () => document.querySelectorAll('.pr-insp .pr-chip.ed').length > 0,
+      '检查器的属性胶囊',
     )
     expect(
-      '检查器按形态渲染字段',
-      document.querySelectorAll('.pr-insp .pr-field').length === 4,
-      `${document.querySelectorAll('.pr-insp .pr-field').length} 行（资产的走引用，不算控件）`,
+      '短属性做成可改的胶囊',
+      document.querySelectorAll('.pr-insp .pr-chip.ed').length === 3,
+      `${document.querySelectorAll('.pr-insp .pr-chip.ed').length} 个（景别 / 运镜 / 时长）`,
     )
+    expect(
+      '长属性落成正文底下的一行',
+      document.querySelectorAll('.pr-insp .pr-fieldrow').length === 1,
+      `${document.querySelectorAll('.pr-insp .pr-fieldrow').length} 行（台词）`,
+    )
+    expect('工程下拉是自绘的', document.querySelector('.pr-root select.pr-sel') !== null)
     expect(
       '右栏三段：资产 / 提示词 / 出片',
       text().includes('资产') && text().includes('提示词') && text().includes('出片'),
@@ -302,7 +308,7 @@ const cases: Record<string, Case> = {
   makeText: async () => {
     await openFirstBook()
     ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
-    await until(() => document.querySelectorAll('.pr-card').length === 3, '短剧版的三张卡')
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '短剧版的三张卡')
 
     const picker = document.querySelector<HTMLSelectElement>('.pr-root select')
     if (picker === null) throw new Failure('找不到工程选择器')
@@ -310,7 +316,7 @@ const cases: Record<string, Case> = {
     setter?.call(picker, 'text-01')
     picker.dispatchEvent(new Event('change', { bubbles: true }))
 
-    await until(() => document.querySelectorAll('.pr-card').length === 2, '纯文本版的两张卡')
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 2, '纯文本版的两张卡')
     expect('换形态后条目跟着换', text().includes('归途') && text().includes('夜宿'))
     expect(
       '纯文本画成文字卡',
@@ -319,7 +325,7 @@ const cases: Record<string, Case> = {
     )
     expect(
       '没有执行器的形态只有一段进度',
-      Array.from(document.querySelectorAll('.pr-card')).every(
+      Array.from(document.querySelectorAll('.pr-card[data-item]')).every(
         (card) => card.querySelectorAll('.pr-steps i').length === 1,
       ),
     )
@@ -330,7 +336,7 @@ const cases: Record<string, Case> = {
       document.querySelector('.pr-card .pr-no')?.textContent ?? 'null',
     )
 
-    document.querySelectorAll<HTMLElement>('.pr-card')[0]?.click()
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
     await until(() => {
       const input = document.querySelector<HTMLInputElement>('.pr-insp input[aria-label="标题"]')
       return input !== null && input.value === '归途'
@@ -342,6 +348,35 @@ const cases: Record<string, Case> = {
       document.querySelector('.pr-dispatch') === null && text().includes('没有提示词和出片'),
       `${document.querySelectorAll('.pr-dispatch').length} 个派发按钮 / ${text().includes('没有提示词和出片')} 提示 / ${text().includes('这个形态')}`,
     )
+  },
+
+  /** 窄屏：检查器变抽屉、左索引收成按钮（原型 §5）。 */
+  makeDrawer: async () => {
+    await openFirstBook()
+    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
+    expect('窄屏时左索引收起', document.querySelector('.pr-index') === null)
+    const toggle = Array.from(document.querySelectorAll<HTMLButtonElement>('.pr-stats button')).find(
+      (node) => node.textContent?.includes('场'),
+    )
+    if (toggle === undefined) throw new Failure('找不到「场」按钮')
+    toggle.click()
+    await until(() => document.querySelector('.pr-index') !== null, '左索引展开')
+    expect('点「场」能展开索引', true)
+
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
+    await until(() => document.querySelector('.pr-insp.drawer') !== null, '检查器抽屉')
+    expect('窄屏时检查器是抽屉', document.querySelectorAll('.pr-insp.drawer').length === 1)
+
+    const close = document.querySelector<HTMLButtonElement>('.pr-insp.drawer .pr-btn')
+    if (close === null) throw new Failure('抽屉没有关闭按钮')
+    close.click()
+    await until(() => document.querySelector('.pr-insp.drawer') === null, '抽屉关闭')
+    expect('抽屉能关掉', true)
+
+    // 留在抽屉打开的状态：截图跑这一屏时看到的才是窄屏的真实样子。
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
+    await until(() => document.querySelector('.pr-insp.drawer') !== null, '抽屉再打开')
   },
 
   /** 新建弹层：四个预设 + 自定义，选自定义才出现「行尾写字段」的输入。 */

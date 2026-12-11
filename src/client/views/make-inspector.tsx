@@ -1,8 +1,9 @@
 /**
- * 检查器（设计稿 §6.4）：右栏那一条，从预览到出片自上而下。
+ * 检查器（原型 §1 右栏）：预览 → 属性胶囊 → 正文 → 资产 → 提示词 → 出片 → 派发。
  *
- * 分段顺序是固定的工作流顺序：这一条长什么样 → 怎么拍（字段）→ 写什么（正文）
- * → 提示词 → 出片。字段一段完全是形态数据驱动的循环，认不出多余形态。
+ * 顺序就是工作流的顺序，而且**没有"字段"这一节**：短属性（枚举 / 数字）做成能直接改的
+ * 胶囊，长属性（台词 / 音效这类文本）做成正文底下的一行。所以换一份形态，这一栏不会
+ * 多长出几块面板，只是胶囊和行跟着变。
  */
 import * as React from 'react'
 import type {
@@ -43,10 +44,16 @@ export interface MakeInspectorProps {
   onRemove: () => void
 }
 
+/** 短属性做成胶囊：枚举、数字；其余（文本 / 列表）留给正文底下的行。 */
+function isChipField(kind: string): boolean {
+  return kind === 'enum' || kind === 'number'
+}
+
 export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
   const { ctx, bookId, form, item, stale, prompt, takes, assets, busy, notice, drawer } = props
   const t = useTranslate(ctx)
   const [draft, setDraft] = React.useState<InspectorDraft | null>(null)
+  const [promptOpen, setPromptOpen] = React.useState(false)
 
   React.useEffect(() => {
     setDraft(
@@ -58,6 +65,7 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
             ...(item.etag === undefined ? {} : { etag: item.etag }),
           },
     )
+    setPromptOpen(false)
   }, [item?.path, item?.etag])
 
   if (item === null || draft === null) {
@@ -76,6 +84,11 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
   const refs = assetIdsOf(item.fields)
   const titleOf = (id: string): string =>
     assets.find((asset) => asset.id === id)?.title ?? id.slice(id.lastIndexOf('/') + 1)
+  const chips = form.fields.filter((field) => isChipField(field.kind))
+  const rows = form.fields.filter((field) => field.kind === 'text' || field.kind === 'list')
+  const segments = prompt === null
+    ? 0
+    : prompt.text.split('\n').filter((line) => line.trim().length > 0).length
 
   const preview =
     form.medium === 'video' ? ''
@@ -87,18 +100,18 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
     <div className={`pr-insp${drawer ? ' drawer' : ''}`}>
       <div className="pr-insp-body">
         {drawer ? (
-          <div className="pr-actions" style={{ marginTop: 0, marginBottom: 8 }}>
-            <button className="pr-btn" onClick={props.onClose}>
+          <div className="pr-actions" style={{ marginTop: 0 }}>
+            <button className="pr-btn gh sm" onClick={props.onClose}>
               {t('prodClose')}
             </button>
           </div>
         ) : null}
 
-        {/* 纯文本没有画面：不摆一个空框，直接从标题开始。 */}
+        {/* 纯文本没有画面：不摆空框，直接从标题开始。 */}
         {form.medium === 'text' ? null : (
           <div className={`pr-prev${preview}`}>
             {frame === null ? (
-              <span>{t('prodNoFrame')}</span>
+              <span className="pr-play">▶</span>
             ) : form.medium === 'video' ? (
               <video src={api.prodMediaUrl(bookId, frame)} controls preload="metadata" />
             ) : form.medium === 'audio' ? (
@@ -111,13 +124,22 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
         )}
 
         <input
-          style={{ marginTop: 8 }}
+          className="pr-title"
           value={draft.title}
           onChange={(event) => setDraft({ ...draft, title: event.target.value })}
           aria-label={t('prodFieldTitle')}
         />
 
         <div className="pr-chips">
+          {chips.map((field) => (
+            <ChipField
+              key={field.key}
+              kind={field.kind}
+              options={field.options}
+              value={item.fields[field.key] ?? ''}
+              onCommit={(value) => props.onPatchField(field.key, value)}
+            />
+          ))}
           <button
             className={`pr-chip asbtn${approved ? ' on' : ''}`}
             onClick={() => props.onStatus(approved ? 'draft' : 'approved')}
@@ -125,52 +147,44 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
           >
             {approved ? t('prodApproved') : t('prodDraft')}
           </button>
-          {isStale ? <span className="pr-chip pr-warn">{t('prodStaleItem')}</span> : null}
+          {isStale ? <span className="pr-chip pr-warn">{t('prodStaleShort')}</span> : null}
         </div>
 
-        <div className="pr-label">{t('prodFields')}</div>
-        {form.fields
-          .filter((field) => field.kind !== 'assets')
-          .map((field) => (
-            <FieldRow
-              key={field.key}
-              label={field.label}
-              kind={field.kind}
-              options={field.options}
-              value={item.fields[field.key] ?? ''}
-              onCommit={(value) => props.onPatchField(field.key, value)}
-            />
-          ))}
-        {form.fields.length === 0 ? <div className="pr-note">{t('prodNoFields')}</div> : null}
-
-        <div className="pr-label">{t('prodFieldBody')}</div>
+        <div className="pr-lbl">{t('prodFieldBody')}</div>
         <textarea
+          className="pr-body"
           value={draft.body}
           onChange={(event) => setDraft({ ...draft, body: event.target.value })}
           placeholder={t('prodBodyPlaceholder')}
         />
 
+        {rows.map((field) => (
+          <FieldRow
+            key={field.key}
+            label={field.label}
+            value={item.fields[field.key] ?? ''}
+            onCommit={(value) => props.onPatchField(field.key, value)}
+          />
+        ))}
+
         <div className="pr-actions">
-          <button
-            className="pr-btn pri"
-            disabled={busy}
-            onClick={() => props.onSave(draft)}
-          >
+          <button className="pr-btn pri sm" disabled={busy} onClick={() => props.onSave(draft)}>
             {t('prodSave')}
           </button>
-          <button className="pr-btn" disabled={busy} onClick={() => props.onMove(-1)} title={t('prodUp')}>
+          <button className="pr-btn gh sm" disabled={busy} onClick={() => props.onMove(-1)} title={t('prodUp')}>
             ↑
           </button>
-          <button className="pr-btn" disabled={busy} onClick={() => props.onMove(1)} title={t('prodDown')}>
+          <button className="pr-btn gh sm" disabled={busy} onClick={() => props.onMove(1)} title={t('prodDown')}>
             ↓
           </button>
-          <button className="pr-btn" disabled={busy} onClick={props.onRemove}>
+          <span className="pr-grow" />
+          <button className="pr-btn gh sm" disabled={busy} onClick={props.onRemove}>
             {t('prodDelete')}
           </button>
         </div>
         {notice ? <div className="pr-note">{notice}</div> : null}
 
-        <div className="pr-label">{t('prodTabAssets')}</div>
+        <div className="pr-lbl">{t('prodTabAssets')}</div>
         <div className="pr-chips">
           {refs.map((id) => (
             <span key={id} className="pr-chip" title={id}>
@@ -180,72 +194,76 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
           {refs.length === 0 ? <span className="pr-note">{t('prodNoAssets')}</span> : null}
         </div>
 
-        {!form.executor ? <div className="pr-note">{t('prodNoExecutor')}</div> : null}
-
-        {form.executor ? <div className="pr-label">{t('prodTabPrompt')}</div> : null}
-        {!form.executor ? null : prompt === null ? (
-          <div className="pr-note">{t('prodNoPrompt')}</div>
+        {form.executor === undefined ? (
+          <div className="pr-note" style={{ marginTop: 8 }}>
+            {t('prodNoExecutor')}
+          </div>
         ) : (
           <>
-            <div className="pr-promptbox">{prompt.text}</div>
-            {stale?.prompts[item.path] === true ? (
-              <div className="pr-note pr-warn">{t('prodStalePrompt')}</div>
-            ) : null}
-          </>
-        )}
+            <div className="pr-lbl">{t('prodTabPrompt')}</div>
+            {prompt === null ? (
+              <div className="pr-note">{t('prodNoPrompt')}</div>
+            ) : (
+              <>
+                <button className="pr-fold" onClick={() => setPromptOpen(!promptOpen)}>
+                  <span>{t('prodPromptReady').replace('{n}', String(segments))}</span>
+                  {stale?.prompts[item.path] === true ? (
+                    <span className="pr-warn">{t('prodStaleShort')}</span>
+                  ) : null}
+                  <span className="pr-caret">{promptOpen ? '▾' : '▸'}</span>
+                </button>
+                {promptOpen ? <div className="pr-promptbox">{prompt.text}</div> : null}
+              </>
+            )}
 
-        {form.executor ? <div className="pr-label">{t('prodTabTakes')}</div> : null}
-        {!form.executor ? null : takes.length === 0 ? (
-          <div className="pr-note">{t('prodNoTakes')}</div>
-        ) : (
-          takes.map((take) => {
-            const bad = stale?.takes[`${item.path}/${take.take}`] === true
-            return (
-              <div key={take.take} className="pr-take">
-                <span className="pr-takeimg" />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span className="pr-take-t">{take.take}</span>
-                  <span className="pr-note" style={{ display: 'block' }}>
-                    {take.error ? take.error.code : (take.model ?? take.executor)}
-                    {typeof take.ms === 'number' ? ` · ${Math.round(take.ms / 1000)}s` : ''}
-                    {take.placeholder ? ` · ${t('prodTakePlaceholder')}` : ''}
-                  </span>
-                </span>
-                {take.picked ? <span className="pr-chip on">{t('prodTakePicked')}</span> : null}
-                {bad ? <span className="pr-flag">●</span> : null}
-              </div>
-            )
-          })
-        )}
+            <div className="pr-lbl">{t('prodTabTakes')}</div>
+            {takes.length === 0 ? (
+              <div className="pr-note">{t('prodNoTakes')}</div>
+            ) : (
+              takes.map((take) => {
+                const bad = stale?.takes[`${item.path}/${take.take}`] === true
+                return (
+                  <div key={take.take} className="pr-take">
+                    <span className="pr-takeimg" />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span className="pr-take-t">{take.take}</span>
+                      <span className="pr-note" style={{ display: 'block' }}>
+                        {take.error
+                          ? take.error.code
+                          : `${(take.model ?? take.executor)}${
+                              typeof take.ms === 'number' ? ` · ${Math.round(take.ms / 1000)}s` : ''
+                            }`}
+                        {typeof take.cost === 'number' ? ` · ￥${take.cost.toFixed(2)}` : ''}
+                        {take.picked ? ` · ${t('prodTakePicked')}` : ''}
+                        {take.placeholder ? ` · ${t('prodTakePlaceholder')}` : ''}
+                      </span>
+                    </span>
+                    {bad ? <span className="pr-flag pr-warn">●</span> : null}
+                  </div>
+                )
+              })
+            )}
 
-        {form.executor ? (
-          <>
-            <div className="pr-actions">
-              <button
-                className="pr-btn pri pr-dispatch"
-                disabled
-                title={t('prodDispatchBlocked')}
-              >
-                ＋ {t('prodDispatch')}
-              </button>
+            <button className="pr-btn pri pr-dispatch" disabled title={t('prodDispatchBlocked')}>
+              ＋ {t('prodDispatch')}
+            </button>
+            <div className="pr-note" style={{ marginTop: 4 }}>
+              {t('prodDispatchBlocked')}
             </div>
-            <div className="pr-note">{t('prodDispatchBlocked')}</div>
           </>
-        ) : null}
+        )}
       </div>
     </div>
   )
 }
 
-/** 一个形态字段：枚举是下拉，数字是数字框，其余是文本框；失焦才提交。 */
-function FieldRow({
-  label,
+/** 属性胶囊：枚举是下拉、数字是窄输入；都长得像胶囊，点进去才像控件。 */
+function ChipField({
   kind,
   options,
   value,
   onCommit,
 }: {
-  label: string
   kind: string
   options?: string[]
   value: string
@@ -256,8 +274,7 @@ function FieldRow({
 
   if (kind === 'enum') {
     return (
-      <div className="pr-field">
-        <span className="pr-field-l">{label}</span>
+      <span className="pr-chip ed">
         <select value={value} onChange={(event) => onCommit(event.target.value)}>
           <option value="">—</option>
           {(options ?? []).map((option) => (
@@ -266,15 +283,44 @@ function FieldRow({
             </option>
           ))}
         </select>
-      </div>
+      </span>
     )
   }
 
   return (
-    <div className="pr-field">
-      <span className="pr-field-l">{label}</span>
+    <span className="pr-chip ed">
       <input
-        type={kind === 'number' ? 'number' : 'text'}
+        type="number"
+        value={local}
+        onChange={(event) => setLocal(event.target.value)}
+        onBlur={() => {
+          if (local !== value) onCommit(local)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
+        }}
+      />
+    </span>
+  )
+}
+
+/** 长属性（台词 / 音效）：正文底下一行，标签在左，失焦才提交。 */
+function FieldRow({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string
+  value: string
+  onCommit: (value: string) => void
+}): React.JSX.Element {
+  const [local, setLocal] = React.useState(value)
+  React.useEffect(() => setLocal(value), [value])
+
+  return (
+    <div className="pr-fieldrow">
+      <span className="pr-lbl">{label}</span>
+      <input
         value={local}
         onChange={(event) => setLocal(event.target.value)}
         onBlur={() => {

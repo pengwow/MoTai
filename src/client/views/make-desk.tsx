@@ -1,12 +1,11 @@
 /**
  * 制作台：页签行 · 统计行 · 左索引 · 分镜墙 · 检查器。
  *
- * 版式照设计稿 §6.2 的那张原型。这一版把「形态」彻底当数据看：本文件里**没有**
- * 任何形态分支，所有差异都来自 `production.meta.form`——名字、单位、介质、字段、
- * 卡片显示项。所以加「广播剧」「漫画分格」「推图文案」不用改这里。
+ * 版式照原型 `make-desk-detail.html`：页签行只放工程下拉与「＋ 新建制作」，统计行
+ * 一行小字加两个 ghost 按钮，下面三栏——左栏只是跳转索引，墙是主体，右栏是检查器。
  *
- * 只有两件事是代码认识的：四个介质（决定卡片长什么样）和五个字段类型（决定用什么
- * 控件）。新建时可选内置预设，也可以自己填一份形态。
+ * 本文件里**没有**任何形态分支：名字、单位、介质、字段全来自 `production.meta.form`。
+ * 代码只认识四个介质（决定卡片长什么样）与五个字段类型（决定用什么控件）。
  */
 import * as React from 'react'
 import type {
@@ -26,7 +25,7 @@ import { ModeTabs, type WorkMode } from './mode-tabs'
 import { MakeInspector, type InspectorDraft } from './make-inspector'
 import { MakeWall, sceneAnchor } from './make-wall'
 import { groupItems, parentOf } from './prod-lib'
-import { PROD_CSS, PROD_CSS_V2 } from './storyboard-css'
+import { PROD_CSS } from './storyboard-css'
 
 export interface MakeDeskProps {
   ctx: ClientContext
@@ -54,6 +53,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
   const [creating, setCreating] = React.useState(false)
   const [assetsOpen, setAssetsOpen] = React.useState(false)
   const [narrow, setNarrow] = React.useState(false)
+  const [indexOpen, setIndexOpen] = React.useState(false)
 
   /* 新建弹层：选预设，或自己填一份形态。 */
   const [newTitle, setNewTitle] = React.useState('')
@@ -66,7 +66,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
   const current = items.find((item) => item.path === selected) ?? null
 
   React.useEffect(() => {
-    const onResize = (): void => setNarrow(window.innerWidth < 940)
+    const onResize = (): void => setNarrow(window.innerWidth < 1080)
     onResize()
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
@@ -230,6 +230,11 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     }
   }
 
+  const openCreate = (preset?: string): void => {
+    if (preset !== undefined) setNewPreset(preset)
+    setCreating(true)
+  }
+
   /** 改一个字段：先本地生效，再落盘；失败时整表重读。 */
   const patchField = async (key: string, value: string): Promise<void> => {
     if (prodId === null || current === null) return
@@ -367,6 +372,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
   const jump = (dir: string): void => {
     const node = document.getElementById(sceneAnchor(dir))
     node?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    if (narrow) setIndexOpen(false)
   }
 
   /* -------------------------------- render --------------------------------- */
@@ -379,6 +385,10 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
     stale === null ? 0 : items.filter((item) => stale.items[item.path] === true).length
   const takeCount =
     stale === null ? 0 : items.filter((item) => stale.coverage[item.path]?.picked === true).length
+  const totalSeconds = items.reduce((sum, item) => {
+    const value = Number(item.fields.dur ?? item.fields.duration ?? '')
+    return sum + (Number.isFinite(value) && value > 0 ? value : 0)
+  }, 0)
 
   const stats =
     form === null
@@ -388,16 +398,38 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
           .replace('{unit}', form.unit)
           .replace('{approved}', String(approved))
           .replace('{takes}', String(takeCount))
-          .replace('{stale}', String(staleCount))
+          .replace('{stale}', String(staleCount)) +
+        (totalSeconds > 0 ? ` · ${t('prodTotal').replace('{seconds}', totalSeconds.toFixed(1))}` : '')
 
   const activeScene = current === null ? null : parentOf(current.path)
+  const sceneTitleOf = (dir: string): string =>
+    dir.length === 0
+      ? t('prodRoot')
+      : (sceneTitles[dir] ?? dir.slice(dir.lastIndexOf('/') + 1))
+
+  /* 索引按「集」分组：路径第一段是 ep-XX 就归到那一集。 */
+  const indexGroups = React.useMemo(() => {
+    const order: string[] = []
+    const map = new Map<string, ReturnType<typeof groupItems>>()
+    for (const group of groups) {
+      const ep = group.dir.includes('/') ? group.dir.split('/')[0]! : ''
+      const bucket = map.get(ep)
+      if (bucket) bucket.push(group)
+      else {
+        map.set(ep, [group])
+        order.push(ep)
+      }
+    }
+    return order.map((ep) => ({ ep, groups: map.get(ep) ?? [] }))
+  }, [groups])
 
   return (
     <div className="pr-root">
-      <style>{PROD_CSS + PROD_CSS_V2}</style>
+      <style>{PROD_CSS}</style>
 
       <ModeTabs mode="make" onMode={onMode}>
         <select
+          className="pr-sel"
           value={prodId ?? ''}
           onChange={(event) => setProdId(event.target.value || null)}
           aria-label={t('prodSelect')}
@@ -409,7 +441,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
             </option>
           ))}
         </select>
-        <button className="pr-btn" onClick={() => setCreating(true)}>
+        <button className="pr-btn gh" onClick={() => openCreate()}>
           ＋ {t('prodNew')}
         </button>
       </ModeTabs>
@@ -418,14 +450,19 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
 
       {!loading && prodId === null ? (
         <div className="pr-empty">
-          <div>{t('prodEmpty')}</div>
-          <div className="pr-note" style={{ marginTop: 6 }}>
-            {t('prodEmptyHint')}
-          </div>
-          <div style={{ marginTop: 10 }}>
-            <button className="pr-btn pri" onClick={() => setCreating(true)}>
-              ＋ {t('prodNew')}
-            </button>
+          <div className="pr-empty-t">{t('prodEmpty')}</div>
+          <div className="pr-note">{t('prodEmptyHint')}</div>
+          <div className="pr-starts">
+            {FORM_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                className="pr-start"
+                onClick={() => openCreate(preset.id)}
+              >
+                <div className="pr-start-t">{startTitle(t, preset.id)}</div>
+                <div className="pr-start-d">{startDesc(t, preset.id)}</div>
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
@@ -444,40 +481,52 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
           <div className="pr-stats">
             <span>{stats}</span>
             <span style={{ flex: 1 }} />
-            <button className="pr-btn" onClick={() => setAssetsOpen(true)}>
+            {narrow ? (
+              <button className="pr-btn gh sm" onClick={() => setIndexOpen(!indexOpen)}>
+                ☰ {t('prodScenes')}
+              </button>
+            ) : null}
+            <button className="pr-btn gh sm" onClick={() => setAssetsOpen(true)}>
               {t('prodAssets')}
             </button>
-            <button className="pr-btn" onClick={() => void addScene()}>
+            <button className="pr-btn gh sm" onClick={() => void addScene()}>
               ＋ {t('prodNewScene')}
             </button>
-            <button className="pr-btn pri" onClick={() => void addItem('')}>
+            <button className="pr-btn gh sm" onClick={() => void addItem('')}>
               ＋ {t('prodNewItem')}
             </button>
           </div>
 
           <div className="pr-split">
-            <div className="pr-index">
-              {groups.map((group) => (
-                <button
-                  key={group.dir || 'root'}
-                  className={`pr-jump${group.dir === activeScene ? ' on' : ''}`}
-                  onClick={() => jump(group.dir)}
-                  title={group.dir || t('prodRoot')}
-                >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {group.dir.length === 0
-                      ? t('prodRoot')
-                      : (sceneTitles[group.dir] ?? group.dir.slice(group.dir.lastIndexOf('/') + 1))}
-                  </span>
-                  <span className="pr-count">{group.items.length}</span>
-                </button>
-              ))}
-              <div className="pr-index-foot">
-                <button className="pr-btn pr-plus" onClick={() => void addScene()} title={t('prodNewScene')}>
-                  ＋
-                </button>
+            {narrow && !indexOpen ? null : (
+              <div className="pr-index">
+                {indexGroups.map((group) => (
+                  <React.Fragment key={group.ep || 'root'}>
+                    {group.ep.length > 0 ? (
+                      <div className="pr-ep">{sceneTitleOf(group.ep)}</div>
+                    ) : null}
+                    {group.groups.map((scene) => (
+                      <button
+                        key={scene.dir || 'root'}
+                        className={`pr-jump${scene.dir === activeScene ? ' on' : ''}`}
+                        onClick={() => jump(scene.dir)}
+                        title={scene.dir || t('prodRoot')}
+                      >
+                        <span className="pr-caret">
+                          {scene.dir === activeScene ? '▾' : '▸'}
+                        </span>
+                        <span
+                          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        >
+                          {sceneLabel(scene.dir, sceneTitles, t)}
+                        </span>
+                        <span className="pr-count">{scene.items.length}</span>
+                      </button>
+                    ))}
+                  </React.Fragment>
+                ))}
               </div>
-            </div>
+            )}
 
             <MakeWall
               ctx={ctx}
@@ -489,7 +538,6 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               selected={selected}
               onSelect={setSelected}
               onAdd={(dir) => void addItem(dir)}
-              onOpenScene={(dir) => void addItem(dir)}
             />
 
             <MakeInspector
@@ -518,7 +566,9 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
       {creating ? (
         <div className="pr-sheet" onClick={() => setCreating(false)}>
           <div className="pr-panel" onClick={(event) => event.stopPropagation()}>
-            <div className="pr-label">{t('prodTitleLabel')}</div>
+            <div className="pr-lbl" style={{ marginTop: 0 }}>
+              {t('prodTitleLabel')}
+            </div>
             <input
               autoFocus
               value={newTitle}
@@ -526,7 +576,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               placeholder={t('prodTitlePlaceholder')}
             />
 
-            <div className="pr-label">{t('prodFormLabel')}</div>
+            <div className="pr-lbl">{t('prodFormLabel')}</div>
             <div className="pr-note" style={{ marginBottom: 8 }}>
               {t('prodFormHint')}
             </div>
@@ -537,7 +587,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
                   className={`pr-preset${newPreset === preset.id ? ' on' : ''}`}
                   onClick={() => setNewPreset(preset.id)}
                 >
-                  <div className="pr-preset-t">{t(presetLabelKey(preset.id))}</div>
+                  <div className="pr-preset-t">{startTitle(t, preset.id)}</div>
                   <div className="pr-preset-d">
                     {t('prodPresetDesc')
                       .replace('{unit}', preset.form.unit)
@@ -559,21 +609,21 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               <>
                 <div className="pr-form-row">
                   <label>
-                    <span className="pr-label">{t('prodFormName')}</span>
+                    <span className="pr-lbl">{t('prodFormName')}</span>
                     <input
                       value={draftForm.name}
                       onChange={(event) => setDraftForm({ ...draftForm, name: event.target.value })}
                     />
                   </label>
                   <label>
-                    <span className="pr-label">{t('prodFormUnit')}</span>
+                    <span className="pr-lbl">{t('prodFormUnit')}</span>
                     <input
                       value={draftForm.unit}
                       onChange={(event) => setDraftForm({ ...draftForm, unit: event.target.value })}
                     />
                   </label>
                   <label>
-                    <span className="pr-label">{t('prodFormPrefix')}</span>
+                    <span className="pr-lbl">{t('prodFormPrefix')}</span>
                     <input
                       value={draftForm.prefix ?? ''}
                       placeholder="sh"
@@ -583,7 +633,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
                     />
                   </label>
                   <label>
-                    <span className="pr-label">{t('prodFormMedium')}</span>
+                    <span className="pr-lbl">{t('prodFormMedium')}</span>
                     <select
                       value={draftForm.medium}
                       onChange={(event) =>
@@ -600,13 +650,12 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
                     </select>
                   </label>
                 </div>
-                <div className="pr-label">{t('prodFormFields')}</div>
+                <div className="pr-lbl">{t('prodFormFields')}</div>
                 <div className="pr-note" style={{ marginBottom: 6 }}>
                   {t('prodFormFieldsHint')}
                 </div>
                 <textarea
                   value={fieldsText}
-                  style={{ minHeight: 92 }}
                   onChange={(event) => setFieldsText(event.target.value)}
                 />
               </>
@@ -616,7 +665,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               <button className="pr-btn pri" disabled={busy} onClick={() => void createProduction()}>
                 {t('prodCreate')}
               </button>
-              <button className="pr-btn" onClick={() => setCreating(false)}>
+              <button className="pr-btn gh" onClick={() => setCreating(false)}>
                 {t('cancel')}
               </button>
             </div>
@@ -627,7 +676,9 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
       {assetsOpen ? (
         <div className="pr-sheet" onClick={() => setAssetsOpen(false)}>
           <div className="pr-panel" onClick={(event) => event.stopPropagation()}>
-            <div className="pr-label">{t('prodAssets')}</div>
+            <div className="pr-lbl" style={{ marginTop: 0 }}>
+              {t('prodAssets')}
+            </div>
             <div className="pr-note" style={{ marginBottom: 10 }}>
               {t('prodAssetsHint')}
             </div>
@@ -648,26 +699,48 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               </div>
             )}
             <div className="pr-actions">
-              <button className="pr-btn" onClick={() => setAssetsOpen(false)}>
+              <button className="pr-btn gh" onClick={() => setAssetsOpen(false)}>
                 {t('prodClose')}
               </button>
             </div>
           </div>
         </div>
       ) : null}
-
     </div>
   )
 }
 
-function presetLabelKey(id: string): string {
-  return id === 'video-drama'
-    ? 'prodProfileVideo'
-    : id === 'audiobook'
-      ? 'prodProfileAudiobook'
-      : id === 'picturebook'
-        ? 'prodProfilePicturebook'
-        : 'prodProfilePlain'
+type Translate = (key: string) => string
+
+function sceneLabel(dir: string, titles: Record<string, string>, t: Translate): string {
+  if (dir.length === 0) return t('prodRoot')
+  const leaf = dir.slice(dir.lastIndexOf('/') + 1)
+  const named = titles[dir]
+  return named === undefined ? leaf : `${leaf} ${named}`
+}
+
+function startTitle(t: Translate, id: string): string {
+  return t(
+    id === 'video-drama'
+      ? 'prodProfileVideo'
+      : id === 'audiobook'
+        ? 'prodProfileAudiobook'
+        : id === 'picturebook'
+          ? 'prodProfilePicturebook'
+          : 'prodProfilePlain',
+  )
+}
+
+function startDesc(t: Translate, id: string): string {
+  return t(
+    id === 'video-drama'
+      ? 'prodStartVideo'
+      : id === 'audiobook'
+        ? 'prodStartAudio'
+        : id === 'picturebook'
+          ? 'prodStartImage'
+          : 'prodStartText',
+  )
 }
 
 function mediumKey(medium: ProductionForm['medium']): string {

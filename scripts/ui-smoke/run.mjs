@@ -82,6 +82,8 @@ const cases = [
   { id: 'make', query: '' },
   { id: 'makeDesk', query: '' },
   { id: 'makeText', query: '' },
+  // 面板 < 1080px 时检查器变抽屉、左索引收成按钮。
+  { id: 'makeDrawer', query: '', width: 1024, height: 800 },
   { id: 'makeNew', query: '' },
   { id: 'settings', query: '' },
   // Narrow panel: the settings cards must go back to one column.
