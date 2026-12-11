@@ -41,6 +41,7 @@ import type {
   PendingView,
   PendingViewSet,
   PublishView,
+  ProfileId,
   SessionStateView,
   SnapshotListResult,
   WriteMode,
@@ -59,7 +60,9 @@ import {
   type AnalysisEventLike,
   type AnalysisLiveState,
 } from '../core/analysis'
-import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, bookLayout } from '../core/layout'
+import { ANALYSIS_DIR, COVERS_DIR, LAYOUT_V2, assertMediaPath, bookLayout } from '../core/layout'
+import { getProfile } from '../core/profiles'
+import { ASSET_MEDIA_MAX_BYTES } from '../core/production'
 import { describeLayers } from '../core/layers'
 import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
 import { buildDocPromptText, draftPath } from '../core/docgen'
@@ -340,6 +343,27 @@ function route(method: ApiVerb, suffix: string, run: RouteHandler): FetchRoute {
   }
 }
 
+/**
+ * 媒体读取：返回裸字节而不是 JSON 包一层。
+ *
+ * 参考图与成片从 `assets/media/` 出，路径先过 `assertMediaPath` 再落到书目录内，
+ * 所以这条路由不需要额外的越界兜底。
+ */
+function bytesRoute(suffix: string, run: (url: URL) => Promise<Response>): FetchRoute {
+  return {
+    path: `${API_PREFIX}${suffix}`,
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch(request: Request): Promise<Response> {
+      try {
+        return await run(new URL(request.url))
+      } catch (cause) {
+        return failure(cause)
+      }
+    },
+  }
+}
+
 function invalid(message: string): MotaiError {
   return new MotaiError('invalid_argument', message, 400)
 }
@@ -398,6 +422,43 @@ function query(url: URL, key: string): string {
   const value = url.searchParams.get(key)
   if (!value) throw invalid(`${key} is required`)
   return value
+}
+
+/** 制作条目的 `fields`：一张平铺的字符串表，前端按 profile 裁剪。 */
+function stringRecordOf(
+  body: Record<string, unknown>,
+  key: string,
+): Record<string, string> | undefined {
+  const value = body[key]
+  if (value === undefined) return undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalid(`${key} must be an object of strings`)
+  }
+  const out: Record<string, string> = {}
+  for (const [name, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item !== 'string') throw invalid(`${key}.${name} must be a string`)
+    out[name] = item
+  }
+  return out
+}
+
+const MEDIA_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+}
+
+function mediaTypeOf(path: string): string {
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+  return MEDIA_TYPES[ext] ?? 'application/octet-stream'
 }
 
 function localeOf(body: Record<string, unknown>): 'zh' | 'en' {
@@ -3691,6 +3752,154 @@ export function apply(ctx: HostContext) {
         requiredString(body, 'runId', 60),
       )
       return { discarded: true }
+    }),
+
+    /* ------------------------------ 制作（P0–P2） ------------------------------ */
+
+    route('GET', '/prod/list', async (_request, url) =>
+      service.listProductions(query(url, 'bookId'))),
+
+    route('GET', '/prod/meta', async (_request, url) =>
+      service.readProduction(query(url, 'bookId'), query(url, 'productionId'))),
+
+    route('GET', '/prod/items', async (_request, url) =>
+      service.listProdItems(query(url, 'bookId'), query(url, 'productionId'))),
+
+    route('GET', '/prod/item', async (_request, url) =>
+      service.readProdItem(query(url, 'bookId'), query(url, 'productionId'), query(url, 'path'))),
+
+    route('GET', '/prod/prompt', async (_request, url) =>
+      service.readProdPrompt(query(url, 'bookId'), query(url, 'productionId'), query(url, 'path'))),
+
+    route('GET', '/prod/takes', async (_request, url) =>
+      service.listProdTakes(query(url, 'bookId'), query(url, 'productionId'), query(url, 'path'))),
+
+    route('GET', '/prod/assets', async (_request, url) => service.listAssets(query(url, 'bookId'))),
+
+    route('GET', '/prod/stale', async (_request, url) =>
+      service.prodStaleReport(query(url, 'bookId'), query(url, 'productionId'))),
+
+    bytesRoute('/prod/media', async (url) => {
+      const bookId = query(url, 'bookId')
+      const rel = assertMediaPath(query(url, 'path'))
+      const bytes = await nodeBookRepo.readBytes(join(bookDirOf(bookId), rel))
+      if (bytes === null) throw notFound(`media not found: ${rel}`)
+      // `Uint8Array<ArrayBufferLike>` 在 TS 5.7 的 BodyInit 里过不了，运行时完全合法。
+      return new Response(bytes as unknown as BodyInit, {
+        headers: {
+          'content-type': mediaTypeOf(rel),
+          'cache-control': 'no-store',
+        },
+      })
+    }),
+
+    route('POST', '/prod/create', async (request) => {
+      const body = await readJson(request)
+      const profileId = requiredString(body, 'profile', 20)
+      if (!getProfile(profileId)) throw invalid(`unknown profile: ${profileId}`)
+      const id = optionalString(body, 'id', 24)
+      return service.createProduction(requiredString(body, 'bookId', 80), {
+        ...(id ? { id } : {}),
+        title: requiredString(body, 'title', 120),
+        profile: profileId as ProfileId,
+      })
+    }),
+
+    route('POST', '/prod/item/save', async (request) => {
+      const body = await readJson(request)
+      const fields = stringRecordOf(body, 'fields')
+      const status = body.status === 'approved' ? 'approved' : body.status === 'draft' ? 'draft' : undefined
+      return service.saveProdItem(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'productionId', 24),
+        requiredString(body, 'path', 400),
+        {
+          ...(optionalString(body, 'title', 200) ? { title: optionalString(body, 'title', 200)! } : {}),
+          ...(fields ? { fields } : {}),
+          ...(typeof body.body === 'string' ? { body: body.body } : {}),
+          ...(status ? { status } : {}),
+          ...(optionalString(body, 'source', 400) ? { source: optionalString(body, 'source', 400)! } : {}),
+          ...(optionalString(body, 'sourceHash', 40) ? { sourceHash: optionalString(body, 'sourceHash', 40)! } : {}),
+          ...(optionalString(body, 'etag', 40) ? { etag: optionalString(body, 'etag', 40)! } : {}),
+        },
+      )
+    }),
+
+    route('POST', '/prod/item/create', async (request) => {
+      const body = await readJson(request)
+      return service.createProdItem(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'productionId', 24),
+        optionalString(body, 'parent', 300) ?? '',
+        { title: optionalString(body, 'title', 200) ?? '' },
+      )
+    }),
+
+    route('POST', '/prod/item/move', async (request) => {
+      const body = await readJson(request)
+      const to = Number(body.to)
+      if (!Number.isInteger(to) || to < 1 || to > 5000) throw invalid('to must be a small positive integer')
+      return service.moveProdItem(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'productionId', 24),
+        requiredString(body, 'path', 400),
+        to,
+      )
+    }),
+
+    route('POST', '/prod/item/delete', async (request) => {
+      const body = await readJson(request)
+      await service.deleteProdItem(
+        requiredString(body, 'bookId', 80),
+        requiredString(body, 'productionId', 24),
+        requiredString(body, 'path', 400),
+      )
+      return { deleted: true }
+    }),
+
+    route('POST', '/prod/asset/save', async (request) => {
+      const body = await readJson(request)
+      const type = requiredString(body, 'type', 20)
+      if (!['cast', 'scene', 'prop', 'style', 'voice'].includes(type)) {
+        throw invalid(`unknown asset type: ${type}`)
+      }
+      const refs = Array.isArray(body.refs)
+        ? body.refs.filter((ref): ref is string => typeof ref === 'string')
+        : []
+      return service.saveAsset(requiredString(body, 'bookId', 80), requiredString(body, 'id', 200), {
+        title: requiredString(body, 'title', 120),
+        type: type as 'cast' | 'scene' | 'prop' | 'style' | 'voice',
+        refs,
+        license: optionalString(body, 'license', 200) ?? '',
+        body: typeof body.body === 'string' ? body.body : '',
+        ...(optionalString(body, 'source', 200) ? { source: optionalString(body, 'source', 200)! } : {}),
+      })
+    }),
+
+    route('POST', '/prod/media/upload', async (request) => {
+      const body = await readJson(request)
+      const uploadId = requiredString(body, 'uploadId', 40).toLowerCase()
+      const index = Number(body.index)
+      if (!Number.isInteger(index) || index < 0 || index > 4096) {
+        throw invalid('index must be a small non-negative integer')
+      }
+      if (index === 0) void sweepStaged(library).catch(() => undefined)
+      const staged = await appendChunk(
+        library,
+        uploadId,
+        index,
+        base64Bytes(body, 'contentBase64', IMPORT_CHUNK_BYTES),
+        ASSET_MEDIA_MAX_BYTES,
+      )
+      if (body.last !== true) return { ...staged, done: false }
+      const bytes = await readStaged(library, uploadId)
+      const name = requiredString(body, 'name', 200)
+      try {
+        const put = await service.putAssetMedia(requiredString(body, 'bookId', 80), name, bytes)
+        return { ...put, done: true }
+      } finally {
+        await dropStaged(library, uploadId).catch(() => undefined)
+      }
     }),
   ]
 

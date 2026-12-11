@@ -758,831 +758,74 @@ function volumeDisplayNumber(volumeId) {
   return match ? match[1] : volumeId;
 }
 
-// src/core/layers.ts
-var LAYER_DECLARATION_FILE = "_layer.json";
-var LAYER_ID_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
-var LAYER_TITLE_MAX = 24;
-var LAYER_HINT_MAX = 120;
-var MAX_CUSTOM_LAYERS = 4;
-var RESERVED_LAYER_IDS = [
-  ...DOC_LAYERS,
-  CHAPTERS_DIR,
-  SETTING_DIR,
-  PRIVATE_DIR,
-  ASSETS_DIR,
-  PRODUCTIONS_DIR
-];
-var BUILTIN_LAYER_TITLES = {
-  world: "\u8BBE\u5B9A",
-  cast: "\u4EBA\u7269",
-  plot: "\u60C5\u8282",
-  state: "\u72B6\u6001"
+// src/core/profiles.ts
+var VIDEO = {
+  id: "video",
+  label: "\u77ED\u5267\u7248",
+  unit: "shot",
+  stage: "video",
+  itemPrefix: "sh",
+  fields: [
+    { key: "size", label: "\u666F\u522B", kind: "enum", options: ["\u7279\u5199", "\u8FD1\u666F", "\u4E2D\u666F", "\u5168\u666F", "\u8FDC\u666F"] },
+    { key: "move", label: "\u8FD0\u955C", kind: "enum", options: ["\u56FA\u5B9A", "\u63A8", "\u62C9", "\u6447", "\u79FB", "\u8DDF", "\u5347\u964D"] },
+    { key: "dur", label: "\u65F6\u957F", kind: "number" },
+    { key: "transition", label: "\u8F6C\u573A", kind: "enum", options: ["\u786C\u5207", "\u53E0\u5316", "\u6DE1\u5165", "\u6DE1\u51FA"] },
+    { key: "dialogue", label: "\u53F0\u8BCD", kind: "text" },
+    { key: "sfx", label: "\u97F3\u6548", kind: "text" },
+    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
+  ],
+  columns: ["size", "move", "dur"],
+  timeoutMs: 15 * 60 * 1e3,
+  outputExt: ["mp4", "mov"]
 };
-var BUILTIN_LAYER_HINTS = {
-  world: "\u4E16\u754C\u89C4\u5219\u3001\u6587\u98CE\u7EAA\u5F8B\u3001\u771F\u76F8\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5377\u5F27",
-  cast: "\u4EBA\u7269\u7D22\u5F15\uFF0C\u4E00\u4EBA\u4E00\u5361\u7684\u4EBA\u7269\u5361",
-  plot: "\u5168\u4E66\u603B\u7EB2\u3001\u60C5\u8282\u7EBF\u72B6\u6001\u673A\u3001\u6BCF\u7AE0\u7EC6\u7EB2",
-  state: "\u5DF2\u786E\u7ACB\u4E8B\u5B9E\u3001\u4EBA\u7269\u72B6\u6001\u3001\u4F0F\u7B14\u3001\u94A9\u5B50\u3001\u6865\u6BB5"
+var AUDIOBOOK = {
+  id: "audiobook",
+  label: "\u6709\u58F0\u4E66",
+  unit: "chapter",
+  stage: "tts",
+  itemPrefix: null,
+  fields: [
+    { key: "voice", label: "\u97F3\u8272", kind: "text" },
+    { key: "dur", label: "\u65F6\u957F", kind: "number" }
+  ],
+  columns: ["voice", "dur"],
+  timeoutMs: 10 * 60 * 1e3,
+  outputExt: ["m4a", "mp3", "wav"]
 };
-function isReservedLayerId(id) {
-  return RESERVED_LAYER_IDS.includes(id);
-}
-function isLayerId(value) {
-  return LAYER_ID_PATTERN.test(value);
-}
-function assertLayerId(id) {
-  if (!isLayerId(id)) throw invalid(`invalid layer id: ${id}`);
-  if (isReservedLayerId(id)) throw invalid(`layer id is reserved: ${id}`);
-  return id;
-}
-function isLayerDirName(name) {
-  if (name.length === 0 || name.length > 64) return false;
-  if (name.trim() !== name) return false;
-  if (name.startsWith(".") || name.includes("/") || name.includes("\\") || name.includes("\0")) return false;
-  return !isReservedLayerId(name);
-}
-function isLayerDeclarationPath(path) {
-  const segments = path.split("/");
-  return segments.length === 2 && segments[1] === LAYER_DECLARATION_FILE && isLayerDirName(segments[0] ?? "");
-}
-function clip(text2, max) {
-  const clean = text2.trim();
-  const chars = [...clean];
-  return chars.length > max ? chars.slice(0, max).join("") : clean;
-}
-function parseLayerDeclaration(raw, fallbackTitle) {
-  const fallback = clip(fallbackTitle, LAYER_TITLE_MAX);
-  const clean = (raw ?? "").trim();
-  if (clean.length === 0) return { title: fallback, hint: "" };
-  let data;
-  try {
-    data = JSON.parse(clean);
-  } catch {
-    return { title: fallback, hint: "" };
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return { title: fallback, hint: "" };
-  const record = data;
-  const title = typeof record.title === "string" ? clip(record.title, LAYER_TITLE_MAX) : "";
-  const hint = typeof record.hint === "string" ? clip(record.hint, LAYER_HINT_MAX) : "";
-  return { title: title.length > 0 ? title : fallback, hint };
-}
-function layerDeclarationJson(input) {
-  const title = clip(input.title, LAYER_TITLE_MAX);
-  const hint = clip(input.hint ?? "", LAYER_HINT_MAX);
-  return `${JSON.stringify({ title, hint }, null, 2)}
-`;
-}
-function layerStarterDoc(title, hint, locale) {
-  const cleanTitle = clip(title, LAYER_TITLE_MAX) || "Layer";
-  const cleanHint = clip(hint, LAYER_HINT_MAX);
-  if (locale === "en") {
-    return `# ${cleanTitle}
-
-${cleanHint.length > 0 ? `> ${cleanHint}
-
-` : ""}## Purpose
-
-- (what belongs in this layer, and what does not)
-`;
-  }
-  return `# ${cleanTitle}
-
-${cleanHint.length > 0 ? `> ${cleanHint}
-
-` : ""}## \u7528\u9014
-
-- \uFF08\u8FD9\u4E00\u5C42\u653E\u4EC0\u4E48\u3001\u4E0D\u653E\u4EC0\u4E48\uFF09
-`;
-}
-function sortLayers(layers) {
-  const rank = (layer) => {
-    if (!layer.builtin) return DOC_LAYERS.length;
-    const index = DOC_LAYERS.indexOf(layer.id);
-    return index === -1 ? DOC_LAYERS.length : index;
-  };
-  return [...layers].sort((left, right) => {
-    const delta = rank(left) - rank(right);
-    return delta !== 0 ? delta : left.id.localeCompare(right.id);
-  });
-}
-function describeLayers(layers) {
-  const lines = ["\u672C\u4E66\u6309\u76EE\u5F55\u5206\u5C42\u7EC4\u7EC7\u6587\u6863\uFF08\u6BCF\u5C42\u4E00\u7C7B\uFF0C\u5148\u8BFB README.md \u7684\u5206\u5DE5\uFF0C\u518D\u6309\u9700\u53D6\u7528\uFF09\uFF1A"];
-  for (const layer of sortLayers(layers)) {
-    const title = layer.title ?? BUILTIN_LAYER_TITLES[layer.id] ?? layer.id;
-    const hint = layer.hint || BUILTIN_LAYER_HINTS[layer.id] || "";
-    const tail = hint.length > 0 ? `\uFF1A${hint}` : "";
-    const mark = layer.builtin ? "" : "\uFF08\u81EA\u5B9A\u4E49\u5C42\uFF09";
-    lines.push(`- ${layer.id}/\uFF08${title}\uFF09${tail}${mark}`);
-  }
-  lines.push(`- ${CHAPTERS_DIR}/\uFF1A\u6B63\u6587\uFF0C\u4E00\u7AE0\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6587\u4EF6\u540D\u524D\u7F00\u662F\u7AE0\u5E8F\u53F7`);
-  return lines.join("\n");
-}
-function assertLayerDocPath(path, layerIds) {
-  const clean = assertDocPathShape(path);
-  const id = clean.split("/")[0] ?? "";
-  if (!layerIds.includes(id)) throw invalid(`no such layer in this book: ${id}`);
-  return clean;
-}
-
-// src/core/search.ts
-var CONTEXT_CHARS = 26;
-var EMPTY = { hits: [], total: 0, docs: 0, truncated: false };
-function cutBefore(text2) {
-  const at = text2.lastIndexOf("\n");
-  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(at + 1), cut: true };
-}
-function cutAfter(text2) {
-  const at = text2.indexOf("\n");
-  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(0, at), cut: true };
-}
-function flat(text2) {
-  return text2.replace(/\s+/g, " ");
-}
-function hitOf(doc, text2, offset, length) {
-  const start = Math.max(0, offset - CONTEXT_CHARS);
-  const end = Math.min(text2.length, offset + length + CONTEXT_CHARS);
-  const left = cutBefore(text2.slice(start, offset));
-  const right = cutAfter(text2.slice(offset + length, end));
-  const clippedLeft = left.cut || start > 0;
-  const clippedRight = right.cut || end < text2.length;
-  return {
-    scope: doc.scope,
-    id: doc.id,
-    title: doc.title,
-    group: doc.group,
-    ...doc.layer === void 0 ? {} : { layer: doc.layer },
-    offset,
-    before: (clippedLeft ? "\u2026" : "") + flat(left.text.trimStart()),
-    match: flat(text2.slice(offset, offset + length)),
-    after: flat(right.text.trimEnd()) + (clippedRight ? "\u2026" : "")
-  };
-}
-function searchDocs(docs, input) {
-  const needle = input.query.trim();
-  if (needle.length === 0) return { ...EMPTY };
-  const limit = Math.max(1, input.limit ?? 500);
-  const perDoc = Math.max(1, input.perDoc ?? 100);
-  const folded = input.caseSensitive === true ? needle : needle.toLowerCase();
-  const hits = [];
-  let total = 0;
-  let matchedDocs = 0;
-  for (const doc of docs) {
-    const haystack = input.caseSensitive === true ? doc.text : doc.text.toLowerCase();
-    let from = 0;
-    let taken = 0;
-    let any = false;
-    for (; ; ) {
-      const at = haystack.indexOf(folded, from);
-      if (at < 0) break;
-      any = true;
-      total += 1;
-      if (taken < perDoc && hits.length < limit) {
-        hits.push(hitOf(doc, doc.text, at, needle.length));
-        taken += 1;
-      }
-      from = at + Math.max(1, folded.length);
-    }
-    if (any) matchedDocs += 1;
-  }
-  return { hits, total, docs: matchedDocs, truncated: hits.length < total };
-}
-
-// src/core/docgen.ts
-import { createHash } from "node:crypto";
-var DOCGEN_DIR = ".motai/docgen";
-var DOCGEN_TTL_MS = 24 * 60 * 60 * 1e3;
-var DOCGEN_STALL_MS = 3 * 60 * 1e3;
-var DOCGEN_MAX_BYTES = 256 * 1024;
-var DOCGEN_INSTRUCTION_MAX = 500;
-var DOCGEN_REQUEST_PATTERN = /^docgen-[a-z0-9]{8,12}$/;
-function isDocGenAction(value) {
-  return value === "replace" || value === "append";
-}
-function newRequestId(random = () => Math.random().toString(36).slice(2)) {
-  const raw = `${random()}${random()}`.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return `docgen-${raw.slice(0, 10).padEnd(10, "0")}`;
-}
-function assertRequestId(value) {
-  if (!DOCGEN_REQUEST_PATTERN.test(value)) throw new Error(`invalid generation id: ${value}`);
-  return value;
-}
-function draftPath(requestId, kind) {
-  return `${DOCGEN_DIR}/${assertRequestId(requestId)}.${kind}`;
-}
-function contentHash(content) {
-  return createHash("sha1").update(content, "utf8").digest("hex");
-}
-function parseDraftMeta(raw) {
-  if (raw === null) return null;
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const record = data;
-  const requestId = typeof record.requestId === "string" ? record.requestId : "";
-  const path = typeof record.path === "string" ? record.path : "";
-  const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
-  const base = typeof record.base === "string" ? record.base : "";
-  const baseWords = typeof record.baseWords === "number" ? record.baseWords : 0;
-  if (!DOCGEN_REQUEST_PATTERN.test(requestId)) return null;
-  if (path.length === 0 || createdAt.length === 0 || !isDocGenAction(record.action)) return null;
-  return {
-    requestId,
-    path,
-    action: record.action,
-    base,
-    baseWords,
-    createdAt
-  };
-}
-function unwrapFence(content) {
-  const clean = content.replace(/\r\n/g, "\n").trim();
-  const fenced = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(clean);
-  return (fenced?.[1] ?? clean).trim();
-}
-function composeDraft(base, draft, action) {
-  const body = unwrapFence(draft);
-  if (action === "replace") return `${body}
-`;
-  const head = base.replace(/\s+$/u, "");
-  return head.length === 0 ? `${body}
-` : `${head}
-
-${body}
-`;
-}
-function isExpired(createdAt, now = Date.now()) {
-  const created = Date.parse(createdAt);
-  return Number.isNaN(created) || now - created > DOCGEN_TTL_MS;
-}
-var trimHead = (text2, max) => text2.length > max ? `${text2.slice(0, max)}\u2026` : text2;
-var trimTail = (text2, max) => text2.length > max ? `\u2026${text2.slice(-max)}` : text2;
-function buildDocPromptText(input) {
-  const titles = BUILTIN_LAYER_TITLES;
-  const hints = BUILTIN_LAYER_HINTS;
-  const layerTitle = input.layerTitle ?? titles[input.layerId] ?? input.layerId;
-  const layerHint = input.layerHint || hints[input.layerId] || "";
-  const body = input.current;
-  const excerpt = input.action === "append" && body.length > 7e3 ? `${body.slice(0, 2e3)}
-\u2026\uFF08\u4E2D\u95F4\u7565\uFF09\u2026
-${body.slice(-4e3)}` : body.slice(0, 6e3);
-  const lines = [
-    `\u3010\u6587\u6863\u751F\u6210\u3011\u4E3A\u300A${input.bookTitle}\u300B\u8865\u4E00\u4EFD\u6587\u6863`,
-    "",
-    `\u76EE\u6807\uFF1A${input.path}\uFF08${input.layerId}/ \xB7 ${layerTitle}${layerHint.length > 0 ? `\uFF1A${layerHint}` : ""}\uFF09`,
-    `\u52A8\u4F5C\uFF1A${input.action === "replace" ? "\u6574\u7BC7\u66FF\u6362\uFF1A\u7528\u4F60\u5199\u7684\u5185\u5BB9\u66FF\u6362\u73B0\u6709\u6B63\u6587" : "\u7EED\u5199\uFF1A\u628A\u65B0\u5185\u5BB9\u8FFD\u52A0\u5230\u73B0\u6709\u6B63\u6587\u672B\u5C3E\uFF0C\u4E0D\u6539\u5DF2\u6709\u6BB5\u843D"}`,
-    `\u5F53\u524D\u5B57\u6570\uFF1A${countWords(body)}`,
-    input.instruction.length > 0 ? `\u9700\u6C42\uFF1A${input.instruction}` : "\u9700\u6C42\uFF1A\u4F5C\u8005\u6CA1\u6709\u5199\u5177\u4F53\u8981\u6C42\uFF0C\u8BF7\u6309\u8FD9\u4E00\u5C42\u7684\u7528\u9014\u548C\u8FD9\u4EFD\u6587\u6863\u73B0\u6709\u7684\u4F53\u4F8B\uFF0C\u628A\u5B83\u8865\u5B8C\u6574\u3002",
-    "",
-    "\u3010\u53C2\u8003\u6750\u6599\u3011",
-    "1. \u8FD9\u4EFD\u6587\u6863\u73B0\u5728\u7684\u6B63\u6587\uFF1A",
-    "<<<",
-    excerpt.length > 0 ? excerpt : "\uFF08\u7A7A\uFF09",
-    ">>>"
-  ];
-  if (input.readme.length > 0) {
-    lines.push("2. README \u5DE5\u7A0B\u5BFC\u822A\uFF08\u524D 1600 \u5B57\uFF09\uFF1A", trimHead(input.readme, 1600));
-  }
-  if (input.outline.length > 0) {
-    lines.push("3. \u603B\u7EB2\uFF08\u524D 1200 \u5B57\uFF09\uFF1A", trimHead(input.outline, 1200));
-  }
-  if (input.cast.length > 0) {
-    lines.push("4. \u4EBA\u7269\u7D22\u5F15\uFF08\u524D 800 \u5B57\uFF09\uFF1A", trimHead(input.cast, 800));
-  }
-  if (input.facts.length > 0) {
-    lines.push("5. \u5DF2\u786E\u7ACB\u4E8B\u5B9E\uFF08\u672B\u5C3E 800 \u5B57\uFF0C\u6700\u65B0\u5728\u540E\uFF09\uFF1A", trimTail(input.facts, 800));
-  }
-  lines.push(
-    "",
-    "\u3010\u8F93\u51FA\u8981\u6C42\u3011",
-    "- \u53EA\u5199\u8FD9\u4EFD\u6587\u6863\u7684 Markdown \u6B63\u6587\uFF1A\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981\u603B\u7ED3\u3001\u4E0D\u8981\u7528 ``` \u5305\u4F4F\u6574\u7BC7\u3002",
-    "- \u6CBF\u7528\u73B0\u6709\u6807\u9898\u5C42\u7EA7\u3001\u5F15\u7528\u5757\u3001\u8868\u683C\u4E0E\u5217\u8868\u4F53\u4F8B\uFF1B\u7EED\u5199\u4ECE\u672B\u5C3E\u63A5\u7740\u5199\uFF0C\u4E0D\u91CD\u590D\u5DF2\u6709\u6BB5\u843D\u3002",
-    "- \u4E0D\u7F16\u9020\u4E0E README\u3001\u603B\u7EB2\u3001\u4EBA\u7269\u7D22\u5F15\u3001\u72B6\u6001\u51B2\u7A81\u7684\u8BBE\u5B9A\uFF1B\u62FF\u4E0D\u51C6\u7684\u5199 TODO\u3002",
-    "- \u4E0D\u8981\u4FEE\u6539\u76EE\u6807\u6587\u6863\u672C\u8EAB\uFF0C\u4E5F\u4E0D\u8981\u52A8\u5176\u5B83\u6587\u4EF6\u3002",
-    "",
-    `\u3010\u843D\u76D8\u3011\u7528 write \u5DE5\u5177\u628A\u6B63\u6587\u5199\u5230\uFF1A${input.draftFile}`,
-    "\u5199\u5B8C\u53EA\u56DE\u4E00\u884C\uFF1A\u5DF2\u751F\u6210\u3002"
-  );
-  return lines.join("\n");
-}
-
-// src/core/service.ts
-import { createHash as createHash4 } from "node:crypto";
-import { basename, dirname, extname, join as join2 } from "node:path";
-
-// src/core/publish.ts
-import { createHash as createHash2 } from "node:crypto";
-var PUBLISH_FILE = "publish.json";
-var PUBLISH_SCHEMA = 1;
-var PUBLISH_DEFAULT_TIMEZONE = "Asia/Shanghai";
-var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-var HASH_RE = /^sha256:[0-9a-f]{64}$/;
-var DEFAULT_PUBLISH_RULES = {
-  minWords: 2e3,
-  titleMax: 30,
-  summaryMax: 500,
-  tagsMax: 5,
-  allowImages: false
+var PICTUREBOOK = {
+  id: "picturebook",
+  label: "\u7ED8\u672C",
+  unit: "page",
+  stage: "image",
+  itemPrefix: "p",
+  fields: [
+    { key: "layout", label: "\u7248\u5F0F", kind: "enum", options: ["\u5168\u9875", "\u5BF9\u5F00", "\u4E0A\u6A2A\u4E0B\u7AD6", "\u7559\u767D"] },
+    { key: "bleed", label: "\u51FA\u8840", kind: "enum", options: ["\u5426", "\u662F"] },
+    { key: "textPos", label: "\u6587\u5B57\u4F4D\u7F6E", kind: "text" },
+    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
+  ],
+  columns: ["layout", "bleed"],
+  timeoutMs: 5 * 60 * 1e3,
+  outputExt: ["png", "jpg"]
 };
-var DEFAULT_PUBLISH_MILESTONES = {
-  account: false,
-  verified: false,
-  contracted: false,
-  bookCreated: false,
-  listed: false
+var PROFILES = {
+  video: VIDEO,
+  audiobook: AUDIOBOOK,
+  picturebook: PICTUREBOOK
 };
-function defaultPublishPlan(now, timezone = PUBLISH_DEFAULT_TIMEZONE) {
-  const day = localDayOf(now, timezone);
-  const startDay = addLocalDays(day, 1);
-  return {
-    enabled: true,
-    timezone,
-    startAt: zonedTimeToUtc(startDay, "12:00", timezone).toISOString(),
-    cadence: { times: ["12:00"], chaptersPerSlot: 1, weekdays: [] },
-    leadHours: 24,
-    buffer: { target: 6, warnBelow: 3 },
-    exceptions: []
-  };
+function getProfile(id) {
+  return Object.prototype.hasOwnProperty.call(PROFILES, id) ? PROFILES[id] : null;
 }
-function defaultPublishDoc(now = /* @__PURE__ */ new Date()) {
-  return {
-    schemaVersion: PUBLISH_SCHEMA,
-    revision: 0,
-    platform: "fanqie",
-    plan: defaultPublishPlan(now),
-    platformBook: {
-      category: "",
-      platformTags: [],
-      overrides: { title: null, summary: null },
-      url: null,
-      milestones: { ...DEFAULT_PUBLISH_MILESTONES }
-    },
-    rules: { ...DEFAULT_PUBLISH_RULES },
-    chapters: {},
-    retired: {},
-    reminder: { enabled: false, time: "09:00", scheduleId: null },
-    log: []
-  };
-}
-var formatterCache = /* @__PURE__ */ new Map();
-function formatterFor(timeZone) {
-  const known = formatterCache.get(timeZone);
-  if (known) return known;
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23"
-  });
-  formatterCache.set(timeZone, formatter);
-  return formatter;
-}
-function partsInZone(date, timeZone) {
-  const parts = {};
-  for (const part of formatterFor(timeZone).formatToParts(date)) {
-    if (part.type !== "literal") parts[part.type] = part.value;
-  }
-  return {
-    year: Number(parts.year),
-    month: Number(parts.month),
-    day: Number(parts.day),
-    hour: Number(parts.hour),
-    minute: Number(parts.minute),
-    second: Number(parts.second)
-  };
-}
-function localDayOf(date, timeZone) {
-  const parts = partsInZone(date, timeZone);
-  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
-}
-function addLocalDays(day, delta) {
-  const [year, month, date] = day.split("-").map(Number);
-  const next = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, (date ?? 1) + delta));
-  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(
-    next.getUTCDate()
-  ).padStart(2, "0")}`;
-}
-function isoWeekday(day) {
-  const [year, month, date] = day.split("-").map(Number);
-  const raw = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1)).getUTCDay();
-  return raw === 0 ? 7 : raw;
-}
-function zoneOffsetMs(date, timeZone) {
-  const parts = partsInZone(date, timeZone);
-  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
-  return asUtc - date.getTime();
-}
-function zonedTimeToUtc(day, time, timeZone) {
-  const [year, month, date] = day.split("-").map(Number);
-  const [hour, minute] = time.split(":").map(Number);
-  const guess = Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1, hour ?? 0, minute ?? 0, 0, 0);
-  let instant = guess - zoneOffsetMs(new Date(guess), timeZone);
-  instant = guess - zoneOffsetMs(new Date(instant), timeZone);
-  return new Date(instant);
-}
-function isValidTime(value) {
-  return typeof value === "string" && TIME_RE.test(value);
-}
-function isValidDay(value) {
-  if (typeof value !== "string" || !DAY_RE.test(value)) return false;
-  const [year, month, date] = value.split("-").map(Number);
-  const at = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1));
-  return at.getUTCFullYear() === year && at.getUTCMonth() + 1 === month && at.getUTCDate() === date;
-}
-function isValidTimezone(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 80) return false;
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
-function parseInstant(value) {
-  if (typeof value !== "string" || value.length === 0) return null;
-  const at = new Date(value);
-  return Number.isFinite(at.getTime()) ? at : null;
-}
-function isoOrNull(value) {
-  const at = parseInstant(value);
-  return at === null ? null : at.toISOString();
-}
-function minusHours(iso2, hours) {
-  return new Date(new Date(iso2).getTime() - hours * 36e5).toISOString();
-}
-function text(value, max, fallback = "") {
-  if (typeof value !== "string") return fallback;
-  return value.replace(/\u0000/g, "").slice(0, max);
-}
-function flag(value, fallback = false) {
-  return typeof value === "boolean" ? value : fallback;
-}
-function count(value, min, max, fallback) {
-  const number = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
-  return Math.max(min, Math.min(max, number));
-}
-function list(value) {
-  return Array.isArray(value) ? value : [];
-}
-function normalizePlan(raw, base) {
-  const input = raw && typeof raw === "object" ? raw : {};
-  const timezone = isValidTimezone(input.timezone) ? input.timezone : base.timezone;
-  const start = parseInstant(input.startAt);
-  const cadenceRaw = input.cadence && typeof input.cadence === "object" ? input.cadence : {};
-  const times = [...new Set(list(cadenceRaw.times).filter(isValidTime))].sort().slice(0, 6);
-  const weekdays = [
-    ...new Set(
-      list(cadenceRaw.weekdays).map((value) => typeof value === "number" ? Math.round(value) : 0).filter((value) => value >= 1 && value <= 7)
-    )
-  ].sort((a, b) => a - b);
-  const chaptersPerSlot = count(cadenceRaw.chaptersPerSlot, 1, 10, base.cadence.chaptersPerSlot);
-  const target = count(
-    input.buffer && typeof input.buffer === "object" ? input.buffer.target : void 0,
-    0,
-    100,
-    base.buffer.target
-  );
-  const warnBelow = count(
-    input.buffer && typeof input.buffer === "object" ? input.buffer.warnBelow : void 0,
-    0,
-    target,
-    Math.min(base.buffer.warnBelow, target)
-  );
-  const exceptions = [
-    ...new Set(list(input.exceptions).filter(isValidDay))
-  ].sort().slice(0, PUBLISH_MAX_EXCEPTIONS);
-  return {
-    enabled: flag(input.enabled, base.enabled),
-    timezone,
-    startAt: (start ?? new Date(base.startAt)).toISOString(),
-    cadence: {
-      times: times.length > 0 ? times : base.cadence.times,
-      chaptersPerSlot,
-      weekdays
-    },
-    leadHours: count(input.leadHours, 0, 168, base.leadHours),
-    buffer: { target, warnBelow },
-    exceptions
-  };
-}
-function normalizeRules(raw, base) {
-  const input = raw && typeof raw === "object" ? raw : {};
-  return {
-    minWords: count(input.minWords, 0, 1e5, base.minWords),
-    titleMax: count(input.titleMax, 1, 200, base.titleMax),
-    summaryMax: count(input.summaryMax, 10, 5e3, base.summaryMax),
-    tagsMax: count(input.tagsMax, 0, 50, base.tagsMax),
-    allowImages: flag(input.allowImages, base.allowImages)
-  };
-}
-function normalizePlatformBook(raw, base) {
-  const input = raw && typeof raw === "object" ? raw : {};
-  const overridesRaw = input.overrides && typeof input.overrides === "object" ? input.overrides : {};
-  const milestonesRaw = input.milestones && typeof input.milestones === "object" ? input.milestones : {};
-  const tags = list(input.platformTags).filter((value) => typeof value === "string").map((value) => value.trim().slice(0, 24)).filter(Boolean).slice(0, PUBLISH_MAX_TAGS);
-  const url = typeof input.url === "string" && input.url.trim().length > 0 ? input.url.trim().slice(0, 500) : null;
-  const title = typeof overridesRaw.title === "string" && overridesRaw.title.trim().length > 0 ? overridesRaw.title.trim().slice(0, 200) : null;
-  const summary = typeof overridesRaw.summary === "string" && overridesRaw.summary.trim().length > 0 ? overridesRaw.summary.trim().slice(0, 2e3) : null;
-  return {
-    category: text(input.category, 40),
-    platformTags: tags,
-    overrides: { title, summary },
-    url,
-    milestones: {
-      account: flag(milestonesRaw.account, base.milestones.account),
-      verified: flag(milestonesRaw.verified, base.milestones.verified),
-      contracted: flag(milestonesRaw.contracted, base.milestones.contracted),
-      bookCreated: flag(milestonesRaw.bookCreated, base.milestones.bookCreated),
-      listed: flag(milestonesRaw.listed, base.milestones.listed)
-    }
-  };
-}
-function normalizeRecord(raw, now) {
-  if (!raw || typeof raw !== "object") return null;
-  const input = raw;
-  const state = input.state;
-  if (state !== "ready" && state !== "uploaded" && state !== "scheduled" && state !== "published" && state !== "blocked" && state !== "skipped") {
-    return null;
-  }
-  const hash2 = typeof input.contentHash === "string" && HASH_RE.test(input.contentHash) ? input.contentHash : null;
-  return {
-    state,
-    pinned: flag(input.pinned),
-    plannedAt: isoOrNull(input.plannedAt),
-    uploadBy: isoOrNull(input.uploadBy),
-    uploadedAt: isoOrNull(input.uploadedAt),
-    scheduledAt: isoOrNull(input.scheduledAt),
-    publishedAt: isoOrNull(input.publishedAt),
-    platformChapterId: text(input.platformChapterId, 120) || null,
-    platformUrl: text(input.platformUrl, 500) || null,
-    reason: text(input.reason, 500) || null,
-    contentHash: hash2,
-    titleOverride: text(input.titleOverride, 200) || null,
-    note: text(input.note, 2e3),
-    updatedAt: isoOrNull(input.updatedAt) ?? now.toISOString()
-  };
-}
-function normalizeLog(raw) {
-  return list(raw).filter((entry) => Boolean(entry) && typeof entry === "object").map((entry) => ({
-    at: isoOrNull(entry.at) ?? (/* @__PURE__ */ new Date()).toISOString(),
-    chapterId: text(entry.chapterId, 400),
-    action: text(entry.action, 40),
-    detail: text(entry.detail, 500)
-  })).slice(-PUBLISH_LOG_MAX);
-}
-function normalizePublishDoc(raw, now = /* @__PURE__ */ new Date()) {
-  const base = defaultPublishDoc(now);
-  if (!raw || typeof raw !== "object") return base;
-  const input = raw;
-  if (input.schemaVersion !== void 0 && input.schemaVersion !== PUBLISH_SCHEMA) {
-    throw invalid(`publish.json schema ${String(input.schemaVersion)} is not supported`);
-  }
-  const chapters = {};
-  const chaptersRaw = input.chapters && typeof input.chapters === "object" ? input.chapters : {};
-  for (const [key, value] of Object.entries(chaptersRaw)) {
-    if (!key.startsWith("chapters/") || !key.endsWith(".md") || key.includes("..")) continue;
-    const record = normalizeRecord(value, now);
-    if (record) chapters[key] = record;
-  }
-  const retired = {};
-  const retiredRaw = input.retired && typeof input.retired === "object" ? input.retired : {};
-  for (const [key, value] of Object.entries(retiredRaw)) {
-    if (!key.startsWith("chapters/") || key.includes("..")) continue;
-    const record = normalizeRecord(value, now);
-    if (!record) continue;
-    const extra = value;
-    retired[key] = {
-      ...record,
-      retiredAt: isoOrNull(extra.retiredAt) ?? now.toISOString(),
-      retiredReason: text(extra.retiredReason, 200) || "chapter-deleted"
-    };
-  }
-  const reminderRaw = input.reminder && typeof input.reminder === "object" ? input.reminder : {};
-  return {
-    schemaVersion: PUBLISH_SCHEMA,
-    revision: count(input.revision, 0, Number.MAX_SAFE_INTEGER, 0),
-    platform: "fanqie",
-    plan: normalizePlan(input.plan, base.plan),
-    platformBook: normalizePlatformBook(input.platformBook, base.platformBook),
-    rules: normalizeRules(input.rules, base.rules),
-    chapters,
-    retired,
-    reminder: {
-      enabled: flag(reminderRaw.enabled),
-      time: isValidTime(reminderRaw.time) ? reminderRaw.time : "09:00",
-      scheduleId: text(reminderRaw.scheduleId, 120) || null
-    },
-    log: normalizeLog(input.log)
-  };
-}
-function publishSlots(plan, from, need) {
-  const out = [];
-  if (!plan.enabled || need <= 0) return out;
-  const start = parseInstant(plan.startAt);
-  if (start === null) return out;
-  const lower = new Date(Math.max(start.getTime(), from.getTime()));
-  const exceptions = new Set(plan.exceptions);
-  const weekdays = new Set(plan.cadence.weekdays);
-  let day = localDayOf(lower, plan.timezone);
-  let produced = 0;
-  for (let guard = 0; guard < 3660 && produced < need; guard += 1) {
-    const allowed = !exceptions.has(day) && (weekdays.size === 0 || weekdays.has(isoWeekday(day)));
-    if (allowed) {
-      for (const time of plan.cadence.times) {
-        const at = zonedTimeToUtc(day, time, plan.timezone);
-        if (at.getTime() < lower.getTime() || at.getTime() < start.getTime()) continue;
-        out.push({ at: at.toISOString(), capacity: plan.cadence.chaptersPerSlot });
-        produced += plan.cadence.chaptersPerSlot;
-      }
-    }
-    day = addLocalDays(day, 1);
+function defaultFields(profile) {
+  const out = {};
+  for (const field of profile.fields) {
+    out[field.key] = field.kind === "enum" && field.options?.length ? field.options[0] : "";
   }
   return out;
 }
-function applyPublishPlan(doc, chapters, now) {
-  const previous = {};
-  const records = { ...doc.chapters };
-  const frozen = {};
-  for (const record of Object.values(records)) {
-    if (record.state === "uploaded" || record.state === "scheduled" || record.state === "published" || record.pinned) {
-      if (record.plannedAt) frozen[record.plannedAt] = (frozen[record.plannedAt] ?? 0) + 1;
-    }
-  }
-  const candidates = chapters.map((chapter) => ({ id: chapter.id, record: records[chapter.id] })).filter(
-    (candidate) => Boolean(candidate.record) && candidate.record.state === "ready" && !candidate.record.pinned
-  );
-  const slots = publishSlots(doc.plan, now, candidates.length + Object.keys(frozen).length + 8);
-  const next = { ...records };
-  let index = 0;
-  let moved = 0;
-  for (const slot of slots) {
-    let used = frozen[slot.at] ?? 0;
-    while (used < slot.capacity && index < candidates.length) {
-      const candidate = candidates[index];
-      if (!candidate) break;
-      previous[candidate.id] = candidate.record.plannedAt;
-      const plannedAt = slot.at;
-      const uploadBy = minusHours(plannedAt, doc.plan.leadHours);
-      if (candidate.record.plannedAt !== plannedAt || candidate.record.uploadBy !== uploadBy) {
-        next[candidate.id] = { ...candidate.record, plannedAt, uploadBy, updatedAt: now.toISOString() };
-        moved += 1;
-      }
-      index += 1;
-      used += 1;
-    }
-    if (index >= candidates.length) break;
-  }
-  return { doc: { ...doc, chapters: next }, previous, moved };
-}
-var ALLOWED = {
-  ready: ["uploaded", "scheduled", "published", "blocked", "skipped"],
-  uploaded: ["scheduled", "published", "ready", "blocked", "skipped"],
-  scheduled: ["published", "ready", "blocked", "skipped"],
-  published: ["blocked", "ready"],
-  blocked: ["ready", "skipped"],
-  skipped: ["ready"]
-};
-function canTransition(from, to, reset = false) {
-  if (from === "published" && to === "ready") return reset;
-  return ALLOWED[from].includes(to);
-}
-function applyPublishTransition(input) {
-  const { record, to, now } = input;
-  if (!canTransition(record.state, to, input.reset)) {
-    throw invalid(`cannot move a chapter from ${record.state} to ${to}`);
-  }
-  if (to === "blocked" && (input.reason ?? "").trim().length === 0) {
-    throw invalid("a blocked chapter needs a reason");
-  }
-  const stamp = now.toISOString();
-  const next = { ...record, state: to, updatedAt: stamp };
-  if (to === "ready") {
-    next.uploadedAt = null;
-    next.scheduledAt = null;
-    next.publishedAt = null;
-    next.reason = null;
-    next.contentHash = null;
-    if (!next.plannedAt) next.plannedAt = null;
-  } else if (to === "uploaded") {
-    next.uploadedAt = record.uploadedAt ?? stamp;
-    next.contentHash = input.hash;
-    next.reason = null;
-  } else if (to === "scheduled") {
-    next.uploadedAt = record.uploadedAt ?? stamp;
-    next.scheduledAt = isoOrNull(input.scheduledAt) ?? stamp;
-    next.contentHash = input.hash;
-    next.reason = null;
-  } else if (to === "published") {
-    next.uploadedAt = record.uploadedAt ?? stamp;
-    next.publishedAt = isoOrNull(input.publishedAt) ?? stamp;
-    next.contentHash = input.hash;
-    next.reason = null;
-  } else if (to === "blocked") {
-    next.reason = (input.reason ?? "").trim().slice(0, 500);
-  } else if (to === "skipped") {
-    next.reason = (input.reason ?? "").trim().slice(0, 500) || "skipped";
-  }
-  if (input.platformChapterId !== void 0) {
-    next.platformChapterId = text(input.platformChapterId, 120) || null;
-  }
-  if (input.platformUrl !== void 0) {
-    next.platformUrl = text(input.platformUrl, 500) || null;
-  }
-  return next;
-}
-function publishText(markdown) {
-  const warnings = [];
-  let text2 = markdown.replace(/\r\n/g, "\n");
-  text2 = text2.replace(/^---\n[\s\S]*?\n---\n?/, "");
-  text2 = text2.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt) => {
-    warnings.push(alt.trim().length > 0 ? `\u56FE\u7247\u672A\u6253\u5305\uFF1A${alt.trim()}` : "\u56FE\u7247\u672A\u6253\u5305");
-    return "";
-  });
-  text2 = text2.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  text2 = text2.replace(/<[^>]+>/g, "");
-  text2 = text2.replace(/^```[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, (_match, code) => {
-    warnings.push("\u4EE3\u7801\u56F4\u680F\u5DF2\u53BB\u6389\uFF0C\u4EC5\u4FDD\u7559\u5185\u5BB9");
-    return code;
-  });
-  text2 = text2.replace(/^#{1,6}[ \t]+/gm, "");
-  text2 = text2.replace(/^>[ \t]?/gm, "");
-  text2 = text2.replace(/^[ \t]*[-*+][ \t]+/gm, "");
-  text2 = text2.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
-  text2 = text2.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => {
-    warnings.push("\u5206\u9694\u7EBF\u5DF2\u8F6C\u4E3A\u7A7A\u884C");
-    return "";
-  });
-  text2 = text2.replace(/`([^`]+)`/g, "$1");
-  text2 = text2.replace(/\*\*([^*]+)\*\*/g, "$1");
-  text2 = text2.replace(/__([^_]+)__/g, "$1");
-  text2 = text2.replace(/~~([^~]+)~~/g, "$1");
-  text2 = text2.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
-  text2 = text2.replace(/(^|[^_])_([^_\n]+)_/g, "$1$2");
-  text2 = text2.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
-  text2 = text2.replace(/\n{3,}/g, "\n\n").trim();
-  return { body: text2, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
-}
-function hashPublishText(title, body) {
-  return `sha256:${createHash2("sha256").update(`${title}
-${body}`).digest("hex")}`;
-}
-function publishBuffer(doc, now) {
-  const count2 = Object.values(doc.chapters).filter((record) => {
-    if (record.state !== "uploaded" && record.state !== "scheduled") return false;
-    const at = parseInstant(record.plannedAt);
-    return at !== null && at.getTime() > now.getTime();
-  }).length;
-  const perDay = doc.plan.cadence.times.length * doc.plan.cadence.chaptersPerSlot;
-  return {
-    count: count2,
-    target: doc.plan.buffer.target,
-    warnBelow: doc.plan.buffer.warnBelow,
-    days: perDay > 0 ? Math.round(count2 / perDay * 10) / 10 : 0
-  };
-}
-function readinessOf(book, platformBook) {
-  const checks = [
-    ["title", book.title.trim().length > 0],
-    ["author", book.author.trim().length > 0],
-    ["summary", book.summary.trim().length > 0],
-    ["category", platformBook.category.trim().length > 0],
-    ["tags", platformBook.platformTags.length > 0],
-    ["cover", Boolean(book.cover)],
-    ["bookCreated", platformBook.milestones.bookCreated]
-  ];
-  const missing = checks.filter(([, ok]) => !ok).map(([name]) => name);
-  return { score: checks.length - missing.length, total: checks.length, missing };
-}
-function flagsOf(input) {
-  const flags = [];
-  const plannedAt = parseInstant(input.record.plannedAt);
-  if (plannedAt !== null) {
-    const passed = input.now.getTime() > plannedAt.getTime();
-    if (passed && (input.record.state === "ready" || input.record.state === "uploaded")) flags.push("late");
-    if (passed && input.record.state === "scheduled") flags.push("awaiting-confirm");
-  }
-  if (input.stale) flags.push("stale");
-  if (input.record.state === "ready" && input.chapterStatus === "draft") flags.push("draft-again");
-  if (input.words < input.rules.minWords) flags.push("short");
-  if (input.title.length > input.rules.titleMax) flags.push("long-title");
-  if (input.hasImages && !input.rules.allowImages) flags.push("has-images");
-  if (input.orphan) flags.push("orphan");
-  return flags;
-}
-function pushPublishLog(doc, entry) {
-  return { ...doc, log: [...doc.log, entry].slice(-PUBLISH_LOG_MAX) };
-}
 
 // src/core/production.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 // src/core/prod-format.ts
@@ -1675,72 +918,6 @@ function fmSet(fm, key, value) {
   fm.values[key] = value;
 }
 
-// src/core/profiles.ts
-var VIDEO = {
-  id: "video",
-  label: "\u77ED\u5267\u7248",
-  unit: "shot",
-  stage: "video",
-  itemPrefix: "sh",
-  fields: [
-    { key: "size", label: "\u666F\u522B", kind: "enum", options: ["\u7279\u5199", "\u8FD1\u666F", "\u4E2D\u666F", "\u5168\u666F", "\u8FDC\u666F"] },
-    { key: "move", label: "\u8FD0\u955C", kind: "enum", options: ["\u56FA\u5B9A", "\u63A8", "\u62C9", "\u6447", "\u79FB", "\u8DDF", "\u5347\u964D"] },
-    { key: "dur", label: "\u65F6\u957F", kind: "number" },
-    { key: "transition", label: "\u8F6C\u573A", kind: "enum", options: ["\u786C\u5207", "\u53E0\u5316", "\u6DE1\u5165", "\u6DE1\u51FA"] },
-    { key: "dialogue", label: "\u53F0\u8BCD", kind: "text" },
-    { key: "sfx", label: "\u97F3\u6548", kind: "text" },
-    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
-  ],
-  columns: ["size", "move", "dur"],
-  timeoutMs: 15 * 60 * 1e3,
-  outputExt: ["mp4", "mov"]
-};
-var AUDIOBOOK = {
-  id: "audiobook",
-  label: "\u6709\u58F0\u4E66",
-  unit: "chapter",
-  stage: "tts",
-  itemPrefix: null,
-  fields: [
-    { key: "voice", label: "\u97F3\u8272", kind: "text" },
-    { key: "dur", label: "\u65F6\u957F", kind: "number" }
-  ],
-  columns: ["voice", "dur"],
-  timeoutMs: 10 * 60 * 1e3,
-  outputExt: ["m4a", "mp3", "wav"]
-};
-var PICTUREBOOK = {
-  id: "picturebook",
-  label: "\u7ED8\u672C",
-  unit: "page",
-  stage: "image",
-  itemPrefix: "p",
-  fields: [
-    { key: "layout", label: "\u7248\u5F0F", kind: "enum", options: ["\u5168\u9875", "\u5BF9\u5F00", "\u4E0A\u6A2A\u4E0B\u7AD6", "\u7559\u767D"] },
-    { key: "bleed", label: "\u51FA\u8840", kind: "enum", options: ["\u5426", "\u662F"] },
-    { key: "textPos", label: "\u6587\u5B57\u4F4D\u7F6E", kind: "text" },
-    { key: "assets", label: "\u8D44\u4EA7", kind: "assets" }
-  ],
-  columns: ["layout", "bleed"],
-  timeoutMs: 5 * 60 * 1e3,
-  outputExt: ["png", "jpg"]
-};
-var PROFILES = {
-  video: VIDEO,
-  audiobook: AUDIOBOOK,
-  picturebook: PICTUREBOOK
-};
-function getProfile(id) {
-  return Object.prototype.hasOwnProperty.call(PROFILES, id) ? PROFILES[id] : null;
-}
-function defaultFields(profile) {
-  const out = {};
-  for (const field of profile.fields) {
-    out[field.key] = field.kind === "enum" && field.options?.length ? field.options[0] : "";
-  }
-  return out;
-}
-
 // src/core/production.ts
 var RESERVED_ITEM_KEYS = /* @__PURE__ */ new Set(["title", "no", "status", "source", "sourcehash"]);
 var ASSET_TYPES = ["cast", "scene", "prop", "style", "voice"];
@@ -1748,7 +925,7 @@ var ASSET_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
 var ASSET_MEDIA_TOTAL_BYTES = 64 * 1024 * 1024;
 var ITEM_BODY_MAX_BYTES = 256 * 1024;
 function sha8(text2) {
-  return createHash3("sha1").update(text2).digest("hex").slice(0, 12);
+  return createHash("sha1").update(text2).digest("hex").slice(0, 12);
 }
 function prodDir(deps, id) {
   return join(deps.root, PRODUCTIONS_DIR, assertProductionId(id));
@@ -2208,6 +1385,829 @@ async function writePrompt(deps, productionId, itemPath, input) {
   const absolute2 = join(deps.root, rel);
   await deps.repo.ensureDir(absolute2.slice(0, absolute2.lastIndexOf("/")));
   await deps.repo.writeText(absolute2, serializeFrontmatter(fm));
+}
+
+// src/core/layers.ts
+var LAYER_DECLARATION_FILE = "_layer.json";
+var LAYER_ID_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
+var LAYER_TITLE_MAX = 24;
+var LAYER_HINT_MAX = 120;
+var MAX_CUSTOM_LAYERS = 4;
+var RESERVED_LAYER_IDS = [
+  ...DOC_LAYERS,
+  CHAPTERS_DIR,
+  SETTING_DIR,
+  PRIVATE_DIR,
+  ASSETS_DIR,
+  PRODUCTIONS_DIR
+];
+var BUILTIN_LAYER_TITLES = {
+  world: "\u8BBE\u5B9A",
+  cast: "\u4EBA\u7269",
+  plot: "\u60C5\u8282",
+  state: "\u72B6\u6001"
+};
+var BUILTIN_LAYER_HINTS = {
+  world: "\u4E16\u754C\u89C4\u5219\u3001\u6587\u98CE\u7EAA\u5F8B\u3001\u771F\u76F8\u65F6\u95F4\u7EBF\u3001\u7EBF\u7D22\u8D26\u672C\u3001\u5377\u5F27",
+  cast: "\u4EBA\u7269\u7D22\u5F15\uFF0C\u4E00\u4EBA\u4E00\u5361\u7684\u4EBA\u7269\u5361",
+  plot: "\u5168\u4E66\u603B\u7EB2\u3001\u60C5\u8282\u7EBF\u72B6\u6001\u673A\u3001\u6BCF\u7AE0\u7EC6\u7EB2",
+  state: "\u5DF2\u786E\u7ACB\u4E8B\u5B9E\u3001\u4EBA\u7269\u72B6\u6001\u3001\u4F0F\u7B14\u3001\u94A9\u5B50\u3001\u6865\u6BB5"
+};
+function isReservedLayerId(id) {
+  return RESERVED_LAYER_IDS.includes(id);
+}
+function isLayerId(value) {
+  return LAYER_ID_PATTERN.test(value);
+}
+function assertLayerId(id) {
+  if (!isLayerId(id)) throw invalid(`invalid layer id: ${id}`);
+  if (isReservedLayerId(id)) throw invalid(`layer id is reserved: ${id}`);
+  return id;
+}
+function isLayerDirName(name) {
+  if (name.length === 0 || name.length > 64) return false;
+  if (name.trim() !== name) return false;
+  if (name.startsWith(".") || name.includes("/") || name.includes("\\") || name.includes("\0")) return false;
+  return !isReservedLayerId(name);
+}
+function isLayerDeclarationPath(path) {
+  const segments = path.split("/");
+  return segments.length === 2 && segments[1] === LAYER_DECLARATION_FILE && isLayerDirName(segments[0] ?? "");
+}
+function clip(text2, max) {
+  const clean = text2.trim();
+  const chars = [...clean];
+  return chars.length > max ? chars.slice(0, max).join("") : clean;
+}
+function parseLayerDeclaration(raw, fallbackTitle) {
+  const fallback = clip(fallbackTitle, LAYER_TITLE_MAX);
+  const clean = (raw ?? "").trim();
+  if (clean.length === 0) return { title: fallback, hint: "" };
+  let data;
+  try {
+    data = JSON.parse(clean);
+  } catch {
+    return { title: fallback, hint: "" };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { title: fallback, hint: "" };
+  const record = data;
+  const title = typeof record.title === "string" ? clip(record.title, LAYER_TITLE_MAX) : "";
+  const hint = typeof record.hint === "string" ? clip(record.hint, LAYER_HINT_MAX) : "";
+  return { title: title.length > 0 ? title : fallback, hint };
+}
+function layerDeclarationJson(input) {
+  const title = clip(input.title, LAYER_TITLE_MAX);
+  const hint = clip(input.hint ?? "", LAYER_HINT_MAX);
+  return `${JSON.stringify({ title, hint }, null, 2)}
+`;
+}
+function layerStarterDoc(title, hint, locale) {
+  const cleanTitle = clip(title, LAYER_TITLE_MAX) || "Layer";
+  const cleanHint = clip(hint, LAYER_HINT_MAX);
+  if (locale === "en") {
+    return `# ${cleanTitle}
+
+${cleanHint.length > 0 ? `> ${cleanHint}
+
+` : ""}## Purpose
+
+- (what belongs in this layer, and what does not)
+`;
+  }
+  return `# ${cleanTitle}
+
+${cleanHint.length > 0 ? `> ${cleanHint}
+
+` : ""}## \u7528\u9014
+
+- \uFF08\u8FD9\u4E00\u5C42\u653E\u4EC0\u4E48\u3001\u4E0D\u653E\u4EC0\u4E48\uFF09
+`;
+}
+function sortLayers(layers) {
+  const rank = (layer) => {
+    if (!layer.builtin) return DOC_LAYERS.length;
+    const index = DOC_LAYERS.indexOf(layer.id);
+    return index === -1 ? DOC_LAYERS.length : index;
+  };
+  return [...layers].sort((left, right) => {
+    const delta = rank(left) - rank(right);
+    return delta !== 0 ? delta : left.id.localeCompare(right.id);
+  });
+}
+function describeLayers(layers) {
+  const lines = ["\u672C\u4E66\u6309\u76EE\u5F55\u5206\u5C42\u7EC4\u7EC7\u6587\u6863\uFF08\u6BCF\u5C42\u4E00\u7C7B\uFF0C\u5148\u8BFB README.md \u7684\u5206\u5DE5\uFF0C\u518D\u6309\u9700\u53D6\u7528\uFF09\uFF1A"];
+  for (const layer of sortLayers(layers)) {
+    const title = layer.title ?? BUILTIN_LAYER_TITLES[layer.id] ?? layer.id;
+    const hint = layer.hint || BUILTIN_LAYER_HINTS[layer.id] || "";
+    const tail = hint.length > 0 ? `\uFF1A${hint}` : "";
+    const mark = layer.builtin ? "" : "\uFF08\u81EA\u5B9A\u4E49\u5C42\uFF09";
+    lines.push(`- ${layer.id}/\uFF08${title}\uFF09${tail}${mark}`);
+  }
+  lines.push(`- ${CHAPTERS_DIR}/\uFF1A\u6B63\u6587\uFF0C\u4E00\u7AE0\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6587\u4EF6\u540D\u524D\u7F00\u662F\u7AE0\u5E8F\u53F7`);
+  return lines.join("\n");
+}
+function assertLayerDocPath(path, layerIds) {
+  const clean = assertDocPathShape(path);
+  const id = clean.split("/")[0] ?? "";
+  if (!layerIds.includes(id)) throw invalid(`no such layer in this book: ${id}`);
+  return clean;
+}
+
+// src/core/search.ts
+var CONTEXT_CHARS = 26;
+var EMPTY = { hits: [], total: 0, docs: 0, truncated: false };
+function cutBefore(text2) {
+  const at = text2.lastIndexOf("\n");
+  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(at + 1), cut: true };
+}
+function cutAfter(text2) {
+  const at = text2.indexOf("\n");
+  return at < 0 ? { text: text2, cut: false } : { text: text2.slice(0, at), cut: true };
+}
+function flat(text2) {
+  return text2.replace(/\s+/g, " ");
+}
+function hitOf(doc, text2, offset, length) {
+  const start = Math.max(0, offset - CONTEXT_CHARS);
+  const end = Math.min(text2.length, offset + length + CONTEXT_CHARS);
+  const left = cutBefore(text2.slice(start, offset));
+  const right = cutAfter(text2.slice(offset + length, end));
+  const clippedLeft = left.cut || start > 0;
+  const clippedRight = right.cut || end < text2.length;
+  return {
+    scope: doc.scope,
+    id: doc.id,
+    title: doc.title,
+    group: doc.group,
+    ...doc.layer === void 0 ? {} : { layer: doc.layer },
+    offset,
+    before: (clippedLeft ? "\u2026" : "") + flat(left.text.trimStart()),
+    match: flat(text2.slice(offset, offset + length)),
+    after: flat(right.text.trimEnd()) + (clippedRight ? "\u2026" : "")
+  };
+}
+function searchDocs(docs, input) {
+  const needle = input.query.trim();
+  if (needle.length === 0) return { ...EMPTY };
+  const limit = Math.max(1, input.limit ?? 500);
+  const perDoc = Math.max(1, input.perDoc ?? 100);
+  const folded = input.caseSensitive === true ? needle : needle.toLowerCase();
+  const hits = [];
+  let total = 0;
+  let matchedDocs = 0;
+  for (const doc of docs) {
+    const haystack = input.caseSensitive === true ? doc.text : doc.text.toLowerCase();
+    let from = 0;
+    let taken = 0;
+    let any = false;
+    for (; ; ) {
+      const at = haystack.indexOf(folded, from);
+      if (at < 0) break;
+      any = true;
+      total += 1;
+      if (taken < perDoc && hits.length < limit) {
+        hits.push(hitOf(doc, doc.text, at, needle.length));
+        taken += 1;
+      }
+      from = at + Math.max(1, folded.length);
+    }
+    if (any) matchedDocs += 1;
+  }
+  return { hits, total, docs: matchedDocs, truncated: hits.length < total };
+}
+
+// src/core/docgen.ts
+import { createHash as createHash2 } from "node:crypto";
+var DOCGEN_DIR = ".motai/docgen";
+var DOCGEN_TTL_MS = 24 * 60 * 60 * 1e3;
+var DOCGEN_STALL_MS = 3 * 60 * 1e3;
+var DOCGEN_MAX_BYTES = 256 * 1024;
+var DOCGEN_INSTRUCTION_MAX = 500;
+var DOCGEN_REQUEST_PATTERN = /^docgen-[a-z0-9]{8,12}$/;
+function isDocGenAction(value) {
+  return value === "replace" || value === "append";
+}
+function newRequestId(random = () => Math.random().toString(36).slice(2)) {
+  const raw = `${random()}${random()}`.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return `docgen-${raw.slice(0, 10).padEnd(10, "0")}`;
+}
+function assertRequestId(value) {
+  if (!DOCGEN_REQUEST_PATTERN.test(value)) throw new Error(`invalid generation id: ${value}`);
+  return value;
+}
+function draftPath(requestId, kind) {
+  return `${DOCGEN_DIR}/${assertRequestId(requestId)}.${kind}`;
+}
+function contentHash(content) {
+  return createHash2("sha1").update(content, "utf8").digest("hex");
+}
+function parseDraftMeta(raw) {
+  if (raw === null) return null;
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const record = data;
+  const requestId = typeof record.requestId === "string" ? record.requestId : "";
+  const path = typeof record.path === "string" ? record.path : "";
+  const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
+  const base = typeof record.base === "string" ? record.base : "";
+  const baseWords = typeof record.baseWords === "number" ? record.baseWords : 0;
+  if (!DOCGEN_REQUEST_PATTERN.test(requestId)) return null;
+  if (path.length === 0 || createdAt.length === 0 || !isDocGenAction(record.action)) return null;
+  return {
+    requestId,
+    path,
+    action: record.action,
+    base,
+    baseWords,
+    createdAt
+  };
+}
+function unwrapFence(content) {
+  const clean = content.replace(/\r\n/g, "\n").trim();
+  const fenced = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(clean);
+  return (fenced?.[1] ?? clean).trim();
+}
+function composeDraft(base, draft, action) {
+  const body = unwrapFence(draft);
+  if (action === "replace") return `${body}
+`;
+  const head = base.replace(/\s+$/u, "");
+  return head.length === 0 ? `${body}
+` : `${head}
+
+${body}
+`;
+}
+function isExpired(createdAt, now = Date.now()) {
+  const created = Date.parse(createdAt);
+  return Number.isNaN(created) || now - created > DOCGEN_TTL_MS;
+}
+var trimHead = (text2, max) => text2.length > max ? `${text2.slice(0, max)}\u2026` : text2;
+var trimTail = (text2, max) => text2.length > max ? `\u2026${text2.slice(-max)}` : text2;
+function buildDocPromptText(input) {
+  const titles = BUILTIN_LAYER_TITLES;
+  const hints = BUILTIN_LAYER_HINTS;
+  const layerTitle = input.layerTitle ?? titles[input.layerId] ?? input.layerId;
+  const layerHint = input.layerHint || hints[input.layerId] || "";
+  const body = input.current;
+  const excerpt = input.action === "append" && body.length > 7e3 ? `${body.slice(0, 2e3)}
+\u2026\uFF08\u4E2D\u95F4\u7565\uFF09\u2026
+${body.slice(-4e3)}` : body.slice(0, 6e3);
+  const lines = [
+    `\u3010\u6587\u6863\u751F\u6210\u3011\u4E3A\u300A${input.bookTitle}\u300B\u8865\u4E00\u4EFD\u6587\u6863`,
+    "",
+    `\u76EE\u6807\uFF1A${input.path}\uFF08${input.layerId}/ \xB7 ${layerTitle}${layerHint.length > 0 ? `\uFF1A${layerHint}` : ""}\uFF09`,
+    `\u52A8\u4F5C\uFF1A${input.action === "replace" ? "\u6574\u7BC7\u66FF\u6362\uFF1A\u7528\u4F60\u5199\u7684\u5185\u5BB9\u66FF\u6362\u73B0\u6709\u6B63\u6587" : "\u7EED\u5199\uFF1A\u628A\u65B0\u5185\u5BB9\u8FFD\u52A0\u5230\u73B0\u6709\u6B63\u6587\u672B\u5C3E\uFF0C\u4E0D\u6539\u5DF2\u6709\u6BB5\u843D"}`,
+    `\u5F53\u524D\u5B57\u6570\uFF1A${countWords(body)}`,
+    input.instruction.length > 0 ? `\u9700\u6C42\uFF1A${input.instruction}` : "\u9700\u6C42\uFF1A\u4F5C\u8005\u6CA1\u6709\u5199\u5177\u4F53\u8981\u6C42\uFF0C\u8BF7\u6309\u8FD9\u4E00\u5C42\u7684\u7528\u9014\u548C\u8FD9\u4EFD\u6587\u6863\u73B0\u6709\u7684\u4F53\u4F8B\uFF0C\u628A\u5B83\u8865\u5B8C\u6574\u3002",
+    "",
+    "\u3010\u53C2\u8003\u6750\u6599\u3011",
+    "1. \u8FD9\u4EFD\u6587\u6863\u73B0\u5728\u7684\u6B63\u6587\uFF1A",
+    "<<<",
+    excerpt.length > 0 ? excerpt : "\uFF08\u7A7A\uFF09",
+    ">>>"
+  ];
+  if (input.readme.length > 0) {
+    lines.push("2. README \u5DE5\u7A0B\u5BFC\u822A\uFF08\u524D 1600 \u5B57\uFF09\uFF1A", trimHead(input.readme, 1600));
+  }
+  if (input.outline.length > 0) {
+    lines.push("3. \u603B\u7EB2\uFF08\u524D 1200 \u5B57\uFF09\uFF1A", trimHead(input.outline, 1200));
+  }
+  if (input.cast.length > 0) {
+    lines.push("4. \u4EBA\u7269\u7D22\u5F15\uFF08\u524D 800 \u5B57\uFF09\uFF1A", trimHead(input.cast, 800));
+  }
+  if (input.facts.length > 0) {
+    lines.push("5. \u5DF2\u786E\u7ACB\u4E8B\u5B9E\uFF08\u672B\u5C3E 800 \u5B57\uFF0C\u6700\u65B0\u5728\u540E\uFF09\uFF1A", trimTail(input.facts, 800));
+  }
+  lines.push(
+    "",
+    "\u3010\u8F93\u51FA\u8981\u6C42\u3011",
+    "- \u53EA\u5199\u8FD9\u4EFD\u6587\u6863\u7684 Markdown \u6B63\u6587\uFF1A\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981\u603B\u7ED3\u3001\u4E0D\u8981\u7528 ``` \u5305\u4F4F\u6574\u7BC7\u3002",
+    "- \u6CBF\u7528\u73B0\u6709\u6807\u9898\u5C42\u7EA7\u3001\u5F15\u7528\u5757\u3001\u8868\u683C\u4E0E\u5217\u8868\u4F53\u4F8B\uFF1B\u7EED\u5199\u4ECE\u672B\u5C3E\u63A5\u7740\u5199\uFF0C\u4E0D\u91CD\u590D\u5DF2\u6709\u6BB5\u843D\u3002",
+    "- \u4E0D\u7F16\u9020\u4E0E README\u3001\u603B\u7EB2\u3001\u4EBA\u7269\u7D22\u5F15\u3001\u72B6\u6001\u51B2\u7A81\u7684\u8BBE\u5B9A\uFF1B\u62FF\u4E0D\u51C6\u7684\u5199 TODO\u3002",
+    "- \u4E0D\u8981\u4FEE\u6539\u76EE\u6807\u6587\u6863\u672C\u8EAB\uFF0C\u4E5F\u4E0D\u8981\u52A8\u5176\u5B83\u6587\u4EF6\u3002",
+    "",
+    `\u3010\u843D\u76D8\u3011\u7528 write \u5DE5\u5177\u628A\u6B63\u6587\u5199\u5230\uFF1A${input.draftFile}`,
+    "\u5199\u5B8C\u53EA\u56DE\u4E00\u884C\uFF1A\u5DF2\u751F\u6210\u3002"
+  );
+  return lines.join("\n");
+}
+
+// src/core/service.ts
+import { createHash as createHash4 } from "node:crypto";
+import { basename, dirname, extname, join as join2 } from "node:path";
+
+// src/core/publish.ts
+import { createHash as createHash3 } from "node:crypto";
+var PUBLISH_FILE = "publish.json";
+var PUBLISH_SCHEMA = 1;
+var PUBLISH_DEFAULT_TIMEZONE = "Asia/Shanghai";
+var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+var HASH_RE = /^sha256:[0-9a-f]{64}$/;
+var DEFAULT_PUBLISH_RULES = {
+  minWords: 2e3,
+  titleMax: 30,
+  summaryMax: 500,
+  tagsMax: 5,
+  allowImages: false
+};
+var DEFAULT_PUBLISH_MILESTONES = {
+  account: false,
+  verified: false,
+  contracted: false,
+  bookCreated: false,
+  listed: false
+};
+function defaultPublishPlan(now, timezone = PUBLISH_DEFAULT_TIMEZONE) {
+  const day = localDayOf(now, timezone);
+  const startDay = addLocalDays(day, 1);
+  return {
+    enabled: true,
+    timezone,
+    startAt: zonedTimeToUtc(startDay, "12:00", timezone).toISOString(),
+    cadence: { times: ["12:00"], chaptersPerSlot: 1, weekdays: [] },
+    leadHours: 24,
+    buffer: { target: 6, warnBelow: 3 },
+    exceptions: []
+  };
+}
+function defaultPublishDoc(now = /* @__PURE__ */ new Date()) {
+  return {
+    schemaVersion: PUBLISH_SCHEMA,
+    revision: 0,
+    platform: "fanqie",
+    plan: defaultPublishPlan(now),
+    platformBook: {
+      category: "",
+      platformTags: [],
+      overrides: { title: null, summary: null },
+      url: null,
+      milestones: { ...DEFAULT_PUBLISH_MILESTONES }
+    },
+    rules: { ...DEFAULT_PUBLISH_RULES },
+    chapters: {},
+    retired: {},
+    reminder: { enabled: false, time: "09:00", scheduleId: null },
+    log: []
+  };
+}
+var formatterCache = /* @__PURE__ */ new Map();
+function formatterFor(timeZone) {
+  const known = formatterCache.get(timeZone);
+  if (known) return known;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23"
+  });
+  formatterCache.set(timeZone, formatter);
+  return formatter;
+}
+function partsInZone(date, timeZone) {
+  const parts = {};
+  for (const part of formatterFor(timeZone).formatToParts(date)) {
+    if (part.type !== "literal") parts[part.type] = part.value;
+  }
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second)
+  };
+}
+function localDayOf(date, timeZone) {
+  const parts = partsInZone(date, timeZone);
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+}
+function addLocalDays(day, delta) {
+  const [year, month, date] = day.split("-").map(Number);
+  const next = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, (date ?? 1) + delta));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    next.getUTCDate()
+  ).padStart(2, "0")}`;
+}
+function isoWeekday(day) {
+  const [year, month, date] = day.split("-").map(Number);
+  const raw = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1)).getUTCDay();
+  return raw === 0 ? 7 : raw;
+}
+function zoneOffsetMs(date, timeZone) {
+  const parts = partsInZone(date, timeZone);
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return asUtc - date.getTime();
+}
+function zonedTimeToUtc(day, time, timeZone) {
+  const [year, month, date] = day.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const guess = Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1, hour ?? 0, minute ?? 0, 0, 0);
+  let instant = guess - zoneOffsetMs(new Date(guess), timeZone);
+  instant = guess - zoneOffsetMs(new Date(instant), timeZone);
+  return new Date(instant);
+}
+function isValidTime(value) {
+  return typeof value === "string" && TIME_RE.test(value);
+}
+function isValidDay(value) {
+  if (typeof value !== "string" || !DAY_RE.test(value)) return false;
+  const [year, month, date] = value.split("-").map(Number);
+  const at = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1));
+  return at.getUTCFullYear() === year && at.getUTCMonth() + 1 === month && at.getUTCDate() === date;
+}
+function isValidTimezone(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 80) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function parseInstant(value) {
+  if (typeof value !== "string" || value.length === 0) return null;
+  const at = new Date(value);
+  return Number.isFinite(at.getTime()) ? at : null;
+}
+function isoOrNull(value) {
+  const at = parseInstant(value);
+  return at === null ? null : at.toISOString();
+}
+function minusHours(iso2, hours) {
+  return new Date(new Date(iso2).getTime() - hours * 36e5).toISOString();
+}
+function text(value, max, fallback = "") {
+  if (typeof value !== "string") return fallback;
+  return value.replace(/\u0000/g, "").slice(0, max);
+}
+function flag(value, fallback = false) {
+  return typeof value === "boolean" ? value : fallback;
+}
+function count(value, min, max, fallback) {
+  const number = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.max(min, Math.min(max, number));
+}
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
+function normalizePlan(raw, base) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const timezone = isValidTimezone(input.timezone) ? input.timezone : base.timezone;
+  const start = parseInstant(input.startAt);
+  const cadenceRaw = input.cadence && typeof input.cadence === "object" ? input.cadence : {};
+  const times = [...new Set(list(cadenceRaw.times).filter(isValidTime))].sort().slice(0, 6);
+  const weekdays = [
+    ...new Set(
+      list(cadenceRaw.weekdays).map((value) => typeof value === "number" ? Math.round(value) : 0).filter((value) => value >= 1 && value <= 7)
+    )
+  ].sort((a, b) => a - b);
+  const chaptersPerSlot = count(cadenceRaw.chaptersPerSlot, 1, 10, base.cadence.chaptersPerSlot);
+  const target = count(
+    input.buffer && typeof input.buffer === "object" ? input.buffer.target : void 0,
+    0,
+    100,
+    base.buffer.target
+  );
+  const warnBelow = count(
+    input.buffer && typeof input.buffer === "object" ? input.buffer.warnBelow : void 0,
+    0,
+    target,
+    Math.min(base.buffer.warnBelow, target)
+  );
+  const exceptions = [
+    ...new Set(list(input.exceptions).filter(isValidDay))
+  ].sort().slice(0, PUBLISH_MAX_EXCEPTIONS);
+  return {
+    enabled: flag(input.enabled, base.enabled),
+    timezone,
+    startAt: (start ?? new Date(base.startAt)).toISOString(),
+    cadence: {
+      times: times.length > 0 ? times : base.cadence.times,
+      chaptersPerSlot,
+      weekdays
+    },
+    leadHours: count(input.leadHours, 0, 168, base.leadHours),
+    buffer: { target, warnBelow },
+    exceptions
+  };
+}
+function normalizeRules(raw, base) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  return {
+    minWords: count(input.minWords, 0, 1e5, base.minWords),
+    titleMax: count(input.titleMax, 1, 200, base.titleMax),
+    summaryMax: count(input.summaryMax, 10, 5e3, base.summaryMax),
+    tagsMax: count(input.tagsMax, 0, 50, base.tagsMax),
+    allowImages: flag(input.allowImages, base.allowImages)
+  };
+}
+function normalizePlatformBook(raw, base) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const overridesRaw = input.overrides && typeof input.overrides === "object" ? input.overrides : {};
+  const milestonesRaw = input.milestones && typeof input.milestones === "object" ? input.milestones : {};
+  const tags = list(input.platformTags).filter((value) => typeof value === "string").map((value) => value.trim().slice(0, 24)).filter(Boolean).slice(0, PUBLISH_MAX_TAGS);
+  const url = typeof input.url === "string" && input.url.trim().length > 0 ? input.url.trim().slice(0, 500) : null;
+  const title = typeof overridesRaw.title === "string" && overridesRaw.title.trim().length > 0 ? overridesRaw.title.trim().slice(0, 200) : null;
+  const summary = typeof overridesRaw.summary === "string" && overridesRaw.summary.trim().length > 0 ? overridesRaw.summary.trim().slice(0, 2e3) : null;
+  return {
+    category: text(input.category, 40),
+    platformTags: tags,
+    overrides: { title, summary },
+    url,
+    milestones: {
+      account: flag(milestonesRaw.account, base.milestones.account),
+      verified: flag(milestonesRaw.verified, base.milestones.verified),
+      contracted: flag(milestonesRaw.contracted, base.milestones.contracted),
+      bookCreated: flag(milestonesRaw.bookCreated, base.milestones.bookCreated),
+      listed: flag(milestonesRaw.listed, base.milestones.listed)
+    }
+  };
+}
+function normalizeRecord(raw, now) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const state = input.state;
+  if (state !== "ready" && state !== "uploaded" && state !== "scheduled" && state !== "published" && state !== "blocked" && state !== "skipped") {
+    return null;
+  }
+  const hash2 = typeof input.contentHash === "string" && HASH_RE.test(input.contentHash) ? input.contentHash : null;
+  return {
+    state,
+    pinned: flag(input.pinned),
+    plannedAt: isoOrNull(input.plannedAt),
+    uploadBy: isoOrNull(input.uploadBy),
+    uploadedAt: isoOrNull(input.uploadedAt),
+    scheduledAt: isoOrNull(input.scheduledAt),
+    publishedAt: isoOrNull(input.publishedAt),
+    platformChapterId: text(input.platformChapterId, 120) || null,
+    platformUrl: text(input.platformUrl, 500) || null,
+    reason: text(input.reason, 500) || null,
+    contentHash: hash2,
+    titleOverride: text(input.titleOverride, 200) || null,
+    note: text(input.note, 2e3),
+    updatedAt: isoOrNull(input.updatedAt) ?? now.toISOString()
+  };
+}
+function normalizeLog(raw) {
+  return list(raw).filter((entry) => Boolean(entry) && typeof entry === "object").map((entry) => ({
+    at: isoOrNull(entry.at) ?? (/* @__PURE__ */ new Date()).toISOString(),
+    chapterId: text(entry.chapterId, 400),
+    action: text(entry.action, 40),
+    detail: text(entry.detail, 500)
+  })).slice(-PUBLISH_LOG_MAX);
+}
+function normalizePublishDoc(raw, now = /* @__PURE__ */ new Date()) {
+  const base = defaultPublishDoc(now);
+  if (!raw || typeof raw !== "object") return base;
+  const input = raw;
+  if (input.schemaVersion !== void 0 && input.schemaVersion !== PUBLISH_SCHEMA) {
+    throw invalid(`publish.json schema ${String(input.schemaVersion)} is not supported`);
+  }
+  const chapters = {};
+  const chaptersRaw = input.chapters && typeof input.chapters === "object" ? input.chapters : {};
+  for (const [key, value] of Object.entries(chaptersRaw)) {
+    if (!key.startsWith("chapters/") || !key.endsWith(".md") || key.includes("..")) continue;
+    const record = normalizeRecord(value, now);
+    if (record) chapters[key] = record;
+  }
+  const retired = {};
+  const retiredRaw = input.retired && typeof input.retired === "object" ? input.retired : {};
+  for (const [key, value] of Object.entries(retiredRaw)) {
+    if (!key.startsWith("chapters/") || key.includes("..")) continue;
+    const record = normalizeRecord(value, now);
+    if (!record) continue;
+    const extra = value;
+    retired[key] = {
+      ...record,
+      retiredAt: isoOrNull(extra.retiredAt) ?? now.toISOString(),
+      retiredReason: text(extra.retiredReason, 200) || "chapter-deleted"
+    };
+  }
+  const reminderRaw = input.reminder && typeof input.reminder === "object" ? input.reminder : {};
+  return {
+    schemaVersion: PUBLISH_SCHEMA,
+    revision: count(input.revision, 0, Number.MAX_SAFE_INTEGER, 0),
+    platform: "fanqie",
+    plan: normalizePlan(input.plan, base.plan),
+    platformBook: normalizePlatformBook(input.platformBook, base.platformBook),
+    rules: normalizeRules(input.rules, base.rules),
+    chapters,
+    retired,
+    reminder: {
+      enabled: flag(reminderRaw.enabled),
+      time: isValidTime(reminderRaw.time) ? reminderRaw.time : "09:00",
+      scheduleId: text(reminderRaw.scheduleId, 120) || null
+    },
+    log: normalizeLog(input.log)
+  };
+}
+function publishSlots(plan, from, need) {
+  const out = [];
+  if (!plan.enabled || need <= 0) return out;
+  const start = parseInstant(plan.startAt);
+  if (start === null) return out;
+  const lower = new Date(Math.max(start.getTime(), from.getTime()));
+  const exceptions = new Set(plan.exceptions);
+  const weekdays = new Set(plan.cadence.weekdays);
+  let day = localDayOf(lower, plan.timezone);
+  let produced = 0;
+  for (let guard = 0; guard < 3660 && produced < need; guard += 1) {
+    const allowed = !exceptions.has(day) && (weekdays.size === 0 || weekdays.has(isoWeekday(day)));
+    if (allowed) {
+      for (const time of plan.cadence.times) {
+        const at = zonedTimeToUtc(day, time, plan.timezone);
+        if (at.getTime() < lower.getTime() || at.getTime() < start.getTime()) continue;
+        out.push({ at: at.toISOString(), capacity: plan.cadence.chaptersPerSlot });
+        produced += plan.cadence.chaptersPerSlot;
+      }
+    }
+    day = addLocalDays(day, 1);
+  }
+  return out;
+}
+function applyPublishPlan(doc, chapters, now) {
+  const previous = {};
+  const records = { ...doc.chapters };
+  const frozen = {};
+  for (const record of Object.values(records)) {
+    if (record.state === "uploaded" || record.state === "scheduled" || record.state === "published" || record.pinned) {
+      if (record.plannedAt) frozen[record.plannedAt] = (frozen[record.plannedAt] ?? 0) + 1;
+    }
+  }
+  const candidates = chapters.map((chapter) => ({ id: chapter.id, record: records[chapter.id] })).filter(
+    (candidate) => Boolean(candidate.record) && candidate.record.state === "ready" && !candidate.record.pinned
+  );
+  const slots = publishSlots(doc.plan, now, candidates.length + Object.keys(frozen).length + 8);
+  const next = { ...records };
+  let index = 0;
+  let moved = 0;
+  for (const slot of slots) {
+    let used = frozen[slot.at] ?? 0;
+    while (used < slot.capacity && index < candidates.length) {
+      const candidate = candidates[index];
+      if (!candidate) break;
+      previous[candidate.id] = candidate.record.plannedAt;
+      const plannedAt = slot.at;
+      const uploadBy = minusHours(plannedAt, doc.plan.leadHours);
+      if (candidate.record.plannedAt !== plannedAt || candidate.record.uploadBy !== uploadBy) {
+        next[candidate.id] = { ...candidate.record, plannedAt, uploadBy, updatedAt: now.toISOString() };
+        moved += 1;
+      }
+      index += 1;
+      used += 1;
+    }
+    if (index >= candidates.length) break;
+  }
+  return { doc: { ...doc, chapters: next }, previous, moved };
+}
+var ALLOWED = {
+  ready: ["uploaded", "scheduled", "published", "blocked", "skipped"],
+  uploaded: ["scheduled", "published", "ready", "blocked", "skipped"],
+  scheduled: ["published", "ready", "blocked", "skipped"],
+  published: ["blocked", "ready"],
+  blocked: ["ready", "skipped"],
+  skipped: ["ready"]
+};
+function canTransition(from, to, reset = false) {
+  if (from === "published" && to === "ready") return reset;
+  return ALLOWED[from].includes(to);
+}
+function applyPublishTransition(input) {
+  const { record, to, now } = input;
+  if (!canTransition(record.state, to, input.reset)) {
+    throw invalid(`cannot move a chapter from ${record.state} to ${to}`);
+  }
+  if (to === "blocked" && (input.reason ?? "").trim().length === 0) {
+    throw invalid("a blocked chapter needs a reason");
+  }
+  const stamp = now.toISOString();
+  const next = { ...record, state: to, updatedAt: stamp };
+  if (to === "ready") {
+    next.uploadedAt = null;
+    next.scheduledAt = null;
+    next.publishedAt = null;
+    next.reason = null;
+    next.contentHash = null;
+    if (!next.plannedAt) next.plannedAt = null;
+  } else if (to === "uploaded") {
+    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.contentHash = input.hash;
+    next.reason = null;
+  } else if (to === "scheduled") {
+    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.scheduledAt = isoOrNull(input.scheduledAt) ?? stamp;
+    next.contentHash = input.hash;
+    next.reason = null;
+  } else if (to === "published") {
+    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.publishedAt = isoOrNull(input.publishedAt) ?? stamp;
+    next.contentHash = input.hash;
+    next.reason = null;
+  } else if (to === "blocked") {
+    next.reason = (input.reason ?? "").trim().slice(0, 500);
+  } else if (to === "skipped") {
+    next.reason = (input.reason ?? "").trim().slice(0, 500) || "skipped";
+  }
+  if (input.platformChapterId !== void 0) {
+    next.platformChapterId = text(input.platformChapterId, 120) || null;
+  }
+  if (input.platformUrl !== void 0) {
+    next.platformUrl = text(input.platformUrl, 500) || null;
+  }
+  return next;
+}
+function publishText(markdown) {
+  const warnings = [];
+  let text2 = markdown.replace(/\r\n/g, "\n");
+  text2 = text2.replace(/^---\n[\s\S]*?\n---\n?/, "");
+  text2 = text2.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt) => {
+    warnings.push(alt.trim().length > 0 ? `\u56FE\u7247\u672A\u6253\u5305\uFF1A${alt.trim()}` : "\u56FE\u7247\u672A\u6253\u5305");
+    return "";
+  });
+  text2 = text2.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  text2 = text2.replace(/<[^>]+>/g, "");
+  text2 = text2.replace(/^```[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, (_match, code) => {
+    warnings.push("\u4EE3\u7801\u56F4\u680F\u5DF2\u53BB\u6389\uFF0C\u4EC5\u4FDD\u7559\u5185\u5BB9");
+    return code;
+  });
+  text2 = text2.replace(/^#{1,6}[ \t]+/gm, "");
+  text2 = text2.replace(/^>[ \t]?/gm, "");
+  text2 = text2.replace(/^[ \t]*[-*+][ \t]+/gm, "");
+  text2 = text2.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
+  text2 = text2.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => {
+    warnings.push("\u5206\u9694\u7EBF\u5DF2\u8F6C\u4E3A\u7A7A\u884C");
+    return "";
+  });
+  text2 = text2.replace(/`([^`]+)`/g, "$1");
+  text2 = text2.replace(/\*\*([^*]+)\*\*/g, "$1");
+  text2 = text2.replace(/__([^_]+)__/g, "$1");
+  text2 = text2.replace(/~~([^~]+)~~/g, "$1");
+  text2 = text2.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
+  text2 = text2.replace(/(^|[^_])_([^_\n]+)_/g, "$1$2");
+  text2 = text2.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
+  text2 = text2.replace(/\n{3,}/g, "\n\n").trim();
+  return { body: text2, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
+}
+function hashPublishText(title, body) {
+  return `sha256:${createHash3("sha256").update(`${title}
+${body}`).digest("hex")}`;
+}
+function publishBuffer(doc, now) {
+  const count2 = Object.values(doc.chapters).filter((record) => {
+    if (record.state !== "uploaded" && record.state !== "scheduled") return false;
+    const at = parseInstant(record.plannedAt);
+    return at !== null && at.getTime() > now.getTime();
+  }).length;
+  const perDay = doc.plan.cadence.times.length * doc.plan.cadence.chaptersPerSlot;
+  return {
+    count: count2,
+    target: doc.plan.buffer.target,
+    warnBelow: doc.plan.buffer.warnBelow,
+    days: perDay > 0 ? Math.round(count2 / perDay * 10) / 10 : 0
+  };
+}
+function readinessOf(book, platformBook) {
+  const checks = [
+    ["title", book.title.trim().length > 0],
+    ["author", book.author.trim().length > 0],
+    ["summary", book.summary.trim().length > 0],
+    ["category", platformBook.category.trim().length > 0],
+    ["tags", platformBook.platformTags.length > 0],
+    ["cover", Boolean(book.cover)],
+    ["bookCreated", platformBook.milestones.bookCreated]
+  ];
+  const missing = checks.filter(([, ok]) => !ok).map(([name]) => name);
+  return { score: checks.length - missing.length, total: checks.length, missing };
+}
+function flagsOf(input) {
+  const flags = [];
+  const plannedAt = parseInstant(input.record.plannedAt);
+  if (plannedAt !== null) {
+    const passed = input.now.getTime() > plannedAt.getTime();
+    if (passed && (input.record.state === "ready" || input.record.state === "uploaded")) flags.push("late");
+    if (passed && input.record.state === "scheduled") flags.push("awaiting-confirm");
+  }
+  if (input.stale) flags.push("stale");
+  if (input.record.state === "ready" && input.chapterStatus === "draft") flags.push("draft-again");
+  if (input.words < input.rules.minWords) flags.push("short");
+  if (input.title.length > input.rules.titleMax) flags.push("long-title");
+  if (input.hasImages && !input.rules.allowImages) flags.push("has-images");
+  if (input.orphan) flags.push("orphan");
+  return flags;
+}
+function pushPublishLog(doc, entry) {
+  return { ...doc, log: [...doc.log, entry].slice(-PUBLISH_LOG_MAX) };
 }
 
 // src/core/zip.ts
@@ -8592,6 +8592,20 @@ function route(method, suffix, run2) {
     }
   };
 }
+function bytesRoute(suffix, run2) {
+  return {
+    path: `${API_PREFIX}${suffix}`,
+    methods: ["GET"],
+    requestBody: "buffered",
+    async fetch(request) {
+      try {
+        return await run2(new URL(request.url));
+      } catch (cause) {
+        return failure(cause);
+      }
+    }
+  };
+}
 function invalid2(message) {
   return new MotaiError("invalid_argument", message, 400);
 }
@@ -8639,6 +8653,36 @@ function query(url, key) {
   const value = url.searchParams.get(key);
   if (!value) throw invalid2(`${key} is required`);
   return value;
+}
+function stringRecordOf(body, key) {
+  const value = body[key];
+  if (value === void 0) return void 0;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid2(`${key} must be an object of strings`);
+  }
+  const out = {};
+  for (const [name, item] of Object.entries(value)) {
+    if (typeof item !== "string") throw invalid2(`${key}.${name} must be a string`);
+    out[name] = item;
+  }
+  return out;
+}
+var MEDIA_TYPES = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  m4a: "audio/mp4",
+  mp3: "audio/mpeg",
+  wav: "audio/wav"
+};
+function mediaTypeOf(path) {
+  const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  return MEDIA_TYPES[ext] ?? "application/octet-stream";
 }
 function localeOf(body) {
   return body.locale === "en" ? "en" : "zh";
@@ -11230,6 +11274,127 @@ ${lore}` : "",
         requiredString(body, "runId", 60)
       );
       return { discarded: true };
+    }),
+    /* ------------------------------ 制作（P0–P2） ------------------------------ */
+    route("GET", "/prod/list", async (_request, url) => service.listProductions(query(url, "bookId"))),
+    route("GET", "/prod/meta", async (_request, url) => service.readProduction(query(url, "bookId"), query(url, "productionId"))),
+    route("GET", "/prod/items", async (_request, url) => service.listProdItems(query(url, "bookId"), query(url, "productionId"))),
+    route("GET", "/prod/item", async (_request, url) => service.readProdItem(query(url, "bookId"), query(url, "productionId"), query(url, "path"))),
+    route("GET", "/prod/prompt", async (_request, url) => service.readProdPrompt(query(url, "bookId"), query(url, "productionId"), query(url, "path"))),
+    route("GET", "/prod/takes", async (_request, url) => service.listProdTakes(query(url, "bookId"), query(url, "productionId"), query(url, "path"))),
+    route("GET", "/prod/assets", async (_request, url) => service.listAssets(query(url, "bookId"))),
+    route("GET", "/prod/stale", async (_request, url) => service.prodStaleReport(query(url, "bookId"), query(url, "productionId"))),
+    bytesRoute("/prod/media", async (url) => {
+      const bookId = query(url, "bookId");
+      const rel = assertMediaPath(query(url, "path"));
+      const bytes = await nodeBookRepo.readBytes(join8(bookDirOf(bookId), rel));
+      if (bytes === null) throw notFound(`media not found: ${rel}`);
+      return new Response(bytes, {
+        headers: {
+          "content-type": mediaTypeOf(rel),
+          "cache-control": "no-store"
+        }
+      });
+    }),
+    route("POST", "/prod/create", async (request) => {
+      const body = await readJson(request);
+      const profileId = requiredString(body, "profile", 20);
+      if (!getProfile(profileId)) throw invalid2(`unknown profile: ${profileId}`);
+      const id = optionalString(body, "id", 24);
+      return service.createProduction(requiredString(body, "bookId", 80), {
+        ...id ? { id } : {},
+        title: requiredString(body, "title", 120),
+        profile: profileId
+      });
+    }),
+    route("POST", "/prod/item/save", async (request) => {
+      const body = await readJson(request);
+      const fields = stringRecordOf(body, "fields");
+      const status = body.status === "approved" ? "approved" : body.status === "draft" ? "draft" : void 0;
+      return service.saveProdItem(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "productionId", 24),
+        requiredString(body, "path", 400),
+        {
+          ...optionalString(body, "title", 200) ? { title: optionalString(body, "title", 200) } : {},
+          ...fields ? { fields } : {},
+          ...typeof body.body === "string" ? { body: body.body } : {},
+          ...status ? { status } : {},
+          ...optionalString(body, "source", 400) ? { source: optionalString(body, "source", 400) } : {},
+          ...optionalString(body, "sourceHash", 40) ? { sourceHash: optionalString(body, "sourceHash", 40) } : {},
+          ...optionalString(body, "etag", 40) ? { etag: optionalString(body, "etag", 40) } : {}
+        }
+      );
+    }),
+    route("POST", "/prod/item/create", async (request) => {
+      const body = await readJson(request);
+      return service.createProdItem(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "productionId", 24),
+        optionalString(body, "parent", 300) ?? "",
+        { title: optionalString(body, "title", 200) ?? "" }
+      );
+    }),
+    route("POST", "/prod/item/move", async (request) => {
+      const body = await readJson(request);
+      const to = Number(body.to);
+      if (!Number.isInteger(to) || to < 1 || to > 5e3) throw invalid2("to must be a small positive integer");
+      return service.moveProdItem(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "productionId", 24),
+        requiredString(body, "path", 400),
+        to
+      );
+    }),
+    route("POST", "/prod/item/delete", async (request) => {
+      const body = await readJson(request);
+      await service.deleteProdItem(
+        requiredString(body, "bookId", 80),
+        requiredString(body, "productionId", 24),
+        requiredString(body, "path", 400)
+      );
+      return { deleted: true };
+    }),
+    route("POST", "/prod/asset/save", async (request) => {
+      const body = await readJson(request);
+      const type = requiredString(body, "type", 20);
+      if (!["cast", "scene", "prop", "style", "voice"].includes(type)) {
+        throw invalid2(`unknown asset type: ${type}`);
+      }
+      const refs = Array.isArray(body.refs) ? body.refs.filter((ref) => typeof ref === "string") : [];
+      return service.saveAsset(requiredString(body, "bookId", 80), requiredString(body, "id", 200), {
+        title: requiredString(body, "title", 120),
+        type,
+        refs,
+        license: optionalString(body, "license", 200) ?? "",
+        body: typeof body.body === "string" ? body.body : "",
+        ...optionalString(body, "source", 200) ? { source: optionalString(body, "source", 200) } : {}
+      });
+    }),
+    route("POST", "/prod/media/upload", async (request) => {
+      const body = await readJson(request);
+      const uploadId = requiredString(body, "uploadId", 40).toLowerCase();
+      const index = Number(body.index);
+      if (!Number.isInteger(index) || index < 0 || index > 4096) {
+        throw invalid2("index must be a small non-negative integer");
+      }
+      if (index === 0) void sweepStaged(library).catch(() => void 0);
+      const staged = await appendChunk(
+        library,
+        uploadId,
+        index,
+        base64Bytes(body, "contentBase64", IMPORT_CHUNK_BYTES),
+        ASSET_MEDIA_MAX_BYTES
+      );
+      if (body.last !== true) return { ...staged, done: false };
+      const bytes = await readStaged(library, uploadId);
+      const name = requiredString(body, "name", 200);
+      try {
+        const put = await service.putAssetMedia(requiredString(body, "bookId", 80), name, bytes);
+        return { ...put, done: true };
+      } finally {
+        await dropStaged(library, uploadId).catch(() => void 0);
+      }
     })
   ];
   bindTurnSnapshots();

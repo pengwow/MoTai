@@ -163,6 +163,22 @@ const expectedRoutes = [
   '/api/motai/publish/reflow',
   '/api/motai/publish/pack',
   '/api/motai/publish/reminder',
+  '/api/motai/prod/list',
+  '/api/motai/prod/meta',
+  '/api/motai/prod/items',
+  '/api/motai/prod/item',
+  '/api/motai/prod/prompt',
+  '/api/motai/prod/takes',
+  '/api/motai/prod/assets',
+  '/api/motai/prod/stale',
+  '/api/motai/prod/media',
+  '/api/motai/prod/create',
+  '/api/motai/prod/item/save',
+  '/api/motai/prod/item/create',
+  '/api/motai/prod/item/move',
+  '/api/motai/prod/item/delete',
+  '/api/motai/prod/asset/save',
+  '/api/motai/prod/media/upload',
 ]
 
 {
@@ -203,7 +219,9 @@ const expectedRoutes = [
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/doc/generate/status', '/doc/generate/latest',
     '/book/cover-draft', '/book/readme', '/session/receipt', '/session/pending', '/analysis/status', '/analysis/coverage',
-    '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc']
+    '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc',
+    '/prod/list', '/prod/meta', '/prod/items', '/prod/item', '/prod/prompt', '/prod/takes',
+    '/prod/assets', '/prod/stale', '/prod/media']
   const seenPaths = new Set()
   for (const route of registered) {
     assert.ok(route.path.startsWith('/api/'), `host: ${route.path} below /api`)
@@ -794,6 +812,150 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     report = await service.prodStaleReport(bookId, 'video-01')
     assert.equal(report.prompts[target.path], true, 'production: editing the item stales the prompt')
   } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+/**
+ * `/api/motai/prod/*`：宿主这一层只做参数校验与错误映射，业务规则全在服务里。
+ * 这里走一遍建工程 → 建条目 → 保存 → 资产 → 媒体上传与读取 → 删除。
+ */
+{
+  const root = await mkdtemp(join(tmpdir(), 'motai-prod-routes-'))
+  const previous = process.env.MOTAI_LIBRARY
+  try {
+    process.env.MOTAI_LIBRARY = root
+    const routes = []
+    const ctx = {
+      connection: { fetch: { register(route) { routes.push(route); return () => {} } } },
+      effect(run) { return run() },
+      get() { return undefined },
+    }
+    host.apply(ctx)
+    const byPath = new Map(routes.map((entry) => [entry.path, entry]))
+    const call = async (path, body) => {
+      const entry = byPath.get(path)
+      assert.ok(entry, `prod routes: ${path} registered`)
+      const init = body === undefined
+        ? {}
+        : {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+      const response = await entry.fetch(new Request(`http://local${path}`, init))
+      return { status: response.status, body: await response.json() }
+    }
+
+    const created = await call('/api/motai/book/create', { title: '制作路由' })
+    const bookId = created.body.data.book.id
+
+    const made = await call('/api/motai/prod/create', {
+      bookId,
+      id: 'video-01',
+      title: '短剧版',
+      profile: 'video',
+    })
+    assert.equal(made.body.ok, true, 'prod routes: production created')
+    assert.equal(made.body.data.profile, 'video')
+
+    const listed = await byPath
+      .get('/api/motai/prod/list')
+      .fetch(new Request(`http://local/api/motai/prod/list?bookId=${bookId}`))
+      .then((r) => r.json())
+    assert.equal(listed.data.length, 1, 'prod routes: list reads the production back')
+
+    const item = await call('/api/motai/prod/item/create', {
+      bookId,
+      productionId: 'video-01',
+      parent: 'ep-01/sc-01',
+      title: '破庙·雨',
+    })
+    assert.equal(item.body.ok, true)
+    const itemPath = item.body.data.path
+
+    const saved = await call('/api/motai/prod/item/save', {
+      bookId,
+      productionId: 'video-01',
+      path: itemPath,
+      fields: { size: '特写', move: '固定', dur: '3.5', assets: '' },
+      body: '破庙内。\n',
+      status: 'approved',
+    })
+    assert.equal(saved.body.data.item.status, 'approved')
+
+    const report = await byPath
+      .get('/api/motai/prod/stale')
+      .fetch(new Request(`http://local/api/motai/prod/stale?bookId=${bookId}&productionId=video-01`))
+      .then((r) => r.json())
+    assert.equal(report.ok, true, 'prod routes: stale report answers')
+    assert.equal(Object.keys(report.data.items).length, 1)
+
+    const asset = await call('/api/motai/prod/asset/save', {
+      bookId,
+      id: 'cast/jiang-jin',
+      type: 'cast',
+      title: '江烬',
+      refs: [],
+      license: '自绘',
+      body: '窄脸。\n',
+    })
+    assert.equal(asset.body.data.id, 'cast/jiang-jin')
+
+    const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 7, 7, 7])
+    const uploaded = await call('/api/motai/prod/media/upload', {
+      bookId,
+      uploadId: 'u0123456789',
+      index: 0,
+      contentBase64: Buffer.from(png).toString('base64'),
+      name: 'front.png',
+      last: true,
+    })
+    assert.equal(uploaded.body.data.done, true, 'prod routes: media upload finishes')
+    const mediaPath = uploaded.body.data.path
+
+    const mediaResponse = await byPath
+      .get('/api/motai/prod/media')
+      .fetch(
+        new Request(
+          `http://local/api/motai/prod/media?bookId=${bookId}&path=${encodeURIComponent(mediaPath)}`,
+        ),
+      )
+    assert.equal(mediaResponse.headers.get('content-type'), 'image/png')
+    const shown = new Uint8Array(await mediaResponse.arrayBuffer())
+    assert.deepEqual([...shown], [...png], 'prod routes: media bytes round-trip')
+
+    const badProfile = await call('/api/motai/prod/create', {
+      bookId,
+      title: 'x',
+      profile: 'nope',
+    })
+    assert.equal(badProfile.status, 400, 'prod routes: unknown profile is a 400')
+    assert.equal(badProfile.body.code, 'invalid_argument')
+
+    const missingQuery = await byPath
+      .get('/api/motai/prod/items')
+      .fetch(new Request(`http://local/api/motai/prod/items?bookId=${bookId}`))
+    assert.equal(missingQuery.status, 400, 'prod routes: a required query param is enforced')
+
+    const deleted = await call('/api/motai/prod/item/delete', {
+      bookId,
+      productionId: 'video-01',
+      path: itemPath,
+    })
+    assert.equal(deleted.body.data.deleted, true)
+    const after = await byPath
+      .get('/api/motai/prod/items')
+      .fetch(
+        new Request(
+          `http://local/api/motai/prod/items?bookId=${bookId}&productionId=video-01`,
+        ),
+      )
+      .then((r) => r.json())
+    assert.equal(after.data.length, 0, 'prod routes: deleted item is gone')
+  } finally {
+    if (previous === undefined) delete process.env.MOTAI_LIBRARY
+    else process.env.MOTAI_LIBRARY = previous
     await rm(root, { recursive: true, force: true })
   }
 }
