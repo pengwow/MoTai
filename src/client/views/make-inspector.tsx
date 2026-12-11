@@ -8,6 +8,7 @@
 import * as React from 'react'
 import type {
   AssetCard,
+  ItemSourceState,
   ProdItem,
   ProductionForm,
   PromptDoc,
@@ -15,8 +16,8 @@ import type {
   TakeMeta,
 } from '../../core/types'
 import { api } from '../api'
-import { useTranslate, type ClientContext } from '../ctx'
-import { assetIdsOf, frameOf, shotLabel } from './prod-lib'
+import { useTranslate, type ClientContext, type Translate } from '../ctx'
+import { assetIdsOf, frameOf, shotLabel, sourceLabel } from './prod-lib'
 
 export interface InspectorDraft {
   title: string
@@ -43,6 +44,15 @@ export interface MakeInspectorProps {
   onMove: (delta: number) => void
   /** 删掉传进来的这一条（视图那边据此确认、删盘、重载）。 */
   onRemove: (item: ProdItem) => void
+  /** 跳回写作面并定位到出处那一段（视图交给面板去切面）。 */
+  onOpenSource: (target: SourceTarget) => void
+}
+
+/** 跳转目标：文档路径 + 段号 / 引文（引文用于段号对不上时回退搜索）。 */
+export interface SourceTarget {
+  path: string
+  index?: number
+  excerpt?: string
 }
 
 /** 短属性做成胶囊：枚举、数字；其余（文本 / 列表）留给正文底下的行。 */
@@ -195,6 +205,24 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
           {refs.length === 0 ? <span className="pr-note">{t('prodNoAssets')}</span> : null}
         </div>
 
+        <div className="pr-lbl">{t('prodSource')}</div>
+        {item.source === undefined ? (
+          <div className="pr-note">{t('prodNoSource')}</div>
+        ) : (
+          <SourceBlock
+            t={t}
+            item={item}
+            state={stale?.sources[item.path]}
+            onOpen={() =>
+              props.onOpenSource({
+                path: item.source as string,
+                ...(item.sourcePara === undefined ? {} : { index: item.sourcePara }),
+                ...(item.sourceExcerpt === undefined ? {} : { excerpt: item.sourceExcerpt }),
+              })
+            }
+          />
+        )}
+
         {form.executor === undefined ? (
           <div className="pr-note" style={{ marginTop: 8 }}>
             {t('prodNoExecutor')}
@@ -254,6 +282,62 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * 出处：一句人话 + 建立时那段引文 + 「在写作面打开」。
+ *
+ * 界面上不出现哈希：作者要知道的是"原文那一段还在不在、变成什么样了"，
+ * 不是指纹。`edited` 的「现在」那一行要读原文，等 P3 按需展开，这里不预取。
+ */
+function SourceBlock({
+  t,
+  item,
+  state,
+  onOpen,
+}: {
+  t: Translate
+  item: ProdItem
+  state: ItemSourceState | undefined
+  onOpen: () => void
+}): React.JSX.Element {
+  // 报告还没到（`state` 没有）时不表态：宁可少一个词，也不谎称「未改动」。
+  const kind = state?.kind
+  const lost = kind === 'stale' || kind === 'missing'
+  const current = state?.index ?? item.sourcePara
+  const label =
+    kind === undefined ? ''
+    : kind === 'missing' ? t('prodSourceMissing')
+    : kind === 'stale' ? t('prodSourceStale')
+    : kind === 'edited' ? t('prodSourceEdited')
+    : t('prodSourceFresh')
+  const para =
+    current === undefined
+      ? ''
+      : t(lost ? 'prodSourceParaOld' : 'prodSourcePara').replace('{n}', String(current))
+
+  return (
+    <div className={`pr-source ${kind ?? ''}`}>
+      <div className="pr-source-head">
+        <span className="pr-source-doc" title={item.source}>
+          {sourceLabel(item.source ?? '')}
+        </span>
+        {para.length > 0 ? <span className="pr-source-para">{para}</span> : null}
+        {label.length === 0 ? null : <span className={`pr-source-kind ${kind}`}>{label}</span>}
+        <span className="pr-grow" />
+        <button className="pr-link" onClick={onOpen}>
+          {t('prodOpenInWrite')} →
+        </button>
+      </div>
+      {item.sourceExcerpt === undefined ? null : (
+        <blockquote className="pr-quote">
+          <span className="pr-quote-lb">{t('prodSourceBefore')}</span>
+          {item.sourceExcerpt}
+        </blockquote>
+      )}
+      {kind === 'edited' ? <div className="pr-note">{t('prodSourceEditedHint')}</div> : null}
     </div>
   )
 }

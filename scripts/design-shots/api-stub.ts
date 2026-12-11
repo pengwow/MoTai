@@ -364,6 +364,7 @@ export const calls: {
   answerQuestion: Array<Record<string, unknown>>
   prodItemDelete: Array<Record<string, unknown>>
   prodSceneDelete: Array<Record<string, unknown>>
+  readChapter: string[]
 } = {
   writeRequest: [],
   saveChapter: [],
@@ -389,6 +390,7 @@ export const calls: {
   answerQuestion: [],
   prodItemDelete: [],
   prodSceneDelete: [],
+  readChapter: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -1200,7 +1202,10 @@ const base = {
   },
   tree: async () => liveTree(),
   openBook: async () => liveTree(),
-  readChapter: async (): Promise<ChapterContent> => ({ ...content, content: liveText, etag: liveEtag }),
+  readChapter: async (_bookId: string, chapterId?: string): Promise<ChapterContent> => {
+    calls.readChapter.push(chapterId ?? content.id)
+    return { ...content, content: liveText, etag: liveEtag }
+  },
   saveChapter: async (input: { bookId: string; chapterId: string; content: string }) => {
     calls.saveChapter.push(input)
     const changed = input.content !== liveText
@@ -1722,6 +1727,12 @@ const prodStaleFixture = {
   items: { 'ep-01/sc-01/sh-003-雨幕': true },
   prompts: {},
   takes: {},
+  // 前两条有出处：一条原文没动过，一条原文那段被改过；第三条是手建的。
+  sources: {
+    'ep-01/sc-01/sh-001-破庙·雨': { kind: 'fresh' as const, index: 2 },
+    'ep-01/sc-01/sh-002-抬眼': { kind: 'edited' as const, index: 3 },
+    'ep-01/sc-01/sh-003-雨幕': { kind: 'stale' as const },
+  },
   coverage: {
     'ep-01/sc-01/sh-001-破庙·雨': { prompt: true, takes: 1, picked: true },
     'ep-01/sc-01/sh-002-抬眼': { prompt: true, takes: 1, picked: false },
@@ -1772,6 +1783,27 @@ const prodItems = [
   prodItem('ep-01/sc-01/sh-002-抬眼', '抬眼', '江烬抬眼，看向门外。\n', '2.0', 'approved'),
   prodItem('ep-01/sc-01/sh-003-雨幕', '雨幕', '破庙外雨幕压下来。\n', '4.0', 'draft'),
 ]
+
+// 出处四字段：stub 里手写，和宿主从原文算出来的一样用法。
+Object.assign(prodItems[0]!, {
+  source: 'chapters/vol-01/ch-0002-第一盏灯.md',
+  sourceHash: 'aaaa1111bbbb',
+  sourcePara: 2,
+  sourceExcerpt: '雨停的时候，江烬正蹲在灯柱底下数铜板。',
+})
+Object.assign(prodItems[1]!, {
+  source: 'chapters/vol-01/ch-0002-第一盏灯.md',
+  sourceHash: 'cccc2222dddd',
+  sourcePara: 3,
+  sourceExcerpt: '“又是豁的。”老瞎子在他背后开口',
+})
+// 第三条的原文那段已经没了：出处还在，但定位会落空。
+Object.assign(prodItems[2]!, {
+  source: 'chapters/vol-01/ch-0002-第一盏灯.md',
+  sourceHash: 'eeee3333ffff',
+  sourcePara: 6,
+  sourceExcerpt: '他把灯芯挑亮，屋里便再没有暗处。',
+})
 
 /**
  * The item list is mutable once a case deletes something: the desk reloads after

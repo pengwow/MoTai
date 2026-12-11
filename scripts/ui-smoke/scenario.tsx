@@ -316,6 +316,39 @@ const cases: Record<string, Case> = {
     )
     expect('派发按钮先置灰', Boolean((document.querySelector('.pr-dispatch') as HTMLButtonElement | null)?.disabled))
 
+    // 出处三种样子：原文没动过 / 原文那段被改过 / 手建的没有出处。
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
+    await until(() => document.querySelector('.pr-source') !== null, '出处一节')
+    expect(
+      '没改过的出处说「未改动」',
+      document.querySelector('.pr-source-kind.fresh') !== null && text().includes('未改动'),
+    )
+    expect(
+      '出处带文档名与段号',
+      text().includes('第一盏灯') && text().includes('第 2 段'),
+      text().slice(0, 200),
+    )
+    expect(
+      '出处显示建立时的引文',
+      text().includes('建立时') && text().includes('数铜板'),
+      `${document.querySelector('.pr-quote')?.textContent ?? '没有引文块'} / ${text().includes('建立时')}`,
+    )
+
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[1]?.click()
+    await until(() => document.querySelector('.pr-source-kind.edited') !== null, '被改过的出处')
+    expect(
+      '被改过的出处说「这一段被改过」并说明不自动改',
+      text().includes('这一段被改过') && text().includes('由你决定'),
+    )
+
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[2]?.click()
+    await until(() => document.querySelector('.pr-source-kind.stale') !== null, '失效的出处')
+    expect(
+      '找不到那段时说「找不到这一段了」并保留原段号',
+      text().includes('找不到这一段了') && text().includes('第 6 段（原）'),
+      text().slice(0, 200),
+    )
+
     // ＋ 在哪，－ / × 就在哪：删除入口与新建入口一一对应。
     expect(
       '每张卡都有删除角标',
@@ -400,10 +433,47 @@ const cases: Record<string, Case> = {
     await until(() => document.querySelector('.pr-insp .pr-field') === null, '纯文本没有字段')
     expect('没有字段就不渲染字段行', true)
     expect(
+      '手建的条目说实话：没有出处',
+      document.querySelector('.pr-source') === null && text().includes('没有出处'),
+    )
+    expect(
       '纯文本没有派发按钮',
       document.querySelector('.pr-dispatch') === null && text().includes('没有提示词和出片'),
       `${document.querySelectorAll('.pr-dispatch').length} 个派发按钮 / ${text().includes('没有提示词和出片')} 提示 / ${text().includes('这个形态')}`,
     )
+  },
+
+  /** 出处跳转：从制作面点「在写作面打开」，落到原文那一篇上。 */
+  makeJump: async () => {
+    await openFirstBook()
+    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
+    await until(() => document.querySelector('.pr-link') !== null, '出处里的打开按钮')
+    document.querySelector<HTMLElement>('.pr-link')?.click()
+
+    await until(() => document.querySelector('.cm-content') !== null, '写作面的编辑器')
+    expect(
+      '跳过去读的就是出处那篇文档',
+      calls.readChapter.includes('chapters/vol-01/ch-0002-第一盏灯.md'),
+      calls.readChapter.join(','),
+    )
+    expect('制作面已经让位给写作面', document.querySelector('.pr-root') === null)
+    expect(
+      '跳过去把光标落在编辑器里',
+      document.activeElement?.classList.contains('cm-content') === true,
+      document.activeElement?.className ?? '没有焦点',
+    )
+    expect('找不到段落时才提示，命中了不提示', !text().includes('这一段已经找不到了'))
+
+    // 换一条出处早就失效的：跳转要落在文档上，并且明确说"这一段找不到了"。
+    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '回到制作面')
+    document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[2]?.click()
+    await until(() => document.querySelector('.pr-source-kind.stale') !== null, '失效的出处')
+    document.querySelector<HTMLElement>('.pr-link')?.click()
+    await until(() => text().includes('这一段已经找不到了'), '失效段落的提示')
+    expect('失效段落给一句话，不装作定位成功', document.querySelector('.pr-root') === null)
   },
 
   /** 窄屏：检查器变抽屉、左索引收成按钮（原型 §5）。 */

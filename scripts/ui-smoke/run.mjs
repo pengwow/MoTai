@@ -82,6 +82,7 @@ const cases = [
   { id: 'make', query: '' },
   { id: 'makeDesk', query: '' },
   { id: 'makeText', query: '' },
+  { id: 'makeJump', query: '' },
   // 面板 < 1080px 时检查器变抽屉、左索引收成按钮。
   { id: 'makeDrawer', query: '', width: 1024, height: 800 },
   { id: 'makeNew', query: '' },

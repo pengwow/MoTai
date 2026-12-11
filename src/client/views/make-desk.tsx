@@ -22,7 +22,7 @@ import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
 import { readMemory, remember } from '../memo'
 import { ModeTabs, type WorkMode } from './mode-tabs'
-import { MakeInspector, type InspectorDraft } from './make-inspector'
+import { MakeInspector, type InspectorDraft, type SourceTarget } from './make-inspector'
 import { MakeWall, sceneAnchor } from './make-wall'
 import { groupItems, parentOf } from './prod-lib'
 import { PROD_CSS } from './storyboard-css'
@@ -32,9 +32,17 @@ export interface MakeDeskProps {
   bookId: string
   onMode: (mode: WorkMode) => void
   onError: (message: string) => void
+  /** 检查器里的「在写作面打开」：面板切回写作面并把这一段亮出来。 */
+  onOpenSource: (target: SourceTarget) => void
 }
 
-export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React.JSX.Element {
+export function MakeDesk({
+  ctx,
+  bookId,
+  onMode,
+  onError,
+  onOpenSource,
+}: MakeDeskProps): React.JSX.Element {
   const t = useTranslate(ctx)
   const memory = React.useMemo(() => readMemory(), [])
   const restored = memory.bookId === bookId ? memory.productionId : undefined
@@ -604,6 +612,7 @@ export function MakeDesk({ ctx, bookId, onMode, onError }: MakeDeskProps): React
               onStatus={(status) => void setStatus(status)}
               onMove={(delta) => void move(delta)}
               onRemove={(item) => void removeItem(item.path)}
+              onOpenSource={onOpenSource}
             />
           </div>
         </>

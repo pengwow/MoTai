@@ -523,6 +523,28 @@ export const PROD_CSS = `
 .pr-actions .pr-grow { flex: 1; }
 .pr-dispatch { display: block; width: 100%; margin-top: 9px; text-align: center; }
 .pr-note { color: var(--mt-text-3); font-size: ${uiFontCss(10.5)}; line-height: 1.6; }
+
+/* 出处：一行状态 + 建立时那段引文。四种状态只换颜色，不换版式。 */
+.pr-source { border: 1px solid var(--mt-line-2); border-radius: 6px; padding: 5px 7px; background: var(--mt-surface-2); }
+.pr-source.stale, .pr-source.missing { border-color: rgba(201, 154, 78, .5); }
+.pr-source-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pr-source-doc { color: var(--mt-text); font-size: ${uiFontCss(11)}; }
+.pr-source-para { color: var(--mt-text-3); font-size: ${uiFontCss(10)}; }
+.pr-source-kind { font-size: ${uiFontCss(10)}; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--mt-line-2); color: var(--mt-text-3); }
+.pr-source-kind.fresh { color: var(--mt-ok); border-color: color-mix(in srgb, var(--mt-ok) 40%, transparent); }
+.pr-source-kind.edited, .pr-source-kind.stale { color: var(--mt-warn); border-color: rgba(201, 154, 78, .45); }
+.pr-source-kind.missing { color: #d2685c; border-color: rgba(210, 104, 92, .45); }
+.pr-link { border: 0; background: transparent; color: var(--mt-text-2); font: inherit; font-size: ${uiFontCss(10)}; cursor: pointer; padding: 1px 3px; border-radius: 3px; white-space: nowrap; }
+.pr-link:hover { color: var(--mt-text); background: var(--mt-surface-3); }
+.pr-quote {
+  margin: 5px 0 0;
+  padding: 3px 0 3px 7px;
+  border-left: 2px solid var(--mt-line-3);
+  color: var(--mt-text-2);
+  font-size: ${uiFontCss(10.5)};
+  line-height: 1.6;
+}
+.pr-quote-lb { color: var(--mt-text-3); margin-right: 6px; font-size: ${uiFontCss(9.5)}; }
 .pr-warn { color: var(--mt-warn); }
 .pr-empty { padding: 34px 12px; text-align: center; color: var(--mt-text-3); font-size: ${uiFontCss(11.5)}; }
 .pr-empty-t { color: var(--mt-text); font-size: ${uiFontCss(13)}; margin-bottom: 4px; }

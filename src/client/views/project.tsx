@@ -26,6 +26,7 @@ import { parseRewriteAnswer,
 } from '../../core/rewrite'
 import { countWords, formatCount } from '../../core/words'
 import { chapterNumberOf } from '../../core/chapter-file'
+import { locateParagraph } from '../../core/paragraphs'
 import { api, messageOf, ApiError } from '../api'
 import { useLocaleId, useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
 import { useDismissOnOutside } from '../dismiss'
@@ -706,6 +707,13 @@ export interface ProjectProps {
   onError: (message: string) => void
   /** Jump to the settings page, where the default model lives. */
   onOpenSettings?: () => void
+  /**
+   * 制作面跳过来的出处：落在这篇文档上，定位到这一段。
+   * `key` 让"再点一次同一段"也能重新定位。
+   */
+  revealSource?: { path: string; index?: number; excerpt?: string; key: number } | null
+  /** 目标用掉了：面板据此清空，避免每次重渲染都重新定位。 */
+  onSourceRevealed?: () => void
 }
 
 export function Project({
@@ -716,6 +724,8 @@ export function Project({
   onBack,
   onError,
   onOpenSettings,
+  revealSource,
+  onSourceRevealed,
 }: ProjectProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
@@ -1125,6 +1135,39 @@ export function Project({
       cancelled = true
     }
   }, [bookId, chapterId, onError])
+
+  /**
+   * 出处跳转：文档加载完之后定位那一段，卷到中间并高亮。
+   *
+   * 只高亮，一个字都不改。段号对不上就按引文找；都找不到、或者出处根本不是
+   * 章节（剧本、设定文档），就留一句话把目标清掉——留着会在每次重渲染时重算。
+   */
+  const revealed = React.useRef<number | null>(null)
+  React.useEffect(() => {
+    if (revealSource === null || revealSource === undefined) return
+    if (revealed.current === revealSource.key || tree === null) return
+    if (revealSource.path !== chapterId) {
+      revealed.current = revealSource.key
+      setNotice(t('prodSourceNotChapter'))
+      onSourceRevealed?.()
+      return
+    }
+    // 文档还没读完就等下一轮：这里先别记 key，否则正文到了也不会再定位。
+    if (content.length === 0) return
+    revealed.current = revealSource.key
+    const hit = locateParagraph(content, {
+      ...(revealSource.index === undefined ? {} : { index: revealSource.index }),
+      ...(revealSource.excerpt === undefined ? {} : { excerpt: revealSource.excerpt }),
+    })
+    searchKey.current += 1
+    if (hit === null) {
+      setSearchReveal(null)
+      setNotice(t('prodSourceGone'))
+    } else {
+      setSearchReveal({ from: hit.from, to: hit.to, key: searchKey.current })
+    }
+    onSourceRevealed?.()
+  }, [revealSource, tree, chapterId, content, onSourceRevealed, t])
 
   const save = React.useCallback(
     async (force = false): Promise<void> => {

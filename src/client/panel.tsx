@@ -11,6 +11,7 @@ import { readMemory, remember, type PanelMemory } from './memo'
 import { button, spacer, uiFont } from './styles'
 import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
 import { MakeDesk } from './views/make-desk'
+import type { SourceTarget } from './views/make-inspector'
 import { ModeTabs, type WorkMode } from './views/mode-tabs'
 import { Project } from './views/project'
 import { SettingsView } from './views/settings'
@@ -20,6 +21,16 @@ type View =
   | { kind: 'shelf' }
   | { kind: 'project'; bookId: string; chapterId?: string; mode?: 'write' | 'make' }
   | { kind: 'settings' }
+
+/**
+ * 从制作面跳过来的"打开这一段"：只活到写作面用掉它为止。
+ *
+ * 放在面板这一层，是因为切面会卸载 `MakeDesk`——跳转目标不能记在要卸载的组件里。
+ */
+interface RevealTarget extends SourceTarget {
+  bookId: string
+  key: number
+}
 
 /**
  * Screen to mount first, from the record kept outside React.
@@ -105,6 +116,8 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
   const [state, setState] = React.useState<MotaiState | null>(null)
   const [view, setView] = React.useState<View>(() => viewOf(readMemory()))
   const [error, setError] = React.useState<string | null>(null)
+  /** 制作面 → 写作面的跳转目标；`key` 让同一段被点第二次也生效。 */
+  const [reveal, setReveal] = React.useState<RevealTarget | null>(null)
   const [health, setHealth] = React.useState<HealthReport | null>(null)
   const [appearance, setAppearance] = React.useState<Appearance>(() => readAppearance())
 
@@ -172,6 +185,16 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
       ...(view.chapterId === undefined ? {} : { chapterId: view.chapterId }),
       ...(mode === 'make' ? { mode: 'make' as const } : {}),
     })
+  }
+
+  /**
+   * 制作面说"打开这一段"：切到写作面，落在那篇文档上，把目标交给 `Project`。
+   * 找不到那一段时由 `Project` 自己给一句话，这里不拦。
+   */
+  const openSource = (bookId: string, target: SourceTarget): void => {
+    setError(null)
+    setReveal({ bookId, ...target, key: Date.now() })
+    show({ kind: 'project', bookId, chapterId: target.path })
   }
 
   return (
@@ -248,6 +271,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
               bookId={view.bookId}
               onMode={setProjectMode}
               onError={(message) => setError(message)}
+              onOpenSource={(target) => openSource(view.bookId, target)}
             />
           ) : (
             <div style={projectShell}>
@@ -261,6 +285,8 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
                   onBack={backToShelf}
                   onError={(message) => setError(message)}
                   onOpenSettings={() => show({ kind: 'settings' })}
+                  revealSource={reveal !== null && reveal.bookId === view.bookId ? reveal : null}
+                  onSourceRevealed={() => setReveal(null)}
                 />
               </div>
             </div>

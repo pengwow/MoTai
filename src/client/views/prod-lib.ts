@@ -92,3 +92,14 @@ export function previewKind(form: ProductionForm): 'text' | 'image' | 'audio' | 
 export function frameOf(stale: StaleReport | null, path: string): string | null {
   return stale?.coverage[path]?.frame ?? null
 }
+
+/**
+ * 出处的人话标题：`chapters/vol-01/ch-0003-铜牌.md` → `铜牌`。
+ *
+ * 只剥目录、扩展名和 `ch-0003-` 前缀；剥不出名字就退回文件名，不猜章节语义。
+ */
+export function sourceLabel(path: string): string {
+  const file = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '')
+  const named = file.replace(/^ch-\d+-/, '')
+  return named.length > 0 ? named : file
+}
