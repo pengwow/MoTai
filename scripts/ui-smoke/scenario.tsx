@@ -1349,6 +1349,8 @@ const cases: Record<string, Case> = {
     expect('请求带着选中的原文', String(request.selection).length > 0)
     await until(() => document.querySelector('.motai-review') !== null, '改写建议卡片')
     expect('出现改写建议卡片', text().includes('改写建议'))
+    // 结果出来、卡片摆着的时候，选中的那一段也还亮着：作者在决定它。
+    expect('卡片摆着时选中的那段还亮着', document.querySelector('.cm-content .motai-hold') !== null)
     expect('卡片有改写前 / 改写后两栏', text().includes('改写前') && text().includes('改写后'))
     const before = (
       document.querySelector('.motai-review-col.before .motai-review-text')?.textContent ?? ''
@@ -1471,6 +1473,71 @@ const cases: Record<string, Case> = {
     await sleep(60)
     const light = getComputedStyle(input).backgroundColor
     expect('切回浅色主题，输入框回到浅底', luminance(light) > 0.6, `${light} · L=${luminance(light).toFixed(3)}`)
+  },
+
+  /**
+   * 切去别的界面再回来，桌面上的东西要原样还在。
+   *
+   * 宿主切工作区会把面板整个卸载，回来时是一棵新的 React 树。这里用「回书架再进书」
+   * 模拟同一次卸载/挂载：正在跑的改写、输入栏里打了一半的要求、选中的那一段，
+   * 都要原封不动地回来。
+   */
+  deskRestore: async () => {
+    await openFirstBook()
+    await unlockSettled()
+    const editor = document.querySelector('.cm-content') as HTMLElement
+    editor.focus()
+    const key = (name: string, shift = false): void => {
+      editor.dispatchEvent(
+        new KeyboardEvent('keydown', { key: name, shiftKey: shift, bubbles: true, cancelable: true }),
+      )
+    }
+    key('Home')
+    key('Home', true)
+    for (let index = 0; index < 16; index += 1) key('ArrowRight', true)
+    await until(() => document.querySelector('.motai-sel-tools') !== null, '选区浮条')
+    await press('编辑')
+    await until(() => document.querySelector('.motai-sel-tools.edit input') !== null, '就地指令框')
+    const cardInput = document.querySelector('.motai-sel-tools.edit input') as HTMLInputElement
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setValue?.call(cardInput, '让这段更冷一点')
+    cardInput.dispatchEvent(new Event('input', { bubbles: true }))
+    cardInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await until(() => calls.writeRequest.length === 1, '改写请求投出去')
+
+    // 请求在跑：这一句要一直亮着，这是作者正在等结果的那一段。
+    expect('请求在跑时选中还亮着', document.querySelector('.cm-content .motai-hold') !== null)
+
+    // 输入栏里打一半的要求，也要跟着一起被记住。
+    setInput('.motai-composer input', '写要求：这一段再冷一点，别点破')
+    await sleep(120)
+
+    // 卸载一次再回来。
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
+    await openFirstBook()
+
+    expect(
+      '回来后那条改写还在跑',
+      text().includes('在跑') && text().includes('改写选中片段'),
+      text().slice(0, 160),
+    )
+    const draft = document.querySelector('.motai-composer input') as HTMLInputElement | null
+    expect(
+      '输入栏里打了一半的要求还在',
+      draft !== null && draft.value.includes('别点破'),
+      draft?.value ?? '没有输入栏',
+    )
+    expect('选中的那一段还亮着', document.querySelector('.cm-content .motai-hold') !== null)
+
+    // 放行：轮询在挂载后接着跑，前后对比卡片照常弹出来。
+    releaseAnswer()
+    await until(() => document.querySelector('.motai-review') !== null, '挂载后续上的回执')
+    expect('回来之后答案照样落到卡片上', text().includes('改写建议'))
+    expect(
+      '卡片里的原文还是刚才选中的那句',
+      (document.querySelector('.motai-review-col.before .motai-review-text')?.textContent ?? '').length > 0,
+    )
   },
 
   /**

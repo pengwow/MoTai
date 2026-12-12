@@ -81,6 +81,8 @@ const cases = [
   { id: 'search', query: '' },
   { id: 'queue', query: 'hold=1' },
   { id: 'held', query: 'hold=1&busy=1' },
+  // 卸载再挂载（切界面）：桌面上的请求、草稿、选区都要原样回来。
+  { id: 'deskRestore', query: 'hold=1' },
   { id: 'publish', query: '' },
   { id: 'make', query: '' },
   { id: 'makeDesk', query: '' },

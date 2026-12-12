@@ -63,7 +63,7 @@ npm install        # 构建期依赖（esbuild / typescript / @types/*）+ CodeM
 npm run check      # typecheck + build + smoke + check:artifacts（推荐提交前跑一遍）
 npm run build      # 只重建 index.js / preset.js / client.js
 npm run smoke      # 只跑自检（会临时用 .tmp/ 与系统临时目录，跑完清理）
-npm run ui-smoke   # 界面回归：44 个流程，需要本机有 Chrome
+npm run ui-smoke   # 界面回归：45 个流程，需要本机有 Chrome
 npm run pack       # 打分发 zip 到 dist/（两次确认；只清理打包副本，仓库不动）
 node scripts/pack.mjs --dry-run   # 只看会删什么、包多大，不动手
 node scripts/bench-library.mjs 10 100   # 规模：1000 章时书架与保存的耗时

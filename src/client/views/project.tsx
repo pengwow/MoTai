@@ -36,6 +36,7 @@ import { PendingCard, usePendingQuestions } from '../pending'
 import type { ChapterAnchors } from '../doc-render'
 import { useFocusTrap } from '../focus'
 import { readMemory, remember, tabOr } from '../memo'
+import { loadWorkbench, saveWorkbench, type WorkbenchSnapshot } from '../workbench'
 import { MANUSCRIPT_MIN, PANE_BOUNDS, fitPanes, storedWidth } from '../panes'
 import {
   button,
@@ -1046,14 +1047,25 @@ export function Project({
    */
   const memory = React.useMemo(() => readMemory(), [])
   const restored = memory.bookId === bookId
+  /**
+   * The desk this book was left in the middle of.
+   *
+   * `memo.ts` remembers *where* the author was; this remembers *what was going on*
+   * there — typed text, the quotes row, a rewrite card, a job waiting for its answer.
+   * The panel is unmounted whenever another workspace or the conversation is shown,
+   * so without it every return looked like a freshly opened book.
+   */
+  const desk = React.useMemo(() => loadWorkbench(bookId), [bookId])
+  /** Only the first chapter read of this mount may be skipped in favour of `desk`. */
+  const deskUsed = React.useRef(false)
   const [tree, setTree] = React.useState<BookTree | null>(null)
   const [chapterId, setChapterId] = React.useState<string | null>(
-    () => (restored ? memory.chapterId ?? null : null),
+    () => (desk?.chapterId ?? (restored ? memory.chapterId ?? null : null)),
   )
-  const [content, setContent] = React.useState('')
-  const [etag, setEtag] = React.useState<string | null>(null)
-  const [saveState, setSaveState] = React.useState<SaveState>('idle')
-  const [preview, setPreview] = React.useState(restored && memory.preview === true)
+  const [content, setContent] = React.useState(desk?.content ?? '')
+  const [etag, setEtag] = React.useState<string | null>(desk?.etag ?? null)
+  const [saveState, setSaveState] = React.useState<SaveState>(desk?.saveState ?? 'idle')
+  const [preview, setPreview] = React.useState(desk?.preview ?? (restored && memory.preview === true))
   /** Mirrors `preview` for the window-level shortcut handler, which is bound once. */
   const previewRef = React.useRef(false)
   React.useEffect(() => {
@@ -1082,37 +1094,39 @@ export function Project({
   }, [])
   const [sessionBusy, setSessionBusy] = React.useState(false)
   /** Actions waiting for the panel's turn to post them, in click order. */
-  const [queue, setQueue] = React.useState<WriteJob[]>([])
+  const [queue, setQueue] = React.useState<WriteJob[]>(desk?.queue ?? [])
   /** The one job on the wire; `requestId` arrives when the Host takes it in. */
-  const [activeJob, setActiveJob] = React.useState<WriteJob | null>(null)
+  const [activeJob, setActiveJob] = React.useState<WriteJob | null>(desk?.activeJob ?? null)
   /** True while the session still holds our prompt in its own inbox (it was busy). */
   const [sessionQueued, setSessionQueued] = React.useState(false)
   /** A request handed to the writing session; the panel stays put and watches it. */
-  const [handoff, setHandoff] = React.useState<{ sessionId: string; mode: WriteMode; chapterId: string } | null>(null)
+  const [handoff, setHandoff] = React.useState<{ sessionId: string; mode: WriteMode; chapterId: string } | null>(
+    desk?.handoff ?? null,
+  )
   /** The session rewrote the open chapter while we watched; the buffer was replaced. */
-  const [synced, setSynced] = React.useState(false)
+  const [synced, setSynced] = React.useState(desk?.synced ?? false)
   /** That write reopened a settled chapter: the receipt says 退回草稿, not just 已同步. */
-  const [syncedReopen, setSyncedReopen] = React.useState(false)
+  const [syncedReopen, setSyncedReopen] = React.useState(desk?.syncedReopen ?? false)
   /** Last answer of the writing session, shown in place (a review changes no file). */
   const [receipt, setReceipt] = React.useState<
     { mode: WriteMode; text: string; truncated: boolean } | null
-  >(null)
+  >(desk?.receipt ?? null)
   /** The passage a `rewrite` request was made for; the review puts the result back here. */
   /** A proposed replacement for that passage, decided above the article. */
   const [review, setReview] = React.useState<
     { before: string; after: string; from?: number; to?: number } | null
-  >(null)
+  >(desk?.review ?? null)
   /** The session answered without a rewritten fragment; the receipt says so. */
-  const [rewriteHint, setRewriteHint] = React.useState<string | null>(null)
+  const [rewriteHint, setRewriteHint] = React.useState<string | null>(desk?.rewriteHint ?? null)
   /** Last answer text seen by the poll, to tell "still writing" from "finished". */
   /** Guards the runner: one job on the wire, and the next one waits for its answer. */
   const draining = React.useRef(false)
   const [reviewBusy, setReviewBusy] = React.useState(false)
-  const [reviewError, setReviewError] = React.useState<string | undefined>(undefined)
+  const [reviewError, setReviewError] = React.useState<string | undefined>(desk?.reviewError)
   /** One-line confirmation after a decision ("已采纳…"). */
-  const [notice, setNotice] = React.useState<string | null>(null)
-  const [receiptOpen, setReceiptOpen] = React.useState(true)
-  const [selection, setSelection] = React.useState('')
+  const [notice, setNotice] = React.useState<string | null>(desk?.notice ?? null)
+  const [receiptOpen, setReceiptOpen] = React.useState(desk?.receiptOpen ?? true)
+  const [selection, setSelection] = React.useState(desk?.selection ?? '')
   /**
    * Floating tools over the selection.
    *
@@ -1123,12 +1137,12 @@ export function Project({
   const [selectionRect, setSelectionRect] = React.useState<SelectionRect | null>(null)
   const [toolsMode, setToolsMode] = React.useState<'bar' | 'edit' | null>(null)
   /** Instruction typed in the floating card; separate from the composer's box. */
-  const [editText, setEditText] = React.useState('')
+  const [editText, setEditText] = React.useState(desk?.editText ?? '')
   const [editError, setEditError] = React.useState<string | undefined>(undefined)
   const [toolsBounds, setToolsBounds] = React.useState({ width: 0, height: 0 })
   /** Passages quoted into the composer; context for the next action, never a target. */
-  const [quotes, setQuotes] = React.useState<Quote[]>([])
-  const [instruction, setInstruction] = React.useState('')
+  const [quotes, setQuotes] = React.useState<Quote[]>(desk?.quotes ?? [])
+  const [instruction, setInstruction] = React.useState(desk?.instruction ?? '')
   /** Book search: `panel` is the open list, `bar` is where a jump leaves you. */
   const [searchMode, setSearchMode] = React.useState<'panel' | 'bar' | null>(null)
   const [searchQuery, setSearchQuery] = React.useState('')
@@ -1365,7 +1379,7 @@ export function Project({
     void refreshPublish()
   }, [refreshPublish])
 
-  const dirty = React.useRef(false)
+  const dirty = React.useRef(desk?.dirty === true)
   const composing = React.useRef(false)
   const contentRef = React.useRef(content)
   contentRef.current = content
@@ -1379,7 +1393,45 @@ export function Project({
   const saveStateRef = React.useRef(saveState)
   saveStateRef.current = saveState
   /** Offsets of the current selection, for putting an accepted rewrite back. */
-  const selectionRange = React.useRef<{ from: number; to: number } | null>(null)
+  const selectionRange = React.useRef<{ from: number; to: number } | null>(desk?.selectionRange ?? null)
+
+  // Everything a *fresh mount* cannot ask the Host for. Written through a ref so
+  // the unmount hook sees this render's values without re-subscribing every time.
+  const deskSnapshot = React.useRef<WorkbenchSnapshot | null>(null)
+  deskSnapshot.current = chapterId === null
+    ? null
+    : {
+        chapterId,
+        content,
+        etag,
+        saveState,
+        dirty: dirty.current,
+        review,
+        reviewError,
+        rewriteHint,
+        notice,
+        receipt,
+        receiptOpen,
+        handoff,
+        synced,
+        syncedReopen,
+        quotes,
+        instruction,
+        editText,
+        selection,
+        selectionRange: selectionRange.current,
+        queue,
+        activeJob,
+        preview,
+        sourceView,
+      }
+  React.useEffect(
+    () => () => {
+      const snapshot = deskSnapshot.current
+      if (snapshot !== null) saveWorkbench(bookId, snapshot)
+    },
+    [bookId],
+  )
 
   // Keep the place current for the next mount (conversation, reload, restart).
   React.useEffect(() => {
@@ -1472,6 +1524,12 @@ export function Project({
       setEtag(null)
       return
     }
+    const saved = desk
+    if (!deskUsed.current && saved !== null && saved.chapterId === chapterId) {
+      // 这一章就是刚才那一章：文件可能比缓冲区旧（有没保存的字），先接着用。
+      deskUsed.current = true
+      return
+    }
     let cancelled = false
     void (async () => {
       try {
@@ -1559,6 +1617,22 @@ export function Project({
     },
     [bookId],
   )
+
+  /**
+   * A restored buffer may be newer than the file (the author left mid-edit).
+   *
+   * The debounce that would have flushed it died with the previous mount, so give it
+   * one more shortly after coming back — unless the file moved and it is a conflict.
+   */
+  React.useEffect(() => {
+    if (desk?.dirty !== true) return
+    const handle = window.setTimeout(() => {
+      if (dirty.current && saveStateRef.current !== 'conflict') void save()
+    }, 1200)
+    return () => window.clearTimeout(handle)
+    // Once per mount: `desk` is this mount's snapshot, not a subscription.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const reloadChapter = React.useCallback(async (): Promise<void> => {
     const id = chapterRef.current
@@ -3437,9 +3511,11 @@ export function Project({
                 // 浮条一拿到焦点，原生选区就没了；这个装饰让选中的那一段继续亮着，
                 // 作者才看得见自己正在改的是哪句。搜索时，当前那一处也用它标着。
                 hold={
-                  toolsMode === null
-                    ? currentHit
-                    : selectionRange.current
+                  // 选中的那段要一直亮着：浮条/指令框开着时、请求在跑时、前后对比卡片
+                  // 摆着时，都是作者正在决定的那一句——等结果出来才收。
+                  toolsMode !== null || running || review !== null
+                    ? selectionRange.current
+                    : currentHit
                 }
                 matches={chapterMatches}
                 reveal={searchReveal}
