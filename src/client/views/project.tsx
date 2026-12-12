@@ -20,7 +20,7 @@ import type {
   WriteQuote,
 } from '../../core/types'
 import { parseRewriteAnswer,
-  replaceSelection,
+  replaceSelectionSpan,
   summarizePassage,
   type SelectionAnchor,
 } from '../../core/rewrite'
@@ -1141,6 +1141,16 @@ export function Project({
   /** The range a jump moved to: scrolled into view, caret at its end. */
   const [searchReveal, setSearchReveal] = React.useState<{ from: number; to: number; key: number } | null>(null)
   /**
+   * After an accepted rewrite: the replaced passage, marked and scrolled back into view.
+   *
+   * A ref, not state: it has to be read by the editor in the very commit that adopts
+   * the new chapter text, so the caret lands on the new sentence and nothing later
+   * puts it back. A state update would need a second render, one commit too late.
+   */
+  const rewriteReveal = React.useRef<{ from: number; to: number } | null>(null)
+  /** 编辑器的“现在就把这一段选中并滚过来”句柄，见 `MarkdownEditor.revealApi`。 */
+  const editorReveal = React.useRef<{ revealRange: (from: number, to: number) => void } | null>(null)
+  /**
    * A document the rail should open: a 资料 hit from the search list, or the one
    * that was open when the panel was last left (see `memo.ts`). `key` makes a
    * repeat of the same path act again.
@@ -2079,11 +2089,12 @@ export function Project({
       before: pending.before,
       ...(pending.from === undefined || pending.to === undefined ? {} : { from: pending.from, to: pending.to }),
     }
-    const next = replaceSelection(contentRef.current, anchor, pending.after)
-    if (next === null) {
+    const replaced = replaceSelectionSpan(contentRef.current, anchor, pending.after)
+    if (replaced === null) {
       setReviewError(t('rewriteStale'))
       return
     }
+    const next = replaced.content
     setReviewBusy(true)
     setReviewError(undefined)
     try {
@@ -2107,6 +2118,12 @@ export function Project({
       setReview(null)
       setRewriteHint(null)
       setNotice(t('rewriteAccepted'))
+      // 跳到刚换上去的那一段并选中它：替换之后停在哪儿，得看得见。
+      rewriteReveal.current = { from: replaced.from, to: replaced.to }
+      // 文件轮询可能抢在前面把新正文读进来（那样就没有第二次 value 变化可挂），
+      // 所以下一拍再直接要一次选中：两种情况落在同一个位置，重复调用也无害。
+      const target = { from: replaced.from, to: replaced.to }
+      window.setTimeout(() => editorReveal.current?.revealRange(target.from, target.to), 0)
       void refreshTree()
       try {
         await api.createVersion({ bookId, reason: `采纳改写：${summarizePassage(pending.after)}` })
@@ -3426,6 +3443,8 @@ export function Project({
                 }
                 matches={chapterMatches}
                 reveal={searchReveal}
+                revealAfterReplace={rewriteReveal}
+                revealApi={editorReveal}
               />
             ) : (
               <div

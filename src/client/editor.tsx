@@ -9,6 +9,7 @@
 
 import { uiFont } from './styles'
 import { Minimap, type MinimapScroll } from './minimap'
+
 import * as React from 'react'
 import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
 import {
@@ -208,6 +209,22 @@ export interface MarkdownEditorProps {
   /** Bring a range into view and park the caret at its end (no selection, no tools). */
   reveal?: { from: number; to: number; key: number } | null
   /**
+   * A range to select and scroll to right after an external buffer replacement.
+   *
+   * A ref rather than state on purpose: the panel sets it synchronously together
+   * with the new chapter text, and the value effect below consumes it in the same
+   * commit — no second render, so the caret cannot be put back by a later effect.
+   */
+  revealAfterReplace?: React.MutableRefObject<{ from: number; to: number } | null>
+  /**
+   * Imperative handle for "select this range now".
+   *
+   * The panel needs it for the case where the chapter text was already adopted by a
+   * file poll before the accept callback ran: no value change is left to hook into,
+   * so the reveal has to be requested directly.
+   */
+  revealApi?: React.MutableRefObject<{ revealRange: (from: number, to: number) => void } | null>
+  /**
    * Read the chapter without being able to change it.
    *
    * A settled chapter opens locked: selecting and copying still work, typing does
@@ -238,6 +255,8 @@ export function MarkdownEditor({
   hold,
   matches,
   reveal,
+  revealAfterReplace,
+  revealApi,
   readOnly = false,
   sourceView = false,
   minimap = false,
@@ -253,6 +272,28 @@ export function MarkdownEditor({
   const [scroll, setScroll] = React.useState<MinimapScroll>({ top: 0, height: 0, client: 0 })
   const handlers = React.useRef({ onChange, onCompositionChange, onSelectionChange })
   handlers.current = { onChange, onCompositionChange, onSelectionChange }
+
+  React.useEffect(() => {
+    if (revealApi === undefined) return
+    revealApi.current = {
+      revealRange: (from: number, to: number): void => {
+        const instance = view.current
+        if (instance === null) return
+        const length = instance.state.doc.length
+        const start = Math.max(0, Math.min(from, length))
+        const end = Math.max(start, Math.min(to, length))
+        instance.dispatch({
+          selection: { anchor: start, head: end },
+          effects: EditorView.scrollIntoView(start, { y: 'center' }),
+          scrollIntoView: false,
+        })
+        instance.focus()
+      },
+    }
+    return () => {
+      revealApi.current = null
+    }
+  }, [revealApi])
 
   React.useEffect(() => {
     const instance = view.current
@@ -332,6 +373,8 @@ export function MarkdownEditor({
           }
         }
       }
+      // 选区范围也写进 DOM：冒烟测试没有 CodeMirror 的 view，只能从这里看。
+      instance.dom.dataset.motaiSel = `${range.from}-${range.to}`
       handlers.current.onSelectionChange?.({ text, from: range.from, to: range.to, rect })
     }
 
@@ -376,22 +419,6 @@ export function MarkdownEditor({
     instance.dispatch({ effects: holdSelection.of(hold ?? null) })
   }, [hold])
 
-  // Scroll a jump target into the middle and park the caret at its end. A selection
-  // would open the floating tools over the very line the author just searched for.
-  React.useEffect(() => {
-    const instance = view.current
-    if (!instance || reveal === undefined || reveal === null) return
-    const length = instance.state.doc.length
-    const from = Math.max(0, Math.min(reveal.from, length))
-    const to = Math.max(from, Math.min(reveal.to, length))
-    instance.dispatch({
-      selection: { anchor: to },
-      effects: EditorView.scrollIntoView(from, { y: 'center' }),
-      scrollIntoView: false,
-    })
-    instance.focus()
-  }, [reveal])
-
   React.useEffect(() => {
     const instance = view.current
     if (!instance) return
@@ -435,12 +462,53 @@ export function MarkdownEditor({
     if (!instance) return
     const current = instance.state.doc.toString()
     if (current === value) return
+    const pending = revealAfterReplace?.current ?? null
+    if (pending !== null) revealAfterReplace!.current = null
+    const keepTop = instance.scrollDOM.scrollTop
+    if (pending !== null) {
+      // 替换的是刚改过的那一段：把新句子选中，并把它带回视野中间。
+      const from = Math.max(0, Math.min(pending.from, value.length))
+      const to = Math.max(from, Math.min(pending.to, value.length))
+      instance.dispatch({
+        changes: { from: 0, to: current.length, insert: value },
+        selection: { anchor: from, head: to },
+        effects: EditorView.scrollIntoView(from, { y: 'center' }),
+        scrollIntoView: false,
+      })
+      instance.focus()
+      return
+    }
     const anchor = Math.min(instance.state.selection.main.from, value.length)
     instance.dispatch({
       changes: { from: 0, to: current.length, insert: value },
       selection: { anchor },
     })
+    // A whole-buffer replacement can push the viewport to the top of the chapter;
+    // the reader should stay where they were unless `reveal` says otherwise.
+    instance.scrollDOM.scrollTop = keepTop
   }, [value])
+
+  /**
+   * Scroll a jump target into the middle — and, for an accepted rewrite, select it.
+   *
+   * Declared after the value sync so the reveal lands on the *new* document: the
+   * rewrite's offsets only exist once the replaced buffer has been dispatched.
+   * A search jump parks the caret at the end instead; a selection there would open
+   * the floating tools over the very line the author just searched for.
+   */
+  React.useEffect(() => {
+    const instance = view.current
+    if (!instance || reveal === undefined || reveal === null) return
+    const length = instance.state.doc.length
+    const from = Math.max(0, Math.min(reveal.from, length))
+    const to = Math.max(from, Math.min(reveal.to, length))
+    instance.dispatch({
+      selection: { anchor: to },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+      scrollIntoView: false,
+    })
+    instance.focus()
+  }, [reveal])
 
   return (
     <div style={minimap ? mapRow : container}>

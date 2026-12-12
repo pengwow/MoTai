@@ -87,14 +87,37 @@ export function replaceSelection(
   anchor: SelectionAnchor,
   proposed: string,
 ): string | null {
+  return replaceSelectionSpan(content, anchor, proposed)?.content ?? null
+}
+
+/**
+ * The same replacement, plus where the new passage landed.
+ *
+ * The panel needs the offsets after accepting: the editor has to put its caret — or
+ * the selection — back on the rewritten sentence instead of wherever the buffer
+ * replacement happened to leave it.
+ * @param content - the chapter as it is now.
+ * @param anchor - the old passage and, when known, its offsets.
+ * @param proposed - the accepted new passage.
+ * @returns the new text and the `[from, to)` the new passage occupies, or null.
+ */
+export function replaceSelectionSpan(
+  content: string,
+  anchor: SelectionAnchor,
+  proposed: string,
+): { content: string; from: number; to: number } | null {
   const { before, from, to } = anchor
   if (before.length === 0) return null
-  if (from !== undefined && to !== undefined && to > from && content.slice(from, to) === before) {
-    return `${content.slice(0, from)}${proposed}${content.slice(to)}`
+  const at =
+    from !== undefined && to !== undefined && to > from && content.slice(from, to) === before
+      ? from
+      : content.indexOf(before)
+  if (at < 0) return null
+  return {
+    content: `${content.slice(0, at)}${proposed}${content.slice(at + before.length)}`,
+    from: at,
+    to: at + proposed.length,
   }
-  const index = content.indexOf(before)
-  if (index < 0) return null
-  return `${content.slice(0, index)}${proposed}${content.slice(index + before.length)}`
 }
 
 /**

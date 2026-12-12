@@ -1340,6 +1340,11 @@ const cases: Record<string, Case> = {
     expect('卡片给出改写后的新文', after.includes('雨停了七天'), after.slice(0, 24))
     expect('回答没被当成文件改动直接落盘', !calls.saveChapter.some((call) => call.content.includes('雨停了七天')))
 
+    // 先把正文滚到别处（长章节的真实处境），采纳之后必须回到替换的那一段。
+    const scrollBody = document.querySelector('.cm-scroller') as HTMLElement
+    const maxScroll = Math.max(0, scrollBody.scrollHeight - scrollBody.clientHeight)
+    scrollBody.scrollTop = maxScroll
+    await sleep(60)
     await press('采纳并保存')
     await until(
       () => calls.saveChapter.some((call) => call.content.includes('雨停了七天')),
@@ -1347,6 +1352,31 @@ const cases: Record<string, Case> = {
     )
     const saved = calls.saveChapter.find((call) => call.content.includes('雨停了七天'))
     expect('采纳写入当前章', String(saved?.chapterId).includes('ch-0001'))
+
+    // 采纳后：选中刚换上去的那一段，并把它带回视野里（之前会跳回章首）。
+    await until(
+      () => (document.querySelector('.cm-editor')?.getAttribute('data-motai-sel') ?? '0-0') !== '0-0',
+      '替换后的选区',
+    )
+    const span = (document.querySelector('.cm-editor')?.getAttribute('data-motai-sel') ?? '0-0')
+      .split('-')
+      .map((part) => Number(part))
+    expect(
+      '采纳后选中了刚替换的那一段',
+      span.length === 2 && (span[1] ?? 0) - (span[0] ?? 0) > 10,
+      String(span.join('-')),
+    )
+    // CodeMirror 在下一拍测量时才真正滚动，所以等它把选区带回视野。
+    const selectionVisible = (): boolean => {
+      const box = document.querySelector('.cm-selectionBackground')?.getBoundingClientRect()
+      const view = scrollBody.getBoundingClientRect()
+      return box !== undefined && box.bottom >= view.top - 1 && box.top <= view.bottom + 1
+    }
+    await until(
+      selectionVisible,
+      `替换的那一段回到视野（scrollTop=${Math.round(scrollBody.scrollTop)} sel=${document.querySelector('.cm-editor')?.getAttribute('data-motai-sel')}）`,
+    )
+    expect('替换的那一段在视野里（不是跳回章首）', true)
     await until(() => text().includes('已采纳'), '采纳提示')
     expect('采纳后提示已保存并打快照', true)
     await until(() => document.querySelector('.motai-review') === null, '改写卡片收起')
