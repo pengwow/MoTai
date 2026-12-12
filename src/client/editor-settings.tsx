@@ -168,7 +168,7 @@ const chip: React.CSSProperties = {
 }
 
 const chipOn: React.CSSProperties = {
-  borderColor: 'var(--mt-accent)',
+  border: '1px solid var(--mt-accent)',
   color: 'var(--mt-accent)',
   boxShadow: 'inset 0 0 0 1px var(--mt-accent)',
 }

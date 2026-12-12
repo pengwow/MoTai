@@ -684,7 +684,9 @@ const QUOTE_LIMIT = 6
 /** 源码视图按下去之后的按钮：一张浅底，和目录里的活动行同一个意思。 */
 const barIconOn: React.CSSProperties = {
   background: 'var(--mt-surface-3)',
-  borderColor: 'var(--mt-accent-line)',
+  // 写整套 border，不单改 border-color：混用简写与 longhand 时，取消按下态会留下浏览器默认的
+  // 一圈白边/黑边（简写里的颜色被抹掉，退回 UA 的 ButtonBorder）。
+  border: '1px solid var(--mt-accent-line)',
   color: 'var(--mt-accent)',
 }
 

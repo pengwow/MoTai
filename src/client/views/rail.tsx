@@ -2118,7 +2118,7 @@ function DocGenDialog({
           ? {
               ...button,
               background: 'var(--mt-surface-2)',
-              borderColor: 'var(--mt-line-3)',
+              border: '1px solid var(--mt-line-3)',
               color: 'var(--mt-text)',
             }
           : button

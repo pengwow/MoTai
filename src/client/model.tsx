@@ -53,7 +53,7 @@ const capsule: React.CSSProperties = {
   fontSize: uiFont(11.5),
   flex: '0 0 auto',
 }
-const capsuleOn: React.CSSProperties = { ...capsule, color: 'var(--mt-accent)', borderColor: 'var(--mt-accent-line)' }
+const capsuleOn: React.CSSProperties = { ...capsule, color: 'var(--mt-accent)', border: '1px solid var(--mt-accent-line)' }
 /** The settings field: same box as every other `select` in that form. */
 const field: React.CSSProperties = {
   ...select,

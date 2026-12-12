@@ -98,10 +98,10 @@ const stepChip: React.CSSProperties = {
 }
 
 const stepTone: Record<'done' | 'active' | 'pending', React.CSSProperties> = {
-  done: { color: 'var(--mt-text-2)', borderColor: 'var(--mt-line-2)' },
+  done: { color: 'var(--mt-text-2)', border: '1px solid var(--mt-line-2)' },
   active: {
     color: 'var(--mt-text)',
-    borderColor: 'var(--mt-accent-line)',
+    border: '1px solid var(--mt-accent-line)',
     background: 'var(--mt-surface-2)',
   },
   pending: {},

@@ -108,7 +108,7 @@ const option: React.CSSProperties = {
 
 const optionOn: React.CSSProperties = {
   ...option,
-  borderColor: 'var(--mt-accent)',
+  border: '1px solid var(--mt-accent)',
   color: 'var(--mt-text)',
   background: 'color-mix(in srgb, var(--mt-accent) 10%, transparent)',
 }

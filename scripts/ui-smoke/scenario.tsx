@@ -2349,6 +2349,17 @@ const cases: Record<string, Case> = {
     inPanel('宽')?.click()
     await until(() => cssVar('--mt-measure') === '40em', '版心变宽')
     expect('版心写进本地', stored().readingMeasure === 'wide')
+    // 版心三枚小格也是「换上再换回」：换回来的一枚不能留下 UA 的描边。
+    inPanel('标准')?.click()
+    await sleep(60)
+    const restedWide = inPanel('宽') as HTMLElement
+    const restedNarrow = inPanel('窄') as HTMLElement
+    expect(
+      '版心换回来后边框和没按过的那枚一样',
+      getComputedStyle(restedWide).borderTopColor === getComputedStyle(restedNarrow).borderTopColor &&
+        getComputedStyle(restedWide).boxShadow === 'none',
+      `${getComputedStyle(restedWide).borderTopColor} / 窄 ${getComputedStyle(restedNarrow).borderTopColor} · ${getComputedStyle(restedWide).boxShadow}`,
+    )
 
     const toggle = document.querySelector('.motai-typo-panel [role="switch"]') as HTMLElement | null
     expect('浮层里有首行缩进开关', toggle !== null)
@@ -2465,6 +2476,21 @@ const cases: Record<string, Case> = {
     barButton('源码')?.click()
     await until(() => document.querySelector('[data-motai-minimap]') === null, '退出源码视图')
     expect('再点一次收起地图，回到正文外观', document.querySelector('.cm-editor.motai-source') === null)
+    // 取消按下态之后不能留下浏览器默认的一圈白边/黑边：混用 border 简写与 border-color 时，
+    // React 撤掉 longhand 会把简写里的颜色一起抹掉，边框退回 UA 的 ButtonBorder。
+    const restedSource = getComputedStyle(barButton('源码') as HTMLElement)
+    const restedSibling = getComputedStyle(barButton('保存') as HTMLElement)
+    expect(
+      '取消源码后按钮的边框和别的图标按钮一样',
+      restedSource.borderTopColor === restedSibling.borderTopColor &&
+        restedSource.borderTopStyle === restedSibling.borderTopStyle,
+      `${restedSource.borderTopColor} / 保存 ${restedSibling.borderTopColor}`,
+    )
+    expect(
+      '取消源码后没有残留的描边',
+      restedSource.boxShadow === 'none' && restedSource.outlineStyle === 'none',
+      `${restedSource.boxShadow} · ${restedSource.outlineStyle}`,
+    )
 
     // 手动保存：平时自动保存，这一枚是给「现在就要落盘」的人。
     const saves = calls.saveChapter.length
