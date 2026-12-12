@@ -15,6 +15,7 @@
 #   bump:    patch / minor / major 递增版本并打 tag；keep 表示沿用 package.json 的版本
 #   dry_run: 只跑检查 + npm pack，不上传
 #
+# 一次运行产出三样对齐的东西：npm 上的版本、git tag、GitHub Release（自动生成说明）。
 # 发布身份由 GitHub 的 OIDC 提供，npm 不再要求 OTP / 2FA 交互，也不需要 token。
 
 name: Release
@@ -77,3 +78,17 @@ jobs:
       - name: 推送提交和 tag
         if: inputs.dry_run == false && inputs.bump != 'keep'
         run: git push --follow-tags
+
+      # tag 只是 Git 里的书签，Release 必须显式创建；两者都会产出，才算"发了一版"。
+      # --generate-notes 让 GitHub 按提交自动生成改动说明，省掉手写 changelog。
+      - name: 创建 GitHub Release
+        if: inputs.dry_run == false && inputs.bump != 'keep'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          echo "创建 Release $version"
+          gh release create "$version" \
+            --title "$version" \
+            --generate-notes \
+            --verify-tag
