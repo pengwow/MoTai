@@ -72,6 +72,8 @@ const cases = [
   { id: 'settle', query: '' },
   { id: 'sync', query: 'sync=1' },
   { id: 'rewrite', query: '' },
+  // 暗色主题：就地指令框不能在暗底上留一块白。
+  { id: 'editDark', query: 'dark=1' },
   { id: 'quote', query: '' },
   { id: 'send', query: '' },
   { id: 'next', query: '' },

@@ -1357,6 +1357,73 @@ const cases: Record<string, Case> = {
   },
 
   /**
+   * 暗色主题下的就地指令卡。
+   *
+   * 输入框的底色曾经写死成米白：浅色主题里好看，暗色主题里就是一块亮条，字和底
+   * 几乎同色。这里量的是浏览器算出来的真实颜色，不是样式表里写了什么。
+   */
+  editDark: async () => {
+    await openFirstBook()
+    await unlockSettled()
+    const editor = document.querySelector('.cm-content') as HTMLElement
+    editor.focus()
+    const key = (name: string, shift = false): void => {
+      editor.dispatchEvent(
+        new KeyboardEvent('keydown', { key: name, shiftKey: shift, bubbles: true, cancelable: true }),
+      )
+    }
+    key('Home')
+    key('Home', true)
+    for (let index = 0; index < 16; index += 1) key('ArrowRight', true)
+    await until(() => document.querySelector('.motai-sel-tools') !== null, '选区浮条')
+    await press('编辑')
+    await until(() => document.querySelector('.motai-sel-tools.edit input') !== null, '就地指令框')
+
+    const input = document.querySelector('.motai-sel-tools.edit input') as HTMLInputElement
+    const channels = (color: string): [number, number, number] => {
+      const match = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color)
+      return match === null ? [0, 0, 0] : [Number(match[1]), Number(match[2]), Number(match[3])]
+    }
+    const luminance = (color: string): number => {
+      const [r, g, b] = channels(color).map((value) => {
+        const c = value / 255
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a: string, b: string): number => {
+      const la = luminance(a)
+      const lb = luminance(b)
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    }
+
+    const inputStyle = getComputedStyle(input)
+    const background = inputStyle.backgroundColor
+    const card = getComputedStyle(input.closest('.motai-sel-tools') as HTMLElement)
+    expect('暗色下指令框是暗底', luminance(background) < 0.08, `${background} · L=${luminance(background).toFixed(3)}`)
+    expect(
+      '指令框和卡片同属一个深色系',
+      luminance(background) <= luminance(card.backgroundColor) + 0.08,
+      `${background} / 卡片 ${card.backgroundColor}`,
+    )
+    expect(
+      '指令框里的字对比度够读',
+      contrast(inputStyle.color, background) >= 4.5,
+      `${inputStyle.color} on ${background} = ${contrast(inputStyle.color, background).toFixed(2)}`,
+    )
+    expect(
+      '占位字在暗色下也看得见',
+      contrast(getComputedStyle(input, '::placeholder').color, background) >= 2.2,
+      `${getComputedStyle(input, '::placeholder').color} on ${background}`,
+    )
+    // 浅色主题同一块不该跟着变暗：这是“跟着主题走”，不是“一律刷黑”。
+    document.body.removeAttribute('data-ds-dark-theme')
+    await sleep(60)
+    const light = getComputedStyle(input).backgroundColor
+    expect('切回浅色主题，输入框回到浅底', luminance(light) > 0.6, `${light} · L=${luminance(light).toFixed(3)}`)
+  },
+
+  /**
    * 引用：选中的原文进输入栏当上下文，✕ 能删，发送时随请求一起走。
    *
    * 引用不是改写对象——它跟着下一次动作交给会话，所以测试盯着 payload 里的 quotes，

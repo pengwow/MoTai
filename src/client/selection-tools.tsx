@@ -76,9 +76,12 @@ const TOOLS_CSS = `
 .motai-sel-tools .head { display: flex; align-items: baseline; gap: 6px; font-size: ${uiFontCss(11)}; color: var(--mt-text-3); letter-spacing: .06em; }
 .motai-sel-tools .head b { color: var(--mt-accent); font-weight: 600; font-size: ${uiFontCss(11.5)}; letter-spacing: .02em; }
 .motai-sel-tools input {
-  border: 1px solid var(--mt-line-2); border-radius: 8px; background: #fffefb;
-  font: inherit; font-size: ${uiFontCss(13.5)}; color: var(--mt-text); padding: 7px 9px; outline: none;
+  /* 跟着主题走：写死成米白时，暗色主题下就是一块刺眼的亮条，字和底几乎同色。 */
+  border: 1px solid var(--mt-line-2); border-radius: 8px; background: var(--mt-surface-3);
+  font: inherit; font-size: ${uiFontCss(13.5)}; color: var(--mt-text); caret-color: var(--mt-accent);
+  padding: 7px 9px; outline: none;
 }
+.motai-sel-tools input::placeholder { color: var(--mt-text-3); }
 .motai-sel-tools input:focus { border-color: var(--mt-accent-line); }
 .motai-sel-tools .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .motai-sel-tools .chip {

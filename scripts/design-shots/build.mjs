@@ -141,6 +141,7 @@ const variants = [
   { id: 'light-book-edit', query: 'view=shelf&dialog=edit', width: 1180, height: 800 },
   // 选区浮条：划线之后手边的「编辑 / 引用」，以及两步之后的样子。
   { id: 'light-select-edit', query: 'view=project&select=1&edit=1', demo: true },
+  { id: 'demo-select-edit-dark', query: 'view=project&select=1&edit=1&dark=1', demo: true },
   { id: 'light-select-quote', query: 'view=project&select=1&quote=1', demo: true },
   { id: 'light-search-panel', query: 'view=project&search=1' },
   { id: 'light-search-bar', query: 'view=project&search=1&jump=1' },

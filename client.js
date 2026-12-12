@@ -1145,9 +1145,12 @@ ${Vw}`,document.head.appendChild(t)}function Hw(t){let e=typeof t.chapterId=="st
 .motai-sel-tools .head { display: flex; align-items: baseline; gap: 6px; font-size: ${_(11)}; color: var(--mt-text-3); letter-spacing: .06em; }
 .motai-sel-tools .head b { color: var(--mt-accent); font-weight: 600; font-size: ${_(11.5)}; letter-spacing: .02em; }
 .motai-sel-tools input {
-  border: 1px solid var(--mt-line-2); border-radius: 8px; background: #fffefb;
-  font: inherit; font-size: ${_(13.5)}; color: var(--mt-text); padding: 7px 9px; outline: none;
+  /* \u8DDF\u7740\u4E3B\u9898\u8D70\uFF1A\u5199\u6B7B\u6210\u7C73\u767D\u65F6\uFF0C\u6697\u8272\u4E3B\u9898\u4E0B\u5C31\u662F\u4E00\u5757\u523A\u773C\u7684\u4EAE\u6761\uFF0C\u5B57\u548C\u5E95\u51E0\u4E4E\u540C\u8272\u3002 */
+  border: 1px solid var(--mt-line-2); border-radius: 8px; background: var(--mt-surface-3);
+  font: inherit; font-size: ${_(13.5)}; color: var(--mt-text); caret-color: var(--mt-accent);
+  padding: 7px 9px; outline: none;
 }
+.motai-sel-tools input::placeholder { color: var(--mt-text-3); }
 .motai-sel-tools input:focus { border-color: var(--mt-accent-line); }
 .motai-sel-tools .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .motai-sel-tools .chip {
