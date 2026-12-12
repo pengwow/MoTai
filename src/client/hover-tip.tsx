@@ -55,6 +55,11 @@ export function useHoverTip(): { tip: (text: TipText) => TipHandlers; node: Reac
   const box = React.useRef<HTMLDivElement | null>(null)
 
   // A card that stays put while the page moves underneath it points at nothing.
+  //
+  // `click` is in here for the buttons whose click *removes the button* (右栏的「展开」):
+  // pointerdown hides the card, then the browser moves focus onto the button, and a
+  // plain focus handler put the card right back — with the button gone a moment later,
+  // nothing could ever fire the mouseleave. The card sat there until a scroll or Esc.
   React.useEffect(() => {
     if (anchor === null) return
     const hide = (): void => setAnchor(null)
@@ -64,10 +69,12 @@ export function useHoverTip(): { tip: (text: TipText) => TipHandlers; node: Reac
     window.addEventListener('scroll', hide, true)
     window.addEventListener('resize', hide)
     window.addEventListener('keydown', key)
+    window.addEventListener('click', hide, true)
     return () => {
       window.removeEventListener('scroll', hide, true)
       window.removeEventListener('resize', hide)
       window.removeEventListener('keydown', key)
+      window.removeEventListener('click', hide, true)
     }
   }, [anchor])
 
@@ -102,7 +109,12 @@ export function useHoverTip(): { tip: (text: TipText) => TipHandlers; node: Reac
   const tip = (text: TipText): TipHandlers => ({
     onMouseEnter: (event) => place(event.currentTarget, text),
     onMouseLeave: () => setAnchor(null),
-    onFocus: (event) => place(event.currentTarget, text),
+    onFocus: (event) => {
+      // 鼠标按下会把焦点挪到这个按钮上；那是「已经知道它是什么了」，不该再弹一次说明。
+      // 只有键盘来的焦点（:focus-visible）才配一张卡片。
+      if (!event.currentTarget.matches(':focus-visible')) return
+      place(event.currentTarget, text)
+    },
     onBlur: () => setAnchor(null),
     // Pressing means the button is understood; drop the card before the view changes.
     onPointerDown: () => setAnchor(null),

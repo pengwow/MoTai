@@ -971,8 +971,16 @@ const cases: Record<string, Case> = {
     probe.remove()
     expect('书脊里选中用 accent 字色', stripColor === accent, `${stripColor} / ${accent}`)
 
+    // 悬浮说明：这块按钮点一下就把自己从页面上撤掉了，卡片必须跟着走。
+    // 曾经 pointerdown 收掉了、浏览器的 focus 又把它弹回来，而按钮已经不在，mouseleave 永远不会来。
+    expandButton?.dispatchEvent(
+      new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') !== null, '「展开右栏」的悬浮说明')
     expandButton?.click()
     await until(() => document.querySelector('.motai-rail-tabs') !== null, '右栏展开')
+    await until(() => document.querySelector('.motai-tip') === null, '点开后说明自己消失')
+    expect('点开后悬浮说明不会卡在屏幕上', document.querySelector('.motai-tip') === null)
     const railTab = document.querySelector('.motai-rail-tab[data-active="1"]') as HTMLElement
     expect('展开态也有选中的页签', railTab !== null)
     const tabStyle = getComputedStyle(railTab)
