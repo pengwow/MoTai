@@ -12,7 +12,7 @@
  * Output: docs/assets/*.png（文档里引用的图都落在这里）
  */
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +20,8 @@ import { build } from '../../node_modules/esbuild/lib/main.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const out = join(here, '..', '..', 'docs', 'assets')
+/** 截图里的版本号取自 package.json，和发版 workflow 递增的是同一个数。 */
+const VERSION = JSON.parse(readFileSync(join(here, '..', '..', 'package.json'), 'utf8')).version
 /**
  * Demos and work-in-progress shots go to an ignored directory: they are large, only
  * a human looks at them, and they must not land in `docs/assets` (which the docs
@@ -47,7 +49,7 @@ await build({
   jsx: 'automatic',
   nodePaths: [join(here, 'node_modules')],
   logLevel: 'warning',
-  define: { 'process.env.NODE_ENV': '"development"' },
+  define: { 'process.env.NODE_ENV': '"development"', __MOTAI_VERSION__: JSON.stringify(VERSION) },
   plugins: [
     {
       name: 'stub-api',

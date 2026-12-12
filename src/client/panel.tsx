@@ -213,7 +213,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
         <span className="motai-sep" />
         <span style={subtitle}>{t('subtitle')}</span>
         <span style={spacer} />
-        <span style={status}>
+        <span style={status} data-motai-version={health?.version || undefined}>
           <span
             style={{
               width: 6,
@@ -224,7 +224,9 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
                 : 'var(--mt-warn)',
             }}
           />
-          {health ? `v${health.version}` : t('hostOffline')}
+          {/* 版本号来自「正在跑的这份代码」旁边的 package.json；读不到就只留一个在线点，
+              不显示猜的版本。发版由 workflow 递增 package.json，这里不必再同步字面量。 */}
+          {health ? (health.version ? `v${health.version}` : null) : t('hostOffline')}
         </span>
         <button
           style={ghost}

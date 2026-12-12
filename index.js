@@ -1964,6 +1964,22 @@ ${body.slice(-4e3)}` : body.slice(0, 6e3);
   return lines.join("\n");
 }
 
+// src/host/version.ts
+import { readFileSync } from "node:fs";
+var cached;
+function installedVersion() {
+  if (cached !== void 0) return cached ?? "";
+  cached = null;
+  try {
+    const body = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+    if (typeof body.version === "string" && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(body.version)) {
+      cached = body.version;
+    }
+  } catch {
+  }
+  return cached ?? "";
+}
+
 // src/host/reveal.ts
 import { execFile } from "node:child_process";
 import { dirname } from "node:path";
@@ -8213,7 +8229,7 @@ function createStatePort(repo, libraryRoot) {
 }
 
 // src/host/paths.ts
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync as readFileSync2, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname as dirname4, isAbsolute, join as join5, resolve } from "node:path";
 var CONFIG_VERSION = 1;
@@ -8255,7 +8271,7 @@ function readConfig() {
   }
   let read;
   try {
-    const text3 = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    const text3 = readFileSync2(file, "utf8").replace(/^\uFEFF/, "");
     const parsed = JSON.parse(text3);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       read = { root: null, warning: `library config is not a JSON object: ${file}` };
@@ -8847,7 +8863,7 @@ async function extractSkeleton(input) {
 var QUOTE_MAX_COUNT = 6;
 var QUOTE_BUDGET_CHARS = 4e3;
 var inject = ["connection"];
-var VERSION = "0.2.0";
+var VERSION = installedVersion();
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];

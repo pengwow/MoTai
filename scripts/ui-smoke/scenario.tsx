@@ -69,6 +69,9 @@ function expect(name: string, ok: boolean, detail?: string): void {
   if (!ok) throw new Failure(detail === undefined ? name : `${name} — ${detail}`, true)
 }
 
+/** esbuild define 注入的 package.json 版本（见 scripts/ui-smoke/run.mjs）。 */
+declare const __MOTAI_VERSION__: string
+
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => window.setTimeout(resolve, ms))
 
@@ -1076,6 +1079,15 @@ const cases: Record<string, Case> = {
   /** Agent hand-off: 续写 / 审稿 / 拟细纲 all deliver without leaving the page. */
   write: async () => {
     await openFirstBook()
+
+    // 顶栏版本号显示的是「正在跑的这份代码」的 package.json 版本（宿主读它旁边的文件），
+    // 不再是代码里写死的常量——发版 workflow 递增版本后，界面不用跟着改代码。
+    const versionChip = document.querySelector('[data-motai-version]') as HTMLElement | null
+    expect(
+      '顶栏版本号等于 package.json 的版本',
+      versionChip?.textContent?.includes(`v${__MOTAI_VERSION__}`) === true,
+      `${versionChip?.textContent ?? 'missing'} / ${__MOTAI_VERSION__}`,
+    )
 
     // 顶部的「制作」还没做完：页签禁用，悬浮和点击都要说明白，而且点了不切面。
     const makeTab = document.querySelector('[data-mode="make"]') as HTMLElement | null

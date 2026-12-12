@@ -65,6 +65,7 @@ import { ASSET_MEDIA_MAX_BYTES } from '../core/production'
 import { describeLayers } from '../core/layers'
 import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
 import { buildDocPromptText, draftPath } from '../core/docgen'
+import { installedVersion } from './version'
 import { revealInFileManager, revealPlan } from './reveal'
 import { MotaiError, conflict, notFound } from '../core/errors'
 import {
@@ -112,7 +113,11 @@ const QUOTE_BUDGET_CHARS = 4000
 /** The only Host service this bundle requires. */
 export const inject = ['connection']
 
-const VERSION = '0.2.0'
+/**
+ * 版本号不写字面量：workflow 发版时只改 `package.json`，写死一份常量必然对不上。
+ * 读不到时是空串，界面就不显示版本（`HealthReport.version` 空串 = 未知）。
+ */
+const VERSION = installedVersion()
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'

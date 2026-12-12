@@ -5,6 +5,9 @@
  * only thing faked is the transport: every call resolves with canned data shaped
  * like the host's responses.
  */
+
+/** 由 esbuild define 注入（两个 harness 都从 package.json 取），截图里的版本号不会写错。 */
+declare const __MOTAI_VERSION__: string
 import { generatedCover } from '../../src/client/cover'
 import { titleFromContent } from '../../src/core/docs'
 import { searchDocs, type SearchDoc, type SearchScope } from '../../src/core/search'
@@ -974,7 +977,7 @@ let libraryRoot = '/Users/liupeng/Documents/MoTai'
 
 const base = {
   health: async () => ({
-    version: '0.2.0',
+    version: typeof __MOTAI_VERSION__ === 'string' ? __MOTAI_VERSION__ : '',
     libraryRoot,
     libraryRootSource: 'config',
     libraryRootEditable: true,
@@ -1025,7 +1028,7 @@ const base = {
   libraryImportPreview: async () => ({
     formatVersion: 1,
     createdAt: '2026-12-09T10:00:00.000Z',
-    appVersion: '0.2.0',
+    appVersion: typeof __MOTAI_VERSION__ === 'string' ? __MOTAI_VERSION__ : '',
     libraryName: 'MoTai',
     totalBytes: 40960,
     totalBooks: 3,

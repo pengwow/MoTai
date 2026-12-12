@@ -59,7 +59,32 @@ const repoRoot = new URL('.', here).pathname.replace(/\/$/, '')
 const library = await mkdtemp(join(tmpdir(), 'motai-smoke-'))
 process.env.MOTAI_LIBRARY = join(library, 'library')
 
+/** 把 `src/host/version.ts` 单独编到某个目录，再以该目录为“插件目录”导入。 */
+async function loadVersionModule(dir) {
+  await build({
+    entryPoints: [join(repoRoot, 'src/host/version.ts')],
+    outfile: join(dir, 'version.js'),
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: ['node20'],
+    logLevel: 'warning',
+  })
+  return import(pathToFileURL(join(dir, 'version.js')).href)
+}
+
 /* ---------------------------------- Host --------------------------------- */
+
+// 版本号：读同目录的 package.json；没有就报“未知”（空串），界面据此不显示。
+const versionDirA = await mkdtemp(join(tmpdir(), 'motai-version-'))
+const bareVersion = await loadVersionModule(versionDirA)
+assert.equal(bareVersion.installedVersion(), '', 'version: 旁边没有 package.json 时是空串')
+const versionDirB = await mkdtemp(join(tmpdir(), 'motai-version-'))
+await writeFile(join(versionDirB, 'package.json'), JSON.stringify({ version: '9.9.9', type: 'module' }))
+const withPkgVersion = await loadVersionModule(versionDirB)
+assert.equal(withPkgVersion.installedVersion(), '9.9.9', 'version: 读旁边的 package.json')
+await rm(versionDirA, { recursive: true, force: true })
+await rm(versionDirB, { recursive: true, force: true })
 
 const host = await import(new URL('index.js', here))
 assert.equal(typeof host.apply, 'function', 'host: apply export')
@@ -248,6 +273,9 @@ const expectedRoutes = [
   const healthBody = await health.json()
   assert.equal(healthBody.ok, true, 'host: health ok')
   assert.equal(healthBody.data.capabilities.storageDomain, true, 'host: capability probe')
+  // 版本号不是写死的常量：它读的是这份代码旁边的 package.json（发版 workflow 递增的就是那个数）。
+  const pkgVersion = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')).version
+  assert.equal(healthBody.data.version, pkgVersion, 'host: health version comes from package.json')
   assert.equal(healthBody.data.libraryRoot, process.env.MOTAI_LIBRARY, 'host: library root')
   assert.equal(healthBody.data.spikes.S3, 'ok', 'host: S3 reported ok')
 

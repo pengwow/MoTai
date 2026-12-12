@@ -13,7 +13,7 @@
  *        CHROME=/path/to/chrome node scripts/ui-smoke/run.mjs
  */
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from '../../node_modules/esbuild/lib/main.js'
@@ -23,6 +23,7 @@ const root = join(here, '..', '..')
 const work = join(root, '.tmp', 'ui-smoke')
 mkdirSync(work, { recursive: true })
 
+const VERSION = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 const CHROME =
   process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const STUB = join(here, '..', 'design-shots', 'api-stub.ts')
@@ -37,7 +38,7 @@ await build({
   jsx: 'automatic',
   nodePaths: [join(here, '..', 'design-shots', 'node_modules')],
   logLevel: 'warning',
-  define: { 'process.env.NODE_ENV': '"development"' },
+  define: { 'process.env.NODE_ENV': '"development"', __MOTAI_VERSION__: JSON.stringify(VERSION) },
   plugins: [
     {
       name: 'stub-api',

@@ -57,7 +57,7 @@ export type LibraryRootSource = 'env' | 'config' | 'default'
 export type ChapterStatus = 'draft' | 'done'
 
 export interface HealthReport {
-  /** Bundle version from package.json. */
+  /** 正在跑的这份代码的版本（读它旁边的 package.json）；空串 = 读不到，界面不显示。 */
   version: string
   api: { prefix: string; verbs: ApiVerb[] }
   /** Host services this bundle can see right now (`ctx.get(name)`). */

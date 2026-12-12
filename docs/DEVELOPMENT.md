@@ -23,6 +23,7 @@ src/host/repo.ts       # BookRepo 的 node:fs 实现
 src/host/state.ts      # StatePort 的 .motai/state.json 实现
 src/host/paths.ts      # 书库根解析（MOTAI_LIBRARY 或 ~/Documents/MoTai），两半共用
 src/host/git.ts        # 按轮版本：书目录内 git init / 提交 / 历史 / 恢复
+src/host/version.ts    # 插件版本：读 index.js 旁边的 package.json（发版由 workflow 递增那一个数）
 src/core/lore.ts       # 资料文件格式：frontmatter 解析/序列化、摘要
 src/preset/index.ts    # 预设半：写作协议提示段 + 注册 motai_* 工具
 src/preset/tools.ts    # 4 个 motai_* 工具的定义与执行
