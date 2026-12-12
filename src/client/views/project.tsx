@@ -2637,6 +2637,12 @@ export function Project({
           : t('revealInFileManager')
     return (
       <div className="motai-menu" style={chapterMenuPos}>
+        {/* 改名排第一：菜单里只有它每次都要找，其余都是偶尔用的结构操作；
+            十项一列排下来，末尾那两项以前要先扫一眼才敢点。 */}
+        <button style={menuItem} onClick={() => void renameChapter(id)}>
+          <MenuIcon name="rename" />
+          {t('renameChapter')}
+        </button>
         <button style={menuItem} onClick={() => void reorderChapter(id, -1)}>
           <MenuIcon name="up" />
           {t('moveUp')}
@@ -2673,10 +2679,6 @@ export function Project({
             </button>
           </>
         )}
-        <button style={menuItem} onClick={() => void renameChapter(id)}>
-          <MenuIcon name="rename" />
-          {t('renameChapter')}
-        </button>
         {confirmDelete && menuChapter === id ? (
           <button style={menuItemDanger} onClick={() => void deleteChapter(id)}>
             <MenuIcon name="trash" />
