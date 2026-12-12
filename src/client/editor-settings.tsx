@@ -1,11 +1,9 @@
 /**
- * The two typography popovers that sit on the chapter bar.
+ * The chapter bar's ⚙ 「编辑器设置」 sheet: 字体 / 字号 / 行距 / 版心 / 首行缩进 / 恢复默认.
  *
- * 「Aa」 is the quick one — 字号 + 行间距, what an author changes mid-sentence.
- * ⚙ is the full sheet: 字体 / 字号 / 行距 / 版心 / 首行缩进 / 恢复默认, i.e. the same
- * preferences 「设置 → 通用」 holds. Both write through `onChange`, which the panel
- * funnels into `saveAppearance`, so the two places can never disagree — there is no
- * second copy of the state and no save button.
+ * It holds the same device preferences 「设置 → 通用」 does and writes through
+ * `onChange`, which the panel funnels into `saveAppearance` — one copy of the state,
+ * no save button, and changing either place is visible in both immediately.
  */
 import * as React from 'react'
 import {
@@ -253,36 +251,6 @@ function Switch({
         aria-label={t('readingIndentOn')}
         onClick={() => onChange({ readingIndent: !value.readingIndent })}
       />
-    </div>
-  )
-}
-
-/** 「Aa」: 字号 + 行距 only — the two knobs worth reaching for without opening the sheet. */
-export function SizeMenu({
-  t,
-  value,
-  onChange,
-}: {
-  t: Translate
-  value: Appearance
-  onChange: (patch: Partial<Appearance>) => void
-}): React.ReactElement {
-  return (
-    <div className="motai-menu motai-typo-panel" style={{ ...panel, width: 268 }} role="dialog" aria-label={t('sizeMenu')}>
-      <div style={body}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ ...labelText, flex: '1 1 auto' }}>{t('appearanceReadingSize')}</span>
-          <button
-            type="button"
-            style={tinyLink}
-            onClick={() => onChange({ readingSize: DEFAULT_APPEARANCE.readingSize })}
-          >
-            {t('sizeDefault')}
-          </button>
-        </div>
-        <SizeStops t={t} value={value} onChange={onChange} />
-        <LineHeightSlider t={t} value={value} onChange={onChange} />
-      </div>
     </div>
   )
 }

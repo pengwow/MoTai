@@ -265,22 +265,14 @@ if (host) {
     }, 2600)
   }
 
-  // `sizeMenu=1`: the Aa popover (字号 + 行距).
-  if (params.get('sizeMenu') === '1') {
-    window.setTimeout(() => {
-      const aa = Array.from(document.querySelectorAll('button')).find(
-        (node) => node.getAttribute('aria-label') === '字号与行距',
-      ) as HTMLElement | undefined
-      aa?.click()
-    }, 2600)
-  }
-
   // `iconTip=1`: same idea for the chapter bar's icon buttons — their label is drawn
   // on hover, so a shot of it has to hover.
-  if (params.get('iconTip') === '1') {
+  if (params.get('iconTip') !== null) {
     window.setTimeout(() => {
+      // `iconTip=source` checks the longest hint there is: it has to wrap, not overflow.
+      const want = params.get('iconTip') === 'source' ? '源码' : '预览'
       const target = Array.from(document.querySelectorAll('button')).find(
-        (node) => node.getAttribute('aria-label') === '预览',
+        (node) => node.getAttribute('aria-label') === want,
       ) as HTMLElement | undefined
       target?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     }, 2600)

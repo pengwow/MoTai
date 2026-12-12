@@ -2021,8 +2021,9 @@ const cases: Record<string, Case> = {
   },
 
   /**
-   * 章头那排图标：Aa / 保存 / 源码 / ⚙。两个浮层写的是同一份本机偏好，所以这里只看
-   * DOM 的结果——CSS 变量、localStorage、真实渲染出来的缩进——不看组件内部状态。
+   * 章头那排图标：搜索 / 预览 / 保存 / 源码 / ⚙。字排（字体、字号、行距、版心、缩进）
+   * 全在齿轮那张浮层里，写的是同一份本机偏好，所以这里只看 DOM 的结果——CSS 变量、
+   * localStorage、真实渲染出来的缩进——不看组件内部状态。
    */
   editorSettings: async () => {
     await openFirstBook()
@@ -2037,23 +2038,53 @@ const cases: Record<string, Case> = {
         (node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === label,
       )
 
-    const sizeButton = barButton('字号与行距')
     const saveButton = barButton('保存')
     const sourceButton = barButton('源码')
     const gearButton = barButton('编辑器设置')
     expect(
-      '章头有 Aa / 保存 / 源码 / 齿轮四枚图标按钮',
-      sizeButton !== undefined && saveButton !== undefined && sourceButton !== undefined && gearButton !== undefined,
+      '章头有 保存 / 源码 / 齿轮 三枚图标按钮',
+      saveButton !== undefined && sourceButton !== undefined && gearButton !== undefined,
+    )
+    expect(
+      '章头不再单独挂字号按钮（字号行距并进齿轮）',
+      barButton('字号与行距') === undefined,
     )
     expect(
       '图标按钮靠 aria-label 说事，不占文字宽度',
       [saveButton, sourceButton, gearButton].every((node) => (node?.textContent ?? '').trim() === ''),
     )
 
-    sizeButton?.click()
-    await until(() => document.querySelector('.motai-typo-panel') !== null, '字号浮层')
+    // 悬浮说明不能再顶出窗口：这句说明是三行字，`nowrap` 会直接溢出到屏外。
+    sourceButton?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '源码按钮的悬浮说明')
+    const tip = document.querySelector('.motai-tip') as HTMLElement
+    const tipRect = tip.getBoundingClientRect()
+    expect(
+      '说明的右边缘不越出窗口',
+      tipRect.right <= window.innerWidth - 7,
+      `${Math.round(tipRect.right)} / ${window.innerWidth}`,
+    )
+    expect(
+      '说明的左边缘也不越出窗口',
+      tipRect.left >= 7,
+      String(Math.round(tipRect.left)),
+    )
+    expect('长说明换行，而不是一条长条', tipRect.height > 26, String(Math.round(tipRect.height)))
+    // `nowrap` 的说明会顶出卡片（卡片有 maxWidth，字却画到盒子外面），只量外框看不出来。
+    expect(
+      '说明的字都在卡片里（没有横向溢出）',
+      tip.scrollWidth <= tip.clientWidth + 1,
+      `${tip.clientWidth}/${tip.scrollWidth}`,
+    )
+    sourceButton?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    await until(() => document.querySelector('.motai-tip') === null, '移开就收起')
+
+    // 齿轮：字号 + 行距 + 字体 + 版心 + 缩进，全在这一张里。
+    gearButton?.click()
+    await until(() => document.querySelector('.motai-typo-panel select') !== null, '齿轮浮层')
+    expect('齿轮浮层打开', true)
     const chips = Array.from(document.querySelectorAll<HTMLElement>('.motai-typo-panel .motai-typo-size'))
-    expect('Aa 浮层是七档', chips.length === 7, String(chips.length))
+    expect('字号是七档', chips.length === 7, String(chips.length))
     expect(
       '当前档标成按下',
       chips.find((node) => node.getAttribute('aria-pressed') === 'true')?.getAttribute('aria-label') === '17.5px',
@@ -2069,16 +2100,7 @@ const cases: Record<string, Case> = {
       (document.querySelector('.motai-typo-panel')?.textContent ?? '').includes('2.3'),
       document.querySelector('.motai-typo-panel')?.textContent ?? '',
     )
-    expectNoOverflow('Aa 浮层', document.querySelector('.motai-typo-panel') as HTMLElement)
-
-    // 齿轮：同一排最后一个，点开时把 Aa 收起。
-    barButton('编辑器设置')?.click()
-    await until(
-      () => document.querySelectorAll('.motai-typo-panel').length === 1
-        && document.querySelector('.motai-typo-panel select') !== null,
-      '齿轮浮层',
-    )
-    expect('打开齿轮时 Aa 浮层收起', document.querySelectorAll('.motai-typo-panel').length === 1)
+    expectNoOverflow('齿轮浮层', document.querySelector('.motai-typo-panel') as HTMLElement)
 
     setSelect('.motai-typo-panel select', 'kai')
     await until(() => cssVar('--mt-reading-font').includes('Kaiti'), '阅读字体换楷体')

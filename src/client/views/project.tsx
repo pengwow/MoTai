@@ -50,7 +50,7 @@ import {
   uiFont,
 } from '../styles'
 import { MarkdownEditor, type EditorSelection, type SelectionRect } from '../editor'
-import { EDITOR_SETTINGS_CSS, EditorSettingsMenu, SizeMenu } from '../editor-settings'
+import { EDITOR_SETTINGS_CSS, EditorSettingsMenu } from '../editor-settings'
 import { DEFAULT_APPEARANCE, type Appearance } from '../appearance'
 import { QuoteList, type Quote } from '../quotes'
 import { SelectionTools } from '../selection-tools'
@@ -1306,8 +1306,7 @@ export function Project({
   const [menuChapter, setMenuChapter] = React.useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [exportMenu, setExportMenu] = React.useState(false)
-  /** 章头两枚字排按钮：Aa 与 ⚙ 同时只开一个。 */
-  const [sizeMenu, setSizeMenu] = React.useState(false)
+  /** 章头的「编辑器设置」浮层：字号、行距、字体、版心都在这一张里。 */
   const [settingsMenu, setSettingsMenu] = React.useState(false)
   /**
    * 源码外观（等宽 + 行号）。只看这一屏，不写进偏好：从读稿切回来还是正文样子。
@@ -1335,7 +1334,6 @@ export function Project({
     '.motai-menu, .motai-menu-trigger',
   )
   useDismissOnOutside(exportMenu, () => setExportMenu(false), '.motai-menu, .motai-menu-trigger')
-  useDismissOnOutside(sizeMenu, () => setSizeMenu(false), '.motai-menu, .motai-menu-trigger')
   useDismissOnOutside(settingsMenu, () => setSettingsMenu(false), '.motai-menu, .motai-menu-trigger')
 
   const refreshPublish = React.useCallback(async (): Promise<void> => {
@@ -2224,7 +2222,6 @@ export function Project({
       setMenuChapter(null)
       setExportMenu(false)
       setConfirmDelete(false)
-      setSizeMenu(false)
       setSettingsMenu(false)
     }
     window.addEventListener('keydown', onKeyDown)
@@ -3291,27 +3288,6 @@ export function Project({
           >
             <ViewToggleIcon preview={preview} />
           </button>
-          {/* 字排三件：Aa 调字号行距，⚙ 是整张设置；两者都是浮层，点开时把另一个关上。
-              菜单触发器不给悬浮说明——说明卡正好画在浮层要落的位置上。 */}
-          <span style={{ position: 'relative', display: 'inline-flex' }}>
-            <button
-              className="motai-menu-trigger"
-              style={barIcon}
-              {...tip.tip({ label: t('sizeMenu'), hint: t('sizeMenuHint') })}
-              aria-label={t('sizeMenu')}
-              aria-haspopup="dialog"
-              aria-expanded={sizeMenu}
-              onClick={() => {
-                setSettingsMenu(false)
-                setSizeMenu((open) => !open)
-              }}
-            >
-              <span style={{ fontSize: uiFont(12.5), fontWeight: 600, letterSpacing: '-0.02em' }}>Aa</span>
-            </button>
-            {sizeMenu ? (
-              <SizeMenu t={t} value={appearance} onChange={onAppearanceChange} />
-            ) : null}
-          </span>
           <button
             style={barIcon}
             {...tip.tip({ label: t('saveNow'), hint: t('saveNowHint') })}
@@ -3338,10 +3314,7 @@ export function Project({
               aria-label={t('editorSettings')}
               aria-haspopup="dialog"
               aria-expanded={settingsMenu}
-              onClick={() => {
-                setSizeMenu(false)
-                setSettingsMenu((open) => !open)
-              }}
+              onClick={() => setSettingsMenu((open) => !open)}
             >
               <GearIcon />
             </button>

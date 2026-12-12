@@ -160,5 +160,7 @@ const tipHint: React.CSSProperties = {
   color: 'var(--mt-text-3)',
   fontSize: uiFont(11),
   lineHeight: 1.55,
-  whiteSpace: 'nowrap',
+  // 说明可以换行：`nowrap` 会让长句顶出 `maxWidth`，在窄窗口里直接溢出到屏外。
+  whiteSpace: 'normal',
+  overflowWrap: 'anywhere',
 }
