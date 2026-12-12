@@ -255,6 +255,17 @@ if (host) {
     }, 2500)
   }
 
+  // `source=1`: the source view — monospace + line numbers on the left, whole-chapter
+  // preview on the right, and the button itself in its pressed state.
+  if (params.get('source') === '1') {
+    window.setTimeout(() => {
+      const source = Array.from(document.querySelectorAll('button')).find(
+        (node) => node.getAttribute('aria-label') === '源码',
+      ) as HTMLElement | undefined
+      source?.click()
+    }, 2500)
+  }
+
   // `editorMenu=1`: the chapter bar's ⚙ 编辑器设置 popover — its density is the point.
   if (params.get('editorMenu') === '1') {
     window.setTimeout(() => {

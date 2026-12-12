@@ -2128,7 +2128,8 @@ const cases: Record<string, Case> = {
     barButton('回到正文')?.click()
     await until(() => document.querySelector('.motai-preview') === null, '回到正文')
 
-    // 源码外观：等宽 + 行号，文档还是同一份。
+    // 源码视图：左边原文（等宽 + 行号），右边整章预览；按钮按下去有按下态。
+    const idleSource = getComputedStyle(sourceButton as HTMLElement).backgroundColor
     barButton('源码')?.click()
     await until(() => document.querySelector('.cm-editor.motai-source') !== null, '源码外观')
     expect('源码外观有行号', document.querySelector('.motai-source .cm-lineNumbers') !== null)
@@ -2139,7 +2140,37 @@ const cases: Record<string, Case> = {
       (document.querySelector('.motai-source .cm-scroller') as HTMLElement).scrollWidth
         <= (document.querySelector('.motai-source .cm-scroller') as HTMLElement).clientWidth + 1,
     )
-    barButton('源码')?.click()
+    const pressed = barButton('源码') as HTMLElement
+    expect('按下去之后按钮标成按下', pressed.getAttribute('aria-pressed') === 'true')
+    expect(
+      '按下去之后按钮有可见底色',
+      getComputedStyle(pressed).backgroundColor !== idleSource,
+      `${getComputedStyle(pressed).backgroundColor} / ${idleSource}`,
+    )
+    const side = document.querySelector('.motai-source-preview') as HTMLElement | null
+    expect('源码右边有预览栏', side !== null)
+    expect(
+      '预览栏渲染了整章的排版段落',
+      (side?.querySelectorAll('.motai-preview p').length ?? 0) > 0,
+      String(side?.querySelectorAll('.motai-preview p').length ?? 0),
+    )
+    const editorBox = (document.querySelector('.cm-editor') as HTMLElement).getBoundingClientRect()
+    const sideBox = side?.getBoundingClientRect()
+    expect(
+      '预览栏在编辑器的右边，不压着正文',
+      sideBox !== undefined && sideBox.left >= editorBox.right - 1,
+      sideBox === undefined ? 'missing' : `${Math.round(sideBox.left)} / ${Math.round(editorBox.right)}`,
+    )
+    expect(
+      '两栏各占一半',
+      sideBox !== undefined && Math.abs(sideBox.width - editorBox.width) < editorBox.width * 0.2,
+      `${Math.round(editorBox.width)} / ${Math.round(sideBox?.width ?? 0)}`,
+    )
+    barButton('预览')?.click()
+    await until(() => document.querySelector('.motai-preview') !== null, '切到整页预览')
+    expect('按「预览」离开源码视图', document.querySelector('.motai-source-preview') === null)
+    barButton('回到正文')?.click()
+    await until(() => document.querySelector('.motai-source-preview') === null, '回到正文')
     await until(() => document.querySelector('.cm-editor.motai-source') === null, '回到正文外观')
     expect('再点一次回到正文外观', true)
 

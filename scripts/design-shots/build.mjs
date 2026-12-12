@@ -113,6 +113,7 @@ const variants = [
   { id: 'demo-chapter-menu', query: 'view=project&chapterMenu=1', demo: true },
   { id: 'demo-editor-settings', query: 'view=project&editorMenu=1', demo: true },
   { id: 'demo-source-tip', query: 'view=project&iconTip=source', demo: true },
+  { id: 'demo-source-view', query: 'view=project&source=1', demo: true },
   { id: 'demo-chapter-quote', query: 'view=project&chapterQuote=1', demo: true },
   { id: 'demo-settled-unlock', query: 'view=project&unlock=1', demo: true },
   { id: 'dark-preview', query: 'view=project&preview=1&dark=1', demo: true },

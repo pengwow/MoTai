@@ -680,6 +680,43 @@ const volumeClosedCount: React.CSSProperties = {
  * prompt disagree on nothing else about quotes.
  */
 const QUOTE_LIMIT = 6
+/** 源码视图按下去之后的按钮：一张浅底，和目录里的活动行同一个意思。 */
+const barIconOn: React.CSSProperties = {
+  background: 'var(--mt-surface-3)',
+  borderColor: 'var(--mt-accent-line)',
+  color: 'var(--mt-accent)',
+}
+
+/**
+ * 源码视图：左边原文、右边整章预览。
+ *
+ * Two independent scrolls on purpose — the source is for checking markers, the right
+ * side for reading what they make; a shared scroll would tie the line you are fixing
+ * to wherever the preview happens to be.
+ */
+const sourceSplit: React.CSSProperties = {
+  flex: '1 1 auto',
+  minHeight: 0,
+  overflow: 'hidden',
+  display: 'flex',
+  flexDirection: 'row',
+}
+
+const sourcePane: React.CSSProperties = {
+  flex: '1 1 0%',
+  minWidth: 0,
+  display: 'flex',
+  flexDirection: 'column',
+}
+
+const sourcePreview: React.CSSProperties = {
+  flex: '1 1 0%',
+  minWidth: 0,
+  overflowY: 'auto',
+  borderLeft: '1px solid var(--mt-line)',
+  padding: '26px 26px 30vh',
+}
+
 const previewWrap: React.CSSProperties = {
   flex: '1 1 auto',
   minHeight: 0,
@@ -3284,7 +3321,10 @@ export function Project({
             )}
             aria-label={preview ? t('previewBack') : t('previewLabel')}
             aria-pressed={preview}
-            onClick={() => setPreview((value) => !value)}
+            onClick={() => {
+              setSourceView(false)
+              setPreview((value) => !value)
+            }}
           >
             <ViewToggleIcon preview={preview} />
           </button>
@@ -3298,11 +3338,14 @@ export function Project({
             <SaveIcon busy={saveState === 'saving'} />
           </button>
           <button
-            style={barIcon}
+            style={sourceView ? { ...barIcon, ...barIconOn } : barIcon}
             {...tip.tip({ label: t('sourceView'), hint: t('sourceViewHint') })}
             aria-label={t('sourceView')}
             aria-pressed={sourceView}
-            onClick={() => setSourceView((value) => !value)}
+            onClick={() => {
+              setPreview(false)
+              setSourceView((value) => !value)
+            }}
           >
             <SourceIcon />
           </button>
@@ -3391,7 +3434,17 @@ export function Project({
             />
           </div>
         ) : (
-          <div ref={editorShell} style={{ ...editorWrap, paddingBottom: 110, position: 'relative' }}>
+          <div style={sourceView ? sourceSplit : editorWrap}>
+          <div
+            ref={editorShell}
+            style={{
+              ...sourcePane,
+              ...editorWrap,
+              flex: sourceView ? '1 1 0%' : '1 1 auto',
+              paddingBottom: 110,
+              position: 'relative',
+            }}
+          >
             {chapterId ? (
               <MarkdownEditor
                 value={content}
@@ -3453,6 +3506,15 @@ export function Project({
                 t={t}
               />
             ) : null}
+          </div>
+          {sourceView ? (
+            <div className="motai-source-preview" style={sourcePreview}>
+              <div
+                className="motai-preview motai-prose"
+                dangerouslySetInnerHTML={{ __html: md.render(content) }}
+              />
+            </div>
+          ) : null}
           </div>
         )}
 
