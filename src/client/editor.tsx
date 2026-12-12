@@ -270,6 +270,22 @@ export function MarkdownEditor({
   const surface = React.useRef(new Compartment())
   /** Where the scroller is, for the minimap's window; fed by the same scroll rAF. */
   const [scroll, setScroll] = React.useState<MinimapScroll>({ top: 0, height: 0, client: 0 })
+  /**
+   * 这些磅数只有地图用，而地图只在源码视图里挂着。
+   *
+   * 正文模式里每滚一下都 `setState` 是白花的：一次滚动事件一次重渲染，字一个没动。
+   * 用 ref 读当前的 `minimap`，这样挂载时注册的滚动监听不必因为开关而重挂。
+   */
+  const minimapRef = React.useRef(minimap)
+  minimapRef.current = minimap
+  /** 内容只在地图出现时才喂：打字时正文每变一次就重建上千行小字，打字会拖尾。 */
+  const [mapText, setMapText] = React.useState(value)
+  /** 位置没变就不写 state：滚动事件比帧还密，同值 setState 也会重渲染一次。 */
+  const pushScroll = (next: MinimapScroll): void => {
+    setScroll((prev) =>
+      prev.top === next.top && prev.height === next.height && prev.client === next.client ? prev : next,
+    )
+  }
   const handlers = React.useRef({ onChange, onCompositionChange, onSelectionChange })
   handlers.current = { onChange, onCompositionChange, onSelectionChange }
 
@@ -378,10 +394,11 @@ export function MarkdownEditor({
       handlers.current.onSelectionChange?.({ text, from: range.from, to: range.to, rect })
     }
 
-    /** Feed the minimap its window; cheap enough to run with the selection report. */
+    /** Feed the minimap its window — but only while there is a map to feed. */
     const measureScroll = (): void => {
+      if (!minimapRef.current) return
       const element = instance.scrollDOM
-      setScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
+      pushScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
     }
 
     let scrolling = 0
@@ -449,16 +466,38 @@ export function MarkdownEditor({
     const element = instance.scrollDOM
     element.scrollTop = ratio * element.scrollHeight - element.clientHeight / 2
     // 拖地图时窗口要跟着走；浏览器把滚动事件合并到下一帧，等它会让地图慢半拍。
-    setScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
+    pushScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
   }, [])
 
-  // 正文变长/变短（打字、切章、载入）时地图要重算，而滚动事件不一定来。
+  // 打开源码视图时补一次位置：之前正文模式下没有跟踪，地图一挂上就要有窗口框。
   React.useEffect(() => {
     const instance = view.current
-    if (instance === null) return
+    if (instance === null || !minimap) return
     const element = instance.scrollDOM
-    setScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
-  }, [value])
+    setMapText(value)
+    pushScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
+    // 只在开关翻转时跑；正文变化由下面的防抖负责。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [minimap])
+
+  /**
+   * 地图上的字晚一拍再跟。
+   *
+   * 它只是纹理：把上千行小字每敲一个字重建一次，换不来任何信息，换来的只有打字拖尾。
+   * 正文模式下干脆不记账。
+   */
+  React.useEffect(() => {
+    if (!minimap) return
+    const handle = window.setTimeout(() => {
+      setMapText(value)
+      // 字变多/变少会改 scrollHeight；顺手把窗口框的量也补上（滚动事件不一定来）。
+      const instance = view.current
+      if (instance === null) return
+      const element = instance.scrollDOM
+      pushScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
+    }, 220)
+    return () => window.clearTimeout(handle)
+  }, [value, minimap])
 
   React.useEffect(() => {
     const instance = view.current
@@ -516,7 +555,7 @@ export function MarkdownEditor({
   return (
     <div style={minimap ? mapRow : container}>
       <div ref={host} style={mapHost} />
-      {minimap ? <Minimap text={value} scroll={scroll} onJump={jumpTo} /> : null}
+      {minimap ? <Minimap text={mapText} scroll={scroll} onJump={jumpTo} /> : null}
     </div>
   )
 }

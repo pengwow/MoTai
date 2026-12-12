@@ -60,6 +60,39 @@ export function Minimap({ text, scroll, onJump }: MinimapProps): React.ReactElem
     ? Math.max(10, (scroll.client / scroll.height) * shown)
     : shown
 
+  /**
+   * 那一列小字只跟内容与缩放走。
+   *
+   * 滚动改的是视窗框，不改文字；不把这一层 memo 住的话，每一帧滚轮都要把上千个 div
+   * 重新算一遍——长章里就是明显的拖尾。元素本身缓存住，滚动时 React 直接复用。
+   */
+  const mapLayer = React.useMemo(
+    () => (
+      <div
+        style={{
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+          width: WIDTH / scale,
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+          fontSize: GLYPH,
+          lineHeight: `${LINE_H}px`,
+          color: 'var(--mt-text-3)',
+          opacity: 0.9,
+        }}
+      >
+        {lines.map((line, index) => (
+          <div
+            key={index}
+            style={{ whiteSpace: 'pre', overflow: 'hidden', height: LINE_H, textIndent: 0 }}
+          >
+            {line.length === 0 ? ' ' : line}
+          </div>
+        ))}
+      </div>
+    ),
+    [lines, scale],
+  )
+
   const jump = (clientY: number): void => {
     const rect = box.current?.getBoundingClientRect()
     if (rect === undefined || rect.height <= 0) return
@@ -92,27 +125,7 @@ export function Minimap({ text, scroll, onJump }: MinimapProps): React.ReactElem
         if (event.buttons === 1 || captured) jump(event.clientY)
       }}
     >
-      <div
-        style={{
-          transform: `scale(${scale})`,
-          transformOrigin: 'top left',
-          width: WIDTH / scale,
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-          fontSize: GLYPH,
-          lineHeight: `${LINE_H}px`,
-          color: 'var(--mt-text-3)',
-          opacity: 0.9,
-        }}
-      >
-        {lines.map((line, index) => (
-          <div
-            key={index}
-            style={{ whiteSpace: 'pre', overflow: 'hidden', height: LINE_H, textIndent: 0 }}
-          >
-            {line.length === 0 ? ' ' : line}
-          </div>
-        ))}
-      </div>
+      {mapLayer}
       <div
         data-motai-minimap-view=""
         style={{
