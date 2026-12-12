@@ -417,6 +417,9 @@ export function MarkdownEditor({
     const instance = view.current
     if (!instance) return
     instance.dispatch({ effects: holdSelection.of(hold ?? null) })
+    // 保住的那一段自己会铺一层底色；原生选区高亮同时还在画，两层叠起来就是深浅两条边。
+    // 有了 hold 就把原生那层关掉（样式见 theme.ts 的 `.motai-holding`），一种选区只有一层底色。
+    instance.contentDOM.classList.toggle('motai-holding', hold !== null && hold !== undefined)
   }, [hold])
 
   React.useEffect(() => {

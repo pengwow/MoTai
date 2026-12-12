@@ -205,6 +205,16 @@ html[data-input-modality='pointer'] .motai-root [role='button']:focus-visible {
   background-color: transparent !important;
 }
 
+/*
+ * 保住的那一段（浮条 / 指令框开着时）由 .motai-hold 画，原生选区高亮要停笔：
+ * 浏览器在失焦后仍会把 ::selection 画在下面，和 mark 叠成深浅两层，
+ * 边缘还差半个字宽。一层就够。
+ */
+.motai-root .cm-content.motai-holding::selection,
+.motai-root .cm-content.motai-holding ::selection {
+  background-color: transparent !important;
+}
+
 /* Native controls should not be the browser's blue inside a warm artist's room. */
 .motai-root input[type='checkbox'],
 .motai-root input[type='radio'] {

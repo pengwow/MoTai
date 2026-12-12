@@ -1506,6 +1506,18 @@ const cases: Record<string, Case> = {
     }
 
     await selectRange(12, 12)
+    // 选中后只有一层底色：保住的那一段由 .motai-hold 画，原生选区高亮必须停笔，
+    // 否则两层叠起来会有深浅两条边（浅的那条还多出半个字宽）。
+    const content = document.querySelector('.cm-content') as HTMLElement
+    expect('选区有“保住”的标记', content.classList.contains('motai-holding'))
+    const painted = getComputedStyle(content, '::selection').backgroundColor
+    expect(
+      '原生选区高亮已停笔（只剩一层底色）',
+      painted === 'rgba(0, 0, 0, 0)' || painted === 'transparent',
+      painted,
+    )
+    expect('保住的底色还在', document.querySelectorAll('.cm-content .motai-hold').length === 1)
+
     await press('引用')
     await until(() => document.querySelectorAll('.motai-quotes-row').length === 1, '引用条')
     expect('点引用把原文放进输入栏', true)
