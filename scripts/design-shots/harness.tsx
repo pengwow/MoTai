@@ -255,6 +255,26 @@ if (host) {
     }, 2500)
   }
 
+  // `editorMenu=1`: the chapter bar's ⚙ 编辑器设置 popover — its density is the point.
+  if (params.get('editorMenu') === '1') {
+    window.setTimeout(() => {
+      const gear = Array.from(document.querySelectorAll('button')).find(
+        (node) => node.getAttribute('aria-label') === '编辑器设置',
+      ) as HTMLElement | undefined
+      gear?.click()
+    }, 2600)
+  }
+
+  // `sizeMenu=1`: the Aa popover (字号 + 行距).
+  if (params.get('sizeMenu') === '1') {
+    window.setTimeout(() => {
+      const aa = Array.from(document.querySelectorAll('button')).find(
+        (node) => node.getAttribute('aria-label') === '字号与行距',
+      ) as HTMLElement | undefined
+      aa?.click()
+    }, 2600)
+  }
+
   // `iconTip=1`: same idea for the chapter bar's icon buttons — their label is drawn
   // on hover, so a shot of it has to hover.
   if (params.get('iconTip') === '1') {

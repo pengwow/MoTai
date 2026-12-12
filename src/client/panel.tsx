@@ -289,6 +289,8 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
                   bookId={view.bookId}
                   initialChapterId={view.chapterId}
                   settings={state?.settings ?? null}
+                  appearance={appearance}
+                  onAppearanceChange={updateAppearance}
                   onBack={backToShelf}
                   onError={(message) => setError(message)}
                   onOpenSettings={() => show({ kind: 'settings' })}

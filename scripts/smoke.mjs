@@ -1374,7 +1374,19 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     readingSize: 20,
     readingLineHeight: 'loose',
     readingMeasure: 'wide',
+    // 旧存储里没有这一项：读回来按默认开着缩进，不能变成 undefined。
+    readingIndent: true,
   }, 'appearance: a valid value is read back')
+  assert.equal(
+    appearance.normalizeAppearance({ readingIndent: false }).readingIndent,
+    false,
+    'appearance: indent switch round-trips',
+  )
+  assert.equal(
+    appearance.normalizeAppearance({ readingIndent: 'yes' }).readingIndent,
+    true,
+    'appearance: only booleans switch the indent',
+  )
   assert.deepEqual(
     appearance.normalizeAppearance({ uiFont: 'papyrus', uiSize: 42, readingSize: 'big' }),
     defaults,
@@ -1388,6 +1400,7 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   assert.equal(vars['--mt-body'], '20px', 'appearance: reading size variable')
   assert.equal(vars['--mt-lh'], '2.3', 'appearance: line-height variable')
   assert.equal(vars['--mt-measure'], '40em', 'appearance: measure variable')
+  assert.equal(vars['--mt-indent'], '2em', 'appearance: indent variable')
   assert.ok(String(vars['--mt-ui-font']).includes('Songti'), 'appearance: UI font stack')
   assert.ok(String(vars['--mt-reading-font']).includes('Kaiti'), 'appearance: reading font stack')
   assert.deepEqual(appearance.readAppearance(), defaults, 'appearance: no storage means defaults')

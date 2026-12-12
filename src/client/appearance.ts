@@ -20,6 +20,14 @@ export interface Appearance {
   readingSize: number
   readingLineHeight: 'tight' | 'normal' | 'loose'
   readingMeasure: 'narrow' | 'normal' | 'wide'
+  /**
+   * 正文首行缩进。
+   *
+   * It only paints: the file keeps its plain paragraphs, so turning this off never
+   * rewrites a chapter. Off is for people who set the first line with spaces (or
+   * write verse, where an indent would be wrong).
+   */
+  readingIndent: boolean
 }
 
 export const UI_FONTS = ['system', 'hei', 'song'] as const
@@ -71,6 +79,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   readingSize: 17.5,
   readingLineHeight: 'normal',
   readingMeasure: 'normal',
+  readingIndent: true,
 }
 
 export const READING_SIZE_MIN = 15
@@ -105,6 +114,8 @@ export function normalizeAppearance(raw: unknown): Appearance {
       DEFAULT_APPEARANCE.readingLineHeight,
     ),
     readingMeasure: pick(source.readingMeasure, READING_MEASURES, DEFAULT_APPEARANCE.readingMeasure),
+    readingIndent:
+      typeof source.readingIndent === 'boolean' ? source.readingIndent : DEFAULT_APPEARANCE.readingIndent,
   }
 }
 
@@ -152,5 +163,7 @@ export function appearanceStyle(value: Appearance): React.CSSProperties {
     '--mt-body': `${value.readingSize}px`,
     '--mt-lh': String(READING_LINE_HEIGHT_VALUE[value.readingLineHeight]),
     '--mt-measure': `${READING_MEASURE_EM[value.readingMeasure]}em`,
+    // 0 而不是 `none`：`text-indent` 不接受 `none`，认不出的值会让缩进回到初值。
+    '--mt-indent': value.readingIndent ? '2em' : '0',
   } as React.CSSProperties
 }

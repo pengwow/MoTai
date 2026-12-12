@@ -2021,6 +2021,136 @@ const cases: Record<string, Case> = {
   },
 
   /**
+   * 章头那排图标：Aa / 保存 / 源码 / ⚙。两个浮层写的是同一份本机偏好，所以这里只看
+   * DOM 的结果——CSS 变量、localStorage、真实渲染出来的缩进——不看组件内部状态。
+   */
+  editorSettings: async () => {
+    await openFirstBook()
+    const cssVar = (name: string): string =>
+      (document.querySelector('.motai-root') as HTMLElement).style.getPropertyValue(name).trim()
+    const stored = (): Record<string, unknown> =>
+      JSON.parse(localStorage.getItem('motai.appearance.v1') ?? '{}') as Record<string, unknown>
+    const barButton = (label: string): HTMLButtonElement | undefined =>
+      buttons().find((node) => node.getAttribute('aria-label') === label)
+    const inPanel = (label: string): HTMLButtonElement | undefined =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.motai-typo-panel button')).find(
+        (node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim() === label,
+      )
+
+    const sizeButton = barButton('字号与行距')
+    const saveButton = barButton('保存')
+    const sourceButton = barButton('源码')
+    const gearButton = barButton('编辑器设置')
+    expect(
+      '章头有 Aa / 保存 / 源码 / 齿轮四枚图标按钮',
+      sizeButton !== undefined && saveButton !== undefined && sourceButton !== undefined && gearButton !== undefined,
+    )
+    expect(
+      '图标按钮靠 aria-label 说事，不占文字宽度',
+      [saveButton, sourceButton, gearButton].every((node) => (node?.textContent ?? '').trim() === ''),
+    )
+
+    sizeButton?.click()
+    await until(() => document.querySelector('.motai-typo-panel') !== null, '字号浮层')
+    const chips = Array.from(document.querySelectorAll<HTMLElement>('.motai-typo-panel .motai-typo-size'))
+    expect('Aa 浮层是七档', chips.length === 7, String(chips.length))
+    expect(
+      '当前档标成按下',
+      chips.find((node) => node.getAttribute('aria-pressed') === 'true')?.getAttribute('aria-label') === '17.5px',
+      String(chips.find((node) => node.getAttribute('aria-pressed') === 'true')?.getAttribute('aria-label')),
+    )
+    chips[chips.length - 1]?.click()
+    await until(() => cssVar('--mt-body') === '24px', '字号变成 24')
+    expect('字号即点即用，并写进本地', stored().readingSize === 24)
+    setInput('.motai-typo-panel .motai-typo-range', '2')
+    await until(() => cssVar('--mt-lh') === '2.3', '行距变宽松')
+    expect(
+      '浮层里显示真实行距数值',
+      (document.querySelector('.motai-typo-panel')?.textContent ?? '').includes('2.3'),
+      document.querySelector('.motai-typo-panel')?.textContent ?? '',
+    )
+    expectNoOverflow('Aa 浮层', document.querySelector('.motai-typo-panel') as HTMLElement)
+
+    // 齿轮：同一排最后一个，点开时把 Aa 收起。
+    barButton('编辑器设置')?.click()
+    await until(
+      () => document.querySelectorAll('.motai-typo-panel').length === 1
+        && document.querySelector('.motai-typo-panel select') !== null,
+      '齿轮浮层',
+    )
+    expect('打开齿轮时 Aa 浮层收起', document.querySelectorAll('.motai-typo-panel').length === 1)
+
+    setSelect('.motai-typo-panel select', 'kai')
+    await until(() => cssVar('--mt-reading-font').includes('Kaiti'), '阅读字体换楷体')
+    expect('字体写进本地', stored().readingFont === 'kai')
+    inPanel('宽')?.click()
+    await until(() => cssVar('--mt-measure') === '40em', '版心变宽')
+    expect('版心写进本地', stored().readingMeasure === 'wide')
+
+    const toggle = document.querySelector('.motai-typo-panel [role="switch"]') as HTMLElement | null
+    expect('浮层里有首行缩进开关', toggle !== null)
+    toggle?.click()
+    await until(() => cssVar('--mt-indent') === '0', '缩进关掉')
+    expect('开关的状态跟着关', toggle?.getAttribute('aria-checked') === 'false')
+    expect('缩进也写进本地', stored().readingIndent === false)
+
+    inPanel('关闭')?.click()
+    await until(() => document.querySelector('.motai-typo-panel') === null, '收起浮层')
+    expect('「关闭」真的收起浮层', true)
+
+    // 缩进只影响显示：预览段落顶格，正文文件没被动过。
+    barButton('预览')?.click()
+    await until(() => document.querySelector('.motai-preview p') !== null, '预览')
+    const indent = getComputedStyle(document.querySelector('.motai-preview p') as HTMLElement).textIndent
+    expect('关掉缩进后预览正文顶格', indent === '0px' || indent === '0', indent)
+    barButton('回到正文')?.click()
+    await until(() => document.querySelector('.motai-preview') === null, '回到正文')
+
+    // 源码外观：等宽 + 行号，文档还是同一份。
+    barButton('源码')?.click()
+    await until(() => document.querySelector('.cm-editor.motai-source') !== null, '源码外观')
+    expect('源码外观有行号', document.querySelector('.motai-source .cm-lineNumbers') !== null)
+    const scroller = getComputedStyle(document.querySelector('.cm-scroller') as HTMLElement)
+    expect('源码外观是等宽字体', /mono/i.test(scroller.fontFamily), scroller.fontFamily)
+    expect(
+      '源码外观不横向溢出',
+      (document.querySelector('.motai-source .cm-scroller') as HTMLElement).scrollWidth
+        <= (document.querySelector('.motai-source .cm-scroller') as HTMLElement).clientWidth + 1,
+    )
+    barButton('源码')?.click()
+    await until(() => document.querySelector('.cm-editor.motai-source') === null, '回到正文外观')
+    expect('再点一次回到正文外观', true)
+
+    // 手动保存：平时自动保存，这一枚是给「现在就要落盘」的人。
+    const saves = calls.saveChapter.length
+    barButton('保存')?.click()
+    await until(() => calls.saveChapter.length > saves, '手动保存')
+    expect('保存按钮真的发了一次存盘', true)
+
+    // 恢复默认：一次把字体 / 字号 / 行距 / 版心 / 缩进带回默认，不留半套。
+    barButton('编辑器设置')?.click()
+    await until(() => document.querySelector('.motai-typo-panel select') !== null, '再开齿轮浮层')
+    inPanel('恢复默认')?.click()
+    await until(() => cssVar('--mt-body') === '17.5px' && cssVar('--mt-indent') === '2em', '恢复默认')
+    expect(
+      '字体、版心、行距一起回默认',
+      cssVar('--mt-reading-font').includes('Songti')
+        && cssVar('--mt-measure') === '34.5em'
+        && cssVar('--mt-lh') === '2.05',
+      `${cssVar('--mt-measure')} / ${cssVar('--mt-lh')}`,
+    )
+    const reset = stored()
+    expect(
+      '恢复默认也写回本地',
+      reset.readingSize === 17.5 && reset.readingIndent === true && reset.readingFont === 'song',
+      JSON.stringify(reset),
+    )
+    inPanel('关闭')?.click()
+    await until(() => document.querySelector('.motai-typo-panel') === null, '收起齿轮浮层')
+    expect('默认回到标准字号', document.querySelector('.motai-root') !== null)
+  },
+
+  /**
    * 900px panel: the two-column grid must fall back to one column in DOM order, and
    * the full-width card must not start scrolling sideways.
    */

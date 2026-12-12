@@ -92,6 +92,8 @@ const cases = [
   { id: 'settingsNarrow', query: '', width: 900, height: 1000 },
   // Settings → 通用: device-local type controls, editor hand-off, and reset.
   { id: 'appearance', query: '' },
+  // 章头浮层：Aa（字号+行距）与 ⚙（整张编辑器设置），都写同一份本机偏好。
+  { id: 'editorSettings', query: '' },
   // 通用 → 真的 reload 一次，验证偏好是从 localStorage 读回来的。
   { id: 'appearanceReload', query: '' },
   // 特大档: no clipped labels and no sideways scroll on the main pages.

@@ -230,6 +230,19 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
         </div>
 
         <div className="motai-set-field">
+          <span style={label}>{t('readingIndentOn')}</span>
+          <label style={{ ...metaText, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={value.readingIndent}
+              onChange={(event) => onChange({ readingIndent: event.currentTarget.checked })}
+              aria-label={t('readingIndentOn')}
+            />
+            {t('readingIndentHint')}
+          </label>
+        </div>
+
+        <div className="motai-set-field">
           <span style={label}>{t('appearancePreview')}</span>
           <div className="motai-appearance-sample">
             <div className="motai-prose">

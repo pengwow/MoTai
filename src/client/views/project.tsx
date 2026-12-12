@@ -50,6 +50,8 @@ import {
   uiFont,
 } from '../styles'
 import { MarkdownEditor, type EditorSelection, type SelectionRect } from '../editor'
+import { EDITOR_SETTINGS_CSS, EditorSettingsMenu, SizeMenu } from '../editor-settings'
+import { DEFAULT_APPEARANCE, type Appearance } from '../appearance'
 import { QuoteList, type Quote } from '../quotes'
 import { SelectionTools } from '../selection-tools'
 import { SearchBar, SearchIcon, SearchPanel } from '../search'
@@ -86,6 +88,52 @@ function ViewToggleIcon({ preview }: { preview: boolean }): React.ReactElement {
         strokeWidth="1.3"
       />
       <path d="M8 2.9v10.2" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  )
+}
+
+/** 章头「保存」：一个软盘。正在写盘时中间的横线换成一个点。 */
+function SaveIcon({ busy }: { busy: boolean }): React.ReactElement {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3.1 2.9h7.2l2.6 2.6v7.6H3.1z" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M5.7 2.9h4.2v3.3H5.7z" stroke="currentColor" strokeWidth="1.15" />
+      {busy ? (
+        <circle cx="8" cy="9.9" r="1.15" fill="currentColor" />
+      ) : (
+        <path d="M5.7 9.9h4.6" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" />
+      )}
+    </svg>
+  )
+}
+
+/** 章头「源码」：`</>`，一眼就是看标记的那一档。 */
+function SourceIcon(): React.ReactElement {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M5.5 4.3 2.3 8l3.2 3.7M10.5 4.3 13.7 8l-3.2 3.7"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+/** 章头「编辑器设置」：一枚齿轮，和图里最后那一个同一个意思。 */
+function GearIcon(): React.ReactElement {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="3.1" stroke="currentColor" strokeWidth="1.7" />
+      <path
+        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
@@ -312,6 +360,15 @@ const mainPane: React.CSSProperties = {
   flexDirection: 'column',
   position: 'relative',
   background: 'var(--mt-doc-bg)',
+}
+
+/** 章头图标按钮的统一尺寸：正方形、无文字，靠 aria-label 和悬浮说明说事。 */
+const barIcon: React.CSSProperties = {
+  ...button,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '0 8px',
 }
 
 const chapterBar: React.CSSProperties = {
@@ -942,6 +999,12 @@ export interface ProjectProps {
   initialChapterId?: string
   /** Library-wide preferences (autosave debounce, export format). */
   settings: MotaiSettings | null
+  /**
+   * Device-local typography. The chapter bar's `Aa` / ⚙ popovers write through
+   * `onAppearanceChange`, so this view never keeps a copy of its own.
+   */
+  appearance: Appearance
+  onAppearanceChange: (patch: Partial<Appearance>) => void
   onBack: () => void
   onError: (message: string) => void
   /** Jump to the settings page, where the default model lives. */
@@ -960,6 +1023,8 @@ export function Project({
   bookId,
   initialChapterId,
   settings,
+  appearance,
+  onAppearanceChange,
   onBack,
   onError,
   onOpenSettings,
@@ -1241,6 +1306,13 @@ export function Project({
   const [menuChapter, setMenuChapter] = React.useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [exportMenu, setExportMenu] = React.useState(false)
+  /** 章头两枚字排按钮：Aa 与 ⚙ 同时只开一个。 */
+  const [sizeMenu, setSizeMenu] = React.useState(false)
+  const [settingsMenu, setSettingsMenu] = React.useState(false)
+  /**
+   * 源码外观（等宽 + 行号）。只看这一屏，不写进偏好：从读稿切回来还是正文样子。
+   */
+  const [sourceView, setSourceView] = React.useState(false)
   /** The publish desk is a modal; its state also feeds the 存稿 pill in the header. */
   const [publishOpen, setPublishOpen] = React.useState(false)
   const [publishView, setPublishView] = React.useState<PublishView | null>(null)
@@ -1263,6 +1335,8 @@ export function Project({
     '.motai-menu, .motai-menu-trigger',
   )
   useDismissOnOutside(exportMenu, () => setExportMenu(false), '.motai-menu, .motai-menu-trigger')
+  useDismissOnOutside(sizeMenu, () => setSizeMenu(false), '.motai-menu, .motai-menu-trigger')
+  useDismissOnOutside(settingsMenu, () => setSettingsMenu(false), '.motai-menu, .motai-menu-trigger')
 
   const refreshPublish = React.useCallback(async (): Promise<void> => {
     try {
@@ -2150,6 +2224,8 @@ export function Project({
       setMenuChapter(null)
       setExportMenu(false)
       setConfirmDelete(false)
+      setSizeMenu(false)
+      setSettingsMenu(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -3115,6 +3191,7 @@ export function Project({
     <div ref={pageRef} style={page}>
       <style>{PREVIEW_CSS}</style>
       <style>{TREE_CSS}</style>
+      <style>{EDITOR_SETTINGS_CSS}</style>
       {narrow ? null : treeCollapsed ? (
         <div className="motai-pane-tree motai-tree-spine" style={treeSpine}>
           {/* The list is gone, so the way back has to be a labelled target, not a
@@ -3194,7 +3271,7 @@ export function Project({
           </span>
           <span style={spacer} />
           <button
-            style={{ ...button, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 8px' }}
+            style={barIcon}
             {...tip.tip({ label: t('searchAction'), hint: t('searchHint') })}
             aria-label={t('searchAction')}
             onClick={openSearch}
@@ -3202,13 +3279,7 @@ export function Project({
             <SearchIcon size={14} />
           </button>
           <button
-            style={{
-              ...button,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '0 8px',
-            }}
+            style={barIcon}
             {...tip.tip(
               preview
                 ? { label: t('previewBack'), hint: t('previewBackHint') }
@@ -3220,6 +3291,70 @@ export function Project({
           >
             <ViewToggleIcon preview={preview} />
           </button>
+          {/* 字排三件：Aa 调字号行距，⚙ 是整张设置；两者都是浮层，点开时把另一个关上。
+              菜单触发器不给悬浮说明——说明卡正好画在浮层要落的位置上。 */}
+          <span style={{ position: 'relative', display: 'inline-flex' }}>
+            <button
+              className="motai-menu-trigger"
+              style={barIcon}
+              {...tip.tip({ label: t('sizeMenu'), hint: t('sizeMenuHint') })}
+              aria-label={t('sizeMenu')}
+              aria-haspopup="dialog"
+              aria-expanded={sizeMenu}
+              onClick={() => {
+                setSettingsMenu(false)
+                setSizeMenu((open) => !open)
+              }}
+            >
+              <span style={{ fontSize: uiFont(12.5), fontWeight: 600, letterSpacing: '-0.02em' }}>Aa</span>
+            </button>
+            {sizeMenu ? (
+              <SizeMenu t={t} value={appearance} onChange={onAppearanceChange} />
+            ) : null}
+          </span>
+          <button
+            style={barIcon}
+            {...tip.tip({ label: t('saveNow'), hint: t('saveNowHint') })}
+            aria-label={t('saveNow')}
+            disabled={saveState === 'saving'}
+            onClick={() => void save()}
+          >
+            <SaveIcon busy={saveState === 'saving'} />
+          </button>
+          <button
+            style={barIcon}
+            {...tip.tip({ label: t('sourceView'), hint: t('sourceViewHint') })}
+            aria-label={t('sourceView')}
+            aria-pressed={sourceView}
+            onClick={() => setSourceView((value) => !value)}
+          >
+            <SourceIcon />
+          </button>
+          <span style={{ position: 'relative', display: 'inline-flex' }}>
+            <button
+              className="motai-menu-trigger"
+              style={barIcon}
+              {...tip.tip({ label: t('editorSettings'), hint: t('editorSettingsHint') })}
+              aria-label={t('editorSettings')}
+              aria-haspopup="dialog"
+              aria-expanded={settingsMenu}
+              onClick={() => {
+                setSizeMenu(false)
+                setSettingsMenu((open) => !open)
+              }}
+            >
+              <GearIcon />
+            </button>
+            {settingsMenu ? (
+              <EditorSettingsMenu
+                t={t}
+                value={appearance}
+                onChange={onAppearanceChange}
+                onReset={() => onAppearanceChange(DEFAULT_APPEARANCE)}
+                onClose={() => setSettingsMenu(false)}
+              />
+            ) : null}
+          </span>
           {/* 章节自己的状态在左侧那一行上（圆环 + 「草稿 / 已完成」），章头只留
               它就是什么：标题、字数、状态、读的视图。导出发的是整本书，也在树里。 */}
           <button
@@ -3288,6 +3423,7 @@ export function Project({
               <MarkdownEditor
                 value={content}
                 readOnly={current?.status === 'done'}
+                sourceView={sourceView}
                 placeholderText={t('untitledChapter')}
                 onChange={handleChange}
                 onSelectionChange={onEditorSelection}

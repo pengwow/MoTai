@@ -16,6 +16,7 @@ import {
   drawSelection,
   highlightActiveLine,
   keymap,
+  lineNumbers,
   placeholder,
   type DecorationSet,
 } from '@codemirror/view'
@@ -49,6 +50,16 @@ const theme = EditorView.theme({
     color: 'var(--mt-text-3)',
     fontSize: uiFont(12),
   },
+  // 源码外观（章头的 `</>`）：等宽 + 行号，用来核对标记和表格。折行保持开着——
+  // 一章的中文段落就是一行，不折行会变成横向拉不到头的长条。
+  '&.motai-source .cm-scroller': {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: '13px',
+    lineHeight: '1.75',
+    letterSpacing: '0',
+  },
+  '&.motai-source .cm-content': { maxWidth: 'none', padding: '18px 8px 45vh' },
+  '&.motai-source .cm-gutters': { fontSize: '11.5px' },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-activeLineGutter': {
     backgroundColor: 'transparent',
@@ -163,6 +174,11 @@ export interface EditorSelection {
   rect: SelectionRect | null
 }
 
+/** Line numbers + monospace class, or nothing at all for the prose surface. */
+function surfaceExtension(source: boolean): Extension {
+  return source ? [lineNumbers(), EditorView.editorAttributes.of({ class: 'motai-source' })] : []
+}
+
 export interface MarkdownEditorProps {
   value: string
   placeholderText?: string
@@ -193,6 +209,13 @@ export interface MarkdownEditorProps {
    * not — the author has to say 「继续编辑」 first, which reopens it as a draft.
    */
   readOnly?: boolean
+  /**
+   * Plain-source appearance: monospace, line numbers, no prose measure.
+   *
+   * The document is the same Markdown either way — this only changes what the
+   * surface looks like, so switching back cannot lose a keystroke.
+   */
+  sourceView?: boolean
 }
 
 export function MarkdownEditor({
@@ -205,12 +228,15 @@ export function MarkdownEditor({
   matches,
   reveal,
   readOnly = false,
+  sourceView = false,
 }: MarkdownEditorProps) {
   const host = React.useRef<HTMLDivElement | null>(null)
   const view = React.useRef<EditorView | null>(null)
   const initialValue = React.useRef(value)
   /** Reconfigurable: locking/unlocking must not rebuild the document under the author. */
   const lock = React.useRef(new Compartment())
+  /** Source/prose appearance: swapped in place, never a second editor instance. */
+  const surface = React.useRef(new Compartment())
   const handlers = React.useRef({ onChange, onCompositionChange, onSelectionChange })
   handlers.current = { onChange, onCompositionChange, onSelectionChange }
 
@@ -221,10 +247,17 @@ export function MarkdownEditor({
   }, [readOnly])
 
   React.useEffect(() => {
+    const instance = view.current
+    if (instance === null) return
+    instance.dispatch({ effects: surface.current.reconfigure(surfaceExtension(sourceView)) })
+  }, [sourceView])
+
+  React.useEffect(() => {
     const parent = host.current
     if (!parent) return
     const extensions = [
       lock.current.of(lockExtension(readOnly)),
+      surface.current.of(surfaceExtension(sourceView)),
       history(),
       drawSelection(),
       highlightActiveLine(),
