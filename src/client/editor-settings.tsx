@@ -27,6 +27,11 @@ import { uiFont } from './styles'
  */
 const SIZE_STOPS: readonly number[] = [15, 16.5, 17.5, 19, 20.5, 22, 24]
 
+/** 15px / 16.5px — the same shape 「设置 → 通用」 shows, so both read alike. */
+function sizeLabel(size: number): string {
+  return `${Number.isInteger(size) ? size : size.toFixed(1)} px`
+}
+
 const FONT_LABEL: Record<Appearance['readingFont'], string> = {
   song: 'appearanceReadingFontSong',
   hei: 'appearanceReadingFontHei',
@@ -68,6 +73,42 @@ export const EDITOR_SETTINGS_CSS = `
 }
 .motai-typo-switch[data-on='1']::after { transform: translateX(14px); }
 .motai-typo-range { accent-color: var(--mt-accent); }
+
+/* 字号那排 Aa：原来只给了行内字号，没给底色和边框，浏览器默认按钮在暗色下是一块灰砖，
+   按下的那一档也看不出来。这里补齐常态与按下态——按下的那档有 accent 边框、底色和字色。 */
+.motai-typo-sizes {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.motai-typo-size {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--mt-line);
+  border-radius: 7px;
+  background: var(--mt-surface);
+  color: var(--mt-text-2);
+  cursor: pointer;
+  line-height: 1;
+  font-family: var(--mt-ui-font);
+  transition: color .12s ease, border-color .12s ease, background .12s ease;
+}
+.motai-typo-size:hover {
+  color: var(--mt-text);
+  border-color: var(--mt-line-3);
+}
+.motai-typo-size[data-on='1'] {
+  color: var(--mt-accent);
+  border-color: var(--mt-accent);
+  background: var(--mt-sel);
+  box-shadow: inset 0 0 0 1px var(--mt-accent);
+  font-weight: 600;
+}
 `
 
 const panel: React.CSSProperties = {
@@ -306,13 +347,23 @@ export function EditorSettingsMenu({
         <div style={card}>
           <div style={cardHead}>
             <span style={{ ...labelText, flex: '1 1 auto' }}>{t('appearanceReadingSize')}</span>
-            <button
-              type="button"
-              style={tinyLink}
-              onClick={() => onChange({ readingSize: DEFAULT_APPEARANCE.readingSize })}
+            <span
+              className="motai-typo-size-value"
+              data-motai-size
+              style={{ fontSize: uiFont(12), color: 'var(--mt-text)', fontVariantNumeric: 'tabular-nums' }}
             >
-              {t('sizeDefault')}
-            </button>
+              {sizeLabel(value.readingSize)}
+            </span>
+            {value.readingSize === DEFAULT_APPEARANCE.readingSize ? null : (
+              <button
+                type="button"
+                style={tinyLink}
+                title={t('sizeDefault')}
+                onClick={() => onChange({ readingSize: DEFAULT_APPEARANCE.readingSize })}
+              >
+                {t('sizeDefault')}
+              </button>
+            )}
           </div>
           <SizeStops t={t} value={value} onChange={onChange} />
           <LineHeightSlider t={t} value={value} onChange={onChange} />

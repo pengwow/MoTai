@@ -2286,9 +2286,54 @@ const cases: Record<string, Case> = {
       chips.find((node) => node.getAttribute('aria-pressed') === 'true')?.getAttribute('aria-label') === '17.5px',
       String(chips.find((node) => node.getAttribute('aria-pressed') === 'true')?.getAttribute('aria-label')),
     )
+    const onChip = chips.find((node) => node.getAttribute('aria-pressed') === 'true') as HTMLElement
+    const offChip = chips[0]
+    const onStyle = getComputedStyle(onChip)
+    const offStyle = getComputedStyle(offChip)
+    expect(
+      '按下的那档有 accent 边框，不是和别的一样的灰砖',
+      onStyle.borderTopColor !== offStyle.borderTopColor,
+      `${onStyle.borderTopColor} / ${offStyle.borderTopColor}`,
+    )
+    expect(
+      '按下的那档换了底色',
+      onStyle.backgroundColor !== offStyle.backgroundColor,
+      `${onStyle.backgroundColor} / ${offStyle.backgroundColor}`,
+    )
+    expect(
+      '头顶直接写着当前字号',
+      (document.querySelector('.motai-typo-panel [data-motai-size]')?.textContent ?? '') === '17.5 px',
+      document.querySelector('.motai-typo-panel [data-motai-size]')?.textContent ?? '',
+    )
+    document.body.setAttribute('data-ds-dark-theme', '')
+    await sleep(80)
+    const darkOn = getComputedStyle(onChip)
+    const darkOff = getComputedStyle(offChip)
+    expect(
+      '暗色下按下的那档也认得出来',
+      darkOn.borderTopColor !== darkOff.borderTopColor && darkOn.color !== darkOff.color,
+      `${darkOn.borderTopColor} / ${darkOff.borderTopColor}`,
+    )
+    document.body.removeAttribute('data-ds-dark-theme')
+    await sleep(80)
+
     chips[chips.length - 1]?.click()
     await until(() => cssVar('--mt-body') === '24px', '字号变成 24')
     expect('字号即点即用，并写进本地', stored().readingSize === 24)
+    expect(
+      '换档后头顶的数字跟着走',
+      (document.querySelector('.motai-typo-panel [data-motai-size]')?.textContent ?? '') === '24 px',
+      document.querySelector('.motai-typo-panel [data-motai-size]')?.textContent ?? '',
+    )
+    expect(
+      '换档后按下的是新那档',
+      chips[chips.length - 1]?.getAttribute('aria-pressed') === 'true' &&
+        onChip.getAttribute('aria-pressed') === 'false',
+    )
+    expect(
+      '偏离默认时多一枚「默认」快捷回退',
+      inPanel('默认') !== undefined,
+    )
     setInput('.motai-typo-panel .motai-typo-range', '2')
     await until(() => cssVar('--mt-lh') === '2.3', '行距变宽松')
     expect(
