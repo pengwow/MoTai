@@ -2255,6 +2255,31 @@ const cases: Record<string, Case> = {
   },
 
   /**
+   * Toolbar icon buttons must not keep the host's black focus frame: plain :focus is
+   * cleared, keyboard focus paints the panel's accent ring, pointer clicks paint none.
+   */
+  focusRing: async () => {
+    await openFirstBook()
+    const button = document.querySelector<HTMLButtonElement>('button[aria-label="源码"]')
+    expect('章头有源码按钮', button !== null)
+    const paint = (): CSSStyleDeclaration => getComputedStyle(button as HTMLButtonElement)
+    const html = document.documentElement
+
+    html.setAttribute('data-input-modality', 'keyboard')
+    button?.focus()
+    expect(
+      '键盘焦点画主题色圆环',
+      paint().outlineStyle === 'solid' && paint().outlineColor === 'rgb(168, 69, 47)',
+      `${paint().outlineStyle} ${paint().outlineColor}`,
+    )
+    html.setAttribute('data-input-modality', 'pointer')
+    expect('指针操作不画焦点环', paint().outlineStyle === 'none', paint().outlineStyle)
+    html.removeAttribute('data-input-modality')
+    button?.blur()
+    expect('焦点环只在需要时出现', true)
+  },
+
+  /**
    * 900px panel: the two-column grid must fall back to one column in DOM order, and
    * the full-width card must not start scrolling sideways.
    */

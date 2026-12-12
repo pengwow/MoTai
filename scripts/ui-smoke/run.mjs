@@ -90,6 +90,8 @@ const cases = [
   { id: 'settings', query: '' },
   // Narrow panel: the settings cards must go back to one column.
   { id: 'settingsNarrow', query: '', width: 900, height: 1000 },
+  // Toolbar focus ring: theme accent for keyboard, nothing for pointer clicks.
+  { id: 'focusRing', query: '' },
   // Settings → 通用: device-local type controls, editor hand-off, and reset.
   { id: 'appearance', query: '' },
   // 章头浮层：Aa（字号+行距）与 ⚙（整张编辑器设置），都写同一份本机偏好。

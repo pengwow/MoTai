@@ -255,6 +255,16 @@ if (host) {
     }, 2500)
   }
 
+  // `focus=<aria-label>`: put keyboard focus on one control (focus-ring shots).
+  if (params.get('focus')) {
+    window.setTimeout(() => {
+      const target = Array.from(document.querySelectorAll<HTMLElement>('button')).find(
+        (node) => node.getAttribute('aria-label') === params.get('focus'),
+      )
+      target?.focus()
+    }, 700)
+  }
+
   // `source=1`: the source view — monospace + line numbers on the left, whole-chapter
   // preview on the right, and the button itself in its pressed state.
   if (params.get('source') === '1') {

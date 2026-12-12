@@ -91,14 +91,37 @@ body[data-ds-dark-theme] .motai-root {
 ${Xw}
 }
 
-/* Focus rings: the browser's blue is the only cool colour on screen. */
+/*
+ * Focus rings: the browser's blue is the only cool colour on screen.
+ *
+ * A plain :focus is cleared first, because the host console draws its own ring (a
+ * black outline) for controls it thinks are focused \u2014 the desktop shell focuses a
+ * button on click, so the source-view button kept a black frame no other control
+ * had. Keyboard focus still gets the panel's accent ring from the :focus-visible
+ * rule below; !important keeps the host stylesheet from repainting it.
+ */
+.motai-root button:focus,
+.motai-root input:focus,
+.motai-root textarea:focus,
+.motai-root select:focus,
+.motai-root a:focus,
+.motai-root [role='button']:focus {
+  outline: none !important;
+}
 .motai-root button:focus-visible,
 .motai-root input:focus-visible,
 .motai-root textarea:focus-visible,
 .motai-root select:focus-visible,
-.motai-root a:focus-visible {
-  outline: 2px solid var(--mt-accent);
+.motai-root a:focus-visible,
+.motai-root [role='button']:focus-visible {
+  outline: 2px solid var(--mt-accent) !important;
   outline-offset: 1px;
+}
+/* Pointer clicks do not need a ring; the host marks the modality on <html>. */
+html[data-input-modality='pointer'] .motai-root button:focus-visible,
+html[data-input-modality='pointer'] .motai-root a:focus-visible,
+html[data-input-modality='pointer'] .motai-root [role='button']:focus-visible {
+  outline: none !important;
 }
 
 /*
