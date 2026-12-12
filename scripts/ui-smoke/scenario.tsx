@@ -2147,32 +2147,83 @@ const cases: Record<string, Case> = {
       getComputedStyle(pressed).backgroundColor !== idleSource,
       `${getComputedStyle(pressed).backgroundColor} / ${idleSource}`,
     )
-    const side = document.querySelector('.motai-source-preview') as HTMLElement | null
-    expect('源码右边有预览栏', side !== null)
-    expect(
-      '预览栏渲染了整章的排版段落',
-      (side?.querySelectorAll('.motai-preview p').length ?? 0) > 0,
-      String(side?.querySelectorAll('.motai-preview p').length ?? 0),
-    )
+    // 右侧是代码编辑器那种迷你地图：整章缩成一小列字，不是排版预览。
+    const map = document.querySelector('[data-motai-minimap]') as HTMLElement | null
+    expect('源码右边有迷你地图', map !== null)
+    const mapBox = map?.getBoundingClientRect()
     const editorBox = (document.querySelector('.cm-editor') as HTMLElement).getBoundingClientRect()
-    const sideBox = side?.getBoundingClientRect()
     expect(
-      '预览栏在编辑器的右边，不压着正文',
-      sideBox !== undefined && sideBox.left >= editorBox.right - 1,
-      sideBox === undefined ? 'missing' : `${Math.round(sideBox.left)} / ${Math.round(editorBox.right)}`,
+      '地图在编辑器的右边，不压着正文',
+      mapBox !== undefined && mapBox.left >= editorBox.right - 1,
+      mapBox === undefined ? 'missing' : `${Math.round(mapBox.left)} / ${Math.round(editorBox.right)}`,
+    )
+    expect('地图是窄窄一条', mapBox !== undefined && mapBox.width <= 120, String(Math.round(mapBox?.width ?? 0)))
+    expect(
+      '地图里排着整章的字',
+      (map?.querySelectorAll('div > div').length ?? 0) > 5,
+      String(map?.querySelectorAll('div > div').length ?? 0),
+    )
+    const window0 = document.querySelector('[data-motai-minimap-view]') as HTMLElement | null
+    expect('地图上有当前视窗的框', window0 !== null)
+    const top0 = window0?.getBoundingClientRect().top ?? 0
+    const viewTop = (): number =>
+      (document.querySelector('[data-motai-minimap-view]') as HTMLElement).getBoundingClientRect().top
+    const scrollBody = document.querySelector('.motai-source .cm-scroller') as HTMLElement
+    const maxScroll = Math.max(0, scrollBody.scrollHeight - scrollBody.clientHeight)
+    expect('这一章比屏幕高（测试前提）', maxScroll > 40, String(Math.round(maxScroll)))
+
+    // 滚正文：地图上的窗口跟着走。滚回顶部，窗口也回顶部。
+    // 编辑器刚挂载时 CodeMirror 会自己量一遍尺寸，可能把首次赋值的滚动位置抹掉，
+    // 所以这里重试几拍，而不是赌一次赋值就生效。
+    await until(() => {
+      scrollBody.scrollTop = Math.round(maxScroll * 0.6)
+      scrollBody.dispatchEvent(new Event('scroll'))
+      return scrollBody.scrollTop > 20
+    }, '正文滚得动')
+    await sleep(120)
+    expect(
+      '正文滚动时地图窗口跟着走',
+      viewTop() > top0 + 2,
+      `${Math.round(top0)} → ${Math.round(viewTop())} · real=${Math.round(scrollBody.scrollTop)}`,
+    )
+    scrollBody.scrollTop = 0
+    scrollBody.dispatchEvent(new Event('scroll'))
+    await sleep(120)
+    expect('滚回顶部窗口也回顶部', viewTop() <= top0 + 2, String(Math.round(viewTop())))
+
+    // 点地图下半部分：编辑器要跟着跳到后面去，框也往下走。
+    const clickMap = (): void => {
+      const element = document.querySelector('[data-motai-minimap]') as HTMLElement | null
+      const rect = element?.getBoundingClientRect()
+      if (element === null || rect === undefined) return
+      element.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height * 0.85,
+          pointerId: 1,
+        }),
+      )
+    }
+    const scrollBefore = scrollBody.scrollTop
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      if (Math.abs(scrollBody.scrollTop - scrollBefore) > 20) break
+      clickMap()
+      await sleep(100)
+    }
+    expect(
+      '点地图能跳正文',
+      Math.abs(scrollBody.scrollTop - scrollBefore) > 20,
+      `before=${Math.round(scrollBefore)} after=${Math.round(scrollBody.scrollTop)}`,
     )
     expect(
-      '两栏各占一半',
-      sideBox !== undefined && Math.abs(sideBox.width - editorBox.width) < editorBox.width * 0.2,
-      `${Math.round(editorBox.width)} / ${Math.round(sideBox?.width ?? 0)}`,
+      '视窗框跟着往下走',
+      viewTop() > top0 + 2,
+      `${Math.round(top0)} → ${Math.round(viewTop())}`,
     )
-    barButton('预览')?.click()
-    await until(() => document.querySelector('.motai-preview') !== null, '切到整页预览')
-    expect('按「预览」离开源码视图', document.querySelector('.motai-source-preview') === null)
-    barButton('回到正文')?.click()
-    await until(() => document.querySelector('.motai-source-preview') === null, '回到正文')
-    await until(() => document.querySelector('.cm-editor.motai-source') === null, '回到正文外观')
-    expect('再点一次回到正文外观', true)
+    barButton('源码')?.click()
+    await until(() => document.querySelector('[data-motai-minimap]') === null, '退出源码视图')
+    expect('再点一次收起地图，回到正文外观', document.querySelector('.cm-editor.motai-source') === null)
 
     // 手动保存：平时自动保存，这一枚是给「现在就要落盘」的人。
     const saves = calls.saveChapter.length

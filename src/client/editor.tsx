@@ -8,6 +8,7 @@
  */
 
 import { uiFont } from './styles'
+import { Minimap, type MinimapScroll } from './minimap'
 import * as React from 'react'
 import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
 import {
@@ -145,6 +146,10 @@ const lockExtension = (locked: boolean): Extension[] => [
 
 const container: React.CSSProperties = { height: '100%', minHeight: 0 }
 
+/** Source view: the editor takes the room the map does not. */
+const mapRow: React.CSSProperties = { ...container, display: 'flex', flexDirection: 'row' }
+const mapHost: React.CSSProperties = { flex: '1 1 auto', minWidth: 0, height: '100%' }
+
 /** Where a selection ends on screen, in pixels relative to the editor host. */
 export interface SelectionRect {
   top: number
@@ -216,6 +221,12 @@ export interface MarkdownEditorProps {
    * surface looks like, so switching back cannot lose a keystroke.
    */
   sourceView?: boolean
+  /**
+   * Draw the chapter map on the right edge (source view only).
+   *
+   * It is a map of the text, not a rendered preview: click or drag it to scroll.
+   */
+  minimap?: boolean
 }
 
 export function MarkdownEditor({
@@ -229,6 +240,7 @@ export function MarkdownEditor({
   reveal,
   readOnly = false,
   sourceView = false,
+  minimap = false,
 }: MarkdownEditorProps) {
   const host = React.useRef<HTMLDivElement | null>(null)
   const view = React.useRef<EditorView | null>(null)
@@ -237,6 +249,8 @@ export function MarkdownEditor({
   const lock = React.useRef(new Compartment())
   /** Source/prose appearance: swapped in place, never a second editor instance. */
   const surface = React.useRef(new Compartment())
+  /** Where the scroller is, for the minimap's window; fed by the same scroll rAF. */
+  const [scroll, setScroll] = React.useState<MinimapScroll>({ top: 0, height: 0, client: 0 })
   const handlers = React.useRef({ onChange, onCompositionChange, onSelectionChange })
   handlers.current = { onChange, onCompositionChange, onSelectionChange }
 
@@ -321,14 +335,23 @@ export function MarkdownEditor({
       handlers.current.onSelectionChange?.({ text, from: range.from, to: range.to, rect })
     }
 
+    /** Feed the minimap its window; cheap enough to run with the selection report. */
+    const measureScroll = (): void => {
+      const element = instance.scrollDOM
+      setScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
+    }
+
     let scrolling = 0
     const onScroll = (): void => {
+      // 地图的窗口按事件立刻更新：它只是一次 setState，等下一帧反而会慢半拍。
+      measureScroll()
       if (scrolling !== 0) return
       scrolling = window.requestAnimationFrame(() => {
         scrolling = 0
         report()
       })
     }
+    measureScroll()
     instance.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
 
     const composingStart = (): void => handlers.current.onCompositionChange?.(true)
@@ -375,6 +398,38 @@ export function MarkdownEditor({
     instance.dispatch({ effects: matchSet.of(matches ?? []) })
   }, [matches])
 
+  /**
+   * Put the middle of the viewport at `ratio` down the document.
+   *
+   * Goes through `scrollIntoView` instead of `scrollTop`: CodeMirror keeps its own
+   * idea of the scroll position, and a raw assignment can be undone by its next
+   * measure pass (exactly what made the map feel like it ignored clicks).
+   */
+  const jumpTo = React.useCallback((ratio: number): void => {
+    const instance = view.current
+    if (instance === null) return
+    const length = instance.state.doc.length
+    const position = Math.max(0, Math.min(length, Math.round(ratio * length)))
+    instance.dispatch({
+      effects: EditorView.scrollIntoView(position, { y: 'center' }),
+      scrollIntoView: false,
+    })
+    // 也直接给滚动位置：`scrollIntoView` 走的是编辑器的测量回合，点一下地图时
+    // 不能等那一拍——两者落在同一处，谁后到都一样。
+    const element = instance.scrollDOM
+    element.scrollTop = ratio * element.scrollHeight - element.clientHeight / 2
+    // 拖地图时窗口要跟着走；浏览器把滚动事件合并到下一帧，等它会让地图慢半拍。
+    setScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
+  }, [])
+
+  // 正文变长/变短（打字、切章、载入）时地图要重算，而滚动事件不一定来。
+  React.useEffect(() => {
+    const instance = view.current
+    if (instance === null) return
+    const element = instance.scrollDOM
+    setScroll({ top: element.scrollTop, height: element.scrollHeight, client: element.clientHeight })
+  }, [value])
+
   React.useEffect(() => {
     const instance = view.current
     if (!instance) return
@@ -387,5 +442,10 @@ export function MarkdownEditor({
     })
   }, [value])
 
-  return <div ref={host} style={container} />
+  return (
+    <div style={minimap ? mapRow : container}>
+      <div ref={host} style={mapHost} />
+      {minimap ? <Minimap text={value} scroll={scroll} onJump={jumpTo} /> : null}
+    </div>
+  )
 }
