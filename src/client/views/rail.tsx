@@ -1305,6 +1305,7 @@ function DocsTab({
               content={genDraft.content}
               autoLabel={t('docAutoLabel')}
               emptyText={t('docBlank')}
+              t={t}
               {...(chapters === undefined ? {} : { chapters })}
               {...(onOpenChapter === undefined ? {} : { onOpenChapter })}
             />
@@ -1426,6 +1427,7 @@ function DocsTab({
             content={draft}
             autoLabel={t('docAutoLabel')}
             emptyText={t('docBlank')}
+            t={t}
             {...(chapters === undefined ? {} : { chapters })}
             {...(onOpenChapter === undefined ? {} : { onOpenChapter })}
           />

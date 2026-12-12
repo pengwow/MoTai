@@ -2611,7 +2611,20 @@ const cases: Record<string, Case> = {
     expect('直接回到上次那本书', text().includes('← 书架'))
     await until(() => document.querySelector('.motai-rail') !== null, '右栏还开着')
     await until(() => document.querySelector('.motai-doc') !== null, '上次那份文档')
-    expect('恢复的是原来那篇', text().includes('cast/lu-chen.md'))
+    expect('恢复的是原来那篇', text().includes('陆沉'))
+    // 卡片头部的 front matter 在阅读视图里是「层级 / 别名」，不是 `tier:` / `aliases:`。
+    const meta = document.querySelector('.motai-doc-meta') as HTMLElement | null
+    expect('人物卡片的层级与别名有自己的一行', meta !== null)
+    expect(
+      '层级和别名用中文,不是 YAML 的键',
+      (meta?.textContent ?? '').includes('层级') && (meta?.textContent ?? '').includes('别名'),
+      meta?.textContent ?? '',
+    )
+    expect('别名的方括号换成了列表分隔', (meta?.textContent ?? '').includes('阿沉、陈画师'), meta?.textContent ?? '')
+    expect(
+      '阅读视图里不再出现 tier: / aliases:',
+      !(document.querySelector('.motai-doc')?.textContent ?? '').includes('tier:'),
+    )
     expect('右栏没有被收成抽屉', document.querySelector('.motai-rail')?.closest('[role="dialog"]') === null)
     let memo: Record<string, unknown> = {}
     try {

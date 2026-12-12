@@ -90,6 +90,7 @@ const variants = [
   // tab that changed (设置 / 人物 / 情节 / 状态).
   { id: 'light-layer-world', query: 'view=project&layout=2&rail=world', demo: true },
   { id: 'light-layer-cast', query: 'view=project&layout=2&rail=cast', demo: true },
+  { id: 'demo-cast-card', query: 'view=project&layout=2&rail=cast&doc=castcard', demo: true },
   { id: 'light-layer-state', query: 'view=project&layout=2&rail=state', demo: true },
   { id: 'light-layer-doc', query: 'view=project&layout=2&rail=world&doc=1&dark=1', demo: true },
   // 章号锚点：资料里写 ch-0002，读出来是「第 2 章」，悬浮带标题，点了切章。

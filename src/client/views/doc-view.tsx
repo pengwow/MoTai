@@ -28,12 +28,42 @@ import {
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { syntaxTree } from '@codemirror/language'
-import { renderDocMarkdown, type ChapterAnchors } from '../doc-render'
+import { renderDocMarkdown, type ChapterAnchors, type FrontMatterField } from '../doc-render'
 import { lineDiff } from '../../core/analysis'
 
 /* ------------------------------- reading -------------------------------- */
 
 const AUTO_LABEL_FALLBACK = '墨台维护 · 可整体重算'
+
+/**
+ * One front-matter line as a reader-facing pair.
+ *
+ * `tier` and `aliases` are the two keys a character card always starts with; they
+ * read as 「层级 S」/「别名 阿沉、陈画师」. An empty alias list is dropped (nothing
+ * to say), any other key keeps its own name — the card is the author's file, not
+ * ours to hide.
+ */
+function readField(
+  field: FrontMatterField,
+  t: (key: string) => string,
+): { label: string; value: string } | null {
+  if (field.key === 'tier') {
+    const tier = field.value.trim()
+    return { label: t('docFrontTier'), value: tier.length === 0 ? t('docUntiered') : tier }
+  }
+  if (field.key === 'aliases') {
+    const list = field.value
+      .replace(/^\[/, '')
+      .replace(/\]$/, '')
+      .split(/[,，]/)
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0)
+    return list.length === 0
+      ? null
+      : { label: t('docFrontAliases'), value: list.join(t('docListSep')) }
+  }
+  return { label: field.key, value: field.value }
+}
 
 /** Rendered Markdown. `html: false` upstream, so the HTML here is all ours. */
 export function DocReader({
@@ -42,10 +72,16 @@ export function DocReader({
   emptyText,
   chapters,
   onOpenChapter,
+  t,
 }: {
   content: string
   autoLabel: string
   emptyText: string
+  /**
+   * Local word for the card's front-matter keys (「层级 / 别名」). Passed in rather
+   * than read from a context so the renderer keeps one source of language.
+   */
+  t?: (key: string) => string
   /** Resolve `[ch-0007]` citations to chapters; omitted leaves them as written. */
   chapters?: ChapterAnchors
   /** Called with the chapter id behind a clicked citation. */
@@ -56,8 +92,9 @@ export function DocReader({
       renderDocMarkdown(content, {
         autoLabel: autoLabel || AUTO_LABEL_FALLBACK,
         ...(chapters === undefined ? {} : { chapters }),
+        ...(t === undefined ? {} : { frontMatter: (field: FrontMatterField) => readField(field, t) }),
       }),
-    [content, autoLabel, chapters],
+    [content, autoLabel, chapters, t],
   )
   /**
    * The citation's hover card, placed once and drawn `fixed`.
@@ -484,6 +521,21 @@ export const DOC_CSS = `
 .motai-doc h2 { font-size: ${uiFontCss(13.5)}; font-weight: 600; letter-spacing: 0.07em; margin: 17px 0 6px; }
 .motai-doc h3 { font-size: ${uiFontCss(12.5)}; font-weight: 600; letter-spacing: 0.05em; margin: 13px 0 5px; color: var(--mt-text-2); }
 .motai-doc p { margin: 6px 0; }
+/* 卡片头部的 front matter：层级 / 别名。只读视图里它是资料，不是正文。 */
+.motai-doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  margin: 0 0 12px;
+  padding: 0 0 9px;
+  border-bottom: 1px dashed var(--mt-line);
+  font-family: var(--mt-ui-font, var(--mt-sans));
+  font-size: ${uiFontCss(11.5)};
+  line-height: 1.6;
+  color: var(--mt-text-2);
+}
+.motai-doc-meta-item { display: inline-flex; align-items: baseline; gap: 5px; }
+.motai-doc-meta-key { color: var(--mt-text-3); }
 .motai-doc ul, .motai-doc ol { margin: 5px 0; padding-left: 17px; }
 .motai-doc li { margin: 2px 0; }
 .motai-doc ol { list-style: none; counter-reset: motai-item; }

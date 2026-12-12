@@ -479,7 +479,7 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
               onEscape={() => setEditing(false)}
             />
           ) : (
-            <DocReader content={draft} autoLabel={t('docAutoLabel')} emptyText={t('docBlank')} />
+            <DocReader content={draft} autoLabel={t('docAutoLabel')} emptyText={t('docBlank')} t={t} />
           )}
           <div style={{ ...row, alignItems: 'center', flexWrap: 'wrap' }}>
             {doc.tier === 'custom' ? (

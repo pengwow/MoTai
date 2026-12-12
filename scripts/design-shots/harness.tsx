@@ -171,13 +171,15 @@ if (host) {
       if (params.get('doc')) {
         const which = params.get('doc')
         const pattern =
-          which === 'plot'
-            ? /情节线状态机/
-            : which === 'cast'
-              ? /人物索引/
-              : which === 'style'
-                ? /文风纪律/
-                : /世界观规则|人物索引/
+          which === 'castcard'
+            ? /陆沉/
+            : which === 'plot'
+              ? /情节线状态机/
+              : which === 'cast'
+                ? /人物索引/
+                : which === 'style'
+                  ? /文风纪律/
+                  : /世界观规则|人物索引/
         window.setTimeout(() => {
           const row = Array.from(document.querySelectorAll('.motai-rail button')).find((node) =>
             pattern.test(node.textContent ?? ''),

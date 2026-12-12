@@ -2950,6 +2950,69 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
 
   const raw = renderDocMarkdown('# T\n\n<script>alert(1)</script>\n', { autoLabel: label })
   assert.ok(raw.includes('&lt;script&gt;'), 'doc: raw HTML is escaped, not executed')
+
+  // A character card opens with `--- tier/aliases ---`: that is the file's syntax,
+  // and the reading view has to say it in the reader's words, not print the keys.
+  const card = [
+    '---',
+    'tier: S',
+    'aliases: [陈画师，阿照]',
+    '---',
+    '',
+    '# 陈照',
+    '',
+    '正文。',
+    '',
+  ].join('\n')
+  const { splitFrontMatter } = await import(
+    pathToFileURL(join(bundleDir, 'docRender.js')).href + stamp
+  )
+  const split = splitFrontMatter(card)
+  assert.equal(split.fields.length, 2, 'doc: front matter keeps its two keys')
+  assert.ok(split.body.startsWith('\n# 陈照'), 'doc: the body loses the fence and the keys')
+
+  const zhCard = renderDocMarkdown(card, {
+    autoLabel: label,
+    frontMatter: (field) =>
+      field.key === 'tier'
+        ? { label: '层级', value: field.value }
+        : field.key === 'aliases'
+          ? {
+              label: '别名',
+              value: field.value.replace(/^\[|\]$/g, '').split(/[,，]/).join('、'),
+            }
+          : null,
+  })
+  assert.ok(zhCard.includes('motai-doc-meta'), 'doc: front matter becomes a meta strip')
+  assert.ok(
+    zhCard.includes('层级') && zhCard.includes('S') && zhCard.includes('别名'),
+    'doc: the keys read in the reader language',
+  )
+  assert.ok(zhCard.includes('陈画师、阿照'), 'doc: aliases are a list, not `[a, b]`')
+  assert.ok(!zhCard.includes('tier:') && !zhCard.includes('aliases:'), 'doc: no raw YAML left')
+  assert.ok(!zhCard.includes('<hr'), 'doc: the fences do not paint as rules')
+
+  const bareCard = renderDocMarkdown(card, { autoLabel: label })
+  assert.ok(!bareCard.includes('motai-doc-meta'), 'doc: without a formatter the block is dropped')
+  assert.ok(!bareCard.includes('tier:'), 'doc: and its keys go with it')
+  assert.ok(bareCard.includes('正文'), 'doc: the body still renders')
+
+  // An empty alias list says nothing: drop that row, keep the tier.
+  const emptyAliases = renderDocMarkdown(
+    '---\ntier: B\naliases: []\n---\n\n# 空\n',
+    {
+      autoLabel: label,
+      frontMatter: (field) => {
+        if (field.key === 'tier') return { label: '层级', value: field.value }
+        if (field.key === 'aliases' && field.value === '[]') return null
+        return { label: field.key, value: field.value }
+      },
+    },
+  )
+  assert.ok(
+    emptyAliases.includes('层级') && !emptyAliases.includes('别名'),
+    'doc: an empty alias list is not a row',
+  )
 }
 
 /* -------------------------- Chapter citations ---------------------------- */

@@ -142,6 +142,7 @@ export function ReadmeDialog({ bookId, t, onClose, onError }: ReadmeDialogProps)
                 content={draft}
                 autoLabel={t('docAutoLabel')}
                 emptyText={t('docBlank')}
+                t={t}
               />
             )}
           </div>

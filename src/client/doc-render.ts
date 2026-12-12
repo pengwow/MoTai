@@ -54,9 +54,24 @@ export interface ChapterAnchors {
   missingTip: string
 }
 
+/** One `key: value` line of a card's front matter. */
+export interface FrontMatterField {
+  key: string
+  value: string
+}
+
 /** What the reader shows above an Agent-maintained block. */
 export interface DocRenderOptions {
   autoLabel: string
+  /**
+   * How a front-matter field reads, or `null` to drop it.
+   *
+   * The renderer stays language-free on purpose: `tier`/`aliases` are the file's
+   * syntax, while 「层级 / 别名」 belong to whoever is reading, so the caller
+   * supplies the words. Without this option the block is dropped: raw YAML is
+   * data, never prose.
+   */
+  frontMatter?: (field: FrontMatterField) => { label: string; value: string } | null
   /**
    * Resolve `ch-0007` citations into links. Omitted (README, the skeleton editor)
    * leaves the text exactly as written.
@@ -104,6 +119,27 @@ export function splitAutoSegments(src: string): DocSegment[] {
   }
   flush()
   return segments
+}
+
+/**
+ * Split a leading `--- … ---` block off a document.
+ *
+ * Only the first block counts, and only when the opening fence is the very first
+ * line: a horizontal rule in the middle of a card must keep rendering as a rule.
+ * Malformed lines are skipped rather than swallowing the document.
+ */
+export function splitFrontMatter(src: string): { fields: FrontMatterField[]; body: string } {
+  const lines = src.split('\n')
+  if (lines.length < 3 || lines[0]?.trim() !== '---') return { fields: [], body: src }
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
+  if (end < 0) return { fields: [], body: src }
+  const fields: FrontMatterField[] = []
+  for (const line of lines.slice(1, end)) {
+    const match = /^\s*([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
+    if (match === null) continue
+    fields.push({ key: match[1] ?? '', value: (match[2] ?? '').trim() })
+  }
+  return { fields, body: lines.slice(end + 1).join('\n') }
 }
 
 function escapeHtml(text: string): string {
@@ -339,8 +375,25 @@ installTableRules()
  * block boundaries, so splitting costs nothing and keeps the box boundary clean.
  */
 export function renderDocMarkdown(src: string, options: DocRenderOptions): string {
-  const parts: string[] = []
-  for (const segment of splitAutoSegments(src)) {
+  const { fields, body } = splitFrontMatter(src)
+  const rows = options.frontMatter === undefined
+    ? []
+    : fields
+        .map((field) => options.frontMatter!(field))
+        .filter((row): row is { label: string; value: string } => row !== null)
+  const meta = rows.length === 0
+    ? ''
+    : `<div class="motai-doc-meta">${rows
+        .map(
+          (row) =>
+            `<span class="motai-doc-meta-item"><span class="motai-doc-meta-key">${escapeHtml(
+              row.label,
+            )}</span>${escapeHtml(row.value)}</span>`,
+        )
+        .join('')}</div>\n`
+
+  const parts: string[] = meta.length === 0 ? [] : [meta]
+  for (const segment of splitAutoSegments(body)) {
     const env: TableState = {
       cards: null,
       cell: -1,
