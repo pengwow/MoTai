@@ -130,7 +130,11 @@ const tabScroll: React.CSSProperties = {
   overflowX: 'auto',
   scrollbarWidth: 'none',
 }
-const tabStyle = (active: boolean): React.CSSProperties => ({
+/**
+ * 布局留在内联，颜色/悬浮/字重交给 `.motai-rail-tab`（见 project.tsx 的 RAIL_TABS_CSS）：
+ * 展开态和折叠成书脊的页签必须是同一副选中样子。
+ */
+const tabStyle: React.CSSProperties = {
   // 4px sides keeps six two-character tabs inside the 260px minimum rail (≈210 of
   // 233), and leaves the labels untouched.
   padding: '6px 4px',
@@ -142,24 +146,21 @@ const tabStyle = (active: boolean): React.CSSProperties => ({
   maxWidth: 96,
   overflow: 'hidden',
   textOverflow: 'ellipsis',
-  borderRadius: '7px 7px 0 0',
-  border: '1px solid transparent',
-  borderBottom: 'none',
+  borderRadius: 7,
+  border: 'none',
   cursor: 'pointer',
-  background: active ? 'var(--mt-surface-2)' : 'transparent',
-  color: active ? 'var(--mt-text)' : 'var(--mt-text-3)',
-  borderColor: active ? 'var(--mt-line)' : 'transparent',
-})
+}
 const railCollapse: React.CSSProperties = {
   flex: '0 0 auto',
   width: 22,
   height: 22,
   margin: '0 0 2px 4px',
   padding: 0,
-  border: 'none',
+  // 收起和折叠态的「展开右栏」是一对：都带边框，免得只有一个方向看得见。
+  border: '1px solid var(--mt-line-2)',
   borderRadius: 6,
-  background: 'transparent',
-  color: 'var(--mt-text-3)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text-2)',
   fontSize: uiFont(13),
   lineHeight: '20px',
   cursor: 'pointer',
@@ -295,8 +296,9 @@ export function MotaiRail({
           {tabs.map((item) => (
             <button
               key={item.id}
+              className="motai-rail-tab"
               data-active={tab === item.id ? '1' : '0'}
-              style={tabStyle(tab === item.id)}
+              style={tabStyle}
               title={labelOf(item.id)}
               onClick={() => onTab(item.id)}
             >

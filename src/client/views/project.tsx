@@ -547,17 +547,16 @@ const railStrip: React.CSSProperties = {
  * nobody can tell what 细 is; a rotated two-character label costs the same width
  * and is self-explanatory.
  */
-const stripButton = (active: boolean): React.CSSProperties => ({
+const stripButton: React.CSSProperties = {
   width: 30,
   flex: '0 0 auto',
   padding: '10px 0',
   borderRadius: 8,
   border: 'none',
-  background: active ? 'var(--mt-surface-3)' : 'transparent',
-  color: active ? 'var(--mt-accent)' : 'var(--mt-text-3)',
+  // 底色/字色/字重都交给 `.motai-rail-strip-tab` 那套 CSS：折叠态与展开态必须长得一样，
+  // 两处各写一份就一定会跑偏（原来展开是深字、折叠才是 accent）。
   font: 'inherit',
   fontSize: uiFont(11.5),
-  fontWeight: active ? 600 : 400,
   letterSpacing: '0.24em',
   writingMode: 'vertical-rl',
   textOrientation: 'upright',
@@ -566,7 +565,33 @@ const stripButton = (active: boolean): React.CSSProperties => ({
   justifyContent: 'center',
   whiteSpace: 'nowrap',
   cursor: 'pointer',
-})
+}
+/** 折叠态的「展开右栏」：有边框、写了字，和左边目录书脊同一个做法，不是一条看不见的缝。 */
+const stripExpand: React.CSSProperties = {
+  width: 30,
+  flex: '0 0 auto',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  gap: 3,
+  padding: '7px 0 9px',
+  marginBottom: 2,
+  borderRadius: 8,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface)',
+  color: 'var(--mt-text-2)',
+  font: 'inherit',
+  fontSize: uiFont(11.5),
+  cursor: 'pointer',
+}
+const stripExpandChevron: React.CSSProperties = { fontSize: uiFont(13), lineHeight: 1 }
+const stripExpandLabel: React.CSSProperties = {
+  writingMode: 'vertical-rl',
+  textOrientation: 'upright',
+  whiteSpace: 'nowrap',
+  letterSpacing: '0.12em',
+  lineHeight: 1.1,
+}
 const editorWrap: React.CSSProperties = { flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }
 
 /**
@@ -958,6 +983,45 @@ const TREE_CSS = `
 .motai-row:hover { background: var(--mt-surface-2); }
 .motai-row[data-active="1"] { background: color-mix(in srgb, var(--mt-accent) 7%, transparent); }
 .motai-row > button:first-child:hover, .motai-row > button:first-child { background: transparent; }
+`
+
+/**
+ * 右栏页签的选中/悬浮：折叠成书脊、展开成横排，用的是同一套规则。
+ *
+ * 内联样式写不了 `:hover`，而 `[data-active]` 又要与折叠态共用，所以两边都只留
+ * 布局在内联、颜色在这里。以前展开态写的是「深字 + surface-2」、折叠态是
+ * 「accent 字 + surface-3」，同一个页签换个形态就换了颜色。
+ */
+const RAIL_TABS_CSS = `
+.motai-rail-tab,
+.motai-rail-strip-tab {
+  background: transparent;
+  color: var(--mt-text-3);
+  font-weight: 400;
+  transition: background-color .12s ease, color .12s ease;
+}
+.motai-rail-tab:hover,
+.motai-rail-strip-tab:hover {
+  background: var(--mt-surface-2);
+  color: var(--mt-text-2);
+}
+.motai-rail-tab[data-active='1'],
+.motai-rail-strip-tab[data-active='1'] {
+  background: var(--mt-surface-3);
+  color: var(--mt-accent);
+  font-weight: 600;
+}
+.motai-rail-tab[data-active='1']:hover,
+.motai-rail-strip-tab[data-active='1']:hover {
+  background: var(--mt-surface-3);
+  color: var(--mt-accent);
+}
+.motai-rail-strip-expand:hover,
+.motai-rail-collapse:hover {
+  border-color: var(--mt-line-3);
+  background: var(--mt-surface-2);
+  color: var(--mt-text);
+}
 `
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
@@ -3288,6 +3352,7 @@ export function Project({
     <div ref={pageRef} style={page}>
       <style>{PREVIEW_CSS}</style>
       <style>{TREE_CSS}</style>
+      <style>{RAIL_TABS_CSS}</style>
       <style>{EDITOR_SETTINGS_CSS}</style>
       {narrow ? null : treeCollapsed ? (
         <div className="motai-pane-tree motai-tree-spine" style={treeSpine}>
@@ -3794,29 +3859,36 @@ export function Project({
           />
         </div>
       ) : railOpen ? null : (
-        <aside style={railStrip}>
+        <aside className="motai-rail-strip" style={railStrip}>
+          {/* 展开放在最上面：书脊里的页签都能点开右栏，但陌生人第一眼要有一个写着字的目标。 */}
+          <button
+            className="motai-rail-strip-expand"
+            data-rail-expand=""
+            style={stripExpand}
+            aria-label={t('railExpand')}
+            aria-expanded={false}
+            {...tip.tip({ label: t('railExpand'), hint: t('railExpandHint') })}
+            onClick={() => setRailOpen(true)}
+          >
+            <span aria-hidden="true" style={stripExpandChevron}>‹</span>
+            <span style={stripExpandLabel}>{t('railExpandShort')}</span>
+          </button>
           {railTabsFor(layout, railLayers).map((item) => {
             const custom = railLayers.find((layer) => !layer.builtin && layer.id === item.id)
             const label = custom ? (custom.title ?? item.id) : t(`rail_${item.id}`)
             return (
               <button
                 key={item.id}
-                style={stripButton(railTab === item.id)}
-                title={label}
+                className="motai-rail-strip-tab"
+                data-active={railTab === item.id ? '1' : '0'}
+                style={stripButton}
+                {...tip.tip({ label, hint: t('railStripHint') })}
                 onClick={() => openRail(item.id)}
               >
                 {label}
               </button>
             )
           })}
-          <span style={spacer} />
-          <button
-            style={{ ...stripButton(false), fontSize: uiFont(13), padding: '6px 0' }}
-            {...tip.tip({ label: t('railExpand'), hint: t('railExpandHint') })}
-            onClick={() => setRailOpen(true)}
-          >
-            ‹
-          </button>
         </aside>
       )}
 

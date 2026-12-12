@@ -117,6 +117,7 @@ const cases = [
   { id: 'layers', query: 'layout=2' },
   { id: 'resize', query: 'layout=2' },
   { id: 'analysis', query: 'layout=2' },
+  { id: 'railStrip', query: '' },
   { id: 'analysisResult', query: 'layout=2&analysisReady=1' },
   // 会话的选择题：面板里答完，人还留在本章。
   { id: 'pending', query: 'pending=writing' },

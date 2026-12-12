@@ -936,6 +936,73 @@ const cases: Record<string, Case> = {
     expect('260px 下最后一格点得到', true)
   },
 
+  /**
+   * 右栏的两种形态：折叠成书脊、展开成横排。
+   *
+   * 同一个页签换个形态不能换个颜色（原来展开是深字、折叠才是 accent），折叠态也
+   * 必须有一个写着字的「展开」按钮——陌生人第一眼要能找到回来的路。
+   */
+  railStrip: async () => {
+    await openFirstBook()
+    const expandButton = document.querySelector<HTMLElement>('[data-rail-expand]')
+    expect('折叠态有「展开右栏」按钮', expandButton !== null)
+    const expandStyle = getComputedStyle(expandButton as HTMLElement)
+    expect(
+      '展开按钮有边框，不是一条看不见的缝',
+      expandStyle.borderTopStyle === 'solid' && parseFloat(expandStyle.borderTopWidth) >= 1,
+      `${expandStyle.borderTopStyle} ${expandStyle.borderTopWidth}`,
+    )
+    expect(
+      '展开按钮写着字',
+      (expandButton?.textContent ?? '').includes('展开'),
+      expandButton?.textContent ?? '',
+    )
+
+    const stripTab = document.querySelector('.motai-rail-strip-tab[data-active="1"]') as HTMLElement
+    expect('书脊里有选中的页签', stripTab !== null)
+    // 书脊一展开就从 DOM 里撤掉了；computed style 是活对象，取完数字要先存下来。
+    const stripStyle = getComputedStyle(stripTab)
+    const stripColor = stripStyle.color
+    const stripBg = stripStyle.backgroundColor
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--mt-accent)'
+    document.querySelector('.motai-root')?.appendChild(probe)
+    const accent = getComputedStyle(probe).color
+    probe.remove()
+    expect('书脊里选中用 accent 字色', stripColor === accent, `${stripColor} / ${accent}`)
+
+    expandButton?.click()
+    await until(() => document.querySelector('.motai-rail-tabs') !== null, '右栏展开')
+    const railTab = document.querySelector('.motai-rail-tab[data-active="1"]') as HTMLElement
+    expect('展开态也有选中的页签', railTab !== null)
+    const tabStyle = getComputedStyle(railTab)
+    expect(
+      '同一个页签展开后字色不变',
+      tabStyle.color === stripColor,
+      `${tabStyle.color} / ${stripColor}`,
+    )
+    expect(
+      '同一个页签展开后底色不变',
+      tabStyle.backgroundColor === stripBg,
+      `${tabStyle.backgroundColor} / ${stripBg}`,
+    )
+    expect(
+      '展开后还停在同一页',
+      (railTab.textContent ?? '').trim() === (stripTab.textContent ?? '').trim(),
+      `${railTab.textContent} / ${stripTab.textContent}`,
+    )
+
+    const collapse = document.querySelector('.motai-rail-collapse') as HTMLElement
+    expect(
+      '收起按钮也带边框',
+      getComputedStyle(collapse).borderTopStyle === 'solid',
+      getComputedStyle(collapse).borderTopStyle,
+    )
+    collapse.click()
+    await until(() => document.querySelector('.motai-rail-strip') !== null, '收回书脊')
+    expect('收起后回到书脊', document.querySelector('[data-rail-expand]') !== null)
+  },
+
   /** The recognition pass: dialog → running pane, on the cast tab. */
   analysis: async () => {
     await openFirstBook()
