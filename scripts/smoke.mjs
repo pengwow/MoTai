@@ -557,6 +557,7 @@ await build({
     analysis: join(repoRoot, 'src/core/analysis.ts'),
     publish: join(repoRoot, 'src/core/publish.ts'),
     docRender: join(repoRoot, 'src/client/doc-render.ts'),
+    docs: join(repoRoot, 'src/core/docs.ts'),
     panes: join(repoRoot, 'src/client/panes.ts'),
     skeleton: join(repoRoot, 'src/core/skeleton.ts'),
     docgen: join(repoRoot, 'src/core/docgen.ts'),
@@ -2997,6 +2998,39 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   assert.ok(!bareCard.includes('tier:'), 'doc: and its keys go with it')
   assert.ok(bareCard.includes('正文'), 'doc: the body still renders')
 
+  // 手写文档的安全带：块里出现认不出的行，就整块不当 front matter——宁可不美化，也不吞字。
+  const chineseKey = '---\n层级: S\n别名: [阿沉]\n---\n\n# 陈照\n'
+  assert.deepEqual(
+    splitFrontMatter(chineseKey).fields,
+    [],
+    'doc: a block with keys we do not parse is not front matter',
+  )
+  assert.equal(splitFrontMatter(chineseKey).body, chineseKey, 'doc: and its text stays exactly as written')
+  const hrTop = '---\n第一段正文\n---\n第二段正文\n'
+  assert.equal(splitFrontMatter(hrTop).body, hrTop, 'doc: a leading rule does not eat the paragraph')
+  assert.ok(
+    renderDocMarkdown(hrTop, { autoLabel: label }).includes('第一段正文'),
+    'doc: that paragraph still renders',
+  )
+  // 块里混进一行散文也一样：整块退回正文，那一行不会消失。
+  const mixed = '---\ntier: S\n这行不是 YAML\n---\n\n# 陈照\n'
+  assert.deepEqual(splitFrontMatter(mixed).fields, [], 'doc: prose inside the fence cancels it')
+  assert.ok(renderDocMarkdown(mixed, { autoLabel: label }).includes('这行不是 YAML'))
+
+  // 多行列表、引号、注释：手写 YAML 最常见的三种写法。
+  const block = '---\ntier: "S"  # 主角\naliases:\n  - 阿沉\n  - 陈画师\n---\n\n# 陈照\n'
+  const blockFields = splitFrontMatter(block).fields
+  assert.equal(blockFields[0]?.value, 'S', 'doc: quotes and a trailing comment are stripped')
+  assert.deepEqual(blockFields[1]?.list, ['阿沉', '陈画师'], 'doc: a block list is a list')
+  const blockHtml = renderDocMarkdown(block, {
+    autoLabel: label,
+    frontMatter: (field) => ({
+      label: field.key,
+      value: field.list === undefined ? field.value : field.list.join('、'),
+    }),
+  })
+  assert.ok(blockHtml.includes('阿沉、陈画师'), 'doc: a block list renders with the list separator')
+
   // An empty alias list says nothing: drop that row, keep the tier.
   const emptyAliases = renderDocMarkdown(
     '---\ntier: B\naliases: []\n---\n\n# 空\n',
@@ -3013,6 +3047,14 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
     emptyAliases.includes('层级') && !emptyAliases.includes('别名'),
     'doc: an empty alias list is not a row',
   )
+}
+
+{
+  const docs = await import(pathToFileURL(join(bundleDir, 'docs.js')).href + stamp)
+  assert.equal(docs.tierOfContent('---\ntier: S\naliases: []\n---\n'), 'S', 'cast: bare tier')
+  assert.equal(docs.tierOfContent('---\ntier: "a"\n---\n'), 'A', 'cast: quoted tier still badges')
+  assert.equal(docs.tierOfContent('---\ntier: B  # 单元内重要\n---\n'), 'B', 'cast: trailing comment still badges')
+  assert.equal(docs.tierOfContent('---\ntier: 主角\n---\n'), undefined, 'cast: unknown tier stays unranked')
 }
 
 /* -------------------------- Chapter citations ---------------------------- */

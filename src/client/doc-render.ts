@@ -58,6 +58,8 @@ export interface ChapterAnchors {
 export interface FrontMatterField {
   key: string
   value: string
+  /** Set for a YAML list — inline `[a, b]` or a block of `- a` lines. */
+  list?: string[]
 }
 
 /** What the reader shows above an Agent-maintained block. */
@@ -122,22 +124,74 @@ export function splitAutoSegments(src: string): DocSegment[] {
 }
 
 /**
+ * Strip one pair of matching quotes; `S` and `"S"` are the same value.
+ *
+ * Deliberately shallow: a real YAML parser is not worth it here, and an unknown
+ * quote style is better left visible than silently guessed at.
+ */
+function unquote(raw: string): string {
+  const value = raw.trim()
+  if (value.length >= 2) {
+    const first = value[0]
+    const last = value[value.length - 1]
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) {
+      return value.slice(1, -1).trim()
+    }
+  }
+  return value
+}
+
+/** Inline YAML list (`[a, b]`, `[]`) as values; `null` when the value is not a list. */
+function inlineList(raw: string): string[] | null {
+  const value = raw.trim()
+  if (!value.startsWith('[') || !value.endsWith(']')) return null
+  return value
+    .slice(1, -1)
+    .split(/[,，]/)
+    .map((part) => unquote(part))
+    .filter((part) => part.length > 0)
+}
+
+/**
  * Split a leading `--- … ---` block off a document.
  *
- * Only the first block counts, and only when the opening fence is the very first
- * line: a horizontal rule in the middle of a card must keep rendering as a rule.
- * Malformed lines are skipped rather than swallowing the document.
+ * Two rules keep hand-maintained documents safe:
+ *
+ * 1. **Only the first block counts**, and only when the opening fence is the very
+ *    first line: a horizontal rule further down must keep rendering as a rule.
+ * 2. **Everything or nothing.** If any line inside the block is neither `key: value`,
+ *    a `- item` under a key, nor a comment, the block is not front matter at all and
+ *    is returned untouched. The earlier tolerant version dropped unknown lines,
+ *    which meant a card with a Chinese key (or a document that merely started with
+ *    a `---` rule) silently lost that text.
  */
 export function splitFrontMatter(src: string): { fields: FrontMatterField[]; body: string } {
   const lines = src.split('\n')
-  if (lines.length < 3 || lines[0]?.trim() !== '---') return { fields: [], body: src }
+  const untouched = { fields: [] as FrontMatterField[], body: src }
+  if (lines.length < 3 || lines[0]?.trim() !== '---') return untouched
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
-  if (end < 0) return { fields: [], body: src }
+  if (end < 0) return untouched
+
   const fields: FrontMatterField[] = []
+  let current: FrontMatterField | null = null
   for (const line of lines.slice(1, end)) {
-    const match = /^\s*([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
-    if (match === null) continue
-    fields.push({ key: match[1] ?? '', value: (match[2] ?? '').trim() })
+    if (line.trim().length === 0) continue
+    if (/^\s*#/.test(line)) continue
+    const item = /^\s+-\s+(.*)$/.exec(line)
+    if (item !== null) {
+      // A `- 阿沉` line belongs to the key above it; without one it is not YAML we know.
+      if (current === null) return untouched
+      const value = unquote((item[1] ?? '').replace(/\s+#.*$/, ''))
+      if (value.length > 0) current.list = [...(current.list ?? []), value]
+      continue
+    }
+    const match = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
+    if (match === null) return untouched
+    const raw = (match[2] ?? '').trim()
+    const list = inlineList(raw)
+    const value = list === null ? unquote(raw.replace(/\s+#.*$/, '')) : raw
+    current = { key: match[1] ?? '', value, ...(list === null ? {} : { list }) }
+    fields.push(current)
   }
   return { fields, body: lines.slice(end + 1).join('\n') }
 }

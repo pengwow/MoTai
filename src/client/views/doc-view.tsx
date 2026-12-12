@@ -52,17 +52,21 @@ function readField(
     return { label: t('docFrontTier'), value: tier.length === 0 ? t('docUntiered') : tier }
   }
   if (field.key === 'aliases') {
-    const list = field.value
-      .replace(/^\[/, '')
-      .replace(/\]$/, '')
-      .split(/[,，]/)
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0)
+    // The parser already understood `[]`, `[a, b]` and a block of `- a` lines; a
+    // hand-written plain string still splits on either comma.
+    const list = field.list
+      ?? field.value
+        .split(/[,，]/)
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0)
     return list.length === 0
       ? null
       : { label: t('docFrontAliases'), value: list.join(t('docListSep')) }
   }
-  return { label: field.key, value: field.value }
+  return {
+    label: field.key,
+    value: field.list === undefined ? field.value : field.list.join(t('docListSep')),
+  }
 }
 
 /** Rendered Markdown. `html: false` upstream, so the HTML here is all ours. */

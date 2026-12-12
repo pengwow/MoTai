@@ -2375,7 +2375,7 @@ var SKELETON_DIRS = [
   "state"
 ];
 function tierOfContent(content) {
-  const match = /^tier:\s*([SABC])\s*$/im.exec(content);
+  const match = /^tier:\s*["']?([SABC])["']?\s*(?:#.*)?$/im.exec(content);
   return match?.[1] === void 0 ? void 0 : match[1].toUpperCase();
 }
 function nextDocPath(layer, taken) {

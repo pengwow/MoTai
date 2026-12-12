@@ -150,7 +150,9 @@ export { DOC_LAYER_DIR }
 export type DocTier = 'S' | 'A' | 'B' | 'C'
 
 export function tierOfContent(content: string): DocTier | undefined {
-  const match = /^tier:\s*([SABC])\s*$/im.exec(content)
+  // Quotes and a trailing comment are the two spellings a hand-written card tends to
+  // use; both mean the same tier, so the badge should not disappear because of them.
+  const match = /^tier:\s*["']?([SABC])["']?\s*(?:#.*)?$/im.exec(content)
   return match?.[1] === undefined ? undefined : (match[1].toUpperCase() as DocTier)
 }
 
