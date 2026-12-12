@@ -112,6 +112,7 @@ const variants = [
   { id: 'light-preview', query: 'view=project&preview=1', demo: true },
   { id: 'demo-icon-tip', query: 'view=project&iconTip=1', demo: true },
   { id: 'demo-chapter-menu', query: 'view=project&chapterMenu=1', demo: true },
+  { id: 'demo-make-hint', query: 'view=project&makeHint=1', demo: true },
   { id: 'demo-editor-settings', query: 'view=project&editorMenu=1', demo: true },
   { id: 'demo-source-tip', query: 'view=project&iconTip=source', demo: true },
   { id: 'demo-source-view', query: 'view=project&source=1', demo: true },

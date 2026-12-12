@@ -284,10 +284,8 @@ const cases: Record<string, Case> = {
 
   /** 制作台：切到制作面、墙上出现卡片、点开一张、看资产引用、切回写作。 */
   make: async () => {
-    await openFirstBook()
-    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
-    expect('切到制作面', true)
+    expect('记忆里的制作面照旧打开', true)
 
     await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     expect('墙上列出 3 张卡', true)
@@ -319,8 +317,6 @@ const cases: Record<string, Case> = {
 
   /** 制作台版式：页签行、统计行、三栏、右栏三段落，都停在制作面上看。 */
   makeDesk: async () => {
-    await openFirstBook()
-    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
     await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     expect('制作面有页签行', document.querySelectorAll('[data-mode]').length === 2)
@@ -455,8 +451,6 @@ const cases: Record<string, Case> = {
 
   /** 形态即数据：同一个界面切到「纯文本」形态，没有画面、没有出片，只有一段进度。 */
   makeText: async () => {
-    await openFirstBook()
-    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '短剧版的三张卡')
 
     const picker = document.querySelector<HTMLSelectElement>('.pr-root select')
@@ -505,8 +499,6 @@ const cases: Record<string, Case> = {
 
   /** 出处跳转：从制作面点「在写作面打开」，落到原文那一篇上。 */
   makeJump: async () => {
-    await openFirstBook()
-    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
     await until(() => document.querySelector('.pr-link') !== null, '出处里的打开按钮')
@@ -526,9 +518,15 @@ const cases: Record<string, Case> = {
     )
     expect('找不到段落时才提示，命中了不提示', !text().includes('这一段已经找不到了'))
 
-    // 换一条出处早就失效的：跳转要落在文档上，并且明确说"这一段找不到了"。
-    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
-    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '回到制作面')
+  },
+
+  /**
+   * 出处早就失效的那一条：跳转要落在文档上，并且明确说「这一段找不到了」。
+   *
+   * 单独一个流程：制作面现在只能从记忆恢复（页签禁用），一个流程里回不去第二次。
+   */
+  makeJumpStale: async () => {
+    await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[2]?.click()
     await until(() => document.querySelector('.pr-source-kind.stale') !== null, '失效的出处')
     document.querySelector<HTMLElement>('.pr-link')?.click()
@@ -538,8 +536,6 @@ const cases: Record<string, Case> = {
 
   /** 窄屏：检查器变抽屉、左索引收成按钮（原型 §5）。 */
   makeDrawer: async () => {
-    await openFirstBook()
-    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     expect('窄屏时左索引收起', document.querySelector('.pr-index') === null)
     const toggle = Array.from(document.querySelectorAll<HTMLButtonElement>('.pr-stats button')).find(
@@ -567,8 +563,6 @@ const cases: Record<string, Case> = {
 
   /** 新建弹层：四个预设 + 自定义，选自定义才出现「行尾写字段」的输入。 */
   makeNew: async () => {
-    await openFirstBook()
-    ;(document.querySelector('[data-mode="make"]') as HTMLElement).click()
     await until(() => document.querySelector('.pr-root') !== null, '制作台')
 
     const open = Array.from(document.querySelectorAll<HTMLButtonElement>('.pr-root button')).find(
@@ -1082,6 +1076,32 @@ const cases: Record<string, Case> = {
   /** Agent hand-off: 续写 / 审稿 / 拟细纲 all deliver without leaving the page. */
   write: async () => {
     await openFirstBook()
+
+    // 顶部的「制作」还没做完：页签禁用，悬浮和点击都要说明白，而且点了不切面。
+    const makeTab = document.querySelector('[data-mode="make"]') as HTMLElement | null
+    expect(
+      '「制作」页签是禁用的',
+      makeTab !== null && makeTab.getAttribute('aria-disabled') === 'true',
+      makeTab?.getAttribute('aria-disabled') ?? 'missing',
+    )
+    makeTab?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+    await until(() => document.querySelector('.motai-mode-hint') !== null, '制作页签的悬浮说明')
+    expect(
+      '悬浮说明写着「功能未完成」',
+      (document.querySelector('.motai-mode-hint')?.textContent ?? '').includes('功能未完成'),
+      document.querySelector('.motai-mode-hint')?.textContent ?? '',
+    )
+    makeTab?.click()
+    await sleep(120)
+    expect(
+      '点「制作」不切面，仍在写作面',
+      document.querySelector('.pr-root') === null && document.querySelector('.cm-content') !== null,
+    )
+    expect(
+      '点完也留着说明',
+      document.querySelector('.motai-mode-hint') !== null,
+      String(document.querySelector('.motai-mode-hint') !== null),
+    )
 
     // Action placement is part of the design: export ships the manuscript, so it
     // lives in the chapter tree; a chapter's own state is marked from its bar.
@@ -2904,6 +2924,14 @@ async function main(): Promise<void> {
   try {
     localStorage.removeItem('motai.memory.v1')
     if (!reload) localStorage.removeItem('motai.appearance.v1')
+    // 制作面已从界面上禁用（页签只给「功能未完成」）：这些流程从记忆里的制作面起步，
+    // 依然把制作台本身测完，只是不再走那个页签。
+    if (CASE.startsWith('make')) {
+      localStorage.setItem(
+        'motai.memory.v1',
+        JSON.stringify({ screen: 'project', bookId: 'b_0001', mode: 'make' }),
+      )
+    }
     // The restore flow starts from a desk that was left with its rail open on a doc.
     if (CASE === 'restore') {
       localStorage.setItem(

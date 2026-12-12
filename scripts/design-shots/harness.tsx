@@ -278,6 +278,14 @@ if (host) {
     }, 2500)
   }
 
+  // `makeHint=1`: the disabled 「制作」 tab's card — the one thing that tab still does.
+  if (params.get('makeHint') === '1') {
+    window.setTimeout(() => {
+      const tab = document.querySelector('[data-mode="make"]') as HTMLElement | null
+      tab?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+    }, 900)
+  }
+
   // `editorMenu=1`: the chapter bar's ⚙ 编辑器设置 popover — its density is the point.
   if (params.get('editorMenu') === '1') {
     window.setTimeout(() => {

@@ -462,7 +462,7 @@ export function MakeDesk({
     <div className="pr-root">
       <style>{PROD_CSS}</style>
 
-      <ModeTabs mode="make" onMode={onMode}>
+      <ModeTabs mode="make" onMode={onMode} t={t}>
         <select
           className="pr-sel"
           value={prodId ?? ''}

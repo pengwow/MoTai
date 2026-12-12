@@ -282,7 +282,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             />
           ) : (
             <div style={projectShell}>
-              <ModeTabs mode="write" onMode={setProjectMode} />
+              <ModeTabs mode="write" onMode={setProjectMode} t={t} />
               <div style={projectFill}>
                 <Project
                   ctx={ctx}
