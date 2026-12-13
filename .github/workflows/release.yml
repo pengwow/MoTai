@@ -80,15 +80,34 @@ jobs:
         run: git push --follow-tags
 
       # tag 只是 Git 里的书签，Release 必须显式创建；两者都会产出，才算"发了一版"。
-      # --generate-notes 让 GitHub 按提交自动生成改动说明，省掉手写 changelog。
+      # 说明取自上一条 tag 到本次 tag 之间的提交标题（--generate-notes 只统计 PR，
+      # 这个仓库直接 push 到 main，用它只会生成一行空链接，所以自己拼）。
       - name: 创建 GitHub Release
         if: inputs.dry_run == false && inputs.bump != 'keep'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version="v$(node -p "require('./package.json').version")"
-          echo "创建 Release $version"
+          # 上一个 tag；没有就退化成"全部历史"
+          previous="$(git describe --tags --abbrev=0 "${version}^" 2>/dev/null || true)"
+          # npm version 的提交本身（消息就是版本号）不进说明，所以取到 version^ 为止
+          if [ -n "$previous" ]; then
+            range="${previous}..${version}^"
+            compare="**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${version}"
+          else
+            range="${version}^"
+            compare="**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/commits/${version}"
+          fi
+          {
+            echo "## ${version}"
+            echo
+            git log --no-merges --max-count=50 --pretty='- %s (`%h`)' "$range"
+            echo
+            echo "$compare"
+          } > /tmp/release-notes.md
+          echo "创建 Release $version（${range}）"
+          cat /tmp/release-notes.md
           gh release create "$version" \
             --title "$version" \
-            --generate-notes \
+            --notes-file /tmp/release-notes.md \
             --verify-tag
