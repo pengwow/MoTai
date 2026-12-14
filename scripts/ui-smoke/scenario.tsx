@@ -2259,9 +2259,9 @@ const cases: Record<string, Case> = {
     const cssVar = (name: string): string => root().style.getPropertyValue(name).trim()
     const sample = (): HTMLElement =>
       document.querySelector('.motai-appearance-sample .motai-prose') as HTMLElement
-    /** 示例里那张「纸」：宽度就是版心，缩放后量它才知道设置有没有落到示例上。 */
+    /** 示例里那张「纸」：宽度就是版心，量它才知道设置有没有落到示例上。 */
     const page = (): HTMLElement =>
-      document.querySelector('.motai-settings-general .motai-appearance-page') as HTMLElement
+      document.querySelector('.motai-appearance-page') as HTMLElement
     const pageSize = (): { w: number; h: number } => {
       const rect = page().getBoundingClientRect()
       return { w: rect.width, h: rect.height }
@@ -2347,20 +2347,24 @@ const cases: Record<string, Case> = {
       Math.abs(parseFloat(getComputedStyle(page()).width) - 17.5 * 40) < 1,
       getComputedStyle(page()).width,
     )
-    // 默认档下这张纸要铺满这一栏：字号看着才够大（早先按最大字号算纸宽，示例缩得太小）。
-    const frameWidth = (document.querySelector('.motai-appearance-sample') as HTMLElement)
-      .clientWidth
+    // 示例按真实字号排，屏幕上看到的字必须和书里一样大（缩放比为 1 时）。
     expect(
-      '最宽一档的纸铺满这一栏',
-      Math.abs(pageSize().w - frameWidth) < 2,
-      `${pageSize().w.toFixed(1)} / ${frameWidth}`,
+      '示例与正文同字号',
+      Math.abs(paintedFont() - 22) < 0.2,
+      `${paintedFont().toFixed(2)} / 22`,
     )
-    // 示例还在「通用」卡片原来那一栏里，只是按比例缩小到放得下最宽版心；
-    // 三档的**列宽比例**必须是真的（以前被栏宽裁成一样，切了像没生效）。
+    // 示例跨两栏放：半栏塞不下一张 700px 的纸，字就只好跟着缩小。
+    const previewCard = document.querySelector('.motai-settings-preview') as HTMLElement | null
+    const generalCard = document.querySelector('.motai-settings-general') as HTMLElement | null
+    expect('示例自占整页宽的一行', previewCard !== null && generalCard !== null)
     expect(
-      '示例仍在通用卡片里',
-      document.querySelector('.motai-settings-general .motai-appearance-sample') !== null,
+      '示例那一行比半栏宽',
+      previewCard !== null && generalCard !== null &&
+        previewCard.clientWidth > generalCard.clientWidth + 100,
+      `${previewCard?.clientWidth ?? 0} / ${generalCard?.clientWidth ?? 0}`,
     )
+    const zoomOf = (): number => page().getBoundingClientRect().width / page().offsetWidth
+    expect('放得下时示例不缩放', Math.abs(zoomOf() - 1) < 0.01, zoomOf().toFixed(3))
     const sampleWidth = (): number => sample().getBoundingClientRect().width
     const wideWidth = sampleWidth()
     await pressIn('版心宽度', '窄')
@@ -2371,9 +2375,6 @@ const cases: Record<string, Case> = {
       Math.abs(narrowWidth / wideWidth - 31 / 40) < 0.03 && narrowWidth < wideWidth - 20,
       `${narrowWidth} / ${wideWidth}`,
     )
-    const note = document.querySelector('.motai-settings-general .motai-appearance-sample')
-      ?.parentElement?.textContent ?? ''
-    expect('写明是按比例缩放', note.includes('按比例缩放'), note.slice(-40))
     await pressIn('版心宽度', '宽')
     await until(() => cssVar('--mt-measure') === '40em', '版心切回宽')
 
@@ -2390,9 +2391,9 @@ const cases: Record<string, Case> = {
       `${at15.w.toFixed(1)} / ${at22.w.toFixed(1)}`,
     )
     expect(
-      '拖小字号，示例里的字跟着变小（约 15/22）',
-      Math.abs(at15.font / at22.font - 15 / 22) < 0.02 && at15.font < at22.font - 1,
-      `${at15.font.toFixed(1)} / ${at22.font.toFixed(1)}`,
+      '拖小字号，示例里的字跟着变小（15px 就是 15px）',
+      Math.abs(at15.font - 15) < 0.2 && Math.abs(at22.font - 22) < 0.2,
+      `${at15.font.toFixed(2)} / ${at22.font.toFixed(2)}`,
     )
     setInput('.motai-appearance-range input', '22')
     await until(() => cssVar('--mt-body') === '22px', '正文回到 22px')

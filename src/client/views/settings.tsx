@@ -32,7 +32,7 @@ import {
   spacer,
   uiFont,
 } from '../styles'
-import { AppearanceSection } from './appearance'
+import { AppearanceSample, AppearanceSection } from './appearance'
 import { LibrarySection } from './library'
 import { SkeletonPage } from './skeleton'
 
@@ -93,10 +93,13 @@ const SETTINGS_CSS = `
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
       'general model'
+      'preview preview'
       'skeleton library'
       'version library';
   }
   .motai-settings-general { grid-area: general; }
+  /* 示例跨两列：一张按真实字号排的纸要 700px 宽，半栏塞不下，字就只能跟着缩小。 */
+  .motai-settings-preview { grid-area: preview; }
   .motai-settings-model { grid-area: model; }
   .motai-settings-skeleton { grid-area: skeleton; }
   .motai-settings-library { grid-area: library; }
@@ -275,6 +278,10 @@ export function SettingsView({
         <div className="motai-settings-grid">
           <div className="motai-settings-card motai-settings-general" style={section}>
             <AppearanceSection ctx={ctx} value={appearance} onChange={onAppearanceChange} />
+          </div>
+
+          <div className="motai-settings-card motai-settings-preview" style={section}>
+            <AppearanceSample ctx={ctx} value={appearance} />
           </div>
 
           <div className="motai-settings-card motai-settings-model" style={section}>

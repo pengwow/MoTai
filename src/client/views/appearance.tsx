@@ -46,20 +46,19 @@ const APPEARANCE_CSS = `
 .motai-appearance-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .motai-appearance-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
 
-/*
- * 示例是**一张缩小（或放大）的纸**：最宽一档 40em、按默认字号算是 700px，控制列
- * 只有几百像素，缩放比要把它放到刚好盖满这一栏——三档版心的纸宽比才看得出来
- * （切了像没生效）。
+`
+
+/**
+ * 示例：一张按真实版心、真实字号排出来的纸。
  *
- * 纸的宽度只由**版心**决定（宽 / 标准 / 窄），与当前字号无关：拖字号时纸不动，
- * 变的是里面文字的大小。缩放比也只跟栏宽有关——以前把比例算成「栏宽 ÷（40em ×
- * 当前字号）」，字号一变大比例就变小，两者相乘正好抵消，示例原地不动；把字号
- * 算进纸宽里，则拖字号整张纸跟着胀缩，同样看不出「字变大了」。
+ * 纸的宽度 = 版心 × 默认字号，**与当前字号无关**——拖字号时纸不动，只有里面的
+ * 字变大变小。文字就是 `.motai-prose` 的排法（和编辑器、预览同一套规则），
+ * 不缩放，所以屏幕上看到的字和书里的字一样大。
+ *
+ * 窗口比最宽的那张纸还窄时，整张纸等比缩小（并注明），否则会横向溢出。
  */
-.motai-set-field-wide { grid-template-columns: minmax(0, 1fr); }
-/* 外面不再套一层框：里面那张纸就是示例本身，套两层框看起来像嵌了张卡片。 */
+const SAMPLE_CSS = `
 .motai-appearance-sample { margin: 0; padding: 2px 0; }
-/* 一张纸：宽度在组件里按「版心 × 最大字号」写成 px，纸边让三档版心看得出差别。 */
 .motai-appearance-page {
   margin: 0 auto;
   padding: 10px 14px;
@@ -117,35 +116,6 @@ export interface AppearanceSectionProps {
 
 export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionProps) {
   const t = useTranslate(ctx)
-  /**
-   * 示例的缩放比：栏宽 ÷「最宽一档的纸」。分母用 **默认字号**（不是当前字号，
-   * 也不是最大字号）算：默认设置下示例就是真实的一页，字号只改里面的字；
-   * 拿当前字号做分母会让比例随字号反向变化，字号和缩放相乘相消，示例一动不动。
-   *
-   * 一张纸的宽度 = 版心 × 默认字号（见 pageWidth），跟当前字号无关，所以拖字号
-   * 时框不动。栏宽比这张纸还宽时缩放比会大于 1——按同比例放大，不是拉伸位图，
-   * 字仍是矢量渲染。
-   */
-  const sampleRef = React.useRef<HTMLDivElement | null>(null)
-  const [sampleFit, setSampleFit] = React.useState(1)
-  React.useLayoutEffect(() => {
-    const element = sampleRef.current
-    if (element === null) return
-    const measure = (): void => {
-      const style = getComputedStyle(element)
-      const inner =
-        element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-      // 与 `.motai-appearance-page` 的左右 padding 和 1px 边框保持一致。
-      const pageWidth =
-        READING_MEASURE_EM.wide * DEFAULT_APPEARANCE.readingSize + SAMPLE_PAGE_PAD * 2 + 2
-      setSampleFit(inner > 0 ? inner / pageWidth : 1)
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
   const uiFontOptions = UI_FONTS.map((kind) => ({
     value: kind,
     label:
@@ -297,35 +267,72 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
           </label>
         </div>
 
-        {/* 示例占满整张卡片：留在原来那一行，但要多一点宽度，缩小的比例才不至于太小。 */}
-        <div className="motai-set-field motai-set-field-wide">
-          <span style={label}>{t('appearancePreview')}</span>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <div ref={sampleRef} className="motai-appearance-sample">
-              <div style={{ zoom: sampleFit }}>
-                <div
-                  className="motai-appearance-page"
-                  style={{
-                    width:
-                      READING_MEASURE_EM[value.readingMeasure] * DEFAULT_APPEARANCE.readingSize,
-                  }}
-                >
-                  <div className="motai-prose">
-                    <p>{t('appearancePreviewText')}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <span style={{ ...hint, fontSize: uiFont(10.5) }}>{t('appearancePreviewFit')}</span>
-          </div>
-        </div>
-
         <div style={{ ...row, alignItems: 'center' }}>
           <span style={hint}>{t('appearanceResetHint')}</span>
           <span style={spacer} />
           <button style={button} onClick={() => onChange(DEFAULT_APPEARANCE)}>
             {t('appearanceReset')}
           </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export interface AppearanceSampleProps {
+  ctx: ClientContext
+  value: Appearance
+}
+
+/**
+ * 「示例」自己占一行：纸宽按版心 × 默认字号算，最宽一档约 700px，塞进半栏会被
+ * 压扁（字跟着变小，和书里对不上），所以它跨两栏放。
+ */
+export function AppearanceSample({ ctx, value }: AppearanceSampleProps): React.ReactElement {
+  const t = useTranslate(ctx)
+  const sampleRef = React.useRef<HTMLDivElement | null>(null)
+  const [sampleFit, setSampleFit] = React.useState(1)
+  React.useLayoutEffect(() => {
+    const element = sampleRef.current
+    if (element === null) return
+    const measure = (): void => {
+      const style = getComputedStyle(element)
+      const inner =
+        element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      // 与 `.motai-appearance-page` 的左右 padding 和 1px 边框保持一致。
+      const pageWidth =
+        READING_MEASURE_EM.wide * DEFAULT_APPEARANCE.readingSize + SAMPLE_PAGE_PAD * 2 + 2
+      // 只缩不放：放大就不是「和书里一样大」了。
+      setSampleFit(inner > 0 ? Math.min(1, inner / pageWidth) : 1)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <style>{SAMPLE_CSS}</style>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: uiFont(14), fontWeight: 600 }}>{t('appearancePreview')}</span>
+        {sampleFit < 0.999 ? (
+          <span style={{ ...hint, fontSize: uiFont(10.5) }}>{t('appearancePreviewFit')}</span>
+        ) : null}
+      </div>
+      <div ref={sampleRef} className="motai-appearance-sample">
+        <div style={{ zoom: sampleFit }}>
+          <div
+            className="motai-appearance-page"
+            style={{
+              width: READING_MEASURE_EM[value.readingMeasure] * DEFAULT_APPEARANCE.readingSize,
+            }}
+          >
+            <div className="motai-prose">
+              <p>{t('appearancePreviewText')}</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
