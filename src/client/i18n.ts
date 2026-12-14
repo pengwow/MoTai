@@ -515,7 +515,7 @@ export const zh: Dict = {
   appearanceMeasureNormal: '标准',
   appearanceMeasureWide: '宽',
   appearancePreview: '示例',
-  appearancePreviewFit: '按比例缩小显示：纸的宽度对应版心，字号只决定里面的字',
+  appearancePreviewFit: '按比例缩放显示：纸的宽度对应版心，字号只决定里面的字',
   appearancePreviewText:
     '夜从窗缝里进来，带着潮气。她合上书，听见远处有人在叫自己的名字，声音穿过雨幕，落进这间只有一盏灯的屋子。',
   appearanceUiPreview: '墨台 MoTai · 界面文字 Aa 123',

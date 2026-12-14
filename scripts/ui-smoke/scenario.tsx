@@ -2343,9 +2343,17 @@ const cases: Record<string, Case> = {
     await pressIn('版心宽度', '宽')
     await until(() => cssVar('--mt-measure') === '40em', '版心变宽')
     expect(
-      '示例纸宽按 40em × 最大字号算',
-      Math.abs(parseFloat(getComputedStyle(page()).width) - 24 * 40) < 1,
+      '示例纸宽按 40em × 默认字号算',
+      Math.abs(parseFloat(getComputedStyle(page()).width) - 17.5 * 40) < 1,
       getComputedStyle(page()).width,
+    )
+    // 默认档下这张纸要铺满这一栏：字号看着才够大（早先按最大字号算纸宽，示例缩得太小）。
+    const frameWidth = (document.querySelector('.motai-appearance-sample') as HTMLElement)
+      .clientWidth
+    expect(
+      '最宽一档的纸铺满这一栏',
+      Math.abs(pageSize().w - frameWidth) < 2,
+      `${pageSize().w.toFixed(1)} / ${frameWidth}`,
     )
     // 示例还在「通用」卡片原来那一栏里，只是按比例缩小到放得下最宽版心；
     // 三档的**列宽比例**必须是真的（以前被栏宽裁成一样，切了像没生效）。
@@ -2365,7 +2373,7 @@ const cases: Record<string, Case> = {
     )
     const note = document.querySelector('.motai-settings-general .motai-appearance-sample')
       ?.parentElement?.textContent ?? ''
-    expect('缩小时明说是按比例缩小', note.includes('按比例缩小'), note.slice(-40))
+    expect('写明是按比例缩放', note.includes('按比例缩放'), note.slice(-40))
     await pressIn('版心宽度', '宽')
     await until(() => cssVar('--mt-measure') === '40em', '版心切回宽')
 

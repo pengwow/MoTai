@@ -47,13 +47,14 @@ const APPEARANCE_CSS = `
 .motai-appearance-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
 
 /*
- * 示例是**一张缩小的纸**：最宽一档 40em、按最大字号 24px 算合计 960px，控制列
- * 只有几百像素，不缩就三档全被裁成一样宽（切了像没生效）。
+ * 示例是**一张缩小（或放大）的纸**：最宽一档 40em、按默认字号算是 700px，控制列
+ * 只有几百像素，缩放比要把它放到刚好盖满这一栏——三档版心的纸宽比才看得出来
+ * （切了像没生效）。
  *
  * 纸的宽度只由**版心**决定（宽 / 标准 / 窄），与当前字号无关：拖字号时纸不动，
- * 变的是里面文字的大小。缩放比同理只跟栏宽和最宽那一档有关——以前把比例算成
- * 栏宽 ÷（40em × 当前字号），字号一变大比例就变小，两者相乘正好抵消，示例原地
- * 不动；把字号也算进纸宽里，则拖字号整张纸跟着胀缩，同样看不出「字变大了」。
+ * 变的是里面文字的大小。缩放比也只跟栏宽有关——以前把比例算成「栏宽 ÷（40em ×
+ * 当前字号）」，字号一变大比例就变小，两者相乘正好抵消，示例原地不动；把字号
+ * 算进纸宽里，则拖字号整张纸跟着胀缩，同样看不出「字变大了」。
  */
 .motai-set-field-wide { grid-template-columns: minmax(0, 1fr); }
 /* 外面不再套一层框：里面那张纸就是示例本身，套两层框看起来像嵌了张卡片。 */
@@ -117,12 +118,13 @@ export interface AppearanceSectionProps {
 export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionProps) {
   const t = useTranslate(ctx)
   /**
-   * 示例的缩放比：栏宽 ÷「最宽一档的纸」，分母是 40em × 24px（最大字号）加内边距，
-   * 一个**不随设置变**的常数。若把它换成当前字号，比例会随字号反向变化，字号和
-   * 缩放相乘相消，示例看起来一动不动。
+   * 示例的缩放比：栏宽 ÷「最宽一档的纸」。分母用 **默认字号**（不是当前字号，
+   * 也不是最大字号）算：默认设置下示例就是真实的一页，字号只改里面的字；
+   * 拿当前字号做分母会让比例随字号反向变化，字号和缩放相乘相消，示例一动不动。
    *
-   * 纸本身的宽度另算：版心 × 24px（见 pageWidth），跟当前字号无关——拖字号时
-   * 纸不动，只有里面的字变大变小。
+   * 一张纸的宽度 = 版心 × 默认字号（见 pageWidth），跟当前字号无关，所以拖字号
+   * 时框不动。栏宽比这张纸还宽时缩放比会大于 1——按同比例放大，不是拉伸位图，
+   * 字仍是矢量渲染。
    */
   const sampleRef = React.useRef<HTMLDivElement | null>(null)
   const [sampleFit, setSampleFit] = React.useState(1)
@@ -134,8 +136,9 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
       const inner =
         element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
       // 与 `.motai-appearance-page` 的左右 padding 和 1px 边框保持一致。
-      const pageWidth = READING_MEASURE_EM.wide * READING_SIZE_MAX + SAMPLE_PAGE_PAD * 2 + 2
-      setSampleFit(inner > 0 ? Math.min(1, inner / pageWidth) : 1)
+      const pageWidth =
+        READING_MEASURE_EM.wide * DEFAULT_APPEARANCE.readingSize + SAMPLE_PAGE_PAD * 2 + 2
+      setSampleFit(inner > 0 ? inner / pageWidth : 1)
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
@@ -299,10 +302,13 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
           <span style={label}>{t('appearancePreview')}</span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <div ref={sampleRef} className="motai-appearance-sample">
-              <div style={sampleFit < 0.999 ? { zoom: sampleFit } : undefined}>
+              <div style={{ zoom: sampleFit }}>
                 <div
                   className="motai-appearance-page"
-                  style={{ width: READING_MEASURE_EM[value.readingMeasure] * READING_SIZE_MAX }}
+                  style={{
+                    width:
+                      READING_MEASURE_EM[value.readingMeasure] * DEFAULT_APPEARANCE.readingSize,
+                  }}
                 >
                   <div className="motai-prose">
                     <p>{t('appearancePreviewText')}</p>
@@ -310,9 +316,7 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
                 </div>
               </div>
             </div>
-            {sampleFit < 0.999 ? (
-              <span style={{ ...hint, fontSize: uiFont(10.5) }}>{t('appearancePreviewFit')}</span>
-            ) : null}
+            <span style={{ ...hint, fontSize: uiFont(10.5) }}>{t('appearancePreviewFit')}</span>
           </div>
         </div>
 
