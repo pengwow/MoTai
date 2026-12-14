@@ -38,26 +38,40 @@ const SEG_ON: CSSProperties = {
   border: '1px solid transparent',
 }
 
+/** 示例那张纸的左右内边距（px），要跟 .motai-appearance-page 的 padding 对齐。 */
+const SAMPLE_PAGE_PAD = 14
+
 const APPEARANCE_CSS = `
 .motai-appearance-seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .motai-appearance-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .motai-appearance-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
 
 /*
- * 示例段落留在「通用」卡片里，但它是**按比例缩小**的：最宽一档按 24px 正文算是
- * 960px，控制列只有几百像素，不缩就三档全被裁成一样宽（切了像没生效）。
- * 缩小后 窄/标准/宽 的列宽比例仍然是真的，一眼能分辨。
+ * 示例是**一张缩小的纸**：最宽一档 40em、正文 24px 合计 960px，控制列只有几百
+ * 像素，不缩就三档全被裁成一样宽（切了像没生效）。
+ *
+ * 缩放比只跟栏宽和「最宽的那一档」有关，**跟当前字号无关**：以前把比例算成
+ * 栏宽 ÷（40em × 当前字号），字号一变大比例就变小，两者相乘正好抵消，示例原地
+ * 不动——拖字号看不出变化。改成固定的缩略比之后，字号、行高、版心按同一个比例
+ * 缩小，比例关系都还看得见。
  */
 .motai-set-field-wide { grid-template-columns: minmax(0, 1fr); }
-.motai-appearance-sample {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--mt-line);
+/* 外面不再套一层框：里面那张纸就是示例本身，套两层框看起来像嵌了张卡片。 */
+.motai-appearance-sample { margin: 0; padding: 2px 0; }
+/* 一张纸：宽度就是版心，纸边让「宽 / 标准 / 窄」的差别有地方可看。 */
+.motai-appearance-page {
+  width: var(--mt-measure);
+  margin: 0 auto;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--mt-line-2);
   background: var(--mt-bg);
+  font-size: var(--mt-body);
+  line-height: var(--mt-lh);
   overflow: hidden;
 }
-.motai-appearance-sample p { margin: 0; }
+.motai-appearance-page .motai-prose { max-width: none; margin: 0; }
+.motai-appearance-page p { margin: 0; }
 `
 
 interface SegmentedProps<T extends string> {
@@ -104,11 +118,12 @@ export interface AppearanceSectionProps {
 export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionProps) {
   const t = useTranslate(ctx)
   /**
-   * 示例的缩放比。
+   * 示例的缩放比：栏宽 ÷「最宽一档的纸」。
    *
-   * 版心最宽一档按 24px 正文算是 960px，而这一列只有几百像素；不缩放的话，
-   * 31em / 34.5em / 40em 三档都会被栏目宽度裁成同一个宽度——这就是「切了版心
-   * 看不到变化」。按最宽一档缩到刚好放得下，三档之间的比例仍然是真的。
+   * 分母用 40em × 24px（最大字号）加上纸的左右内边距，是**不随设置变**的常数；
+   * 所以调大字号时整张纸一起变大，调窄版心时纸变窄——两者都还看得出比例。
+   * 若把分母换成当前字号，缩放比会随字号反向变化，字号和缩放相乘相消，示例
+   * 看起来一动不动（这正是「拖字号，示例不跟着变」的原因）。
    */
   const sampleRef = React.useRef<HTMLDivElement | null>(null)
   const [sampleFit, setSampleFit] = React.useState(1)
@@ -119,15 +134,16 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
       const style = getComputedStyle(element)
       const inner =
         element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-      const widest = READING_MEASURE_EM.wide * value.readingSize
-      setSampleFit(widest > 0 && inner > 0 ? Math.min(1, inner / widest) : 1)
+      // 与 `.motai-appearance-page` 的左右 padding 和 1px 边框保持一致。
+      const pageWidth = READING_MEASURE_EM.wide * READING_SIZE_MAX + SAMPLE_PAGE_PAD * 2 + 2
+      setSampleFit(inner > 0 ? Math.min(1, inner / pageWidth) : 1)
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [value.readingSize])
+  }, [])
   const uiFontOptions = UI_FONTS.map((kind) => ({
     value: kind,
     label:
@@ -285,8 +301,10 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <div ref={sampleRef} className="motai-appearance-sample">
               <div style={sampleFit < 0.999 ? { zoom: sampleFit } : undefined}>
-                <div className="motai-prose">
-                  <p>{t('appearancePreviewText')}</p>
+                <div className="motai-appearance-page">
+                  <div className="motai-prose">
+                    <p>{t('appearancePreviewText')}</p>
+                  </div>
                 </div>
               </div>
             </div>

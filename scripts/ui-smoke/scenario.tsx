@@ -2259,6 +2259,13 @@ const cases: Record<string, Case> = {
     const cssVar = (name: string): string => root().style.getPropertyValue(name).trim()
     const sample = (): HTMLElement =>
       document.querySelector('.motai-appearance-sample .motai-prose') as HTMLElement
+    /** 示例里那张「纸」：宽度就是版心，缩放后量它才知道设置有没有落到示例上。 */
+    const page = (): HTMLElement =>
+      document.querySelector('.motai-settings-general .motai-appearance-page') as HTMLElement
+    const pageSize = (): { w: number; h: number } => {
+      const rect = page().getBoundingClientRect()
+      return { w: rect.width, h: rect.height }
+    }
     const stored = (): Record<string, unknown> =>
       JSON.parse(localStorage.getItem('motai.appearance.v1') ?? '{}') as Record<string, unknown>
 
@@ -2331,8 +2338,8 @@ const cases: Record<string, Case> = {
     await until(() => cssVar('--mt-measure') === '40em', '版心变宽')
     expect(
       '示例版心按 40em 计算',
-      Math.abs(parseFloat(getComputedStyle(sample()).maxWidth) - 22 * 40) < 1,
-      getComputedStyle(sample()).maxWidth,
+      Math.abs(parseFloat(getComputedStyle(page()).width) - 22 * 40) < 1,
+      getComputedStyle(page()).width,
     )
     // 示例还在「通用」卡片原来那一栏里，只是按比例缩小到放得下最宽版心；
     // 三档的**列宽比例**必须是真的（以前被栏宽裁成一样，切了像没生效）。
@@ -2355,6 +2362,74 @@ const cases: Record<string, Case> = {
     expect('缩小时明说是按比例缩小', note.includes('按比例缩小'), note.slice(-40))
     await pressIn('版心宽度', '宽')
     await until(() => cssVar('--mt-measure') === '40em', '版心切回宽')
+
+    // 字号、行高、缩进也必须落到示例上。以前缩放比是「栏宽 ÷（40em × 当前字号）」，
+    // 字号一变缩放比就反向变，两者相乘相消：拖字号示例纹丝不动。现在缩放比固定，
+    // 量纸的尺寸就能看出设置真的生效。
+    const at22 = pageSize()
+    setInput('.motai-appearance-range input', '15')
+    await until(() => cssVar('--mt-body') === '15px', '正文变成 15px')
+    const at15 = pageSize()
+    expect(
+      '拖小字号，示例整张纸跟着变小',
+      Math.abs(at15.w / at22.w - 15 / 22) < 0.02 && at15.w < at22.w - 40,
+      `${at15.w.toFixed(1)} / ${at22.w.toFixed(1)}`,
+    )
+    setInput('.motai-appearance-range input', '22')
+    await until(() => cssVar('--mt-body') === '22px', '正文回到 22px')
+    expect(
+      '拖回大字号，示例整张纸跟着变大',
+      Math.abs(pageSize().w - at22.w) < 1,
+      `${pageSize().w.toFixed(1)} / ${at22.w.toFixed(1)}`,
+    )
+
+    await pressIn('阅读行高', '紧凑')
+    await until(() => cssVar('--mt-lh') === '1.8', '行高变紧凑')
+    const tight = pageSize().h
+    await pressIn('阅读行高', '宽松')
+    await until(() => cssVar('--mt-lh') === '2.3', '行高变宽松')
+    const loose = pageSize().h
+    expect('行高宽松时示例真的变高', loose > tight * 1.1, `${tight.toFixed(1)} -> ${loose.toFixed(1)}`)
+
+    const paragraph = sample().querySelector('p') as HTMLElement
+    expect(
+      '示例首行缩进两个字号',
+      getComputedStyle(paragraph).textIndent === '44px',
+      getComputedStyle(paragraph).textIndent,
+    )
+    const indentBox = document.querySelector<HTMLInputElement>(
+      'input[aria-label="自动首行缩进"]',
+    )
+    indentBox?.click()
+    await until(() => cssVar('--mt-indent') === '0', '关掉首行缩进')
+    expect(
+      '关掉缩进，示例的行首真的顶格',
+      getComputedStyle(paragraph).textIndent === '0px',
+      getComputedStyle(paragraph).textIndent,
+    )
+    indentBox?.click()
+    await until(() => cssVar('--mt-indent') === '2em', '打开首行缩进')
+
+    // 界面字体 / 界面字号只动界面，不该动阅读示例（示例跟的是阅读设置）。
+    const beforeUi = { w: pageSize().w, font: getComputedStyle(sample()).fontFamily }
+    await pressIn('界面文字', '小')
+    await until(() => cssVar('--mt-ui-size') === '13px', '界面字号变小')
+    expect(
+      '界面字号不改阅读示例',
+      Math.abs(pageSize().w - beforeUi.w) < 1 && getComputedStyle(sample()).fontFamily === beforeUi.font,
+      `${pageSize().w.toFixed(1)} / ${beforeUi.w.toFixed(1)}`,
+    )
+    await pressIn('界面文字', '特大')
+    await until(() => cssVar('--mt-ui-size') === '17px', '界面字号回到特大')
+    await pressIn('界面字体', '系统默认')
+    await until(() => cssVar('--mt-ui-font').includes('system-ui'), '界面字体换成系统默认')
+    expect(
+      '界面字体不改阅读示例',
+      getComputedStyle(sample()).fontFamily === beforeUi.font,
+      getComputedStyle(sample()).fontFamily,
+    )
+    await pressIn('界面字体', '宋体')
+    await until(() => cssVar('--mt-ui-font').includes('Songti'), '界面字体回到宋体')
 
     // 换过档的按钮不能留下浏览器默认的黑边：和其它分段按钮比边框颜色。
     const measureChip = inGroup('版心宽度', '窄')
