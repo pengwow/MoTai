@@ -2081,6 +2081,25 @@ const cases: Record<string, Case> = {
     expect('设置内容用上页面宽度', grid !== null && grid.clientWidth > 900, `${grid?.clientWidth ?? 0}`)
     expect('恢复默认之类的控件仍可见', byExact('恢复默认') !== undefined)
 
+    // 版本卡里的源码入口：一枚图标、指向公开仓库、新页签打开，不摆一长串 URL。
+    const repo = document.querySelector<HTMLAnchorElement>('a.motai-repo-link')
+    expect('设置页有 Git 源码入口', repo !== null)
+    expect('源码入口指向仓库', repo?.href === 'https://github.com/pengwow/MoTai', repo?.href)
+    expect('源码入口在新页签打开', repo?.target === '_blank', repo?.target)
+    expect(
+      '源码入口只显示图标',
+      (repo?.textContent ?? '').trim().length === 0 && repo?.querySelector('svg') !== null,
+    )
+    expect('源码入口有可读的名字', repo?.getAttribute('aria-label') === 'Git 源码')
+    repo?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '源码按钮的悬浮说明')
+    expect(
+      '悬浮说明说清是 GitHub',
+      (document.querySelector('.motai-tip')?.textContent ?? '').includes('Git 源码') &&
+        (document.querySelector('.motai-tip')?.textContent ?? '').includes('GitHub'),
+    )
+    repo?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+
     await press('保存设置')
     await until(() => text().includes('已保存'), '保存反馈')
     expect('保存设置给出反馈', true)

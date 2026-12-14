@@ -640,6 +640,8 @@ export const zh: Dict = {
   libraryImportRetryEmpty: '没有需要重试的书',
   settingsVersion: '版本与能力',
   settingsCapabilities: '宿主能力',
+  settingsRepo: 'Git 源码',
+  settingsRepoHint: '在浏览器里打开 GitHub 仓库',
   settingsSkeleton: '书骨架',
   settingsSkeletonHint:
     '每本新书的文档集和模板：有哪些文档、模板长什么样。只影响以后新建的书，已建的书不动。',
@@ -1517,6 +1519,8 @@ export const en: Dict = {
   libraryImportRetryEmpty: 'Nothing to retry',
   settingsVersion: 'Version & capabilities',
   settingsCapabilities: 'Host capabilities',
+  settingsRepo: 'Source on GitHub',
+  settingsRepoHint: 'Open the GitHub repository in a browser',
   settingsSkeleton: 'Book skeleton',
   settingsSkeletonHint:
     'The documents and templates every new book starts with. Only books created from now on are affected.',

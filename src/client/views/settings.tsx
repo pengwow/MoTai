@@ -17,6 +17,7 @@ import type {
 } from '../../core/types'
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
+import { useHoverTip } from '../hover-tip'
 import { ModelField } from '../model'
 import {
   button,
@@ -77,6 +78,7 @@ const SETTINGS_CSS = `
 .motai-settings-shell { container-type: inline-size; }
 .motai-settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .motai-settings-card { min-width: 0; }
+.motai-repo-link:hover { color: var(--mt-accent); border-color: var(--mt-accent-line); background: var(--mt-surface-2); }
 /*
  * Between the phone breakpoint and the two-column one the card spans the page, so
  * the field row stretches too — capped, or a two-digit input would be half a metre
@@ -101,6 +103,31 @@ const SETTINGS_CSS = `
   .motai-settings-version { grid-area: version; }
 }
 `
+/** The public repository. Shown as an icon (the URL itself would be a long line of noise). */
+const REPO_URL = 'https://github.com/pengwow/MoTai'
+
+/** GitHub mark: the repo lives there, so the mark is the clearest "source" affordance. */
+function RepoIcon(): React.ReactElement {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
+  )
+}
+
+const repoLink: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 22,
+  height: 22,
+  borderRadius: 6,
+  border: '1px solid var(--mt-line-2)',
+  color: 'var(--mt-text-3)',
+  textDecoration: 'none',
+  flex: '0 0 auto',
+}
+
 const control: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5 }
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -122,6 +149,7 @@ export function SettingsView({
   onBack,
 }: SettingsViewProps) {
   const t = useTranslate(ctx)
+  const tip = useHoverTip()
   const [autosave, setAutosave] = React.useState('')
   const [budgetKb, setBudgetKb] = React.useState('')
   const [format, setFormat] = React.useState<'md' | 'txt'>('md')
@@ -356,7 +384,20 @@ export function SettingsView({
             <div className="motai-set-field">
               <span style={label}>{t('settingsVersion')}</span>
               <div style={control}>
-                <span style={mono}>{health ? `v${health.version}` : '—'}</span>
+                <div style={{ ...row, alignItems: 'center' }}>
+                  <span style={mono}>{health ? `v${health.version}` : '—'}</span>
+                  <a
+                    className="motai-repo-link"
+                    style={repoLink}
+                    href={REPO_URL}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    aria-label={t('settingsRepo')}
+                    {...tip.tip({ label: t('settingsRepo'), hint: t('settingsRepoHint') })}
+                  >
+                    <RepoIcon />
+                  </a>
+                </div>
                 <span style={hint}>
                   {t('settingsCapabilities')}:{' '}
                   {health
@@ -371,6 +412,7 @@ export function SettingsView({
           </div>
         </div>
       </div>
+      {tip.node}
     </div>
   )
 }
