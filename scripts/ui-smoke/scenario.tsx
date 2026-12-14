@@ -2334,22 +2334,25 @@ const cases: Record<string, Case> = {
       Math.abs(parseFloat(getComputedStyle(sample()).maxWidth) - 22 * 40) < 1,
       getComputedStyle(sample()).maxWidth,
     )
-    // 版心必须看得见：示例以前被栏目宽度裁到一样宽，切哪一档都没变化。
-    const sampleWidth = (): number => Math.round(sample().getBoundingClientRect().width)
-    const wideWidth = sampleWidth()
+    // 示例还在「通用」卡片原来那一栏里，只是按比例缩小到放得下最宽版心；
+    // 三档的**列宽比例**必须是真的（以前被栏宽裁成一样，切了像没生效）。
     expect(
-      '示例真的排到了 40em 宽',
-      Math.abs(wideWidth - 22 * 40) < 2,
-      `${wideWidth} / 期望 ${22 * 40}`,
+      '示例仍在通用卡片里',
+      document.querySelector('.motai-settings-general .motai-appearance-sample') !== null,
     )
+    const sampleWidth = (): number => sample().getBoundingClientRect().width
+    const wideWidth = sampleWidth()
     await pressIn('版心宽度', '窄')
     await until(() => cssVar('--mt-measure') === '31em', '版心变窄')
     const narrowWidth = sampleWidth()
     expect(
-      '切到窄档，示例明显变窄',
-      Math.abs(narrowWidth - 22 * 31) < 2 && narrowWidth < wideWidth - 100,
-      `${narrowWidth} → ${wideWidth}`,
+      '切到窄档，示例真的变窄（比例约 31/40）',
+      Math.abs(narrowWidth / wideWidth - 31 / 40) < 0.03 && narrowWidth < wideWidth - 20,
+      `${narrowWidth} / ${wideWidth}`,
     )
+    const note = document.querySelector('.motai-settings-general .motai-appearance-sample')
+      ?.parentElement?.textContent ?? ''
+    expect('缩小时明说是按比例缩小', note.includes('按比例缩小'), note.slice(-40))
     await pressIn('版心宽度', '宽')
     await until(() => cssVar('--mt-measure') === '40em', '版心切回宽')
 
