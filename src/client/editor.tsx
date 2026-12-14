@@ -11,20 +11,31 @@ import { uiFont } from './styles'
 import { Minimap, type MinimapScroll } from './minimap'
 
 import * as React from 'react'
-import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
+import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  StateField,
+  type Extension,
+  type Range,
+} from '@codemirror/state'
 import {
   Decoration,
   EditorView,
+  ViewPlugin,
+  WidgetType,
   drawSelection,
   highlightActiveLine,
   keymap,
   lineNumbers,
   placeholder,
   type DecorationSet,
+  type ViewUpdate,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
-import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
 
 const theme = EditorView.theme({
   '&': {
@@ -41,10 +52,69 @@ const theme = EditorView.theme({
     letterSpacing: '0.015em',
   },
   '.cm-content': {
-    padding: '52px 8px 45vh',
+    padding: '46px 8px 45vh',
     maxWidth: 'var(--mt-measure)',
     margin: '0 auto',
     caretColor: 'var(--mt-accent)',
+    color: 'var(--mt-body-soft)',
+  },
+  // 段落：首行缩进 2em，折行不缩；两端对齐，和预览同一套字。
+  '.cm-line.motai-para': {
+    textIndent: 'var(--mt-indent)',
+    textAlign: 'justify',
+  },
+  // 空行不占满一行：源码里的分隔空行只留 10px，段落之间才像书页。
+  // 空元素没有内容，line-height 撑不开它，必须给一个最小高度。
+  '.cm-line.motai-blank': { minHeight: '10px', lineHeight: '0' },
+  // 章首：预览的 25px / 600 / 双细线。行级装饰挂在这里，字号不写在 span 上。
+  '.cm-line.motai-h1': {
+    position: 'relative',
+    fontSize: '1.43em',
+    lineHeight: '1.55',
+    fontWeight: '600',
+    letterSpacing: '0.08em',
+    color: 'var(--mt-text)',
+    padding: '6px 0 20px',
+  },
+  '.cm-line.motai-h1::after': {
+    content: '""',
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: '8px',
+    height: '4px',
+    borderTop: '1px solid var(--mt-line-2)',
+    borderBottom: '1px solid var(--mt-line)',
+  },
+  '.cm-line.motai-h2': {
+    position: 'relative',
+    fontSize: '1.2em',
+    lineHeight: '1.6',
+    fontWeight: '600',
+    letterSpacing: '0.06em',
+    color: 'var(--mt-text)',
+    padding: '4px 0 8px',
+  },
+  '.cm-line.motai-h3': {
+    fontSize: '1.03em',
+    lineHeight: '1.7',
+    fontWeight: '600',
+    color: 'var(--mt-text)',
+  },
+  // `#` 不删，只收进左边距：源码视图里仍是原样，正文视图里像一条页边记号。
+  '.motai-hash': { fontSize: '0', letterSpacing: '0' },
+  '.motai-hash-gap': { fontSize: '0', letterSpacing: '0' },
+  '.motai-ord': { color: 'var(--mt-text-2)', fontWeight: '500', letterSpacing: '0.13em' },
+  '.motai-hash::before': {
+    content: '"#"',
+    position: 'absolute',
+    left: '-1.35em',
+    top: '0.32em',
+    fontSize: '14px',
+    lineHeight: '1',
+    letterSpacing: '0',
+    color: 'var(--mt-accent)',
+    opacity: '0.35',
   },
   '.cm-gutters': {
     backgroundColor: 'transparent',
@@ -60,7 +130,11 @@ const theme = EditorView.theme({
     lineHeight: '1.75',
     letterSpacing: '0',
   },
-  '&.motai-source .cm-content': { maxWidth: 'none', padding: '18px 8px 45vh' },
+  '&.motai-source .cm-content': {
+    maxWidth: 'none',
+    padding: '18px 8px 45vh',
+    color: 'var(--mt-text)',
+  },
   '&.motai-source .cm-gutters': { fontSize: '11.5px' },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-activeLineGutter': {
@@ -84,6 +158,208 @@ const theme = EditorView.theme({
     borderRadius: '2px',
   },
 })
+
+/**
+ * Prose highlighting.
+ *
+ * CodeMirror's default palette paints headings with an underline and cool
+ * syntax colours; neither belongs in a manuscript. This style keeps the few
+ * semantic tags a chapter actually uses (emphasis, links, inline code, fenced
+ * code) in the MoTai palette, while the heading size and rule are handled by
+ * the line decorations below — a span-level font-size would fight the measure.
+ */
+const proseHighlight = HighlightStyle.define([
+  { tag: tags.heading, fontWeight: '600', letterSpacing: '0.08em', textDecoration: 'none' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strong, fontWeight: '600' },
+  { tag: tags.link, color: 'var(--mt-accent)', textDecoration: 'underline' },
+  { tag: tags.url, color: 'var(--mt-text-2)' },
+  { tag: tags.monospace, fontFamily: 'var(--mt-mono)', fontSize: '0.92em' },
+  { tag: tags.strikethrough, color: 'var(--mt-text-3)', textDecoration: 'line-through' },
+  { tag: [tags.processingInstruction, tags.meta], color: 'var(--mt-text-3)' },
+  { tag: tags.contentSeparator, color: 'var(--mt-line-3)' },
+  { tag: tags.invalid, color: 'var(--mt-error)' },
+  { tag: [tags.keyword, tags.operator], color: 'var(--mt-accent)' },
+  { tag: [tags.string, tags.deleted], color: 'var(--mt-warn)' },
+  { tag: [tags.literal, tags.inserted], color: 'var(--mt-ok)' },
+  { tag: tags.comment, color: 'var(--mt-text-3)' },
+  { tag: [tags.typeName, tags.className, tags.propertyName], color: 'var(--mt-text-2)' },
+  { tag: [tags.number, tags.bool, tags.atom], color: 'var(--mt-text)' },
+])
+
+const headingLine: Readonly<Record<string, Decoration>> = {
+  ATXHeading1: Decoration.line({ class: 'motai-h1' }),
+  ATXHeading2: Decoration.line({ class: 'motai-h2' }),
+  ATXHeading3: Decoration.line({ class: 'motai-h3' }),
+}
+const paragraphLine = Decoration.line({ class: 'motai-para' })
+const blankLine = Decoration.line({ class: 'motai-blank' })
+const hashMark = Decoration.mark({ class: 'motai-hash' })
+/** The ASCII space between `#` and the title; zero-width in prose, literal in source. */
+const hashGap = Decoration.mark({ class: 'motai-hash-gap' })
+/** 「第二章」 recedes a step; the title after it keeps the full ink. */
+const ordinalMark = Decoration.mark({ class: 'motai-ord' })
+
+/**
+ * The prose-only decorations: heading classes, paragraph indent, blank-line
+ * height, and the `#` that moves into the margin.
+ *
+ * Source view does not get this extension, so its Markdown stays literal. The
+ * decoration is derived from the syntax tree rather than a regex: a `#` inside
+ * a fenced code block is not a heading mark and must not disappear.
+ */
+function proseDecorations(view: EditorView): DecorationSet {
+  const ranges: Range<Decoration>[] = []
+  const seen = new Set<number>()
+  const doc = view.state.doc
+  const tree = syntaxTree(view.state)
+  const addLine = (decoration: Decoration, from: number): void => {
+    if (seen.has(from)) return
+    seen.add(from)
+    ranges.push(decoration.range(from))
+  }
+  for (const visible of view.visibleRanges) {
+    const first = doc.lineAt(visible.from).number
+    const last = doc.lineAt(visible.to).number
+    tree.iterate({
+      from: doc.line(first).from,
+      to: doc.line(last).to,
+      enter(node) {
+        if (node.name === 'HeaderMark') {
+          const parent = node.node.parent
+          if (parent !== null && parent.name.startsWith('ATXHeading')) {
+            ranges.push(hashMark.range(node.from, node.to))
+            if (view.state.sliceDoc(node.to, node.to + 1) === ' ') {
+              ranges.push(hashGap.range(node.to, node.to + 1))
+            }
+          }
+          return
+        }
+        const decoration = headingLine[node.name]
+        if (decoration !== undefined) {
+          const line = doc.lineAt(node.from)
+          addLine(decoration, line.from)
+          if (node.name === 'ATXHeading1') {
+            const space = line.text.indexOf(' ')
+            if (space > 0) {
+              const bodyStart = line.from + space + 1
+              const ordinal = /^第[一二三四五六七八九十百零〇两\d]+章/.exec(doc.sliceString(bodyStart, line.to))
+              if (ordinal !== null) {
+                ranges.push(ordinalMark.range(bodyStart, bodyStart + ordinal[0].length))
+              }
+            }
+          }
+          return
+        }
+        if (node.name === 'Paragraph') {
+          const parent = node.node.parent?.name
+          // A list item or a quote owns its own indentation; only body prose gets 2em.
+          if (parent !== 'ListItem' && parent !== 'Blockquote') {
+            addLine(paragraphLine, doc.lineAt(node.from).from)
+          }
+        }
+      },
+    })
+    for (let number = first; number <= last; number += 1) {
+      const line = doc.line(number)
+      if (line.text.trim() === '') addLine(blankLine, line.from)
+    }
+  }
+  return Decoration.set(ranges, true)
+}
+
+const proseTyping = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = proseDecorations(view)
+    }
+    update(update: ViewUpdate) {
+      if (
+        update.docChanged
+        || update.viewportChanged
+        || syntaxTree(update.state) !== syntaxTree(update.startState)
+      ) {
+        this.decorations = proseDecorations(update.view)
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+)
+
+/** The chapter-end note: a quiet line under the prose, plus its second way to reopen. */
+export interface EditorColophon {
+  label: string
+  action: string
+  onAction: () => void
+}
+
+class ColophonWidget extends WidgetType {
+  constructor(private readonly note: EditorColophon) {
+    super()
+  }
+
+  eq(other: ColophonWidget): boolean {
+    return other.note.label === this.note.label && other.note.action === this.note.action
+  }
+
+  toDOM(): HTMLElement {
+    const box = document.createElement('div')
+    box.className = 'motai-colophon'
+    const left = document.createElement('span')
+    left.className = 'motai-colophon-rule'
+    const label = document.createElement('span')
+    label.className = 'motai-colophon-label'
+    label.textContent = this.note.label
+    const action = document.createElement('button')
+    action.type = 'button'
+    action.className = 'motai-colophon-action'
+    action.textContent = this.note.action
+    action.addEventListener('mousedown', (event) => event.preventDefault())
+    action.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      this.note.onAction()
+    })
+    const right = document.createElement('span')
+    right.className = 'motai-colophon-rule'
+    box.append(left, label, action, right)
+    return box
+  }
+
+  /** The button is the point of the widget; CodeMirror must not swallow its events. */
+  ignoreEvent(): boolean {
+    return false
+  }
+}
+
+/**
+ * A block widget at the end of the document.
+ *
+ * It is decoration, not text: the manuscript file never gains a footer, and the
+ * source view is untouched. Rebuilt on every document change so it stays at the
+ * new end while the author types above it.
+ */
+function colophonExtension(note: EditorColophon): Extension {
+  const widget = Decoration.widget({
+    widget: new ColophonWidget(note),
+    side: 1,
+    block: true,
+  })
+  // Block decorations are a state field, not a plugin: CodeMirror refuses them
+  // from a plugin because their height has to be known before layout.
+  return StateField.define<DecorationSet>({
+    create(state) {
+      return Decoration.set([widget.range(state.doc.length)])
+    },
+    update(decorations, tr) {
+      return tr.docChanged
+        ? Decoration.set([widget.range(tr.state.doc.length)])
+        : decorations
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  })
+}
 
 /**
  * A range kept visually selected while the floating tools own the focus.
@@ -182,7 +458,9 @@ export interface EditorSelection {
 
 /** Line numbers + monospace class, or nothing at all for the prose surface. */
 function surfaceExtension(source: boolean): Extension {
-  return source ? [lineNumbers(), EditorView.editorAttributes.of({ class: 'motai-source' })] : []
+  return source
+    ? [lineNumbers(), EditorView.editorAttributes.of({ class: 'motai-source' })]
+    : [proseTyping]
 }
 
 export interface MarkdownEditorProps {
@@ -239,6 +517,13 @@ export interface MarkdownEditorProps {
    */
   sourceView?: boolean
   /**
+   * A settled note drawn after the last line, never in source view.
+   *
+   * `onAction` is the second way back into the chapter, matching the seal in the
+   * header. The caller supplies the words so the editor stays locale-free.
+   */
+  colophon?: EditorColophon | null
+  /**
    * Draw the chapter map on the right edge (source view only).
    *
    * It is a map of the text, not a rendered preview: click or drag it to scroll.
@@ -259,6 +544,7 @@ export function MarkdownEditor({
   revealApi,
   readOnly = false,
   sourceView = false,
+  colophon = null,
   minimap = false,
 }: MarkdownEditorProps) {
   const host = React.useRef<HTMLDivElement | null>(null)
@@ -268,6 +554,10 @@ export function MarkdownEditor({
   const lock = React.useRef(new Compartment())
   /** Source/prose appearance: swapped in place, never a second editor instance. */
   const surface = React.useRef(new Compartment())
+  /** The end note follows the settled state and must vanish in source view. */
+  const colophonSlot = React.useRef(new Compartment())
+  const colophonRef = React.useRef<EditorColophon | null>(colophon)
+  colophonRef.current = colophon
   /** Where the scroller is, for the minimap's window; fed by the same scroll rAF. */
   const [scroll, setScroll] = React.useState<MinimapScroll>({ top: 0, height: 0, client: 0 })
   /**
@@ -288,6 +578,16 @@ export function MarkdownEditor({
   }
   const handlers = React.useRef({ onChange, onCompositionChange, onSelectionChange })
   handlers.current = { onChange, onCompositionChange, onSelectionChange }
+
+  const colophonFor = (source: boolean): Extension => {
+    const note = colophonRef.current
+    if (source || note === null) return []
+    return colophonExtension({
+      label: note.label,
+      action: note.action,
+      onAction: () => colophonRef.current?.onAction(),
+    })
+  }
 
   React.useEffect(() => {
     if (revealApi === undefined) return
@@ -324,18 +624,29 @@ export function MarkdownEditor({
   }, [sourceView])
 
   React.useEffect(() => {
+    const instance = view.current
+    if (instance === null) return
+    instance.dispatch({
+      effects: colophonSlot.current.reconfigure(colophonFor(sourceView)),
+    })
+    // The callback identity is deliberately excluded: callers inline it, and the
+    // ref above is what keeps the latest one. Label/action are the real content.
+  }, [colophon?.label, colophon?.action, sourceView])
+
+  React.useEffect(() => {
     const parent = host.current
     if (!parent) return
     const extensions = [
       lock.current.of(lockExtension(readOnly)),
       surface.current.of(surfaceExtension(sourceView)),
+      colophonSlot.current.of(colophonFor(sourceView)),
       history(),
       drawSelection(),
       highlightActiveLine(),
       EditorView.lineWrapping,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       markdown(),
-      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+      syntaxHighlighting(proseHighlight),
       holdField,
       matchField,
       theme,

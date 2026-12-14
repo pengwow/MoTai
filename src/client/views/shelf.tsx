@@ -18,7 +18,6 @@ import {
   input,
   menuItem,
   menuItemDanger,
-  metaText,
   pageTitle,
   primary,
   spacer,
@@ -67,6 +66,16 @@ export interface ShelfProps {
   onError: (message: string) => void
 }
 
+/**
+ * Generated covers are SVG data URLs; uploaded artwork is raster.
+ *
+ * Only the generated ones need the title drawn again, because the card crops to
+ * the head of the artwork where the lettering does not reach.
+ */
+function generatedCover(book: BookListEntry): boolean {
+  return book.coverUrl === undefined || book.coverUrl.startsWith('data:image/svg+xml')
+}
+
 const page: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -109,14 +118,10 @@ const cover = (color: string): React.CSSProperties => ({
   // Must be the containing block for the artwork: without `relative` the image
   // resolves `inset: 0` against the card and swallows the title and buttons.
   position: 'relative',
-  height: 100,
+  height: 148,
   margin: '-12px -12px 0',
   borderRadius: '11px 11px 0 0',
   background: `linear-gradient(140deg, ${color}, ${color}cc 70%, ${color}88)`,
-  display: 'flex',
-  flexDirection: 'column',
-  justifyContent: 'flex-end',
-  padding: '0 13px 12px',
   color: '#fff',
   overflow: 'hidden',
   boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.16)',
@@ -128,10 +133,58 @@ const coverArt: React.CSSProperties = {
   width: '100%',
   height: '100%',
   objectFit: 'cover',
-  // Covers are portrait; show their head (frame, rules, motif), never a slice of
-  // the title lettering.
+  // Covers are portrait; the card shows a band of the artwork, never a slice of
+  // the title lettering. Generated covers shift down to show the motif; an
+  // uploaded cover keeps its head because its own lettering is already composed.
   objectPosition: 'center top',
   display: 'block',
+}
+/** Darkens the artwork just enough for the overlaid title and author note. */
+const coverShade: React.CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  zIndex: 1,
+  pointerEvents: 'none',
+  background:
+    'linear-gradient(180deg, rgba(12,9,7,0.52) 0%, rgba(12,9,7,0.08) 46%, rgba(12,9,7,0.5) 100%)',
+}
+const coverTitle: React.CSSProperties = {
+  position: 'absolute',
+  left: 18,
+  top: 15,
+  zIndex: 2,
+  maxWidth: 'calc(100% - 56px)',
+  fontFamily: 'var(--mt-serif)',
+  fontSize: uiFont(16),
+  fontWeight: 600,
+  letterSpacing: '0.1em',
+  color: '#f4ead9',
+  textShadow: '0 1px 10px rgba(0,0,0,0.3)',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
+const coverRule: React.CSSProperties = {
+  position: 'absolute',
+  left: 18,
+  top: 42,
+  zIndex: 2,
+  width: 24,
+  height: 1,
+  background: 'rgba(244,234,217,0.45)',
+}
+const coverNote: React.CSSProperties = {
+  position: 'absolute',
+  left: 18,
+  bottom: 13,
+  zIndex: 2,
+  maxWidth: 'calc(100% - 36px)',
+  fontSize: uiFont(9.5),
+  letterSpacing: '0.14em',
+  color: 'rgba(244,234,217,0.58)',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
 }
 const tagRow: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 5 }
 const cardTag: React.CSSProperties = {
@@ -154,6 +207,33 @@ const cardTitle: React.CSSProperties = {
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
+}
+const cardFoot: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  marginTop: 2,
+}
+const cardMeta: React.CSSProperties = {
+  flex: '1 1 auto',
+  minWidth: 0,
+  fontSize: uiFont(11),
+  color: 'var(--mt-text-3)',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
+/** The card's secondary action: a quiet text link, not a second primary button. */
+const openLink: React.CSSProperties = {
+  flex: '0 0 auto',
+  padding: '2px 0',
+  border: 'none',
+  background: 'transparent',
+  color: 'var(--mt-text-2)',
+  font: 'inherit',
+  fontSize: uiFont(11),
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
 }
 const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }
 const menuPos: React.CSSProperties = { top: 42, right: 8 }
@@ -195,6 +275,16 @@ const heroBook: React.CSSProperties = {
 }
 const heroChapter: React.CSSProperties = { fontSize: uiFont(12.5), color: 'var(--mt-text-2)', marginTop: 3 }
 const heroMeta: React.CSSProperties = { fontSize: uiFont(11), color: 'var(--mt-text-3)', marginTop: 4 }
+const heroQuote: React.CSSProperties = {
+  marginTop: 5,
+  maxWidth: 760,
+  fontFamily: 'var(--mt-serif)',
+  fontSize: uiFont(12.5),
+  color: 'var(--mt-text-2)',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
 
 const lower: React.CSSProperties = {
   display: 'grid',
@@ -214,9 +304,10 @@ const panelHead: React.CSSProperties = {
   gap: 8,
   padding: '11px 14px 10px',
   borderBottom: '1px solid var(--mt-line)',
-  fontSize: uiFont(12.5),
-  fontWeight: 550,
-  color: 'var(--mt-text-2)',
+  fontFamily: 'var(--mt-serif)',
+  fontSize: uiFont(13),
+  fontWeight: 600,
+  color: 'var(--mt-text)',
 }
 const panelHint: React.CSSProperties = { fontSize: uiFont(11), color: 'var(--mt-text-3)', fontWeight: 400 }
 const recentRow: React.CSSProperties = {
@@ -357,6 +448,7 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
   const totalWords = books.reduce((sum, book) => sum + book.words, 0)
   const recent: RecentChapter[] = state?.recent ?? []
   const latest = recent[0]
+  const latestBook = latest ? books.find((book) => book.id === latest.bookId) : undefined
   const days = state?.activity.days ?? []
   const counts = state?.activity.counts ?? []
   const weekTotal = counts.reduce((sum, count) => sum + count, 0)
@@ -500,6 +592,11 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
                 : ''}
               {latest.chapterTitle}
             </div>
+            {latestBook && latestBook.summary.trim().length > 0 ? (
+              <div style={heroQuote} title={latestBook.summary}>
+                “{latestBook.summary.trim()}”
+              </div>
+            ) : null}
             <div style={heroMeta}>
               {formatCount(latest.words)} {t('wordsUnit')} · {updatedLabel(latest.at, locale)} ·{' '}
               {t('shelfContinueHint')}
@@ -531,8 +628,26 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
               <img
                 src={book.coverUrl ?? defaultCover(book.title, book.author).url}
                 alt=""
-                style={coverArt}
+                style={
+                  generatedCover(book)
+                    ? { ...coverArt, objectPosition: 'center 42%' }
+                    : coverArt
+                }
               />
+              {generatedCover(book) ? (
+                <>
+                  <span style={coverShade} />
+                  <span style={coverTitle} aria-hidden="true">
+                    {book.title}
+                  </span>
+                  <span style={coverRule} />
+                  {book.author.trim().length > 0 ? (
+                    <span style={coverNote} aria-hidden="true">
+                      {book.author.trim()}
+                    </span>
+                  ) : null}
+                </>
+              ) : null}
             </div>
             <h3 style={cardTitle}>{book.title}</h3>
             {book.tags.length > 0 ? (
@@ -545,26 +660,26 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
                 {book.tags.length > 3 ? <span style={cardTag}>+{book.tags.length - 3}</span> : null}
               </div>
             ) : null}
-            <div style={metaText}>
-              {book.author.trim().length > 0 ? <span>{book.author}</span> : null}
-              <span>
-                {book.chapterCount} {t('chaptersUnit')}
+            <div style={cardFoot}>
+              <span style={cardMeta}>
+                {[
+                  book.author.trim(),
+                  `${book.chapterCount} ${t('chaptersUnit')}`,
+                  `${formatCount(book.words)} ${t('wordsUnit')}`,
+                  updatedLabel(book.updatedAt, locale),
+                ]
+                  .filter((part) => part.length > 0)
+                  .join(' · ')}
               </span>
-              <span>
-                {formatCount(book.words)} {t('wordsUnit')}
-              </span>
-              <span>{updatedLabel(book.updatedAt, locale)}</span>
-            </div>
-            <div style={row}>
-              <span style={spacer} />
               <button
-                style={{ ...primary, height: 25, padding: '0 9px', fontSize: uiFont(12) }}
+                className="motai-openlink"
+                style={openLink}
                 onClick={(event) => {
                   event.stopPropagation()
                   onOpen(book.id)
                 }}
               >
-                {t('openBook')}
+                {t('openBook')} →
               </button>
             </div>
 
@@ -706,7 +821,14 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
           </div>
 
           <div style={{ ...panel, ...week }}>
-            <div style={{ fontSize: uiFont(12.5), fontWeight: 550, color: 'var(--mt-text-2)' }}>
+            <div
+              style={{
+                fontFamily: 'var(--mt-serif)',
+                fontSize: uiFont(13),
+                fontWeight: 600,
+                color: 'var(--mt-text)',
+              }}
+            >
               {t('shelfWeek')}
             </div>
             <div style={weekBig}>

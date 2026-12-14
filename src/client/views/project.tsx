@@ -258,21 +258,6 @@ async function copyText(text: string): Promise<void> {
   if (!copied) throw new Error('clipboard unavailable')
 }
 
-/** The tick inside a chapter row's status circle: this version is settled. */
-function CheckMarkIcon(): React.ReactElement {
-  return (
-    <svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-      <path
-        d="M1.7 5.2 3.9 7.4 8.3 2.9"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
 /**
  * True while the viewport matches `query`. The panel can be squeezed by the host
  * layout (a split console, a small window), so the project view watches its own
@@ -360,7 +345,7 @@ const mainPane: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   position: 'relative',
-  background: 'var(--mt-doc-bg)',
+  background: 'var(--mt-doc-raised)',
 }
 
 /** 章头图标按钮的统一尺寸：正方形、无文字，靠 aria-label 和悬浮说明说事。 */
@@ -425,11 +410,10 @@ const chapterList: React.CSSProperties = {
   position: 'relative',
 }
 /**
- * 一章两行：上面是章名，下面是字数与状态。
+ * 一章两行：上面是章名，下面是字数与定稿小字。
  *
- * 单行放不下「字数 + 草稿/已完成 + 圆环 + ⋯」这一串——234px 的目录里，长章名会被
- * 截成七八个字。两行之后章名拿到整行宽度，其余信息各就各位，而且全部常显：不用
- * 悬停也知道每一章的字数、定没定稿、能做什么。
+ * 单行放不下「字数 + 定稿 ✓ + ⋯」这一串——234px 的目录里，长章名会被截成七八个
+ * 字。两行之后章名拿到整行宽度；草稿行只留字数，定稿行才多一行小字。
  */
 const chapterRow = (active: boolean): React.CSSProperties => ({
   gridColumn: 1,
@@ -450,7 +434,7 @@ const chapterRow = (active: boolean): React.CSSProperties => ({
   color: active ? 'var(--mt-text)' : 'var(--mt-text-2)',
   background: 'transparent',
 })
-/** 行底那一行：字数与状态徽章，都在章名下面。 */
+/** 行底那一行：字数与定稿小字，都在章名下面。 */
 const chapterMeta: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
@@ -473,44 +457,63 @@ const chapterWords: React.CSSProperties = {
   whiteSpace: 'nowrap',
 }
 /**
- * 「草稿 / 已完成」 as a pill on the row, not a sentence in the chapter bar: the state
- * belongs to the chapter, and the row is where chapters live. It sits on the second
- * line next to the word count, always visible — a 2000-chapter book should not need a
- * hover to say which chapters are settled.
+ * A settled row says so under its title; a draft row says nothing.
+ *
+ * The control is the seal in the chapter bar. One state, one label, one control:
+ * the row is a reading surface, not a second toolbar.
  */
 const chapterState: React.CSSProperties = {
   flex: '0 0 auto',
   fontSize: uiFont(10.5),
   lineHeight: '15px',
-  padding: '0 5px',
-  borderRadius: 999,
-  border: '1px solid var(--mt-line-2)',
-  color: 'var(--mt-text-3)',
+  letterSpacing: '0.04em',
+  color: 'var(--mt-ok)',
   whiteSpace: 'nowrap',
 }
 /**
- * The row's status toggle: an empty circle for a draft, a tick for a settled chapter.
+ * 章首定稿印：一枚小方印 + 一句动作提示，说状态，也是唯一的入口。
  *
- * The reference card puts this circle on the right of the row, where a chapter's own
- * state is one click away, instead of a `标记完成` button pinned to the manuscript bar
- * (which described the chapter from far away). Always visible: with the pill saying
- * the state in words, the control should sit right next to it rather than appear only
- * when the pointer arrives.
+ * Draft is a dashed, quieter stamp that still works: one click settles the
+ * chapter, exactly like the old row circle did. The word next to it is the
+ * action, not a second status: 「标记完成」 or 「继续编辑」.
  */
-const statusToggle = (done: boolean): React.CSSProperties => ({
+const chapterSeal = (done: boolean): React.CSSProperties => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 7,
+  padding: '2px 7px 2px 2px',
+  border: 'none',
+  background: 'transparent',
+  color: done ? 'var(--mt-accent)' : 'var(--mt-text-2)',
+  font: 'inherit',
+  cursor: 'pointer',
   flex: '0 0 auto',
-  width: 15,
-  height: 15,
+})
+const chapterSealMark = (done: boolean): React.CSSProperties => ({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  padding: 0,
-  borderRadius: '50%',
-  border: `1px solid ${done ? 'var(--mt-ok)' : 'var(--mt-line-3)'}`,
-  background: 'transparent',
-  color: done ? 'var(--mt-ok)' : 'var(--mt-text-3)',
-  cursor: 'pointer',
+  width: 30,
+  height: 30,
+  flex: '0 0 auto',
+  borderRadius: 5,
+  border: `1px ${done ? 'solid' : 'dashed'} ${done ? 'var(--mt-seal)' : 'var(--mt-line-3)'}`,
+  background: done ? 'color-mix(in srgb, var(--mt-accent) 4%, transparent)' : 'transparent',
+  color: done ? 'var(--mt-accent)' : 'var(--mt-text-2)',
+  fontFamily: 'var(--mt-serif)',
+  fontSize: uiFont(14),
+  lineHeight: 1,
+  transform: 'rotate(-3deg)',
+  opacity: done ? 0.9 : 0.72,
 })
+const chapterSealLabel: React.CSSProperties = {
+  fontSize: uiFont(11),
+  lineHeight: 1.2,
+  letterSpacing: '0.04em',
+  whiteSpace: 'nowrap',
+  color: 'inherit',
+}
+
 /**
  * 卷行 / 章行的菜单：贴着点开它的那一行弹出来。
  *
@@ -726,17 +729,33 @@ const composer: React.CSSProperties = {
   left: '50%',
   transform: 'translateX(-50%)',
   bottom: 18,
-  width: 'min(636px, calc(100% - 56px))',
+  zIndex: 4,
+  width: 'min(604px, calc(100% - 48px))',
   maxHeight: '52%',
   overflowY: 'auto',
   display: 'flex',
   flexDirection: 'column',
-  gap: 9,
-  padding: '11px 13px',
-  borderRadius: 14,
+  gap: 0,
+  padding: '10px 12px',
+  borderRadius: 12,
   border: '1px solid var(--mt-line-2)',
-  background: 'var(--mt-surface)',
-  boxShadow: 'var(--mt-shadow-lift)',
+  // No backdrop-filter: in Chrome it clips a block widget at the end of the
+  // manuscript. A 92% surface keeps the composer legible without the blur.
+  background: 'color-mix(in srgb, var(--mt-surface) 92%, transparent)',
+  boxShadow: 'var(--mt-shadow)',
+  transition: 'box-shadow 160ms ease, border-color 160ms ease',
+}
+/** The page fades under the composer instead of being cut by a hard border. */
+const composerFade: React.CSSProperties = {
+  position: 'absolute',
+  left: 0,
+  right: 0,
+  bottom: 0,
+  height: 104,
+  zIndex: 3,
+  pointerEvents: 'none',
+  background:
+    'linear-gradient(to top, var(--mt-doc-raised) 24%, color-mix(in srgb, var(--mt-doc-raised) 62%, transparent) 64%, transparent)',
 }
 const composerInput: React.CSSProperties = {
   border: 'none',
@@ -753,6 +772,28 @@ const composerEntry: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
+}
+/**
+ * 静默态仍留在输入行里的「续写 / 写下一章」。
+ *
+ * 输入栏收起时如果把这一颗也藏起来，作者会以为功能没了；审稿、拟细纲和模型仍只在
+ * 展开态出现，主行动不藏。
+ */
+const composerQuick: React.CSSProperties = {
+  height: 24,
+  padding: '0 9px',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 3,
+  borderRadius: 999,
+  border: '1px solid var(--mt-line)',
+  background: 'transparent',
+  color: 'var(--mt-text-2)',
+  fontSize: uiFont(10.5),
+  whiteSpace: 'nowrap',
+  flex: '0 0 auto',
+  cursor: 'pointer',
+  font: 'inherit',
 }
 /** Send sits at the end of the input, not the pill row: that row already has the
  *  shortcut hint and the model capsule pinned right. Disabled stays visible, so the
@@ -922,21 +963,6 @@ const banner = (tone: 'warn' | 'error'): React.CSSProperties => ({
   gap: 10,
   flexWrap: 'wrap',
 })
-
-/** 定稿章上方那条只读说明：一行字 + 「继续编辑」。 */
-const settledBar: React.CSSProperties = {
-  margin: '10px 16px 0',
-  padding: '7px 12px',
-  borderRadius: 8,
-  border: '1px solid var(--mt-line)',
-  background: 'var(--mt-surface-2)',
-  color: 'var(--mt-text-2)',
-  fontSize: uiFont(12),
-  display: 'flex',
-  alignItems: 'center',
-  gap: 10,
-  flexWrap: 'wrap',
-}
 
 const PREVIEW_CSS = `
 .motai-composer:focus-within { border-color: var(--mt-line-3); box-shadow: var(--mt-shadow-lift); }
@@ -1209,6 +1235,8 @@ export function Project({
   /** Passages quoted into the composer; context for the next action, never a target. */
   const [quotes, setQuotes] = React.useState<Quote[]>(desk?.quotes ?? [])
   const [instruction, setInstruction] = React.useState(desk?.instruction ?? '')
+  /** 输入栏的静默/展开：聚焦或有引用/回执/队列时展开；空白失焦后收回一行。 */
+  const [composerActive, setComposerActive] = React.useState(false)
   /** Book search: `panel` is the open list, `bar` is where a jump leaves you. */
   const [searchMode, setSearchMode] = React.useState<'panel' | 'bar' | null>(null)
   const [searchQuery, setSearchQuery] = React.useState('')
@@ -3229,30 +3257,22 @@ export function Project({
                               <span className="motai-chapter-words" style={chapterWords}>
                                 {chapter.words ? `${formatCount(chapter.words)} ${t('wordsUnit')}` : ''}
                               </span>
-                              <span className="motai-chapter-state" style={chapterState}>
-                                {chapter.status === 'done' ? t('chapterDone') : t('chapterDraft')}
-                              </span>
+                              {chapter.status === 'done' ? (
+                                <span className="motai-chapter-state" style={chapterState}>
+                                  {t('chapterDone')} ✓
+                                </span>
+                              ) : null}
                             </span>
                           </button>
                           <button
-                            className="motai-row-status"
-                            style={{ ...statusToggle(chapter.status === 'done'), gridColumn: 2, gridRow: 2 }}
-                            aria-label={
-                              chapter.status === 'done' ? t('markDraft') : t('markDone')
-                            }
-                            aria-pressed={chapter.status === 'done'}
-                            {...tip.tip(
-                              chapter.status === 'done'
-                                ? { label: t('markDraft'), hint: t('reopenHint') }
-                                : { label: t('markDone'), hint: t('settleHint') },
-                            )}
-                            onClick={() => void toggleStatus(chapter.id)}
-                          >
-                            {chapter.status === 'done' ? <CheckMarkIcon /> : null}
-                          </button>
-                          <button
                             className="motai-row-more motai-menu-trigger"
-                            style={{ ...linkButton, padding: '2px 4px', gridColumn: 2, gridRow: 1 }}
+                            style={{
+                              ...linkButton,
+                              padding: '2px 4px',
+                              gridColumn: 2,
+                              gridRow: '1 / span 2',
+                              alignSelf: 'center',
+                            }}
                             aria-label={t('more')}
                             aria-expanded={menuChapter === chapter.id}
                             onClick={() => {
@@ -3345,6 +3365,18 @@ export function Project({
     return { from: hit.offset, to: hit.offset + hit.match.length }
   }, [chapterId, searchIndex, searchMode, searchResult])
   const canSend = instruction.trim().length > 0
+  /** 有回执、队列、引用或会话提问时，输入栏必须让出空间，不能只是「静默一行」。 */
+  const composerNeedsRoom =
+    handoff !== null
+    || receipt !== null
+    || synced
+    || notice !== null
+    || rewriteHint !== null
+    || activeJob !== null
+    || queue.length > 0
+    || pendingViews.writing !== null
+    || quotes.length > 0
+  const composerOpen = composerActive || composerNeedsRoom
   /** A job is on the wire right now; the queue strip can say what it is. */
   const running = activeJob !== null
 
@@ -3427,9 +3459,30 @@ export function Project({
             <span>
               {words} {t('wordsUnit')}
             </span>
-            {current ? (
-              <span>{current.status === 'done' ? t('chapterDone') : t('chapterDraft')}</span>
-            ) : null}
+            {!current ? null : (
+              <button
+                className={`motai-chapter-seal${current.status === 'done' ? '' : ' draft'}`}
+                style={chapterSeal(current.status === 'done')}
+                title={current.status === 'done' ? t('settledLock') : t('settleHint')}
+                aria-label={current.status === 'done' ? t('editSettled') : t('markDone')}
+                aria-pressed={current.status === 'done'}
+                onClick={() => {
+                  if (current.status === 'done') setUnlockAsk({ run: null })
+                  else void toggleStatus(current.id)
+                }}
+              >
+                <span
+                  className="motai-chapter-seal-mark"
+                  style={chapterSealMark(current.status === 'done')}
+                  aria-hidden="true"
+                >
+                  {current.status === 'done' ? '定' : '草'}
+                </span>
+                <span className="motai-chapter-seal-label" style={chapterSealLabel}>
+                  {current.status === 'done' ? t('editSettled') : t('markDone')}
+                </span>
+              </button>
+            )}
           </span>
           <span style={spacer} />
           <button
@@ -3499,8 +3552,8 @@ export function Project({
               />
             ) : null}
           </span>
-          {/* 章节自己的状态在左侧那一行上（圆环 + 「草稿 / 已完成」），章头只留
-              它就是什么：标题、字数、状态、读的视图。导出发的是整本书，也在树里。 */}
+          {/* 章首只留这一章是什么：标题、字数、定稿印、读的视图；状态不再复述成文字。
+              导出发的是整本书，也在树里。 */}
           <button
             style={button}
             disabled={sessionBusy}
@@ -3545,29 +3598,51 @@ export function Project({
           />
         )}
 
-        {preview || current?.status !== 'done' ? null : (
-          <div style={settledBar}>
-            <span>{t('settledLock')}</span>
-            <button style={button} onClick={() => setUnlockAsk({ run: null })}>
-              {t('editSettled')}
-            </button>
-          </div>
-        )}
-
         {preview ? (
           <div style={previewWrap}>
             <div
               className="motai-preview motai-prose"
               dangerouslySetInnerHTML={{ __html: md.render(content) }}
             />
+            {current?.status === 'done' ? (
+              <div
+                style={{
+                  // `--mt-measure` is in em: resolve it at the prose size, not the UI size.
+                  fontSize: 'var(--mt-body)',
+                  maxWidth: 'var(--mt-measure)',
+                  margin: '0 auto',
+                }}
+              >
+                <div className="motai-colophon">
+                  <span className="motai-colophon-rule" />
+                  <span className="motai-colophon-label">{t('chapterDone')}</span>
+                  <button
+                    className="motai-colophon-action"
+                    onClick={() => setUnlockAsk({ run: null })}
+                  >
+                    {t('editSettled')}
+                  </button>
+                  <span className="motai-colophon-rule" />
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : (
-          <div ref={editorShell} style={{ ...editorWrap, paddingBottom: 110, position: 'relative' }}>
+          <div ref={editorShell} style={{ ...editorWrap, paddingBottom: 140, position: 'relative' }}>
             {chapterId ? (
               <MarkdownEditor
                 value={content}
                 readOnly={current?.status === 'done'}
                 sourceView={sourceView}
+                colophon={
+                  current?.status === 'done'
+                    ? {
+                        label: t('chapterDone'),
+                        action: t('editSettled'),
+                        onAction: () => setUnlockAsk({ run: null }),
+                      }
+                    : null
+                }
                 minimap={sourceView}
                 placeholderText={t('untitledChapter')}
                 onChange={handleChange}
@@ -3662,7 +3737,28 @@ export function Project({
         ) : null}
 
         {chapterId && !preview ? (
-          <div className="motai-composer" style={composer}>
+          <>
+            <div className="motai-composer-fade" style={composerFade} />
+            <div
+              className="motai-composer"
+              data-open={composerOpen ? 'true' : 'false'}
+              style={{
+                ...composer,
+                padding: composerOpen ? '11px 13px' : '10px 12px',
+                gap: composerOpen ? 9 : 0,
+                boxShadow: composerOpen ? 'var(--mt-shadow-lift)' : 'var(--mt-shadow)',
+              }}
+              onFocus={() => setComposerActive(true)}
+              onClick={() => {
+                if (!composerOpen) setComposerActive(true)
+              }}
+              onBlur={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                if (instruction.trim() === '' && quotes.length === 0) setComposerActive(false)
+              }}
+            >
+              {composerOpen ? (
+                <>
             {review !== null ||
             (handoff === null && receipt === null && !synced && notice === null && rewriteHint === null) ? null : (
               <div style={receiptBox}>
@@ -3764,7 +3860,9 @@ export function Project({
               />
             )}
 
-            <QuoteList quotes={quotes} onRemove={removeQuote} t={t} />
+                  <QuoteList quotes={quotes} onRemove={removeQuote} t={t} />
+                </>
+              ) : null}
             {/* 输入行：文字在这一行，送出去的动作也在这一行。胶囊行右端已经有快捷键
                 提示和模型胶囊，再塞一个主按钮会三个右对齐控件挤在一起。 */}
             <div style={composerEntry}>
@@ -3792,6 +3890,16 @@ export function Project({
                   }
                 }}
               />
+              {composerOpen ? null : (
+                <button
+                  type="button"
+                  style={composerQuick}
+                  title={settled ? t('aiNext') : t('aiContinue')}
+                  onClick={() => void continueWriting()}
+                >
+                  {settled ? '→' : '⏎'} {settled ? t('aiNext') : t('aiContinue')}
+                </button>
+              )}
               <button
                 type="button"
                 style={sendButton(canSend)}
@@ -3803,7 +3911,8 @@ export function Project({
                 {t('aiSend')}
               </button>
             </div>
-            <div style={composerRow}>
+            {composerOpen ? (
+              <div style={composerRow}>
               {/* 点了就进队列：忙的时候也收，免得作者以为按钮坏了。 */}
               <button style={pill} onClick={() => void continueWriting()}>
                 {settled ? '→' : '⏎'} {settled ? t('aiNext') : t('aiContinue')}
@@ -3831,8 +3940,10 @@ export function Project({
                 onError={onError}
                 {...(onOpenSettings ? { onOpenSettings } : {})}
               />
-            </div>
+              </div>
+            ) : null}
           </div>
+          </>
         ) : null}
       </div>
 

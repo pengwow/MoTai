@@ -155,6 +155,16 @@ async function pressIn(group: string, label: string): Promise<void> {
   inGroup(group, label)?.click()
 }
 
+/**
+ * 输入栏静默时只留一行：续写 / 写下一章在行内，审稿与拟细纲在展开态。
+ * 需要后者时先点输入框，和作者的手一样。
+ */
+async function openComposer(): Promise<void> {
+  const input = document.querySelector<HTMLInputElement>('.motai-composer input')
+  input?.focus()
+  await sleep(30)
+}
+
 /** Click a control by its label, waiting until React has enabled it. */
 async function press(label: string, exact = false): Promise<void> {
   await until(() => {
@@ -165,20 +175,16 @@ async function press(label: string, exact = false): Promise<void> {
 }
 
 /**
- * 「标记完成 / 改回草稿」现在是目录里当前那一行右端的圆环。
+ * 章首定稿印：现在它是全页唯一的状态开关。
  *
- * 章头上那个按钮撤掉了：状态属于章节，就该长在章节所在的那一行。所以测试要点的是
- * 目录行里的圆环，而不是页面顶部的文字按钮。
+ * 目录行只在定稿时写「定稿 ✓」；草稿行不再有徽章，也不再有一个单独的圆环。
+ * 所以要改状态就点这枚印：草稿 → 定稿直接写，定稿 → 草稿先过确认框。
  */
-function statusRing(): HTMLButtonElement | undefined {
-  return (
-    document
-      .querySelector<HTMLElement>('.motai-row[data-active="1"]')
-      ?.querySelector<HTMLButtonElement>('.motai-row-status') ?? undefined
-  )
+function chapterSeal(): HTMLButtonElement | undefined {
+  return document.querySelector<HTMLButtonElement>('.motai-chapter-seal') ?? undefined
 }
 
-/** 行上徽章的文字（草稿 / 已完成）；章头那行只是同一件事的只读回声。 */
+/** 行上只读状态：定稿行写「定稿 ✓」，草稿行什么都不写。 */
 function rowState(): string {
   return (
     document
@@ -197,15 +203,18 @@ async function unlockSettled(): Promise<void> {
   const editing = (): string | null =>
     document.querySelector('.cm-content')?.getAttribute('contenteditable') ?? null
   if (editing() !== 'false') return
-  await press('继续编辑')
+  await until(() => chapterSeal()?.getAttribute('aria-label') === '继续编辑', '章首定稿印')
+  chapterSeal()?.click()
   await until(() => document.querySelector('[role="dialog"]') !== null, '继续编辑的确认框')
   await pressDialog('继续编辑')
   await until(() => editing() === 'true', '确认后恢复可编辑')
 }
 
-async function pressStatus(label: '标记完成' | '改回草稿'): Promise<void> {
-  await until(() => statusRing()?.getAttribute('aria-label') === label, `目录行里的「${label}」`)
-  statusRing()?.click()
+/** 草稿 → 定稿：点一下章首草稿印，不弹确认框。 */
+async function settleChapter(): Promise<void> {
+  await until(() => chapterSeal()?.getAttribute('aria-label') === '标记完成', '章首草稿印')
+  chapterSeal()?.click()
+  await until(() => chapterSeal()?.getAttribute('aria-label') === '继续编辑', '章首定稿印')
 }
 
 /** A button inside the topmost `[role="dialog"]`, so a page control with the same label cannot win. */
@@ -264,7 +273,7 @@ const cases: Record<string, Case> = {
     const cardOpen = Array.from(document.querySelectorAll('.motai-book button')).map(
       (node) => (node.textContent || '').trim(),
     )
-    expect('书卡按钮写「打开」而不是「继续写」', cardOpen.filter((label) => label === '打开').length === 3)
+    expect('书卡按钮写「打开 →」而不是「继续写」', cardOpen.filter((label) => label === '打开 →').length === 3)
     expect('书卡按钮不再出现「继续写」', !cardOpen.includes('继续写'))
 
     ;(document.querySelector('.motai-more') as HTMLElement).click()
@@ -1289,13 +1298,12 @@ const cases: Record<string, Case> = {
     bookExport?.click()
     await until(() => menuItems().length === 0, '导出菜单收起')
     expect('再点一次收起', true)
-    // 状态从章头撤到目录行：章头只剩标题、字数、状态文字与视图按钮。
+    // 状态收敛：章首一枚印，目录行只有定稿时的一行小字。
     expect('章头不再有「标记完成」按钮', settledInBar === false)
-    expect('目录行上有状态圆环', statusRing() !== undefined)
-    expect('圆环写着它做什么', statusRing()?.getAttribute('aria-label') === '改回草稿')
-    expect('目录行上写着这一章的状态', rowState() === '已完成')
-    // 两行卡片：第二行放字数 / 状态，⋯ 在第一行右端、圆环在第二行右端，都在行里
-    // 常显——不悬停也知道每一章多长、定没定稿、能做什么。
+    expect('章头有定稿印', chapterSeal() !== undefined)
+    expect('定稿印写着它做什么', chapterSeal()?.getAttribute('aria-label') === '继续编辑')
+    expect('目录行上写着这一章的状态', rowState() === '定稿 ✓')
+    // 两行卡片：第二行放字数 / 状态，⋯ 在第一行右端；草稿行没有徽章。
     const activeRow = document.querySelector('.motai-row[data-active="1"]')
     const rowMore = activeRow?.querySelector<HTMLElement>('.motai-row-more') ?? null
     const rowPill = activeRow?.querySelector<HTMLElement>('.motai-chapter-state') ?? null
@@ -1338,9 +1346,9 @@ const cases: Record<string, Case> = {
     // 定稿章的「续写」叫「写下一章」：这一版已经交付，再写就写下一章去。
     expect('定稿章的按钮写着写下一章', byText('写下一章') !== undefined)
     expect('定稿章不再叫续写', byText('续写') === undefined)
-    await pressStatus('改回草稿')
+    await unlockSettled()
     await until(() => byText('续写') !== undefined, '改回草稿后的续写按钮')
-    expect('圆环变回空圈，徽章写草稿', rowState() === '草稿')
+    expect('草稿行不再写状态', rowState() === '')
     expect('草稿章的按钮还是续写', true)
 
     await press('续写')
@@ -1491,8 +1499,8 @@ const cases: Record<string, Case> = {
     await until(() => document.querySelector('.motai-review') === null, '改写卡片收起')
     expect('采纳后改写卡片收起', true)
     // 正文变了就不该还挂着「完成」：目录行上的圆环自动变回空圈。
-    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '采纳后这一章退回草稿')
-    expect('采纳改写后这一章自动退回草稿', rowState() === '草稿')
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '标记完成', '采纳后这一章退回草稿')
+    expect('采纳改写后这一章自动退回草稿', rowState() === '')
   },
 
   /**
@@ -1636,7 +1644,7 @@ const cases: Record<string, Case> = {
   quote: async () => {
     await openFirstBook()
     // 引用进的是输入栏；这一章默认定稿态，先改回草稿，续写才写进本章。
-    await pressStatus('改回草稿')
+    await unlockSettled()
     await until(() => byText('续写') !== undefined, '草稿章的续写按钮')
     const editor = document.querySelector('.cm-content') as HTMLElement
     editor.focus()
@@ -1716,7 +1724,7 @@ const cases: Record<string, Case> = {
    */
   send: async () => {
     await openFirstBook()
-    await pressStatus('改回草稿')
+    await unlockSettled()
     await until(() => byText('续写') !== undefined, '草稿章的续写按钮')
 
     const input = document.querySelector('.motai-composer input') as HTMLInputElement
@@ -1754,8 +1762,9 @@ const cases: Record<string, Case> = {
    */
   held: async () => {
     await openFirstBook()
-    await pressStatus('改回草稿')
+    await unlockSettled()
     await until(() => byText('续写') !== undefined, '草稿章')
+    await openComposer()
     await press('审稿')
     await until(() => calls.writeRequest.length === 1, '投出去')
     await until(() => text().includes('等待中 · 审稿'), '会话把它排在别人后面')
@@ -1774,9 +1783,10 @@ const cases: Record<string, Case> = {
    */
   queue: async () => {
     await openFirstBook()
-    await pressStatus('改回草稿')
+    await unlockSettled()
     await until(() => byText('续写') !== undefined, '草稿章')
 
+    await openComposer()
     await press('审稿')
     await until(() => calls.writeRequest.length === 1, '第一条投出去')
     await until(() => text().includes('在跑 · 审稿'), '在跑的是审稿')
@@ -1875,8 +1885,8 @@ const cases: Record<string, Case> = {
         (node.textContent ?? '').includes(title)) as HTMLElement | undefined
     rowOf('夜瘾')?.click()
     await until(() => text().includes('夜瘾'), '切到最后一章')
-    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '最后一章是草稿')
-    await pressStatus('标记完成')
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '标记完成', '最后一章是草稿')
+    await settleChapter()
     await until(() => byText('写下一章') !== undefined, '最后一章定稿')
     await press('写下一章')
     await until(() => calls.createChapter.length === 1, '新建一章')
@@ -1895,17 +1905,19 @@ const cases: Record<string, Case> = {
    */
   settle: async () => {
     await openFirstBook()
-    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '这一章的完成态')
-    expect('目录行上的徽章写着已完成', rowState() === '已完成')
-    expect('已完成的行有勾', (document.querySelector('.motai-row[data-active="1"] .motai-row-status svg') ?? null) !== null)
-    expect('章头那行也写着已完成', document.querySelector('.motai-row[data-active="1"]')?.getAttribute('data-status') === 'done')
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '继续编辑', '这一章的完成态')
+    expect('目录行上写着定稿', rowState() === '定稿 ✓')
+    expect('章首定稿印按着完成态', chapterSeal()?.getAttribute('aria-pressed') === 'true')
+    expect('目录行属性也写着完成', document.querySelector('.motai-row[data-active="1"]')?.getAttribute('data-status') === 'done')
+    expect('章末出现定稿小注', document.querySelector('.motai-colophon-label')?.textContent === '定稿')
 
-    await pressStatus('改回草稿')
-    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '改回草稿后的圆环')
-    expect('点圆环立刻变草稿', rowState() === '草稿' && (document.querySelector('.motai-row[data-active="1"] .motai-row-status svg') ?? null) === null)
+    await unlockSettled()
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '标记完成', '改回草稿后的草稿印')
+    expect('草稿行不再有状态徽章', rowState() === '')
+    expect('草稿章末不再有定稿小注', document.querySelector('.motai-colophon') === null)
 
-    await pressStatus('标记完成')
-    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '回到完成态')
+    await settleChapter()
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '继续编辑', '回到完成态')
     await until(() => text().includes('已定稿：之后正文一改就自动退回草稿'), '定稿说明')
     expect('标完成时说明「正文一改就退回草稿」', true)
 
@@ -1913,27 +1925,38 @@ const cases: Record<string, Case> = {
     const editable = (): string | null =>
       document.querySelector('.cm-content')?.getAttribute('contenteditable') ?? null
     expect('定稿章正文不可编辑', editable() === 'false', String(editable()))
-    expect('上方写着定稿说明', text().includes('这一章已标记完成（定稿）'))
+    const seal = chapterSeal()
+    expect(
+      '章头那枚定稿标带着说明',
+      seal !== undefined && (seal.getAttribute('title') ?? '').includes('已标记完成'),
+    )
 
-    await press('继续编辑')
+    // 章末小注是第二个入口：点「继续编辑」也走同一张确认框。
+    const colophonAction = document.querySelector<HTMLButtonElement>('.motai-colophon-action')
+    expect('章末小注带着继续编辑', colophonAction?.textContent === '继续编辑')
+    colophonAction?.click()
+    await until(() => document.querySelector('[role="dialog"]') !== null, '章末小注的确认框')
+    await pressDialog('取消')
+    await until(() => document.querySelector('[role="dialog"]') === null, '取消章末小注')
+    expect('取消后仍是定稿', chapterSeal()?.getAttribute('aria-pressed') === 'true')
+
+    chapterSeal()?.click()
     await until(() => document.querySelector('[role="dialog"]') !== null, '继续编辑的确认框')
     expect('确认框写清后果', text().includes('退回草稿'))
     await pressDialog('继续编辑')
-    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '确认后退回草稿')
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '标记完成', '确认后退回草稿')
     expect('确认后可以编辑', editable() === 'true', String(editable()))
     expect('退回草稿也说了', text().includes('已退回草稿，可以编辑了'))
 
     // 「发送」走同一道门：定稿章里的要求先确认，确认后才发出去。
-    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '先回到可标记态')
-    await pressStatus('标记完成')
-    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '再次定稿')
+    await settleChapter()
     await setInput('.motai-composer input', '看看这一段的节奏')
     await press('发送')
     await until(() => document.querySelector('[role="dialog"]') !== null, '发送前的确认')
     expect('定稿章的要求没有直接发出', calls.writeRequest.length === 0, String(calls.writeRequest.length))
     await pressDialog('继续编辑')
     await until(() => calls.writeRequest.length === 1, '确认后才发出去')
-    expect('确认后这一章退回草稿', rowState() === '草稿')
+    expect('确认后这一章退回草稿', rowState() === '')
   },
 
   /**
@@ -1942,7 +1965,7 @@ const cases: Record<string, Case> = {
    */
   sync: async () => {
     await openFirstBook()
-    await until(() => statusRing()?.getAttribute('aria-label') === '改回草稿', '进来时这一章是完成态')
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '继续编辑', '进来时这一章是完成态')
     // 定稿章不会被「续写」追加（那会写下一章），要改它得按作者的要求明说。
     await setInput('.motai-composer input', '把结尾再压低一点')
     await press('发送')
@@ -1954,8 +1977,8 @@ const cases: Record<string, Case> = {
     // 作者已经亲手把这一章退回草稿，所以回执不再需要写「退回草稿」——会话改完的
     // 正文照常被采纳，状态仍是草稿。
     await until(() => text().includes('她把灯芯剪短了一寸'), '会话改的正文被采纳')
-    expect('确认后退回草稿、会话改的正文照常采纳', rowState() === '草稿')
-    await until(() => statusRing()?.getAttribute('aria-label') === '标记完成', '圆环仍是草稿')
+    expect('确认后退回草稿、会话改的正文照常采纳', rowState() === '')
+    await until(() => chapterSeal()?.getAttribute('aria-label') === '标记完成', '草稿印仍是草稿')
     expect('没有倒退成"哪本书"的错误', !text().includes('加载失败'))
   },
 

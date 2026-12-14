@@ -24,6 +24,12 @@ export interface ModeTabsProps {
   children?: React.ReactNode
   /** Localized words for the disabled tab's card; the panel passes its own `t`. */
   t?: (key: string) => string
+  /**
+   * 嵌进面板头时用紧凑的分段控件：没有整条页签栏，也没有右侧控件槽。
+   *
+   * 写作面把这一行并进顶栏，制作面仍用完整版（要放工程下拉与「＋ 新制作」）。
+   */
+  bare?: boolean
 }
 
 const FALLBACK: Record<string, string> = {
@@ -41,7 +47,35 @@ const bar: React.CSSProperties = {
   flexWrap: 'wrap',
 }
 
-function tabStyle(on: boolean, locked = false): React.CSSProperties {
+const compactBar: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 2,
+  padding: 3,
+  border: '1px solid var(--mt-line)',
+  borderRadius: 8,
+  background: 'var(--mt-surface-2)',
+  flex: '0 0 auto',
+}
+
+function tabStyle(on: boolean, locked = false, bare = false): React.CSSProperties {
+  if (bare) {
+    return {
+      appearance: 'none',
+      border: 0,
+      borderRadius: 6,
+      background: on ? 'var(--mt-surface)' : 'transparent',
+      color: on ? 'var(--mt-text)' : 'var(--mt-text-3)',
+      boxShadow: on ? '0 1px 2px rgba(70, 52, 26, 0.08)' : 'none',
+      height: 24,
+      padding: '0 10px',
+      cursor: locked ? 'not-allowed' : 'pointer',
+      font: 'inherit',
+      fontSize: uiFont(11.5),
+      fontWeight: on ? 600 : 400,
+      opacity: locked ? 0.55 : 1,
+    }
+  }
   return {
     appearance: 'none',
     border: 0,
@@ -61,7 +95,7 @@ function tabStyle(on: boolean, locked = false): React.CSSProperties {
 /** How long the clicked tab keeps saying why it did nothing. */
 const HINT_MS = 2400
 
-export function ModeTabs({ mode, onMode, children, t }: ModeTabsProps): React.JSX.Element {
+export function ModeTabs({ mode, onMode, children, t, bare = false }: ModeTabsProps): React.JSX.Element {
   const translate = (key: string): string => t?.(key) ?? FALLBACK[key] ?? key
   const makeTab = React.useRef<HTMLButtonElement | null>(null)
   const timer = React.useRef(0)
@@ -78,20 +112,20 @@ export function ModeTabs({ mode, onMode, children, t }: ModeTabsProps): React.JS
   }
 
   return (
-    <div style={bar}>
+    <div style={bare ? compactBar : bar}>
       <button
         data-mode="write"
-        style={tabStyle(mode === 'write')}
+        style={tabStyle(mode === 'write', false, bare)}
         onClick={() => onMode('write')}
       >
-        ✎ 写作
+        {bare ? '写作' : '✎ 写作'}
       </button>
       <button
         ref={makeTab}
         data-mode="make"
         data-disabled=""
         aria-disabled="true"
-        style={tabStyle(mode === 'make', true)}
+        style={tabStyle(mode === 'make', true, bare)}
         onMouseEnter={() => {
           window.clearTimeout(timer.current)
           timer.current = 0
@@ -114,10 +148,10 @@ export function ModeTabs({ mode, onMode, children, t }: ModeTabsProps): React.JS
           }, HINT_MS)
         }}
       >
-        ▤ 制作
+        {bare ? '制作' : '▤ 制作'}
       </button>
-      <span style={{ flex: 1 }} />
-      {children}
+      {bare ? null : <span style={{ flex: 1 }} />}
+      {bare ? null : children}
       {hint === null ? null : (
         <div
           className="motai-mode-hint"

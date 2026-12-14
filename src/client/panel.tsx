@@ -212,6 +212,9 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
         <h1 style={title}>{t('title')}</h1>
         <span className="motai-sep" />
         <span style={subtitle}>{t('subtitle')}</span>
+        {view.kind === 'project' && view.mode !== 'make' ? (
+          <ModeTabs bare mode="write" onMode={setProjectMode} t={t} />
+        ) : null}
         <span style={spacer} />
         <span style={status} data-motai-version={health?.version || undefined}>
           <span
@@ -284,7 +287,6 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
             />
           ) : (
             <div style={projectShell}>
-              <ModeTabs mode="write" onMode={setProjectMode} t={t} />
               <div style={projectFill}>
                 <Project
                   ctx={ctx}

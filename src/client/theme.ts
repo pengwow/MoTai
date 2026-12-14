@@ -44,6 +44,10 @@ const LIGHT = `
   --mt-surface-3: #f1ebdf;
   --mt-tree-bg: #f8f4ea;
   --mt-doc-bg: #fffdf9;
+  /* The writing pane sits a hair above the desk; the preview keeps --mt-doc-bg. */
+  --mt-doc-raised: #fffefb;
+  --mt-body-soft: #2b261e;
+  --mt-seal: rgba(168, 69, 47, 0.42);
 
   --mt-text: #262119;
   --mt-text-2: #6b6355;
@@ -76,6 +80,9 @@ const DARK = `
   --mt-surface-3: #251f19;
   --mt-tree-bg: #17130f;
   --mt-doc-bg: #1a1612;
+  --mt-doc-raised: #1d1813;
+  --mt-body-soft: #e4dac9;
+  --mt-seal: rgba(199, 91, 65, 0.5);
 
   --mt-text: #ede4d4;
   --mt-text-2: #a99d8b;
@@ -226,6 +233,90 @@ html[data-input-modality='pointer'] .motai-root [role='button']:focus-visible {
   background: var(--mt-surface-2);
 }
 
+/*
+ * A book card lifts by two pixels, no more: the shelf should feel like paper on
+ * a desk, not a row of buttons. The shadow is the one shared lift token.
+ */
+.motai-book {
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.motai-book:hover,
+.motai-book:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--mt-line-3);
+  box-shadow: var(--mt-shadow-lift);
+  outline: none;
+}
+/* The card's "打开 →" is deliberately quiet; the one filled button is 继续写. */
+.motai-openlink:hover,
+.motai-openlink:focus-visible {
+  color: var(--mt-accent);
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .motai-book {
+    transition: none;
+  }
+  .motai-book:hover,
+  .motai-book:focus-visible {
+    transform: none;
+  }
+}
+
+/* The chapter seal is a stamp, not a button: hover straightens and darkens it. */
+.motai-chapter-seal-mark {
+  transition: opacity 150ms ease, background 150ms ease, transform 150ms ease;
+}
+.motai-chapter-seal:hover .motai-chapter-seal-mark {
+  opacity: 1 !important;
+  transform: rotate(0deg) !important;
+  background: color-mix(in srgb, var(--mt-accent) 8%, transparent);
+}
+.motai-chapter-seal.draft:hover .motai-chapter-seal-mark {
+  background: var(--mt-surface-2);
+}
+.motai-chapter-seal:hover .motai-chapter-seal-label {
+  color: var(--mt-accent);
+}
+
+/* Chapter-end note: drawn by a CodeMirror widget, absent from the source view. */
+.motai-colophon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 30px 0 0;
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--mt-text-3);
+}
+.motai-colophon-rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--mt-line);
+}
+.motai-colophon-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.motai-colophon-action {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mt-text-2);
+  font: inherit;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.motai-colophon-action:hover,
+.motai-colophon-action:focus-visible {
+  color: var(--mt-accent);
+  outline: none;
+}
+
 /* Popover menus: one look for the book card, export menu and tree row menus. */
 .motai-menu {
   position: absolute;
@@ -277,8 +368,10 @@ html[data-input-modality='pointer'] .motai-root [role='button']:focus-visible {
   gap: 10px;
   flex: 0 0 auto;
   flex-wrap: wrap;
-  min-height: 48px;
-  padding: 6px 52px;
+  /* The proposal's 54px bar: padding is inside the height, so wrapping can grow. */
+  box-sizing: border-box;
+  min-height: 54px;
+  padding: 0 52px;
   border-bottom: 1px solid var(--mt-line);
   background: var(--mt-bg);
 }
@@ -329,7 +422,7 @@ html[data-input-modality='pointer'] .motai-root [role='button']:focus-visible {
   font-size: var(--mt-body);
   line-height: var(--mt-lh);
   letter-spacing: 0.015em;
-  color: var(--mt-text);
+  color: var(--mt-body-soft);
 }
 .motai-prose > p {
   margin: 0 0 0.58em;
@@ -343,6 +436,7 @@ html[data-input-modality='pointer'] .motai-root [role='button']:focus-visible {
   font-weight: 600;
   letter-spacing: 0.08em;
   line-height: 1.45;
+  color: var(--mt-text);
 }
 .motai-prose h1 {
   font-size: 1.43em;
