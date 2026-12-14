@@ -5704,9 +5704,22 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
           async state() {
             return sessionState
           },
-          // One provider that works and one that fails, so the picker can be checked
-          // for what it shows as well as what it offers.
-          async modelCatalog() {
+          async selectModel(request) {
+            selections.push(request)
+            sessionModel = { provider: request.provider, model: request.model,
+              ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}) }
+            return { selected: sessionModel }
+          },
+          async projections() {
+            return { values: { modelSelection: { next: sessionModel } } }
+          },
+        }
+      }
+      if (name === 'modelController') {
+        return {
+          // One provider that works and one that fails, so the picker can be
+          // checked for what it shows as well as what it offers.
+          async catalog() {
             return {
               default: { provider: 'p_deep', model: 'm_big' },
               groups: [
@@ -5725,15 +5738,6 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
               ],
               failures: [{ id: 'p_ollama', name: 'Ollama', message: 'not reachable' }],
             }
-          },
-          async selectModel(request) {
-            selections.push(request)
-            sessionModel = { provider: request.provider, model: request.model,
-              ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}) }
-            return { selected: sessionModel }
-          },
-          async projections() {
-            return { values: { modelSelection: { next: sessionModel } } }
           },
         }
       }

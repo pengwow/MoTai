@@ -8871,6 +8871,7 @@ var CAPABILITIES = [
   "storageDomain",
   "tools",
   "sessionController",
+  "modelController",
   "agentDefaultModel",
   "subprocess",
   "workspaceRegistry",
@@ -9206,14 +9207,14 @@ function apply(ctx) {
   };
   const catalogFor = async (bookId) => {
     const meta = bookId ? await service.readBook(bookId) : null;
-    const controller = sessionControllerOf();
+    const modelController = serviceOf("modelController");
     const fallback = await defaultSelection();
     let fromHost = null;
     let groups = [];
     let failures = [];
-    if (controller?.modelCatalog) {
+    if (modelController?.catalog) {
       try {
-        const catalog = await controller.modelCatalog();
+        const catalog = await modelController.catalog();
         fromHost = normalizeModelSelection(catalog.default ?? null);
         groups = (catalog.groups ?? []).map((group) => ({
           id: group.id,
@@ -9260,7 +9261,7 @@ function apply(ctx) {
       effective: book ?? fallbackDefault,
       groups,
       failures,
-      unavailable: !controller
+      unavailable: typeof modelController?.catalog !== "function"
     };
   };
   const pinBookModel = async (body) => {

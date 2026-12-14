@@ -127,6 +127,7 @@ const CAPABILITIES = [
   'storageDomain',
   'tools',
   'sessionController',
+  'modelController',
   'agentDefaultModel',
   'subprocess',
   'workspaceRegistry',
@@ -238,6 +239,11 @@ interface ModelCatalogLike {
     }>
   }>
   failures?: Array<{ id: string; name: string; message: string }>
+}
+
+/** `ctx.modelController`: the Host's routable-model catalog. */
+interface ModelControllerLike {
+  catalog?(): Promise<ModelCatalogLike>
 }
 
 /** `ctx.agentDefaultModel`: the profile-wide default, owned by the Host. */
@@ -755,14 +761,14 @@ export function apply(ctx: HostContext) {
   /** One read for both pickers; the client never merges default and book itself. */
   const catalogFor = async (bookId: string | null): Promise<ModelCatalogView> => {
     const meta = bookId ? await service.readBook(bookId) : null
-    const controller = sessionControllerOf()
+    const modelController = serviceOf<ModelControllerLike>('modelController')
     const fallback = await defaultSelection()
     let fromHost: MotaiModelSelection | null = null
     let groups: MotaiModelGroup[] = []
     let failures: MotaiModelFailure[] = []
-    if (controller?.modelCatalog) {
+    if (modelController?.catalog) {
       try {
-        const catalog = await controller.modelCatalog()
+        const catalog = await modelController.catalog()
         fromHost = normalizeModelSelection(catalog.default ?? null)
         groups = (catalog.groups ?? []).map((group) => ({
           id: group.id,
@@ -815,7 +821,7 @@ export function apply(ctx: HostContext) {
       effective: book ?? fallbackDefault,
       groups,
       failures,
-      unavailable: !controller,
+      unavailable: typeof modelController?.catalog !== 'function',
     }
   }
 
