@@ -106,6 +106,15 @@ const catalog = {
   failures: [{ id: 'p_fail', name: '备用供应商', message: '密钥无效' }],
   unavailable: false,
 }
+/** `nomodels=1`: a fresh install where no provider is configured yet. */
+const emptyCatalog = {
+  default: null,
+  book: null,
+  effective: null,
+  groups: [] as [],
+  failures: [] as [],
+  unavailable: false,
+}
 
 const now = Date.now()
 
@@ -1379,7 +1388,7 @@ const base = {
     }
   },
   openSession: async () => ({ sessionId: 's1' }),
-  models: async () => catalog,
+  models: async () => (params.get('nomodels') === '1' ? emptyCatalog : catalog),
   // v2 layers: the panel lists these and edits one at a time. The array is mutable
   // so create / delete / restore round-trip in the UI smoke like they do on disk.
   listDocs: async () => ({

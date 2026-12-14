@@ -3754,6 +3754,11 @@ export function Project({
               }}
               onBlur={(event) => {
                 if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                // The model menu is portalled out of the composer. Clicking one of
+                // its items would otherwise collapse the composer on mousedown and
+                // unmount the button before its click ran.
+                const next = event.relatedTarget
+                if (next instanceof Element && next.closest('.motai-model-menu') !== null) return
                 if (instruction.trim() === '' && quotes.length === 0) setComposerActive(false)
               }}
             >

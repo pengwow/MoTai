@@ -2713,6 +2713,31 @@ const cases: Record<string, Case> = {
   },
 
   /**
+   * A fresh profile has no models. The empty menu's「去设置」has to actually
+   * leave the manuscript: the model popover is portalled, so clicking it must
+   * not collapse the composer and unmount the button on mousedown.
+   */
+  modelEmpty: async () => {
+    await openFirstBook()
+    await openComposer()
+    await until(() => document.querySelector('.motai-model-capsule') !== null, '模型胶囊')
+    ;(document.querySelector('.motai-model-capsule') as HTMLButtonElement).click()
+    await until(() => document.querySelector('.motai-model-menu') !== null, '模型菜单')
+    expect(
+      '空模型菜单说明原因',
+      (document.querySelector('.motai-model-menu')?.textContent ?? '').includes('还没有可用的模型'),
+    )
+    // Move focus the way a real click does: the portal is outside the composer,
+    // so a careless blur handler would collapse it before the click lands.
+    const goSettings = byExact('去设置 →')
+    goSettings?.focus()
+    await sleep(30)
+    goSettings?.click()
+    await until(() => document.querySelector('.motai-settings-shell') !== null, '设置页')
+    expect('空模型菜单的「去设置」能离开正文进入设置', true)
+  },
+
+  /**
    * Settings → 书骨架: the library skeleton. Three tiers on one list, one template edited
    * and saved, a document added, a skeleton extracted from a book, and the built-ins
    * back at the end — the whole lifecycle the page exists for.

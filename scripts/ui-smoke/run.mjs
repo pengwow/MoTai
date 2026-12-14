@@ -111,6 +111,7 @@ const cases = [
   // Settings → 书骨架: the list, one edited template, and the bulk actions.
   { id: 'skeleton', query: 'layout=2' },
   { id: 'cover', query: '' },
+  { id: 'modelEmpty', query: 'nomodels=1' },
   { id: 'empty', query: 'empty=1' },
   { id: 'broken', query: 'broken=1' },
   // A layered (v2) book: the rail tabs and the docs pane are new code paths.
