@@ -2081,8 +2081,8 @@ const cases: Record<string, Case> = {
     expect('设置内容用上页面宽度', grid !== null && grid.clientWidth > 900, `${grid?.clientWidth ?? 0}`)
     expect('恢复默认之类的控件仍可见', byExact('恢复默认') !== undefined)
 
-    // 版本卡里的源码入口：一枚图标、指向公开仓库、新页签打开，不摆一长串 URL。
-    const repo = document.querySelector<HTMLAnchorElement>('a.motai-repo-link')
+    // 版本卡里的两个外链入口：各一枚图标、指向公开地址、新页签打开，不摆一长串 URL。
+    const repo = document.querySelector<HTMLAnchorElement>('a.motai-pkg-link[aria-label="Git 源码"]')
     expect('设置页有 Git 源码入口', repo !== null)
     expect('源码入口指向仓库', repo?.href === 'https://github.com/pengwow/MoTai', repo?.href)
     expect('源码入口在新页签打开', repo?.target === '_blank', repo?.target)
@@ -2099,6 +2099,31 @@ const cases: Record<string, Case> = {
         (document.querySelector('.motai-tip')?.textContent ?? '').includes('GitHub'),
     )
     repo?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+
+    // 源码旁边还有 npm 入口：包发布在 npm 上，读者不必去仓库里翻安装方式。
+    const npm = document.querySelector<HTMLAnchorElement>('a.motai-pkg-link[aria-label="npm 包"]')
+    expect('设置页有 npm 入口', npm !== null)
+    expect('npm 入口指向包页面', npm?.href === 'https://www.npmjs.com/package/dsh-motai', npm?.href)
+    expect('npm 入口在新页签打开', npm?.target === '_blank', npm?.target)
+    expect(
+      'npm 入口只显示图标',
+      npm?.querySelector('svg') !== null && !(npm?.textContent ?? '').includes('http'),
+    )
+    expect(
+      '两个外链入口并排',
+      repo !== null && npm !== null && Math.abs(repo.getBoundingClientRect().top - npm.getBoundingClientRect().top) <= 1,
+    )
+    npm?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(
+      () => (document.querySelector('.motai-tip')?.textContent ?? '').includes('npm 包'),
+      'npm 按钮的悬浮说明',
+    )
+    expect(
+      '悬浮说明说清是 npm',
+      (document.querySelector('.motai-tip')?.textContent ?? '').includes('npm 包') &&
+        (document.querySelector('.motai-tip')?.textContent ?? '').includes('npm 包页面'),
+    )
+    npm?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
 
     await press('保存设置')
     await until(() => text().includes('已保存'), '保存反馈')

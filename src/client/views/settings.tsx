@@ -78,7 +78,7 @@ const SETTINGS_CSS = `
 .motai-settings-shell { container-type: inline-size; }
 .motai-settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .motai-settings-card { min-width: 0; }
-.motai-repo-link:hover { color: var(--mt-accent); border-color: var(--mt-accent-line); background: var(--mt-surface-2); }
+.motai-pkg-link:hover { color: var(--mt-accent); border-color: var(--mt-accent-line); background: var(--mt-surface-2); }
 /*
  * Between the phone breakpoint and the two-column one the card spans the page, so
  * the field row stretches too — capped, or a two-digit input would be half a metre
@@ -103,8 +103,9 @@ const SETTINGS_CSS = `
   .motai-settings-version { grid-area: version; }
 }
 `
-/** The public repository. Shown as an icon (the URL itself would be a long line of noise). */
+/** Where the source and the published package live. Icons, not URLs: the address is noise. */
 const REPO_URL = 'https://github.com/pengwow/MoTai'
+const NPM_URL = 'https://www.npmjs.com/package/dsh-motai'
 
 /** GitHub mark: the repo lives there, so the mark is the clearest "source" affordance. */
 function RepoIcon(): React.ReactElement {
@@ -115,7 +116,27 @@ function RepoIcon(): React.ReactElement {
   )
 }
 
-const repoLink: React.CSSProperties = {
+/** npm wordmark: the registry has no standalone mark, and three letters read at this size. */
+function NpmIcon(): React.ReactElement {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+      <text
+        x="8"
+        y="10.5"
+        textAnchor="middle"
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+        fontSize="7"
+        fontWeight="700"
+        letterSpacing="0.1"
+        fill="currentColor"
+      >
+        npm
+      </text>
+    </svg>
+  )
+}
+
+const pkgLink: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -387,8 +408,8 @@ export function SettingsView({
                 <div style={{ ...row, alignItems: 'center' }}>
                   <span style={mono}>{health ? `v${health.version}` : '—'}</span>
                   <a
-                    className="motai-repo-link"
-                    style={repoLink}
+                    className="motai-pkg-link"
+                    style={pkgLink}
                     href={REPO_URL}
                     target="_blank"
                     rel="noreferrer noopener"
@@ -396,6 +417,17 @@ export function SettingsView({
                     {...tip.tip({ label: t('settingsRepo'), hint: t('settingsRepoHint') })}
                   >
                     <RepoIcon />
+                  </a>
+                  <a
+                    className="motai-pkg-link"
+                    style={pkgLink}
+                    href={NPM_URL}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    aria-label={t('settingsNpm')}
+                    {...tip.tip({ label: t('settingsNpm'), hint: t('settingsNpmHint') })}
+                  >
+                    <NpmIcon />
                   </a>
                 </div>
                 <span style={hint}>

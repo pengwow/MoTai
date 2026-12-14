@@ -642,6 +642,8 @@ export const zh: Dict = {
   settingsCapabilities: '宿主能力',
   settingsRepo: 'Git 源码',
   settingsRepoHint: '在浏览器里打开 GitHub 仓库',
+  settingsNpm: 'npm 包',
+  settingsNpmHint: '在浏览器里打开 npm 包页面',
   settingsSkeleton: '书骨架',
   settingsSkeletonHint:
     '每本新书的文档集和模板：有哪些文档、模板长什么样。只影响以后新建的书，已建的书不动。',
@@ -1521,6 +1523,8 @@ export const en: Dict = {
   settingsCapabilities: 'Host capabilities',
   settingsRepo: 'Source on GitHub',
   settingsRepoHint: 'Open the GitHub repository in a browser',
+  settingsNpm: 'npm package',
+  settingsNpmHint: 'Open the npm package page in a browser',
   settingsSkeleton: 'Book skeleton',
   settingsSkeletonHint:
     'The documents and templates every new book starts with. Only books created from now on are affected.',
