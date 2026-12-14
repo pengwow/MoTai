@@ -515,7 +515,7 @@ export const zh: Dict = {
   appearanceMeasureNormal: '标准',
   appearanceMeasureWide: '宽',
   appearancePreview: '示例',
-  appearancePreviewFit: '按比例缩小显示：字号、行高、版心都是实际比例的缩略',
+  appearancePreviewFit: '按比例缩小显示：纸的宽度对应版心，字号只决定里面的字',
   appearancePreviewText:
     '夜从窗缝里进来，带着潮气。她合上书，听见远处有人在叫自己的名字，声音穿过雨幕，落进这间只有一盏灯的屋子。',
   appearanceUiPreview: '墨台 MoTai · 界面文字 Aa 123',
@@ -1398,7 +1398,7 @@ export const en: Dict = {
   appearanceMeasureNormal: 'Standard',
   appearanceMeasureWide: 'Wide',
   appearancePreview: 'Preview',
-  appearancePreviewFit: 'Displayed to scale: size, line height and measure are all reduced proportionally',
+  appearancePreviewFit: 'Displayed to scale: the page width follows the measure, the size only changes the type',
   appearancePreviewText:
     'Night came through the window seam with the smell of damp. She closed the book and heard someone far away call her name, a voice crossing the rain into this room with its single lamp.',
   appearanceUiPreview: 'MoTai · interface text Aa 123',

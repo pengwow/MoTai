@@ -47,20 +47,19 @@ const APPEARANCE_CSS = `
 .motai-appearance-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
 
 /*
- * 示例是**一张缩小的纸**：最宽一档 40em、正文 24px 合计 960px，控制列只有几百
- * 像素，不缩就三档全被裁成一样宽（切了像没生效）。
+ * 示例是**一张缩小的纸**：最宽一档 40em、按最大字号 24px 算合计 960px，控制列
+ * 只有几百像素，不缩就三档全被裁成一样宽（切了像没生效）。
  *
- * 缩放比只跟栏宽和「最宽的那一档」有关，**跟当前字号无关**：以前把比例算成
+ * 纸的宽度只由**版心**决定（宽 / 标准 / 窄），与当前字号无关：拖字号时纸不动，
+ * 变的是里面文字的大小。缩放比同理只跟栏宽和最宽那一档有关——以前把比例算成
  * 栏宽 ÷（40em × 当前字号），字号一变大比例就变小，两者相乘正好抵消，示例原地
- * 不动——拖字号看不出变化。改成固定的缩略比之后，字号、行高、版心按同一个比例
- * 缩小，比例关系都还看得见。
+ * 不动；把字号也算进纸宽里，则拖字号整张纸跟着胀缩，同样看不出「字变大了」。
  */
 .motai-set-field-wide { grid-template-columns: minmax(0, 1fr); }
 /* 外面不再套一层框：里面那张纸就是示例本身，套两层框看起来像嵌了张卡片。 */
 .motai-appearance-sample { margin: 0; padding: 2px 0; }
-/* 一张纸：宽度就是版心，纸边让「宽 / 标准 / 窄」的差别有地方可看。 */
+/* 一张纸：宽度在组件里按「版心 × 最大字号」写成 px，纸边让三档版心看得出差别。 */
 .motai-appearance-page {
-  width: var(--mt-measure);
   margin: 0 auto;
   padding: 10px 14px;
   border-radius: 8px;
@@ -118,12 +117,12 @@ export interface AppearanceSectionProps {
 export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionProps) {
   const t = useTranslate(ctx)
   /**
-   * 示例的缩放比：栏宽 ÷「最宽一档的纸」。
+   * 示例的缩放比：栏宽 ÷「最宽一档的纸」，分母是 40em × 24px（最大字号）加内边距，
+   * 一个**不随设置变**的常数。若把它换成当前字号，比例会随字号反向变化，字号和
+   * 缩放相乘相消，示例看起来一动不动。
    *
-   * 分母用 40em × 24px（最大字号）加上纸的左右内边距，是**不随设置变**的常数；
-   * 所以调大字号时整张纸一起变大，调窄版心时纸变窄——两者都还看得出比例。
-   * 若把分母换成当前字号，缩放比会随字号反向变化，字号和缩放相乘相消，示例
-   * 看起来一动不动（这正是「拖字号，示例不跟着变」的原因）。
+   * 纸本身的宽度另算：版心 × 24px（见 pageWidth），跟当前字号无关——拖字号时
+   * 纸不动，只有里面的字变大变小。
    */
   const sampleRef = React.useRef<HTMLDivElement | null>(null)
   const [sampleFit, setSampleFit] = React.useState(1)
@@ -301,7 +300,10 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <div ref={sampleRef} className="motai-appearance-sample">
               <div style={sampleFit < 0.999 ? { zoom: sampleFit } : undefined}>
-                <div className="motai-appearance-page">
+                <div
+                  className="motai-appearance-page"
+                  style={{ width: READING_MEASURE_EM[value.readingMeasure] * READING_SIZE_MAX }}
+                >
                   <div className="motai-prose">
                     <p>{t('appearancePreviewText')}</p>
                   </div>

@@ -2266,6 +2266,12 @@ const cases: Record<string, Case> = {
       const rect = page().getBoundingClientRect()
       return { w: rect.width, h: rect.height }
     }
+    /** 示例里**看起来**多大：计算字号 × 纸的缩放比（纸可能被 zoom 缩过）。 */
+    const paintedFont = (): number => {
+      const paper = page()
+      const zoom = paper.getBoundingClientRect().width / paper.offsetWidth
+      return parseFloat(getComputedStyle(sample()).fontSize) * zoom
+    }
     const stored = (): Record<string, unknown> =>
       JSON.parse(localStorage.getItem('motai.appearance.v1') ?? '{}') as Record<string, unknown>
 
@@ -2337,8 +2343,8 @@ const cases: Record<string, Case> = {
     await pressIn('版心宽度', '宽')
     await until(() => cssVar('--mt-measure') === '40em', '版心变宽')
     expect(
-      '示例版心按 40em 计算',
-      Math.abs(parseFloat(getComputedStyle(page()).width) - 22 * 40) < 1,
+      '示例纸宽按 40em × 最大字号算',
+      Math.abs(parseFloat(getComputedStyle(page()).width) - 24 * 40) < 1,
       getComputedStyle(page()).width,
     )
     // 示例还在「通用」卡片原来那一栏里，只是按比例缩小到放得下最宽版心；
@@ -2364,23 +2370,28 @@ const cases: Record<string, Case> = {
     await until(() => cssVar('--mt-measure') === '40em', '版心切回宽')
 
     // 字号、行高、缩进也必须落到示例上。以前缩放比是「栏宽 ÷（40em × 当前字号）」，
-    // 字号一变缩放比就反向变，两者相乘相消：拖字号示例纹丝不动。现在缩放比固定，
-    // 量纸的尺寸就能看出设置真的生效。
-    const at22 = pageSize()
+    // 字号一变缩放比就反向变，两者相乘相消：拖字号示例纹丝不动。现在纸宽只跟版心走，
+    // 拖字号时**框不动、字变大**。
+    const at22 = { w: pageSize().w, font: paintedFont() }
     setInput('.motai-appearance-range input', '15')
     await until(() => cssVar('--mt-body') === '15px', '正文变成 15px')
-    const at15 = pageSize()
+    const at15 = { w: pageSize().w, font: paintedFont() }
     expect(
-      '拖小字号，示例整张纸跟着变小',
-      Math.abs(at15.w / at22.w - 15 / 22) < 0.02 && at15.w < at22.w - 40,
+      '拖小字号，示例框的大小不动',
+      Math.abs(at15.w - at22.w) < 1,
       `${at15.w.toFixed(1)} / ${at22.w.toFixed(1)}`,
+    )
+    expect(
+      '拖小字号，示例里的字跟着变小（约 15/22）',
+      Math.abs(at15.font / at22.font - 15 / 22) < 0.02 && at15.font < at22.font - 1,
+      `${at15.font.toFixed(1)} / ${at22.font.toFixed(1)}`,
     )
     setInput('.motai-appearance-range input', '22')
     await until(() => cssVar('--mt-body') === '22px', '正文回到 22px')
     expect(
-      '拖回大字号，示例整张纸跟着变大',
-      Math.abs(pageSize().w - at22.w) < 1,
-      `${pageSize().w.toFixed(1)} / ${at22.w.toFixed(1)}`,
+      '拖回大字号，字和框都回原位',
+      Math.abs(pageSize().w - at22.w) < 1 && Math.abs(paintedFont() - at22.font) < 0.2,
+      `${pageSize().w.toFixed(1)} / ${paintedFont().toFixed(1)}`,
     )
 
     await pressIn('阅读行高', '紧凑')
