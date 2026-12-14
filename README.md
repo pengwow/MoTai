@@ -100,3 +100,5 @@ DSH 版本要求、registry / GitHub / 本地 tarball 三种装法、安装后�
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
