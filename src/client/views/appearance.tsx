@@ -31,19 +31,31 @@ import { button, hint, label, metaText, row, spacer, uiFont } from '../styles'
 const SEG_ON: CSSProperties = {
   background: 'var(--mt-accent)',
   color: 'var(--mt-on-accent)',
-  borderColor: 'transparent',
+  // 整套 border，不单改 border-color：混用简写与 longhand 时，取消选中会把基础
+  // 边框的颜色一起抹掉，退回浏览器默认的黑边（这一排看起来就比别处脏）。
+  border: '1px solid transparent',
 }
 
 const APPEARANCE_CSS = `
 .motai-appearance-seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .motai-appearance-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .motai-appearance-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
+`
+
+/**
+ * 示例段落自己一张卡片（见 settings.tsx），所以它的样式单独一份。
+ *
+ * 版心最宽的那一档按 24px 正文算是 960px，塞在「通用」卡片的 380px 控制列里
+ * 永远会被裁到一样宽——这就是「切了版心看不出变化」的原因。它需要整页的宽度。
+ */
+const SAMPLE_CSS = `
 .motai-appearance-sample {
   margin: 0;
-  padding: 14px 16px;
+  padding: 16px 18px;
   border-radius: 10px;
   border: 1px solid var(--mt-line);
   background: var(--mt-bg);
+  overflow: hidden;
 }
 .motai-appearance-sample p { margin: 0; }
 `
@@ -79,6 +91,36 @@ function Segmented<T extends string>({
           {option.label}
         </button>
       ))}
+    </div>
+  )
+}
+
+export interface AppearanceSampleProps {
+  ctx: ClientContext
+  value: Appearance
+}
+
+/**
+ * The preview paragraph, on its own full-width card.
+ *
+ * The measure is a column width in `em`; showing it inside the settings column
+ * clamped every choice to the same visual width, so the control looked dead. Here
+ * the paragraph gets the page width and the column actually narrows and widens.
+ */
+export function AppearanceSample({ ctx }: AppearanceSampleProps): React.ReactElement {
+  const t = useTranslate(ctx)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <style>{SAMPLE_CSS}</style>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: uiFont(14), fontWeight: 600 }}>{t('appearancePreview')}</span>
+        <span style={hint}>{t('appearancePreviewHint')}</span>
+      </div>
+      <div className="motai-appearance-sample">
+        <div className="motai-prose">
+          <p>{t('appearancePreviewText')}</p>
+        </div>
+      </div>
     </div>
   )
 }
@@ -240,15 +282,6 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
             />
             {t('readingIndentHint')}
           </label>
-        </div>
-
-        <div className="motai-set-field">
-          <span style={label}>{t('appearancePreview')}</span>
-          <div className="motai-appearance-sample">
-            <div className="motai-prose">
-              <p>{t('appearancePreviewText')}</p>
-            </div>
-          </div>
         </div>
 
         <div style={{ ...row, alignItems: 'center' }}>

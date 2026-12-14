@@ -2334,6 +2334,44 @@ const cases: Record<string, Case> = {
       Math.abs(parseFloat(getComputedStyle(sample()).maxWidth) - 22 * 40) < 1,
       getComputedStyle(sample()).maxWidth,
     )
+    // 版心必须看得见：示例以前被栏目宽度裁到一样宽，切哪一档都没变化。
+    const sampleWidth = (): number => Math.round(sample().getBoundingClientRect().width)
+    const wideWidth = sampleWidth()
+    expect(
+      '示例真的排到了 40em 宽',
+      Math.abs(wideWidth - 22 * 40) < 2,
+      `${wideWidth} / 期望 ${22 * 40}`,
+    )
+    await pressIn('版心宽度', '窄')
+    await until(() => cssVar('--mt-measure') === '31em', '版心变窄')
+    const narrowWidth = sampleWidth()
+    expect(
+      '切到窄档，示例明显变窄',
+      Math.abs(narrowWidth - 22 * 31) < 2 && narrowWidth < wideWidth - 100,
+      `${narrowWidth} → ${wideWidth}`,
+    )
+    await pressIn('版心宽度', '宽')
+    await until(() => cssVar('--mt-measure') === '40em', '版心切回宽')
+
+    // 换过档的按钮不能留下浏览器默认的黑边：和其它分段按钮比边框颜色。
+    const measureChip = inGroup('版心宽度', '窄')
+    const lineChip = inGroup('阅读行高', '紧凑')
+    const measurePaint = measureChip === undefined ? null : getComputedStyle(measureChip)
+    const linePaint = lineChip === undefined ? null : getComputedStyle(lineChip)
+    expect(
+      '版心按钮的边框和其它分段按钮一致',
+      measurePaint !== null && linePaint !== null &&
+        measurePaint.borderTopColor === linePaint.borderTopColor &&
+        measurePaint.borderTopStyle === linePaint.borderTopStyle &&
+        measurePaint.borderTopWidth === linePaint.borderTopWidth,
+      `${measurePaint?.borderTopColor} / ${linePaint?.borderTopColor}`,
+    )
+    const onMeasure = inGroup('版心宽度', '宽')
+    expect(
+      '选中的版心按钮没有边框色',
+      onMeasure !== undefined && getComputedStyle(onMeasure).borderTopColor === 'rgba(0, 0, 0, 0)',
+      onMeasure === undefined ? 'missing' : getComputedStyle(onMeasure).borderTopColor,
+    )
 
     // 控件本身是受控的：按钮的按下态和滑杆的值都跟着状态走。
     expect('选中档位标成按下', inGroup('界面文字', '特大')?.getAttribute('aria-pressed') === 'true')
