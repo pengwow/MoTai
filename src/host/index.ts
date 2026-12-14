@@ -178,8 +178,6 @@ interface SessionControllerLike {
     },
     signal: AbortSignal,
   ): Promise<unknown>
-  /** Every model this profile can route right now, grouped by provider. */
-  modelCatalog?(): Promise<ModelCatalogLike>
   /** Install a selection on one Session (the Host also remembers it as default). */
   selectModel?(request: MotaiModelSelection & { sessionId: string }): Promise<unknown>
   /**
