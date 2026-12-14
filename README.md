@@ -1,5 +1,10 @@
 # 墨台 MoTai — DSH 叙事创作工作台
 
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![](https://img.shields.io/npm/v/dsh-motai?style=flat-square)](https://www.npmjs.com/package/dsh-motai)
+[![](https://img.shields.io/npm/dm/dsh-motai?style=flat-square)](https://www.npmjs.com/package/dsh-motai)
+[![](https://img.shields.io/npm/l/dsh-motai?style=flat-square)](https://github.com/pengwow/MoTai/blob/main/LICENSE)
+
 **把一个故事，做成一套可以一直写下去的工程。**
 
 墨台跑在 DeepSeek Harness 里：**一个作品 = 一个目录 = 一个 DSH 工作区**。正文、设定、人物、细纲、
@@ -100,5 +105,3 @@ DSH 版本要求、registry / GitHub / 本地 tarball 三种装法、安装后�
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
-
-[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
