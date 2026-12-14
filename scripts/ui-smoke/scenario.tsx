@@ -270,6 +270,12 @@ const cases: Record<string, Case> = {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '三张书卡')
     expect('书架列出 3 本书', true)
     expect('继续写卡片指向最近一章', text().includes('继续写') && text().includes('第一盏灯'))
+    const coverBox = document.querySelector('.motai-book img')?.getBoundingClientRect()
+    expect(
+      '书架封面保持 480×640 的 3:4 比例',
+      coverBox !== undefined && Math.abs(coverBox.width / coverBox.height - 0.75) < 0.01,
+      coverBox === undefined ? 'missing' : `${Math.round(coverBox.width)}×${Math.round(coverBox.height)}`,
+    )
     const cardOpen = Array.from(document.querySelectorAll('.motai-book button')).map(
       (node) => (node.textContent || '').trim(),
     )

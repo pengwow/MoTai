@@ -66,16 +66,6 @@ export interface ShelfProps {
   onError: (message: string) => void
 }
 
-/**
- * Generated covers are SVG data URLs; uploaded artwork is raster.
- *
- * Only the generated ones need the title drawn again, because the card crops to
- * the head of the artwork where the lettering does not reach.
- */
-function generatedCover(book: BookListEntry): boolean {
-  return book.coverUrl === undefined || book.coverUrl.startsWith('data:image/svg+xml')
-}
-
 const page: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -118,7 +108,9 @@ const cover = (color: string): React.CSSProperties => ({
   // Must be the containing block for the artwork: without `relative` the image
   // resolves `inset: 0` against the card and swallows the title and buttons.
   position: 'relative',
-  height: 148,
+  // The artwork is composed at 480×640. The card must keep that 3:4 window,
+  // otherwise a portrait cover becomes a horizontal slice of its middle.
+  aspectRatio: '3 / 4',
   margin: '-12px -12px 0',
   borderRadius: '11px 11px 0 0',
   background: `linear-gradient(140deg, ${color}, ${color}cc 70%, ${color}88)`,
@@ -133,58 +125,10 @@ const coverArt: React.CSSProperties = {
   width: '100%',
   height: '100%',
   objectFit: 'cover',
-  // Covers are portrait; the card shows a band of the artwork, never a slice of
-  // the title lettering. Generated covers shift down to show the motif; an
-  // uploaded cover keeps its head because its own lettering is already composed.
-  objectPosition: 'center top',
+  // The card window is 3:4, like the stored 480×640 covers, so the composition
+  // (including its own lettering) stays whole instead of being sliced.
+  objectPosition: 'center',
   display: 'block',
-}
-/** Darkens the artwork just enough for the overlaid title and author note. */
-const coverShade: React.CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-  zIndex: 1,
-  pointerEvents: 'none',
-  background:
-    'linear-gradient(180deg, rgba(12,9,7,0.52) 0%, rgba(12,9,7,0.08) 46%, rgba(12,9,7,0.5) 100%)',
-}
-const coverTitle: React.CSSProperties = {
-  position: 'absolute',
-  left: 18,
-  top: 15,
-  zIndex: 2,
-  maxWidth: 'calc(100% - 56px)',
-  fontFamily: 'var(--mt-serif)',
-  fontSize: uiFont(16),
-  fontWeight: 600,
-  letterSpacing: '0.1em',
-  color: '#f4ead9',
-  textShadow: '0 1px 10px rgba(0,0,0,0.3)',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-}
-const coverRule: React.CSSProperties = {
-  position: 'absolute',
-  left: 18,
-  top: 42,
-  zIndex: 2,
-  width: 24,
-  height: 1,
-  background: 'rgba(244,234,217,0.45)',
-}
-const coverNote: React.CSSProperties = {
-  position: 'absolute',
-  left: 18,
-  bottom: 13,
-  zIndex: 2,
-  maxWidth: 'calc(100% - 36px)',
-  fontSize: uiFont(9.5),
-  letterSpacing: '0.14em',
-  color: 'rgba(244,234,217,0.58)',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
 }
 const tagRow: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 5 }
 const cardTag: React.CSSProperties = {
@@ -374,9 +318,13 @@ const weekFoot: React.CSSProperties = {
 
 const newTile: React.CSSProperties = {
   ...card,
+  // Match the book covers instead of stretching to the full card height: an
+  // empty book slot, not a blank panel.
+  aspectRatio: '3 / 4',
+  alignSelf: 'start',
+  minHeight: 0,
   alignItems: 'center',
   justifyContent: 'center',
-  minHeight: 140,
   borderStyle: 'dashed',
   borderColor: 'var(--mt-line-2)',
   background: 'transparent',
@@ -628,26 +576,8 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
               <img
                 src={book.coverUrl ?? defaultCover(book.title, book.author).url}
                 alt=""
-                style={
-                  generatedCover(book)
-                    ? { ...coverArt, objectPosition: 'center 42%' }
-                    : coverArt
-                }
+                style={coverArt}
               />
-              {generatedCover(book) ? (
-                <>
-                  <span style={coverShade} />
-                  <span style={coverTitle} aria-hidden="true">
-                    {book.title}
-                  </span>
-                  <span style={coverRule} />
-                  {book.author.trim().length > 0 ? (
-                    <span style={coverNote} aria-hidden="true">
-                      {book.author.trim()}
-                    </span>
-                  ) : null}
-                </>
-              ) : null}
             </div>
             <h3 style={cardTitle}>{book.title}</h3>
             {book.tags.length > 0 ? (
