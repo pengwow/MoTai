@@ -1966,18 +1966,14 @@ ${body.slice(-4e3)}` : body.slice(0, 6e3);
 
 // src/host/version.ts
 import { readFileSync } from "node:fs";
-var cached;
+var PATTERN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 function installedVersion() {
-  if (cached !== void 0) return cached ?? "";
-  cached = null;
   try {
     const body = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
-    if (typeof body.version === "string" && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(body.version)) {
-      cached = body.version;
-    }
+    if (typeof body.version === "string" && PATTERN.test(body.version)) return body.version;
   } catch {
   }
-  return cached ?? "";
+  return "";
 }
 
 // src/host/reveal.ts
@@ -8863,7 +8859,6 @@ async function extractSkeleton(input) {
 var QUOTE_MAX_COUNT = 6;
 var QUOTE_BUDGET_CHARS = 4e3;
 var inject = ["connection"];
-var VERSION = installedVersion();
 var API_PREFIX = "/api/motai";
 var WRITER_PRESET = "motai-writer";
 var VERBS = ["GET", "POST"];
@@ -9150,7 +9145,7 @@ function apply(ctx) {
     }
   };
   const health = () => ({
-    version: VERSION,
+    version: installedVersion(),
     api: { prefix: API_PREFIX, verbs: VERBS },
     capabilities: Object.fromEntries(
       CAPABILITIES.map((name) => [name, hasService(name)])
@@ -10380,7 +10375,7 @@ ${lore}` : "",
           words: book.words
         })),
         broken: state.broken.map((book) => ({ dir: book.dir, reason: book.reason })),
-        appVersion: VERSION
+        appVersion: installedVersion()
       });
       const bytes = writeZip(collected.entries, { deflate: shouldDeflate });
       if (bytes.length > LIBRARY_PACKAGE_MAX_BYTES) {

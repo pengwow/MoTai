@@ -115,9 +115,10 @@ export const inject = ['connection']
 
 /**
  * 版本号不写字面量：workflow 发版时只改 `package.json`，写死一份常量必然对不上。
- * 读不到时是空串，界面就不显示版本（`HealthReport.version` 空串 = 未知）。
+ * 也不在模块级缓存：插件升级只换 profile 里的文件，已加载的模块不会重新求值，
+ * 缓存一次就会一直报旧版本。读不到时是空串，界面就不显示版本
+ * （`HealthReport.version` 空串 = 未知）。
  */
-const VERSION = installedVersion()
 const API_PREFIX = '/api/motai'
 /** The agent preset that writes in a book (declared by this bundle's patch). */
 const WRITER_PRESET = 'motai-writer'
@@ -667,7 +668,7 @@ export function apply(ctx: HostContext) {
   }
 
   const health = (): HealthReport => ({
-    version: VERSION,
+    version: installedVersion(),
     api: { prefix: API_PREFIX, verbs: VERBS },
     capabilities: Object.fromEntries(
       CAPABILITIES.map((name) => [name, hasService(name)]),
@@ -2397,7 +2398,7 @@ export function apply(ctx: HostContext) {
           words: book.words,
         })),
         broken: state.broken.map((book) => ({ dir: book.dir, reason: book.reason })),
-        appVersion: VERSION,
+        appVersion: installedVersion(),
       })
       const bytes = writeZip(collected.entries, { deflate: shouldDeflate })
       if (bytes.length > LIBRARY_PACKAGE_MAX_BYTES) {
