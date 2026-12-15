@@ -2084,7 +2084,7 @@ const cases: Record<string, Case> = {
   settings: async () => {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
     await press('设置')
-    await until(() => text().includes('保存设置'), '设置页')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '设置页')
     expect('从书架进入设置', true)
     expect('设置页有返回书架的入口', byExact('← 书架') !== undefined)
 
@@ -2143,9 +2143,43 @@ const cases: Record<string, Case> = {
     )
     npm?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
 
-    await press('保存设置')
-    await until(() => text().includes('已保存'), '保存反馈')
-    expect('保存设置给出反馈', true)
+    // 设置页没有「保存设置」按钮：和「通用」一样改完就存。
+    expect('没有保存按钮', byExact('保存设置') === undefined)
+    const autosaveBox = document.querySelectorAll<HTMLInputElement>('.motai-settings-model input')[0]
+    expect('自动保存间隔就在设置里', autosaveBox !== undefined && autosaveBox.value === '800')
+    autosaveBox?.focus()
+    setInput('.motai-settings-model input', '900')
+    autosaveBox?.blur()
+    await until(() => (document.querySelector('.motai-settings-model')?.textContent ?? '').includes('已保存'), '自动保存反馈')
+    expect('改完自动保存', true)
+    await until(
+      () => (document.querySelectorAll<HTMLInputElement>('.motai-settings-model input')[0]?.value ?? '') === '900',
+      '保存后输入框保留新值',
+    )
+    expect('保存后输入框保留新值', true)
+
+    // 下拉、勾选这些控件不用等失焦：改完停一下就存。
+    const perTurn = document.querySelector<HTMLInputElement>(
+      '.motai-settings-model input[type="checkbox"]',
+    )
+    const perTurnBefore = perTurn?.checked
+    perTurn?.click()
+    await until(
+      () => (document.querySelector('.motai-settings-model')?.textContent ?? '').includes('已保存'),
+      '勾选后自动保存',
+    )
+    expect('勾选后自动保存', perTurn?.checked === !perTurnBefore)
+
+    // 离开再回来，存下的值还在（不是只在内存里改了个 state）。
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
+    await press('设置')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '再次进入设置')
+    await until(
+      () => (document.querySelectorAll<HTMLInputElement>('.motai-settings-model input')[0]?.value ?? '') === '900',
+      '回到设置页仍是 900',
+    )
+    expect('自动保存的值离开再回来还在', true)
 
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
@@ -2167,7 +2201,7 @@ const cases: Record<string, Case> = {
       expect('刷新后阅读字体还是楷体', rootVar('--mt-reading-font').includes('Kaiti'), rootVar('--mt-reading-font'))
       expect('刷新后阅读字号还是 22', rootVar('--mt-body') === '22px', rootVar('--mt-body'))
       await press('设置')
-      await until(() => byExact('保存设置') !== undefined, '设置页')
+      await until(() => document.querySelector('.motai-settings-grid') !== null, '设置页')
       expect('刷新后设置页仍标着特大', inGroup('界面文字', '特大')?.getAttribute('aria-pressed') === 'true')
       expect(
         '刷新后滑杆还停在 22',
@@ -2183,7 +2217,7 @@ const cases: Record<string, Case> = {
     }
 
     await press('设置')
-    await until(() => byExact('保存设置') !== undefined, '设置页')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '设置页')
     await pressIn('界面文字', '特大')
     await pressIn('界面字体', '宋体')
     await pressIn('阅读字体', '楷体')
@@ -2224,7 +2258,7 @@ const cases: Record<string, Case> = {
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架')
     await press('设置')
-    await until(() => byExact('保存设置') !== undefined, '设置页')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '设置页')
     expectNoOverflow('设置页')
     expect('设置页按钮文字没被裁', clippedButtons().length === 0, clippedButtons().join(' / '))
     const rows = document.querySelectorAll('.motai-appearance-seg')
@@ -2867,7 +2901,7 @@ const cases: Record<string, Case> = {
   settingsNarrow: async () => {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
     await press('设置')
-    await until(() => byExact('保存设置') !== undefined, '设置页')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '设置页')
 
     const rect = (selector: string): DOMRect | null =>
       document.querySelector(selector)?.getBoundingClientRect() ?? null
@@ -3042,7 +3076,7 @@ const cases: Record<string, Case> = {
     expect('恢复内置把文档集也带回来', rows() === 14)
 
     await press('‹ 设置', true)
-    await until(() => byExact('保存设置') !== undefined, '回到设置页')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '回到设置页')
     expect('从书骨架能回到设置', true)
   },
 

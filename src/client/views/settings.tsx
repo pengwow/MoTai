@@ -26,10 +26,8 @@ import {
   label,
   linkButton,
   pageTitle,
-  primary,
   row,
   select,
-  spacer,
   uiFont,
 } from '../styles'
 import { AppearanceSample, AppearanceSection } from './appearance'
@@ -153,6 +151,11 @@ const pkgLink: React.CSSProperties = {
 }
 
 const control: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5 }
+/** 与宿主夹取的范围一致（core/service.ts 的 AUTOSAVE_RANGE / BUDGET_RANGE）。 */
+const AUTOSAVE_MIN = 200
+const AUTOSAVE_MAX = 5000
+const BUDGET_MIN_KB = 4
+const BUDGET_MAX_KB = 64
 const mono: React.CSSProperties = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
   fontSize: uiFont(12),
@@ -182,6 +185,9 @@ export function SettingsView({
   const [defaultModel, setDefaultModel] = React.useState<MotaiModelSelection | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [saved, setSaved] = React.useState(false)
+  /** 两处数字输入：自动保存要避开正在敲的那一格，别把半截数字改回去。 */
+  const autosaveRef = React.useRef<HTMLInputElement | null>(null)
+  const budgetRef = React.useRef<HTMLInputElement | null>(null)
   /** The page swaps to its sub-pages in place; the panel's own view stays `settings`. */
   const [sub, setSub] = React.useState<'main' | 'skeleton'>('main')
 
@@ -209,8 +215,12 @@ export function SettingsView({
 
   React.useEffect(() => {
     if (!settings) return
-    setAutosave(String(settings.autosaveMs))
-    setBudgetKb(String(Math.round(settings.contextBudgetBytes / 1024)))
+    // 自动保存会把自己的结果写回来；正在输入的那一格不跟着变，否则敲到一半会被
+    // 上一次保存的数字盖掉（比如 3000 敲到 300 时刚存过一次）。
+    if (document.activeElement !== autosaveRef.current) setAutosave(String(settings.autosaveMs))
+    if (document.activeElement !== budgetRef.current) {
+      setBudgetKb(String(Math.round(settings.contextBudgetBytes / 1024)))
+    }
     setFormat(settings.defaultExportFormat)
     setPerTurn(settings.snapshotPerTurn)
     // Do not clear `saved` here: `onSaved` feeds the freshly written settings back
@@ -257,6 +267,36 @@ export function SettingsView({
         (defaultModel?.provider !== savedModel?.provider ||
           defaultModel?.model !== savedModel?.model ||
           (defaultModel?.reasoningEffort ?? null) !== (savedModel?.reasoningEffort ?? null))))
+
+  /**
+   * 自动保存：下拉框、勾选框一改就存；数字输入停顿一下再存，离开输入框时立刻存。
+   * 数字只在范围内才自动存——「3000」敲到「3」时不该先按 3 存一版；越界值等
+   * 离开输入框再交给宿主夹回（保存结果会回填到框里）。
+   */
+  const autosaveValue = Number(autosave)
+  const budgetValue = Number(budgetKb)
+  const typedInRange =
+    Number.isFinite(autosaveValue) &&
+    autosaveValue >= AUTOSAVE_MIN &&
+    autosaveValue <= AUTOSAVE_MAX &&
+    Number.isFinite(budgetValue) &&
+    budgetValue >= BUDGET_MIN_KB &&
+    budgetValue <= BUDGET_MAX_KB
+  React.useEffect(() => {
+    if (!settings || !dirty || !typedInRange || busy) return
+    const id = window.setTimeout(() => {
+      void save()
+    }, 600)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, dirty, typedInRange, busy, autosave, budgetKb, format, perTurn, defaultModel])
+
+  /** 保存过的提示只亮一小会儿，之后回到「改动自动保存」。 */
+  React.useEffect(() => {
+    if (!saved) return
+    const id = window.setTimeout(() => setSaved(false), 2400)
+    return () => window.clearTimeout(id)
+  }, [saved])
 
   if (!settings) return <div className="motai-page" style={hint}>{t('loading')}</div>
 
@@ -310,12 +350,16 @@ export function SettingsView({
               <span style={label}>{t('settingsAutosave')}</span>
               <div style={control}>
                 <input
+                  ref={autosaveRef}
                   style={input}
                   inputMode="numeric"
                   value={autosave}
                   onChange={(event) => {
                     setAutosave(event.target.value)
                     setSaved(false)
+                  }}
+                  onBlur={() => {
+                    if (dirty) void save()
                   }}
                 />
                 <span style={hint}>{t('settingsAutosaveHint')}</span>
@@ -326,12 +370,16 @@ export function SettingsView({
               <span style={label}>{t('settingsBudget')}</span>
               <div style={control}>
                 <input
+                  ref={budgetRef}
                   style={input}
                   inputMode="numeric"
                   value={budgetKb}
                   onChange={(event) => {
                     setBudgetKb(event.target.value)
                     setSaved(false)
+                  }}
+                  onBlur={() => {
+                    if (dirty) void save()
                   }}
                 />
                 <span style={hint}>{t('settingsBudgetHint')}</span>
@@ -373,12 +421,10 @@ export function SettingsView({
               </div>
             </div>
 
-            <div style={row}>
-              <span style={spacer} />
-              {saved ? <span style={hint}>{t('settingsSaved')}</span> : null}
-              <button style={primary} disabled={busy} onClick={() => void save()}>
-                {busy ? t('loading') : t('settingsSave')}
-              </button>
+            <div style={{ ...row, justifyContent: 'flex-end' }}>
+              <span style={hint}>
+                {busy ? t('settingsSaving') : saved ? t('settingsSaved') : t('settingsAutoSave')}
+              </span>
             </div>
           </div>
 
@@ -401,8 +447,6 @@ export function SettingsView({
               ctx={ctx}
               health={health}
               state={state}
-              dirty={dirty}
-              onSave={persist}
               onChanged={onLibraryChanged}
               onError={onError}
             />

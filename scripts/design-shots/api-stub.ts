@@ -1293,7 +1293,11 @@ const base = {
     broken = broken.filter((item) => item.dir !== dir)
     return { book: book(dir, dir, '', '#2b3350', 1, 100), tree }
   },
-  saveSettings: async (next: MotaiSettings) => next,
+  saveSettings: async (next: MotaiSettings) => {
+    // 和真宿主一样落盘：离开设置页再回来要能读到刚存的值。
+    Object.assign(settings, next)
+    return settings
+  },
   listLore: async () => lore,
   searchLore: async () => lore,
   readLore: async (): Promise<LoreContent> => ({ ...lore[0], content: '江烬，十九岁。' }),

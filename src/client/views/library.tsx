@@ -108,8 +108,6 @@ export interface LibrarySectionProps {
   ctx: ClientContext
   health: HealthReport | null
   state: MotaiState | null
-  dirty: boolean
-  onSave: () => Promise<void>
   onChanged: (health: HealthReport, state: MotaiState) => void
   onError: (message: string) => void
 }
@@ -120,8 +118,6 @@ export function LibrarySection({
   ctx,
   health,
   state,
-  dirty,
-  onSave,
   onChanged,
   onError,
 }: LibrarySectionProps) {
@@ -204,8 +200,6 @@ export function LibrarySection({
         <ChangeDialog
           ctx={ctx}
           health={health}
-          dirty={dirty}
-          onSave={onSave}
           onClose={() => setDialog(null)}
           onChanged={onChanged}
           onError={onError}
@@ -226,16 +220,12 @@ export function LibrarySection({
 function ChangeDialog({
   ctx,
   health,
-  dirty,
-  onSave,
   onClose,
   onChanged,
   onError,
 }: {
   ctx: ClientContext
   health: HealthReport
-  dirty: boolean
-  onSave: () => Promise<void>
   onClose: () => void
   onChanged: (health: HealthReport, state: MotaiState) => void
   onError: (message: string) => void
@@ -333,7 +323,7 @@ function ChangeDialog({
   })()
 
   const submit = async (): Promise<void> => {
-    if (!check || !usable || dirty || busy) return
+    if (!check || !usable || busy) return
     setBusy(true)
     setError(null)
     try {
@@ -382,20 +372,6 @@ function ChangeDialog({
         </div>
         <span style={check?.containsCurrent ? warn : hint}>{note}</span>
         {check?.containsCurrent ? <span style={warn}>{t('libraryChangeContainsCurrent')}</span> : null}
-        {dirty ? (
-          <div style={warn}>
-            <div>{t('settingsLibrarySaveFirst')}</div>
-            <button
-              style={{ ...button, marginTop: 6 }}
-              disabled={busy}
-              onClick={() => {
-                void onSave().catch((cause: unknown) => setError(messageOf(cause)))
-              }}
-            >
-              {t('settingsLibrarySaveNow')}
-            </button>
-          </div>
-        ) : null}
         {error ? <div style={errorText}>{error}</div> : null}
         <div style={wrapRow}>
           <span style={spacer} />
@@ -404,7 +380,7 @@ function ChangeDialog({
           </button>
           <button
             style={primary}
-            disabled={!usable || dirty || busy || checking}
+            disabled={!usable || busy || checking}
             onClick={() => void submit()}
           >
             {busy ? t('loading') : actionLabel}
