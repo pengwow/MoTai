@@ -1016,10 +1016,28 @@ const cases: Record<string, Case> = {
     )
 
     const collapse = document.querySelector('.motai-rail-collapse') as HTMLElement
+    const collapseStyle = getComputedStyle(collapse)
+    const tabBox = railTab.getBoundingClientRect()
+    const collapseBox = collapse.getBoundingClientRect()
     expect(
       '收起按钮也带边框',
-      getComputedStyle(collapse).borderTopStyle === 'solid',
-      getComputedStyle(collapse).borderTopStyle,
+      collapseStyle.borderTopStyle === 'solid',
+      collapseStyle.borderTopStyle,
+    )
+    expect(
+      '收起按钮与页签垂直居中',
+      Math.abs((tabBox.top + tabBox.bottom) / 2 - (collapseBox.top + collapseBox.bottom) / 2) <= 1,
+      `${tabBox.top}/${collapseBox.top}`,
+    )
+    expect(
+      '收起按钮有足够的可点面积',
+      collapseBox.width >= 26 && collapseBox.height >= 26,
+      `${collapseBox.width}×${collapseBox.height}`,
+    )
+    expect(
+      '收起按钮不是透明底',
+      collapseStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
+      collapseStyle.backgroundColor,
     )
     collapse.click()
     await until(() => document.querySelector('.motai-rail-strip') !== null, '收回书脊')

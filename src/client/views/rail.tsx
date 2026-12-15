@@ -152,17 +152,25 @@ const tabStyle: React.CSSProperties = {
 }
 const railCollapse: React.CSSProperties = {
   flex: '0 0 auto',
-  width: 22,
-  height: 22,
-  margin: '0 0 2px 4px',
+  width: 26,
+  height: 26,
+  // 页签是 flex-end 对齐的；按钮比页签矮，跟着底对齐会整体沉下去。单独居中，
+  // 让雪佛龙的视觉中心和页签文字在同一水平线上。
+  alignSelf: 'center',
+  margin: '0 0 0 6px',
   padding: 0,
-  // 收起和折叠态的「展开右栏」是一对：都带边框，免得只有一个方向看得见。
-  border: '1px solid var(--mt-line-2)',
-  borderRadius: 6,
-  background: 'var(--mt-surface)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  // 与页面同色的底 + 一根浅线在奶油纸上几乎消失。抬高一级底色、加深边框，
+  // 静止时也是一颗看得见的按钮，而不是页签尽头的一道边。
+  border: '1px solid var(--mt-line-3)',
+  borderRadius: 7,
+  background: 'var(--mt-surface-2)',
   color: 'var(--mt-text-2)',
-  fontSize: uiFont(13),
-  lineHeight: '20px',
+  fontSize: uiFont(15),
+  lineHeight: 1,
+  fontWeight: 600,
   cursor: 'pointer',
 }
 
@@ -310,6 +318,7 @@ export function MotaiRail({
           className="motai-rail-collapse"
           style={railCollapse}
           title={t('railClose')}
+          aria-label={t('railClose')}
           onClick={onClose}
         >
           ›

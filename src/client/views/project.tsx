@@ -1042,8 +1042,12 @@ const RAIL_TABS_CSS = `
   background: var(--mt-surface-3);
   color: var(--mt-accent);
 }
-.motai-rail-strip-expand:hover,
 .motai-rail-collapse:hover {
+  border-color: var(--mt-accent-line);
+  background: var(--mt-surface-3);
+  color: var(--mt-text);
+}
+.motai-rail-strip-expand:hover {
   border-color: var(--mt-line-3);
   background: var(--mt-surface-2);
   color: var(--mt-text);
