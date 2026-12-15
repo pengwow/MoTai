@@ -511,6 +511,9 @@ function invalid(message, details2) {
 function limitExceeded(message) {
   return new MotaiError("limit_exceeded", message, 413);
 }
+function unavailable(message) {
+  return new MotaiError("unavailable", message, 503);
+}
 function conflict(message, details2) {
   return new MotaiError("conflict", message, 409, details2);
 }
@@ -1989,6 +1992,175 @@ function revealInFileManager(target) {
   execFile(plan.command, plan.args, () => {
   });
   return plan;
+}
+
+// src/core/image-model.ts
+var IMAGE_REQUEST_TIMEOUT_MS = 9e4;
+var IMAGE_PROBE_TIMEOUT_MS = 15e3;
+var IMAGE_DOWNLOAD_TIMEOUT_MS = 3e4;
+var IMAGE_MAX_BYTES = 6 * 1024 * 1024;
+var IMAGE_PROVIDER_PRESETS = [
+  {
+    id: "openai",
+    name: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-image-1",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: false
+  },
+  {
+    id: "siliconflow",
+    name: "\u7845\u57FA\u6D41\u52A8",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    model: "Kwai-Kolors/Kolors",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: false
+  },
+  {
+    id: "ark",
+    name: "\u706B\u5C71\u65B9\u821F",
+    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+    model: "doubao-seedream-4-0-250828",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: true
+  },
+  {
+    id: "dashscope",
+    name: "\u963F\u91CC\u767E\u70BC",
+    baseUrl: "https://dashscope.aliyuncs.com/api/v1",
+    model: "wanx2.1-t2i-plus",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: true
+  },
+  {
+    id: "custom",
+    name: "\u81EA\u5B9A\u4E49",
+    baseUrl: "",
+    model: "",
+    priceNote: "\u6309\u670D\u52A1\u5546",
+    async: false
+  }
+];
+var PROVIDER_IDS = IMAGE_PROVIDER_PRESETS.map((preset) => preset.id);
+function isImageProviderId(value) {
+  return typeof value === "string" && PROVIDER_IDS.includes(value);
+}
+function imageProviderPreset(id) {
+  return IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? IMAGE_PROVIDER_PRESETS[4];
+}
+function normalizeBaseUrl(value) {
+  return value.trim().replace(/\/+$/, "");
+}
+function isHttpUrl(value) {
+  if (value.length === 0) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+function normalizeImageModelSettings(raw) {
+  const record = raw ?? {};
+  const provider = isImageProviderId(record.provider) ? record.provider : "openai";
+  const preset = imageProviderPreset(provider);
+  const baseUrl = typeof record.baseUrl === "string" ? normalizeBaseUrl(record.baseUrl) : preset.baseUrl;
+  const model = typeof record.model === "string" ? record.model.trim() : preset.model;
+  const lastCheck = record.lastCheck;
+  return {
+    provider,
+    baseUrl,
+    model,
+    lastCheck: lastCheck && typeof lastCheck === "object" && typeof lastCheck.at === "string" ? {
+      at: lastCheck.at,
+      ok: lastCheck.ok === true,
+      message: typeof lastCheck.message === "string" ? lastCheck.message : ""
+    } : null
+  };
+}
+function credentialIdOf(provider) {
+  return `motai/image-${provider}`;
+}
+function imageSizeOf(provider, model) {
+  const name = model.toLowerCase();
+  if (provider === "openai") return "1024x1536";
+  if (provider === "siliconflow") return "1024x1536";
+  if (provider === "ark") return name.includes("seedream") ? "1024x1536" : "1024x1024";
+  if (provider === "dashscope") return "1024x1536";
+  return "1024x1024";
+}
+function imagePromptOf(input) {
+  const parts = [
+    "\u4E3A\u4E00\u90E8\u5C0F\u8BF4\u753B\u5C01\u9762\u63D2\u753B\u3002",
+    "\u753B\u9762\u91CC\u4E0D\u8981\u51FA\u73B0\u4EFB\u4F55\u6587\u5B57\u3001\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u6807\u70B9\u6216\u6C34\u5370\u2014\u2014\u4E66\u540D\u4E0E\u4F5C\u8005\u7531\u6392\u7248\u53E6\u5916\u52A0\u4E0A\u53BB\u3002",
+    `\u4E66\u540D\uFF1A\u300A${input.title}\u300B\u3002`
+  ];
+  if (input.author.length > 0) parts.push(`\u4F5C\u8005\uFF1A${input.author}\u3002`);
+  if (input.summary.length > 0) parts.push(`\u6545\u4E8B\u7B80\u4ECB\uFF1A${input.summary.slice(0, 600)}`);
+  parts.push("\u6784\u56FE\uFF1A\u7AD6\u5E45\uFF1B\u4E3B\u4F53\u5C45\u4E2D\u504F\u4E0A\uFF1B\u753B\u9762\u4E0B\u4E09\u5206\u4E4B\u4E00\u7559\u51FA\u5B89\u9759\u3001\u989C\u8272\u8F83\u6DF1\u7684\u533A\u57DF\uFF0C\u7ED9\u6807\u9898\u7559\u4F4D\u7F6E\u3002");
+  parts.push("\u98CE\u683C\uFF1A\u8D34\u5408\u7B80\u4ECB\u7684\u9898\u6750\u4E0E\u5E74\u4EE3\uFF0C\u514B\u5236\u3001\u6709\u7EB8\u5F20\u8D28\u611F\uFF0C\u907F\u514D\u5938\u5F20\u7684\u5546\u4E1A\u6D77\u62A5\u611F\u3002");
+  if (input.hint && input.hint.length > 0) parts.push(`\u4F5C\u8005\u7684\u989D\u5916\u8981\u6C42\uFF1A${input.hint.slice(0, 200)}`);
+  return parts.join("\n");
+}
+function buildImageRequest(config, prompt, size = imageSizeOf(config.provider, config.model)) {
+  return {
+    url: `${normalizeBaseUrl(config.baseUrl)}/images/generations`,
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: config.model,
+        prompt,
+        n: 1,
+        size,
+        response_format: "b64_json"
+      })
+    }
+  };
+}
+function imageAuthHeaders(key) {
+  return { Authorization: `Bearer ${key}` };
+}
+function parseImageResponse(json2) {
+  const record = json2;
+  const list2 = record?.data;
+  if (!Array.isArray(list2) || list2.length === 0) return null;
+  const first = list2[0];
+  if (typeof first?.b64_json === "string" && first.b64_json.length > 0) {
+    return { kind: "b64", data: first.b64_json };
+  }
+  if (typeof first?.url === "string" && isHttpUrl(first.url)) {
+    return { kind: "url", url: first.url };
+  }
+  return null;
+}
+function excerptOf2(body) {
+  const text3 = body.replace(/\s+/g, " ").trim();
+  if (text3.length === 0) return "";
+  return text3.length > 160 ? `${text3.slice(0, 160)}\u2026` : text3;
+}
+function describeImageError(status, body) {
+  const tail = excerptOf2(body);
+  const base = (() => {
+    if (status === 401 || status === 403) return "\u5BC6\u94A5\u65E0\u6548\uFF0C\u6216\u8FD9\u4E2A\u5BC6\u94A5\u6CA1\u6709\u51FA\u56FE\u6743\u9650";
+    if (status === 402) return "\u4F59\u989D\u4E0D\u8DB3";
+    if (status === 404) return "\u63A5\u53E3\u5730\u5740\u4E0D\u5BF9\uFF0C\u6216\u8FD9\u5BB6\u6CA1\u6709 /images/generations";
+    if (status === 429) return "\u88AB\u9650\u6D41\u4E86\uFF0C\u6216\u8D26\u6237\u4F59\u989D\u4E0D\u8DB3";
+    if (status === 400 || status === 422) return "\u670D\u52A1\u5546\u62D2\u4E86\u8FD9\u6B21\u8BF7\u6C42\u7684\u53C2\u6570";
+    if (status >= 500) return "\u56FE\u7247\u670D\u52A1\u5546\u6682\u65F6\u4E0D\u53EF\u7528";
+    return "\u56FE\u7247\u670D\u52A1\u5546\u8FD4\u56DE\u4E86\u9519\u8BEF";
+  })();
+  return tail.length > 0 ? `${base}\uFF08HTTP ${status}\uFF09\uFF1A${tail}` : `${base}\uFF08HTTP ${status}\uFF09`;
+}
+function sniffImageMime(bytes) {
+  if (bytes.length < 12) return null;
+  if (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  if (bytes[0] === 82 && bytes[1] === 73 && bytes[2] === 70 && bytes[3] === 70 && bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80) {
+    return "image/webp";
+  }
+  if (bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70) return "image/gif";
+  return null;
 }
 
 // src/core/service.ts
@@ -4342,6 +4514,38 @@ var MotaiService = class {
       settings: normalizeSettings({ ...normalizeSettings(state.settings), ...patch })
     }));
     return normalizeSettings(saved.settings);
+  }
+  /**
+   * The image model behind AI covers.
+   *
+   * A library that never configured one answers the preset defaults, so the
+   * Settings page shows what to fill in instead of an empty form.
+   */
+  async readImageModel() {
+    await this.ready();
+    const state = await this.readState();
+    return normalizeImageModelSettings(state.imageModel);
+  }
+  /**
+   * Save the non-secret half of the image model.
+   *
+   * The key is not a parameter: it belongs to the credential store, which only the
+   * Host can reach. Passing an incomplete config is the caller's error, not a
+   * silent reset — a mistyped address must not wipe a working one.
+   */
+  async saveImageModel(patch) {
+    await this.ready();
+    const saved = await this.updateState((state) => ({
+      ...state,
+      imageModel: normalizeImageModelSettings({ ...normalizeImageModelSettings(state.imageModel), ...patch })
+    }));
+    return normalizeImageModelSettings(saved.imageModel);
+  }
+  /** Remember how the last connectivity check went; diagnostics only. */
+  async recordImageCheck(result) {
+    return this.saveImageModel({
+      lastCheck: { at: (/* @__PURE__ */ new Date()).toISOString(), ok: result.ok, message: result.message }
+    });
   }
   async listBooks() {
     return (await this.scanShelf()).books;
@@ -8206,7 +8410,10 @@ function normalize2(parsed) {
   return {
     lastBookId: typeof parsed.lastBookId === "string" ? parsed.lastBookId : null,
     sessions,
-    settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0
+    settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0,
+    // The image model is normalized again by the service on read; here it only has
+    // to survive the round trip.
+    imageModel: parsed.imageModel && typeof parsed.imageModel === "object" ? parsed.imageModel : void 0
   };
 }
 function createStatePort(repo, libraryRoot) {
@@ -8229,7 +8436,8 @@ function createStatePort(repo, libraryRoot) {
           {
             lastBookId: state.lastBookId,
             sessions: state.sessions ?? {},
-            ...state.settings ? { settings: state.settings } : {}
+            ...state.settings ? { settings: state.settings } : {},
+            ...state.imageModel ? { imageModel: state.imageModel } : {}
           },
           null,
           2
@@ -8889,7 +9097,8 @@ var CAPABILITIES = [
   "actionCards",
   "systemPrompt",
   "workspaceChanges",
-  "userQuestions"
+  "userQuestions",
+  "credentials"
 ];
 var RECEIPT_MAX_BYTES = 24 * 1024;
 function json(body, status = 200) {
@@ -8947,6 +9156,100 @@ function bytesRoute(suffix, run2) {
 }
 function invalid2(message) {
   return new MotaiError("invalid_argument", message, 400);
+}
+async function fetchWithin(url, init, ms) {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+  } catch (cause) {
+    const name = cause instanceof Error ? cause.name : "";
+    if (name === "TimeoutError" || name === "AbortError") {
+      throw unavailable(`\u56FE\u7247\u670D\u52A1\u5546\u6CA1\u6709\u5728 ${Math.round(ms / 1e3)} \u79D2\u5185\u8FD4\u56DE`);
+    }
+    throw unavailable(`\u8FDE\u4E0D\u4E0A\u56FE\u7247\u670D\u52A1\u5546\uFF1A${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+}
+async function readCapped(response) {
+  const declared = Number(response.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > IMAGE_MAX_BYTES) {
+    throw new MotaiError("limit_exceeded", "\u56FE\u7247\u670D\u52A1\u5546\u8FD4\u56DE\u7684\u56FE\u8D85\u8FC7 6 MB", 502);
+  }
+  const body = response.body;
+  if (body === null) return new Uint8Array();
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (; ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > IMAGE_MAX_BYTES) {
+      await reader.cancel().catch(() => void 0);
+      throw new MotaiError("limit_exceeded", "\u56FE\u7247\u670D\u52A1\u5546\u8FD4\u56DE\u7684\u56FE\u8D85\u8FC7 6 MB", 502);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+async function imageAnswerToDataUrl(answer) {
+  if (answer.kind === "b64") {
+    const bytes2 = Buffer2.from(answer.data, "base64");
+    if (bytes2.byteLength === 0) throw new MotaiError("unavailable", "\u56FE\u7247\u670D\u52A1\u5546\u8FD4\u56DE\u4E86\u7A7A\u56FE", 502);
+    if (bytes2.byteLength > IMAGE_MAX_BYTES) {
+      throw new MotaiError("limit_exceeded", "\u56FE\u7247\u670D\u52A1\u5546\u8FD4\u56DE\u7684\u56FE\u8D85\u8FC7 6 MB", 502);
+    }
+    const mime2 = sniffImageMime(bytes2);
+    if (mime2 === null) throw new MotaiError("unavailable", "\u56FE\u7247\u670D\u52A1\u5546\u8FD4\u56DE\u7684\u5185\u5BB9\u4E0D\u662F\u56FE\u7247", 502);
+    return `data:${mime2};base64,${bytes2.toString("base64")}`;
+  }
+  const response = await fetchWithin(answer.url, { method: "GET" }, IMAGE_DOWNLOAD_TIMEOUT_MS);
+  if (!response.ok) {
+    throw new MotaiError("unavailable", `\u4E0B\u8F7D\u56FE\u7247\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`, 502);
+  }
+  const bytes = await readCapped(response);
+  const mime = sniffImageMime(bytes);
+  if (mime === null) throw new MotaiError("unavailable", "\u4E0B\u8F7D\u5230\u7684\u5185\u5BB9\u4E0D\u662F\u56FE\u7247", 502);
+  return `data:${mime};base64,${Buffer2.from(bytes).toString("base64")}`;
+}
+async function drawWithVendor(config, key, prompt) {
+  const request = buildImageRequest(config, prompt);
+  const headers = {
+    ...request.init.headers,
+    ...imageAuthHeaders(key)
+  };
+  const response = await fetchWithin(
+    request.url,
+    { ...request.init, headers },
+    IMAGE_REQUEST_TIMEOUT_MS
+  );
+  const text3 = await response.text();
+  if (!response.ok) throw unavailable(describeImageError(response.status, text3));
+  let body;
+  try {
+    body = JSON.parse(text3);
+  } catch {
+    throw new MotaiError("unavailable", "\u56FE\u7247\u670D\u52A1\u5546\u7684\u8FD4\u56DE\u4E0D\u662F JSON", 502);
+  }
+  const answer = parseImageResponse(body);
+  if (answer === null) {
+    throw new MotaiError("unavailable", "\u8FD4\u56DE\u91CC\u6CA1\u6709\u56FE\uFF1A\u68C0\u67E5\u6A21\u578B ID \u4E0E\u63A5\u53E3\u5730\u5740", 502);
+  }
+  return imageAnswerToDataUrl(answer);
+}
+async function probeVendor(config, key) {
+  const url = `${normalizeBaseUrl(config.baseUrl)}/models`;
+  const response = await fetchWithin(url, { headers: imageAuthHeaders(key) }, IMAGE_PROBE_TIMEOUT_MS);
+  if (response.ok) return { ok: true };
+  const text3 = await response.text().catch(() => "");
+  if (response.status === 404 || response.status === 405) {
+    return { ok: false, unsupported: true, message: "" };
+  }
+  return { ok: false, unsupported: false, message: describeImageError(response.status, text3) };
 }
 async function readJson(request) {
   const declared = Number(request.headers.get("content-length") ?? "0");
@@ -9183,6 +9486,55 @@ function apply(ctx) {
     }
   });
   const serviceOf = (name) => typeof ctx.get === "function" ? ctx.get(name) : void 0;
+  const credentials = () => serviceOf("credentials");
+  const imageHasKey = async (provider) => {
+    const store = credentials();
+    if (store === void 0) return false;
+    try {
+      return (await store.describeRecord(credentialIdOf(provider))).configured;
+    } catch {
+      return false;
+    }
+  };
+  const imageKeyOf = async (provider) => {
+    const store = credentials();
+    if (store === void 0) return void 0;
+    const record = await store.readRecord(credentialIdOf(provider));
+    if (record === void 0 || record.kind !== "api-key") return void 0;
+    const value = typeof record.key === "string" ? record.key.trim() : "";
+    return value.length > 0 ? value : void 0;
+  };
+  const setImageKey = async (provider, key) => {
+    const store = credentials();
+    if (store === void 0) {
+      throw unavailable("\u8FD9\u53F0 Host \u6CA1\u6709\u51ED\u636E\u5E93\uFF0C\u5BC6\u94A5\u65E0\u5904\u5B58\u653E");
+    }
+    await store.modifyRecord(credentialIdOf(provider), async () => ({ kind: "api-key", key }));
+  };
+  const imageView = async () => {
+    const settings = await service.readImageModel();
+    return {
+      settings,
+      hasKey: await imageHasKey(settings.provider),
+      presets: [...IMAGE_PROVIDER_PRESETS]
+    };
+  };
+  const imageConfigOf = async (body) => {
+    const saved = await service.readImageModel();
+    const provider = body.provider === void 0 ? saved.provider : body.provider;
+    if (!isImageProviderId(provider)) throw invalid2("provider is not a known image provider");
+    const baseUrl = body.baseUrl === void 0 ? saved.baseUrl : optionalString(body, "baseUrl", 2048) ?? "";
+    const model = body.model === void 0 ? saved.model : optionalString(body, "model", 200) ?? "";
+    return {
+      config: {
+        provider,
+        baseUrl: normalizeBaseUrl(baseUrl),
+        model: model.trim(),
+        lastCheck: saved.lastCheck
+      },
+      saved
+    };
+  };
   const scheduleReady = () => Boolean(serviceOf("schedule"));
   const publishViewNow = (view) => ({
     ...view,
@@ -10636,6 +10988,74 @@ ${lore}` : "",
       });
       if (defaultModel !== void 0) await publishDefault(defaultModel);
       return saved;
+    }),
+    /*
+     * 图片模型：设置与出图。
+     *
+     * 密钥只在这三条写/用它的路由里出现，而且不出本进程：客户端拿到的是
+     * `hasKey` 和一张排好版的图，永远不是 key 本身。
+     */
+    route("GET", "/image-model", async () => imageView()),
+    route("POST", "/image-model/save", async (request) => {
+      const body = await readJson(request);
+      const { config } = await imageConfigOf(body);
+      if (!isHttpUrl(config.baseUrl)) throw invalid2("baseUrl must be an http(s) URL");
+      if (config.model.length === 0) throw invalid2("model is required");
+      const saved = await service.saveImageModel(config);
+      const apiKey = optionalString(body, "apiKey", 4096)?.trim();
+      if (apiKey !== void 0 && apiKey.length > 0) await setImageKey(saved.provider, apiKey);
+      return imageView();
+    }),
+    route("POST", "/image-model/test", async (request) => {
+      const body = await readJson(request);
+      const { config, saved } = await imageConfigOf(body);
+      const sameAsSaved = config.provider === saved.provider && config.baseUrl === saved.baseUrl && config.model === saved.model;
+      const posted = optionalString(body, "apiKey", 4096)?.trim();
+      const key = posted !== void 0 && posted.length > 0 ? posted : await imageKeyOf(config.provider);
+      const started = Date.now();
+      const done = async (result) => {
+        if (sameAsSaved) await service.recordImageCheck(result).catch(() => void 0);
+        return { ...result, ms: Date.now() - started };
+      };
+      if (!isHttpUrl(config.baseUrl)) {
+        return done({ ok: false, message: "\u63A5\u53E3\u5730\u5740\u8981\u586B http(s) \u5F00\u5934\u7684\u5B8C\u6574\u5730\u5740" });
+      }
+      if (config.model.length === 0) return done({ ok: false, message: "\u8FD8\u6CA1\u586B\u6A21\u578B ID" });
+      if (key === void 0) {
+        return done({ ok: false, message: "\u8FD8\u6CA1\u6709\u5BC6\u94A5\uFF1A\u5148\u5728\u4E0B\u9762\u7C98\u8D34\u670D\u52A1\u5546\u7684 API Key" });
+      }
+      try {
+        const probe = await probeVendor(config, key);
+        if (probe.ok) {
+          return done({ ok: true, message: "\u5730\u5740\u4E0E\u5BC6\u94A5\u53EF\u7528\uFF08\u8FD9\u4E00\u6B65\u6CA1\u6709\u51FA\u56FE\uFF0C\u4E0D\u8BA1\u8D39\uFF09" });
+        }
+        if (!probe.unsupported) return done({ ok: false, message: probe.message });
+        await drawWithVendor(config, key, "\u4E00\u5F20\u5B89\u9759\u7684\u7070\u84DD\u8272\u7EB8\u8D28\u7EB9\u7406\uFF0C\u7EAF\u80CC\u666F\uFF0C\u6CA1\u6709\u4EFB\u4F55\u6587\u5B57");
+        return done({ ok: true, message: "\u8FD9\u5BB6\u6CA1\u6709\u514D\u8D39\u7684\u63A2\u6D4B\u63A5\u53E3\uFF0C\u5DF2\u771F\u5B9E\u51FA\u56FE\u9A8C\u8BC1\uFF08\u8FD9\u4E00\u6B21\u4F1A\u8BA1\u8D39\uFF09" });
+      } catch (cause) {
+        return done({ ok: false, message: cause instanceof Error ? cause.message : String(cause) });
+      }
+    }),
+    route("POST", "/book/cover-image", async (request) => {
+      const body = await readJson(request);
+      const title = requiredString(body, "title", 120).trim();
+      const author = optionalString(body, "author", 80)?.trim() ?? "";
+      const summary = optionalString(body, "summary", 2e3)?.trim() ?? "";
+      const hint = optionalString(body, "hint", 200)?.trim();
+      const settings = await service.readImageModel();
+      if (settings.baseUrl.length === 0 || settings.model.length === 0) {
+        throw invalid2("\u8FD8\u6CA1\u914D\u7F6E\u56FE\u7247\u6A21\u578B\uFF1A\u5148\u5728\u300C\u8BBE\u7F6E \u2192 \u56FE\u7247\u6A21\u578B\u300D\u91CC\u586B\u597D\u670D\u52A1\u5546\u548C\u6A21\u578B");
+      }
+      const key = await imageKeyOf(settings.provider);
+      if (key === void 0) {
+        throw invalid2("\u56FE\u7247\u6A21\u578B\u8FD8\u6CA1\u6709\u5BC6\u94A5\uFF1A\u5148\u5728\u300C\u8BBE\u7F6E \u2192 \u56FE\u7247\u6A21\u578B\u300D\u91CC\u4FDD\u5B58 API Key");
+      }
+      const image = await drawWithVendor(
+        settings,
+        key,
+        imagePromptOf({ title, author, summary, ...hint === void 0 || hint.length === 0 ? {} : { hint } })
+      );
+      return { image };
     }),
     route(
       "GET",

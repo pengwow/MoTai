@@ -2958,11 +2958,11 @@ const cases: Record<string, Case> = {
     edit?.click()
 
     await until(() => text().includes('AI 封面'), '书表单')
-    const ai = byText('让 AI 画封面')
+    const ai = byText('AI 生成封面')
     expect('表单里有 AI 封面按钮', ai !== undefined)
     expect('AI 封面按钮可点', ai !== undefined && !ai.disabled)
     expect('表单不再说明暂停', !text().includes('AI 封面暂时停用'))
-    expect('表单说明了 AI 封面的去向', text().includes('写作 Agent 会按书名'))
+    expect('表单说明了 AI 封面的去向', text().includes('用设置里的图片模型画插画'))
     const note = document.querySelector(
       'input[placeholder="想画成什么样（可选）"]',
     ) as HTMLInputElement | null
@@ -3007,6 +3007,18 @@ const cases: Record<string, Case> = {
     const summary = document.querySelector('[role="dialog"] textarea') as HTMLTextAreaElement
     expect('简介最多 500 字', summary.value.length === 500, `${summary.value.length}`)
     expect('简介计数显示 500 / 500', text().includes('500 / 500'))
+
+    // 「AI 生成封面」走一遍真链路（假的是供应商那一侧）：请求、裁切、排版、预览。
+    setInput('[role="dialog"] textarea', '旧港口的雨夜，一个数铜板的少年。')
+    ;(byText('AI 生成封面') as HTMLButtonElement | undefined)?.click()
+    await until(() => byText('再生成一张') !== undefined, 'AI 封面完成')
+    const drawn = document.querySelector('[role="dialog"] img') as HTMLImageElement | null
+    expect(
+      'AI 封面排成 600×800',
+      drawn !== null && drawn.naturalWidth === 600 && drawn.naturalHeight === 800,
+      drawn === null ? 'missing' : `${drawn.naturalWidth}×${drawn.naturalHeight}`,
+    )
+    expect('AI 封面说明已生成', text().includes('已生成，保存后生效'))
   },
 
   /**

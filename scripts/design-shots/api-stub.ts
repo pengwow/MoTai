@@ -33,6 +33,8 @@ import type {
   ChapterNode,
   ChapterStatus,
   CoverDraft,
+  ImageModelView,
+  ImageProviderPreset,
   LoreContent,
   LoreEntry,
   MotaiState,
@@ -349,6 +351,122 @@ const versions: SnapshotEntry[] = [
     subject: '第 11 轮（Agent）',
   },
 ]
+
+/**
+ * 图片模型的替身。
+ *
+ * `image=none` 是没有配过的那间书库；`image=bad` 是密钥被服务商拒了；
+ * 其余情况都是可用的一份配置。截图与 UI 冒烟都从这里取，所以两种状态都能演。
+ */
+const IMAGE_PRESETS: ImageProviderPreset[] = [
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-image-1',
+    priceNote: '按张计费',
+    async: false,
+  },
+  {
+    id: 'siliconflow',
+    name: '硅基流动',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'Kwai-Kolors/Kolors',
+    priceNote: '按张计费',
+    async: false,
+  },
+  {
+    id: 'ark',
+    name: '火山方舟',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'doubao-seedream-4-0-250828',
+    priceNote: '按张计费',
+    async: true,
+  },
+  {
+    id: 'dashscope',
+    name: '阿里百炼',
+    baseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+    model: 'wanx2.1-t2i-plus',
+    priceNote: '按张计费',
+    async: true,
+  },
+  {
+    id: 'custom',
+    name: '自定义',
+    baseUrl: '',
+    model: '',
+    priceNote: '按服务商',
+    async: false,
+  },
+]
+
+const imageMode = params.get('image') ?? 'ready'
+let imageHasKey = imageMode !== 'none'
+let imageSettings = {
+  provider: 'openai' as const,
+  baseUrl: 'https://api.openai.com/v1',
+  model: 'gpt-image-1',
+  lastCheck:
+    imageMode === 'none'
+      ? null
+      : imageMode === 'bad'
+        ? { at: new Date().toISOString(), ok: false, message: '密钥无效（HTTP 401）' }
+        : { at: new Date().toISOString(), ok: true, message: '地址与密钥可用（这一步没有出图，不计费）' },
+}
+
+/**
+ * 假的「模型画的图」：真 canvas、真 JPEG，好让裁切与排版走真实路径。
+ *
+ * 供应商那一侧是唯一假的地方，所以这里画一张确定的夜色，而不是真的调模型。
+ */
+let artCache: string | null = null
+function demoArt(): string {
+  if (artCache !== null) return artCache
+  const canvas = document.createElement('canvas')
+  canvas.width = 768
+  canvas.height = 1152
+  const context = canvas.getContext('2d')
+  if (!context) return ''
+  const { width, height } = canvas
+  const sky = context.createLinearGradient(0, 0, 0, height)
+  sky.addColorStop(0, '#1b2231')
+  sky.addColorStop(0.6, '#111722')
+  sky.addColorStop(1, '#070a0e')
+  context.fillStyle = sky
+  context.fillRect(0, 0, width, height)
+  const moonX = width * 0.68
+  const moonY = height * 0.22
+  const halo = context.createRadialGradient(moonX, moonY, 8, moonX, moonY, 170)
+  halo.addColorStop(0, 'rgba(232,222,196,0.34)')
+  halo.addColorStop(1, 'rgba(232,222,196,0)')
+  context.fillStyle = halo
+  context.fillRect(0, 0, width, height)
+  context.fillStyle = '#e6dcc2'
+  context.beginPath()
+  context.arc(moonX, moonY, 42, 0, Math.PI * 2)
+  context.fill()
+  context.fillStyle = '#0b1017'
+  let x = -20
+  let seed = 9176
+  const random = (): number => {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed / 2147483648
+  }
+  while (x < width + 20) {
+    const w = 56 + random() * 96
+    const h = 80 + random() * 170
+    context.fillRect(x, height * 0.9 - h, w, h)
+    x += w + 6
+  }
+  const haze = context.createLinearGradient(0, height * 0.6, 0, height)
+  haze.addColorStop(0, 'rgba(150,170,190,0)')
+  haze.addColorStop(1, 'rgba(46,60,78,0.5)')
+  context.fillStyle = haze
+  context.fillRect(0, 0, width, height)
+  artCache = canvas.toDataURL('image/jpeg', 0.86)
+  return artCache
+}
 
 /** Everything the panel asked the Host to do, in order, for the UI smoke. */
 export const calls: {
@@ -1383,6 +1501,30 @@ const base = {
    * Without `ai=done` the answer stays "nothing yet", which is what the waiting
    * screenshot has to show.
    */
+  imageModel: async (): Promise<ImageModelView> => ({
+    settings: imageSettings,
+    hasKey: imageHasKey,
+    presets: IMAGE_PRESETS,
+  }),
+  saveImageModel: async (input: Record<string, unknown>): Promise<ImageModelView> => {
+    const { apiKey, ...rest } = input as Record<string, unknown> & { apiKey?: string }
+    imageSettings = { ...imageSettings, ...(rest as Partial<typeof imageSettings>) }
+    if (typeof apiKey === 'string' && apiKey.length > 0) imageHasKey = true
+    return { settings: imageSettings, hasKey: imageHasKey, presets: IMAGE_PRESETS }
+  },
+  testImageModel: async (): Promise<{ ok: boolean; message: string; ms: number }> => {
+    await new Promise((resolve) => window.setTimeout(resolve, 200))
+    return imageMode === 'bad'
+      ? { ok: false, message: '密钥无效（HTTP 401）', ms: 210 }
+      : { ok: true, message: '地址与密钥可用（这一步没有出图，不计费）', ms: 240 }
+  },
+  /** `aiphase=waiting` never resolves: the waiting screenshot needs it in flight. */
+  generateCoverImage: async (): Promise<{ image: string }> => {
+    if (params.get('aiphase') === 'waiting') return new Promise(() => undefined)
+    await new Promise((resolve) => window.setTimeout(resolve, 350))
+    if (imageMode === 'bad') throw new ApiError('生成失败：密钥无效（HTTP 401）')
+    return { image: demoArt() }
+  },
   coverDraft: async (): Promise<CoverDraft> => {
     if (!coverAsked || params.get('ai') !== 'done') return { exists: false }
     return {

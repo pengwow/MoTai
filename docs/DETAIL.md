@@ -36,4 +36,4 @@ The library defaults to `~/Documents/MoTai`; Settings → Library can change the
 - Import only creates a new book (never merges into an existing volume); lore has no separate group manager.
 - The publish desk is bookkeeping only: no platform login is stored and nothing is uploaded automatically.
 - Library backup is capped at 256 MiB; broken books are left out, and books moved to `.motai/trash/` by a replace are never cleaned automatically.
-- AI cover is paused in this release; the button is greyed out.
+- AI covers need a separately configured image model: its key lives in the DSH credential store, not the library, and async task APIs are not wired yet.

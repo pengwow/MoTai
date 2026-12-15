@@ -53,6 +53,7 @@ import type {
   ChapterNode,
   ChapterStatus,
   CoverDraft,
+  ImageModelSettings,
   DocGenAction,
   DocGenApplied,
   DocGenLatest,
@@ -83,6 +84,7 @@ import {
   PUBLISH_PACK_MAX_CHAPTERS,
 } from './types'
 import { MotaiError, conflict, invalid, limitExceeded, notFound } from './errors'
+import { normalizeImageModelSettings } from './image-model'
 import {
   BOOK_SUMMARY_MAX,
   COVER_UPLOAD_MAX_BYTES,
@@ -253,6 +255,13 @@ export interface PluginState {
   docgenSessions?: Record<string, string>
   /** Library-wide preferences; absent in state files written before M4. */
   settings?: MotaiSettings
+  /**
+   * The image model behind AI covers; absent until first configured.
+   *
+   * The API key is deliberately not here: a library is user data that may be
+   * synced or committed, so the key lives in the DSH credential store instead.
+   */
+  imageModel?: ImageModelSettings
 }
 
 /** Local calendar day, `YYYY-MM-DD`. Local, not UTC: "today" must match the wall clock. */
@@ -737,6 +746,41 @@ export class MotaiService {
       settings: normalizeSettings({ ...normalizeSettings(state.settings), ...patch }),
     }))
     return normalizeSettings(saved.settings)
+  }
+
+  /**
+   * The image model behind AI covers.
+   *
+   * A library that never configured one answers the preset defaults, so the
+   * Settings page shows what to fill in instead of an empty form.
+   */
+  async readImageModel(): Promise<ImageModelSettings> {
+    await this.ready()
+    const state = await this.readState()
+    return normalizeImageModelSettings(state.imageModel)
+  }
+
+  /**
+   * Save the non-secret half of the image model.
+   *
+   * The key is not a parameter: it belongs to the credential store, which only the
+   * Host can reach. Passing an incomplete config is the caller's error, not a
+   * silent reset — a mistyped address must not wipe a working one.
+   */
+  async saveImageModel(patch: Partial<ImageModelSettings>): Promise<ImageModelSettings> {
+    await this.ready()
+    const saved = await this.updateState((state) => ({
+      ...state,
+      imageModel: normalizeImageModelSettings({ ...normalizeImageModelSettings(state.imageModel), ...patch }),
+    }))
+    return normalizeImageModelSettings(saved.imageModel)
+  }
+
+  /** Remember how the last connectivity check went; diagnostics only. */
+  async recordImageCheck(result: { ok: boolean; message: string }): Promise<ImageModelSettings> {
+    return this.saveImageModel({
+      lastCheck: { at: new Date().toISOString(), ok: result.ok, message: result.message },
+    })
   }
 
   async listBooks(): Promise<BookListEntry[]> {

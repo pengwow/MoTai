@@ -145,6 +145,17 @@ ${DARK}
 .motai-root [role='button']:focus {
   outline: none !important;
 }
+
+/*
+ * Disabled controls: without this, a button that is not available yet (AI cover
+ * before an image model is configured, Save while a request runs) looks exactly
+ * like a clickable one.
+ */
+.motai-root button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .motai-root button:focus-visible,
 .motai-root input:focus-visible,
 .motai-root textarea:focus-visible,

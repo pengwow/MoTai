@@ -164,9 +164,11 @@ const variants = [
   // Selected text, both palettes: the dark one has to stay readable.
   { id: 'light-select', query: 'view=project&select=1', width: 1180, height: 720 },
   { id: 'dark-select', query: 'view=project&select=1&dark=1', width: 1180, height: 720 },
-  // AI cover (waiting / done) is paused behind `AI_COVER_READY` in the editor; the
-  // harness and the stub still support it — re-add these two when it is released:
-  //   view=shelf&dialog=edit&ai=wait   /   view=shelf&dialog=edit&ai=done
+  // 图片模型：设置页那一节（已配置 / 未配置），以及编辑器里出图前后的表单。
+  { id: 'demo-settings-image', query: 'view=settings&image=ready', width: 1180, height: 1500, demo: true },
+  { id: 'demo-settings-image-none', query: 'view=settings&image=none', width: 1180, height: 1500, demo: true },
+  { id: 'demo-book-ai-done', query: 'view=shelf&dialog=edit&image=ready&ai=done', width: 1180, height: 900, demo: true },
+  { id: 'demo-book-ai-none', query: 'view=shelf&dialog=edit&image=none', width: 1180, height: 900, demo: true },
 ]
 
 for (const v of variants) {

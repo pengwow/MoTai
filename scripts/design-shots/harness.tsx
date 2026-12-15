@@ -338,11 +338,12 @@ if (host) {
   }
 
   // AI cover: open the editor on the first book, then press the AI button. The
-  // stub decides whether a draft ever shows up (`ai=done`).
+  // stub decides whether a model is configured (`image=`) and whether the answer
+  // ever arrives (`aiphase=waiting`).
   if (params.get('view') === 'shelf' && params.get('dialog') === 'edit' && params.get('ai')) {
     window.setTimeout(() => {
       const press = Array.from(document.querySelectorAll('button')).find((node) =>
-        node.textContent?.trim() === '让 AI 画封面',
+        node.textContent?.trim() === 'AI 生成封面',
       )
       ;(press as HTMLElement | undefined)?.click()
     }, 1500)

@@ -210,6 +210,55 @@ export interface CoverDraft {
   updatedAt?: string
 }
 
+/** Which vendor's image API a cover request goes to. */
+export type ImageProviderId = 'ark' | 'dashscope' | 'openai' | 'siliconflow' | 'custom'
+
+/**
+ * The image model that draws AI covers.
+ *
+ * Deliberately separate from `MotaiSettings.defaultModel`: DSH's model catalog is
+ * chat-only, while image generation is another endpoint with its own price and its
+ * own key. Stored in `<library>/.motai/state.json`; the key itself lives in the DSH
+ * credential store (`motai/image-<provider>`), never in the library — a library is
+ * user data that may be synced or committed.
+ */
+export interface ImageModelSettings {
+  provider: ImageProviderId
+  /** Root URL the adapter appends its path to, e.g. `https://api.openai.com/v1`. */
+  baseUrl: string
+  /** Vendor model id, or an inference endpoint id. */
+  model: string
+  /** Last connectivity check. Diagnostic only; never a credential. */
+  lastCheck: { at: string; ok: boolean; message: string } | null
+}
+
+/** One row of the provider picker; fills the address and a suggested model. */
+export interface ImageProviderPreset {
+  id: ImageProviderId
+  name: string
+  baseUrl: string
+  model: string
+  /** Example price written next to 「测试连接」. */
+  priceNote: string
+  /** The vendor's image API is submit-then-poll; not wired in the first release. */
+  async: boolean
+}
+
+/** What Settings renders: the model config plus whether this provider's key exists. */
+export interface ImageModelView {
+  settings: ImageModelSettings
+  /** True when the `motai/image-<provider>` record exists; the value never leaves the Host. */
+  hasKey: boolean
+  presets: ImageProviderPreset[]
+}
+
+/** Result of one connectivity check (the test button). */
+export interface ImageTestResult {
+  ok: boolean
+  message: string
+  ms: number
+}
+
 export interface BookMeta {
   /** 1: `setting/…` tree; 2: the layered v2 tree (see layout.ts). Absent means 1. */
   schemaVersion: 1 | 2

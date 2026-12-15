@@ -41,6 +41,79 @@ function conflict(message, details) {
   return new MotaiError("conflict", message, 409, details);
 }
 
+// src/core/image-model.ts
+var IMAGE_MAX_BYTES = 6 * 1024 * 1024;
+var IMAGE_PROVIDER_PRESETS = [
+  {
+    id: "openai",
+    name: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-image-1",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: false
+  },
+  {
+    id: "siliconflow",
+    name: "\u7845\u57FA\u6D41\u52A8",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    model: "Kwai-Kolors/Kolors",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: false
+  },
+  {
+    id: "ark",
+    name: "\u706B\u5C71\u65B9\u821F",
+    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+    model: "doubao-seedream-4-0-250828",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: true
+  },
+  {
+    id: "dashscope",
+    name: "\u963F\u91CC\u767E\u70BC",
+    baseUrl: "https://dashscope.aliyuncs.com/api/v1",
+    model: "wanx2.1-t2i-plus",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: true
+  },
+  {
+    id: "custom",
+    name: "\u81EA\u5B9A\u4E49",
+    baseUrl: "",
+    model: "",
+    priceNote: "\u6309\u670D\u52A1\u5546",
+    async: false
+  }
+];
+var PROVIDER_IDS = IMAGE_PROVIDER_PRESETS.map((preset) => preset.id);
+function isImageProviderId(value) {
+  return typeof value === "string" && PROVIDER_IDS.includes(value);
+}
+function imageProviderPreset(id) {
+  return IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? IMAGE_PROVIDER_PRESETS[4];
+}
+function normalizeBaseUrl(value) {
+  return value.trim().replace(/\/+$/, "");
+}
+function normalizeImageModelSettings(raw) {
+  const record = raw ?? {};
+  const provider = isImageProviderId(record.provider) ? record.provider : "openai";
+  const preset = imageProviderPreset(provider);
+  const baseUrl = typeof record.baseUrl === "string" ? normalizeBaseUrl(record.baseUrl) : preset.baseUrl;
+  const model = typeof record.model === "string" ? record.model.trim() : preset.model;
+  const lastCheck = record.lastCheck;
+  return {
+    provider,
+    baseUrl,
+    model,
+    lastCheck: lastCheck && typeof lastCheck === "object" && typeof lastCheck.at === "string" ? {
+      at: lastCheck.at,
+      ok: lastCheck.ok === true,
+      message: typeof lastCheck.message === "string" ? lastCheck.message : ""
+    } : null
+  };
+}
+
 // src/core/book-input.ts
 var COVER_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 var BOOK_SUMMARY_MAX = 500;
@@ -3921,6 +3994,38 @@ var MotaiService = class {
     }));
     return normalizeSettings(saved.settings);
   }
+  /**
+   * The image model behind AI covers.
+   *
+   * A library that never configured one answers the preset defaults, so the
+   * Settings page shows what to fill in instead of an empty form.
+   */
+  async readImageModel() {
+    await this.ready();
+    const state = await this.readState();
+    return normalizeImageModelSettings(state.imageModel);
+  }
+  /**
+   * Save the non-secret half of the image model.
+   *
+   * The key is not a parameter: it belongs to the credential store, which only the
+   * Host can reach. Passing an incomplete config is the caller's error, not a
+   * silent reset — a mistyped address must not wipe a working one.
+   */
+  async saveImageModel(patch) {
+    await this.ready();
+    const saved = await this.updateState((state) => ({
+      ...state,
+      imageModel: normalizeImageModelSettings({ ...normalizeImageModelSettings(state.imageModel), ...patch })
+    }));
+    return normalizeImageModelSettings(saved.imageModel);
+  }
+  /** Remember how the last connectivity check went; diagnostics only. */
+  async recordImageCheck(result) {
+    return this.saveImageModel({
+      lastCheck: { at: (/* @__PURE__ */ new Date()).toISOString(), ok: result.ok, message: result.message }
+    });
+  }
   async listBooks() {
     return (await this.scanShelf()).books;
   }
@@ -7784,7 +7889,10 @@ function normalize2(parsed) {
   return {
     lastBookId: typeof parsed.lastBookId === "string" ? parsed.lastBookId : null,
     sessions,
-    settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0
+    settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0,
+    // The image model is normalized again by the service on read; here it only has
+    // to survive the round trip.
+    imageModel: parsed.imageModel && typeof parsed.imageModel === "object" ? parsed.imageModel : void 0
   };
 }
 function createStatePort(repo, libraryRoot) {
@@ -7807,7 +7915,8 @@ function createStatePort(repo, libraryRoot) {
           {
             lastBookId: state.lastBookId,
             sessions: state.sessions ?? {},
-            ...state.settings ? { settings: state.settings } : {}
+            ...state.settings ? { settings: state.settings } : {},
+            ...state.imageModel ? { imageModel: state.imageModel } : {}
           },
           null,
           2

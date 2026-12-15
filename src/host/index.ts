@@ -20,6 +20,9 @@ import type {
   DocGenAction,
   ExportScope,
   HealthReport,
+  ImageModelSettings,
+  ImageModelView,
+  ImageTestResult,
   ImportPreview,
   LibraryCheck,
   LibraryExportResult,
@@ -67,7 +70,25 @@ import { searchDocs, type SearchDoc, type SearchScope } from '../core/search'
 import { buildDocPromptText, draftPath } from '../core/docgen'
 import { installedVersion } from './version'
 import { revealInFileManager, revealPlan } from './reveal'
-import { MotaiError, conflict, notFound } from '../core/errors'
+import { MotaiError, conflict, notFound, unavailable } from '../core/errors'
+import {
+  IMAGE_DOWNLOAD_TIMEOUT_MS,
+  IMAGE_MAX_BYTES,
+  IMAGE_PROBE_TIMEOUT_MS,
+  IMAGE_PROVIDER_PRESETS,
+  IMAGE_REQUEST_TIMEOUT_MS,
+  buildImageRequest,
+  credentialIdOf,
+  describeImageError,
+  imageAuthHeaders,
+  imagePromptOf,
+  isHttpUrl,
+  isImageProviderId,
+  normalizeBaseUrl,
+  parseImageResponse,
+  sniffImageMime,
+  type ImageAnswer,
+} from '../core/image-model'
 import {
   MotaiService,
   STATE_DOC_FILES,
@@ -136,6 +157,7 @@ const CAPABILITIES = [
   'systemPrompt',
   'workspaceChanges',
   'userQuestions',
+  'credentials',
 ] as const
 
 interface FetchRoute {
@@ -376,6 +398,145 @@ function bytesRoute(suffix: string, run: (url: URL) => Promise<Response>): Fetch
 
 function invalid(message: string): MotaiError {
   return new MotaiError('invalid_argument', message, 400)
+}
+
+/*
+ * 图片模型这一段只在本文件里用：凭据库是可选服务，供应商调用要超时与字节上限，
+ * 两者都不该让 core 知道。core 只负责把设置翻成请求、把响应翻回一张图。
+ */
+
+/** The slice of the DSH credential service this bundle needs (structural: not importable). */
+interface CredentialStoreLike {
+  describeRecord(key: string): Promise<{ configured: boolean }>
+  readRecord(key: string): Promise<{ kind?: string; key?: unknown } | undefined>
+  modifyRecord(
+    key: string,
+    mutate: (
+      current: { kind?: string; key?: unknown } | undefined,
+    ) => Promise<{ kind: string; key: string } | undefined>,
+  ): Promise<unknown>
+}
+
+/** One fetch with a hard deadline; a timeout is the vendor's failure, not the user's. */
+async function fetchWithin(url: string, init: RequestInit, ms: number): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(ms) })
+  } catch (cause) {
+    const name = cause instanceof Error ? cause.name : ''
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw unavailable(`图片服务商没有在 ${Math.round(ms / 1000)} 秒内返回`)
+    }
+    throw unavailable(`连不上图片服务商：${cause instanceof Error ? cause.message : String(cause)}`)
+  }
+}
+
+/**
+ * Read a response body, stopping at the byte cap.
+ *
+ * `arrayBuffer()` would hold whatever the vendor sends; a wrong URL can answer with
+ * a multi-hundred-megabyte error page, so the cap is enforced while streaming.
+ */
+async function readCapped(response: Response): Promise<Uint8Array> {
+  const declared = Number(response.headers.get('content-length') ?? '0')
+  if (Number.isFinite(declared) && declared > IMAGE_MAX_BYTES) {
+    throw new MotaiError('limit_exceeded', '图片服务商返回的图超过 6 MB', 502)
+  }
+  const body = response.body
+  if (body === null) return new Uint8Array()
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > IMAGE_MAX_BYTES) {
+      await reader.cancel().catch(() => undefined)
+      throw new MotaiError('limit_exceeded', '图片服务商返回的图超过 6 MB', 502)
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
+/** Both answer shapes end here: bytes in, a data URL out. */
+async function imageAnswerToDataUrl(answer: ImageAnswer): Promise<string> {
+  if (answer.kind === 'b64') {
+    const bytes = Buffer.from(answer.data, 'base64')
+    if (bytes.byteLength === 0) throw new MotaiError('unavailable', '图片服务商返回了空图', 502)
+    if (bytes.byteLength > IMAGE_MAX_BYTES) {
+      throw new MotaiError('limit_exceeded', '图片服务商返回的图超过 6 MB', 502)
+    }
+    const mime = sniffImageMime(bytes)
+    if (mime === null) throw new MotaiError('unavailable', '图片服务商返回的内容不是图片', 502)
+    return `data:${mime};base64,${bytes.toString('base64')}`
+  }
+  const response = await fetchWithin(answer.url, { method: 'GET' }, IMAGE_DOWNLOAD_TIMEOUT_MS)
+  if (!response.ok) {
+    throw new MotaiError('unavailable', `下载图片失败（HTTP ${response.status}）`, 502)
+  }
+  const bytes = await readCapped(response)
+  const mime = sniffImageMime(bytes)
+  if (mime === null) throw new MotaiError('unavailable', '下载到的内容不是图片', 502)
+  return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+}
+
+/** One real generation against the vendor; the only place the key reaches a header. */
+async function drawWithVendor(
+  config: Pick<ImageModelSettings, 'provider' | 'baseUrl' | 'model'>,
+  key: string,
+  prompt: string,
+): Promise<string> {
+  const request = buildImageRequest(config, prompt)
+  const headers = {
+    ...(request.init.headers as Record<string, string>),
+    ...imageAuthHeaders(key),
+  }
+  const response = await fetchWithin(
+    request.url,
+    { ...request.init, headers },
+    IMAGE_REQUEST_TIMEOUT_MS,
+  )
+  const text = await response.text()
+  if (!response.ok) throw unavailable(describeImageError(response.status, text))
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    throw new MotaiError('unavailable', '图片服务商的返回不是 JSON', 502)
+  }
+  const answer = parseImageResponse(body)
+  if (answer === null) {
+    throw new MotaiError('unavailable', '返回里没有图：检查模型 ID 与接口地址', 502)
+  }
+  return imageAnswerToDataUrl(answer)
+}
+
+/**
+ * Free connectivity probe: `/models` proves the address and the key without billing.
+ *
+ * `unsupported` means the endpoint answered 404/405 — some OpenAI-compatible
+ * gateways only implement the generation path — and the caller falls back to one
+ * real image instead of claiming the config is broken.
+ */
+async function probeVendor(
+  config: Pick<ImageModelSettings, 'baseUrl'>,
+  key: string,
+): Promise<{ ok: true } | { ok: false; unsupported: boolean; message: string }> {
+  const url = `${normalizeBaseUrl(config.baseUrl)}/models`
+  const response = await fetchWithin(url, { headers: imageAuthHeaders(key) }, IMAGE_PROBE_TIMEOUT_MS)
+  if (response.ok) return { ok: true }
+  const text = await response.text().catch(() => '')
+  if (response.status === 404 || response.status === 405) {
+    return { ok: false, unsupported: true, message: '' }
+  }
+  return { ok: false, unsupported: false, message: describeImageError(response.status, text) }
 }
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
@@ -692,6 +853,83 @@ export function apply(ctx: HostContext) {
 
   const serviceOf = <T>(name: string): T | undefined =>
     (typeof ctx.get === 'function' ? ctx.get(name) : undefined) as T | undefined
+
+  const credentials = (): CredentialStoreLike | undefined =>
+    serviceOf<CredentialStoreLike>('credentials')
+
+  /**
+   * Whether this provider holds a key. `describeRecord` is the only read that
+   * never touches the value, so it is what the Settings page is allowed to see.
+   */
+  const imageHasKey = async (provider: ImageModelSettings['provider']): Promise<boolean> => {
+    const store = credentials()
+    if (store === undefined) return false
+    try {
+      return (await store.describeRecord(credentialIdOf(provider))).configured
+    } catch {
+      return false
+    }
+  }
+
+  /** The key itself, read immediately before the one request that needs it. */
+  const imageKeyOf = async (
+    provider: ImageModelSettings['provider'],
+  ): Promise<string | undefined> => {
+    const store = credentials()
+    if (store === undefined) return undefined
+    const record = await store.readRecord(credentialIdOf(provider))
+    if (record === undefined || record.kind !== 'api-key') return undefined
+    const value = typeof record.key === 'string' ? record.key.trim() : ''
+    return value.length > 0 ? value : undefined
+  }
+
+  /**
+   * Store one provider's key.
+   *
+   * `modifyRecord` is the only write path (a read-decide-replace under one lock),
+   * and each provider has its own record so switching vendors never overwrites a
+   * key the user may switch back to.
+   */
+  const setImageKey = async (
+    provider: ImageModelSettings['provider'],
+    key: string,
+  ): Promise<void> => {
+    const store = credentials()
+    if (store === undefined) {
+      throw unavailable('这台 Host 没有凭据库，密钥无处存放')
+    }
+    await store.modifyRecord(credentialIdOf(provider), async () => ({ kind: 'api-key', key }))
+  }
+
+  const imageView = async (): Promise<ImageModelView> => {
+    const settings = await service.readImageModel()
+    return {
+      settings,
+      hasKey: await imageHasKey(settings.provider),
+      presets: [...IMAGE_PROVIDER_PRESETS],
+    }
+  }
+
+  /** What a request posts over the saved settings, validated field by field. */
+  const imageConfigOf = async (
+    body: Record<string, unknown>,
+  ): Promise<{ config: ImageModelSettings; saved: ImageModelSettings }> => {
+    const saved = await service.readImageModel()
+    const provider = body.provider === undefined ? saved.provider : body.provider
+    if (!isImageProviderId(provider)) throw invalid('provider is not a known image provider')
+    const baseUrl =
+      body.baseUrl === undefined ? saved.baseUrl : optionalString(body, 'baseUrl', 2048) ?? ''
+    const model = body.model === undefined ? saved.model : optionalString(body, 'model', 200) ?? ''
+    return {
+      config: {
+        provider,
+        baseUrl: normalizeBaseUrl(baseUrl),
+        model: model.trim(),
+        lastCheck: saved.lastCheck,
+      },
+      saved,
+    }
+  }
 
   const scheduleReady = (): boolean => Boolean(serviceOf<ScheduleLike>('schedule'))
 
@@ -2673,6 +2911,87 @@ export function apply(ctx: HostContext) {
       // the settings value so both surfaces answer the same question.
       if (defaultModel !== undefined) await publishDefault(defaultModel)
       return saved
+    }),
+
+    /*
+     * 图片模型：设置与出图。
+     *
+     * 密钥只在这三条写/用它的路由里出现，而且不出本进程：客户端拿到的是
+     * `hasKey` 和一张排好版的图，永远不是 key 本身。
+     */
+    route('GET', '/image-model', async () => imageView()),
+
+    route('POST', '/image-model/save', async (request) => {
+      const body = await readJson(request)
+      const { config } = await imageConfigOf(body)
+      if (!isHttpUrl(config.baseUrl)) throw invalid('baseUrl must be an http(s) URL')
+      if (config.model.length === 0) throw invalid('model is required')
+      const saved = await service.saveImageModel(config)
+      // A blank key field means "keep the stored one"; the record is written only
+      // when the user actually pasted something.
+      const apiKey = optionalString(body, 'apiKey', 4096)?.trim()
+      if (apiKey !== undefined && apiKey.length > 0) await setImageKey(saved.provider, apiKey)
+      return imageView()
+    }),
+
+    route('POST', '/image-model/test', async (request): Promise<ImageTestResult> => {
+      const body = await readJson(request)
+      const { config, saved } = await imageConfigOf(body)
+      // What the user is testing may be an unsaved draft; only a check of exactly
+      // the stored config updates the stored `lastCheck`.
+      const sameAsSaved =
+        config.provider === saved.provider &&
+        config.baseUrl === saved.baseUrl &&
+        config.model === saved.model
+      const posted = optionalString(body, 'apiKey', 4096)?.trim()
+      const key =
+        posted !== undefined && posted.length > 0 ? posted : await imageKeyOf(config.provider)
+      const started = Date.now()
+      const done = async (result: { ok: boolean; message: string }): Promise<ImageTestResult> => {
+        if (sameAsSaved) await service.recordImageCheck(result).catch(() => undefined)
+        return { ...result, ms: Date.now() - started }
+      }
+      if (!isHttpUrl(config.baseUrl)) {
+        return done({ ok: false, message: '接口地址要填 http(s) 开头的完整地址' })
+      }
+      if (config.model.length === 0) return done({ ok: false, message: '还没填模型 ID' })
+      if (key === undefined) {
+        return done({ ok: false, message: '还没有密钥：先在下面粘贴服务商的 API Key' })
+      }
+      try {
+        const probe = await probeVendor(config, key)
+        if (probe.ok) {
+          return done({ ok: true, message: '地址与密钥可用（这一步没有出图，不计费）' })
+        }
+        if (!probe.unsupported) return done({ ok: false, message: probe.message })
+        // This gateway has no /models: one billed image is the only real proof.
+        await drawWithVendor(config, key, '一张安静的灰蓝色纸质纹理，纯背景，没有任何文字')
+        return done({ ok: true, message: '这家没有免费的探测接口，已真实出图验证（这一次会计费）' })
+      } catch (cause) {
+        return done({ ok: false, message: cause instanceof Error ? cause.message : String(cause) })
+      }
+    }),
+
+    route('POST', '/book/cover-image', async (request) => {
+      const body = await readJson(request)
+      const title = requiredString(body, 'title', 120).trim()
+      const author = optionalString(body, 'author', 80)?.trim() ?? ''
+      const summary = optionalString(body, 'summary', 2000)?.trim() ?? ''
+      const hint = optionalString(body, 'hint', 200)?.trim()
+      const settings = await service.readImageModel()
+      if (settings.baseUrl.length === 0 || settings.model.length === 0) {
+        throw invalid('还没配置图片模型：先在「设置 → 图片模型」里填好服务商和模型')
+      }
+      const key = await imageKeyOf(settings.provider)
+      if (key === undefined) {
+        throw invalid('图片模型还没有密钥：先在「设置 → 图片模型」里保存 API Key')
+      }
+      const image = await drawWithVendor(
+        settings,
+        key,
+        imagePromptOf({ title, author, summary, ...(hint === undefined || hint.length === 0 ? {} : { hint }) }),
+      )
+      return { image }
     }),
 
     route('GET', '/book/tree', async (_request, url) =>

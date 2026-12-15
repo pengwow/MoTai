@@ -156,6 +156,10 @@ const expectedRoutes = [
   '/api/motai/beats/overview',
   '/api/motai/beats/save',
   '/api/motai/settings/save',
+  '/api/motai/image-model',
+  '/api/motai/image-model/save',
+  '/api/motai/image-model/test',
+  '/api/motai/book/cover-image',
   '/api/motai/export',
   '/api/motai/import/upload',
   '/api/motai/import/discard',
@@ -212,6 +216,24 @@ const expectedRoutes = [
 {
   const registered = []
   const disposed = []
+  /*
+   * 凭据库的替身：records 是一张内存表，`modifyRecord` 是唯一的写路径。
+   * 图片模型的路由全部从这里读写密钥，所以这张表也证明了「密钥不进 state.json」。
+   */
+  const records = new Map()
+  const credentials = {
+    async describeRecord(key) {
+      return { configured: records.has(key), writable: true }
+    },
+    async readRecord(key) {
+      return records.get(key)
+    },
+    async modifyRecord(key, mutate) {
+      const next = await mutate(records.get(key))
+      if (next !== undefined) records.set(key, next)
+      return records.get(key)
+    },
+  }
   const ctx = {
     connection: {
       fetch: {
@@ -224,7 +246,8 @@ const expectedRoutes = [
     effect(run) {
       return run()
     },
-    get: (name) => name === 'storageDomain' || name === 'tools',
+    get: (name) =>
+      name === 'credentials' ? credentials : name === 'storageDomain' || name === 'tools',
   }
   host.apply(ctx)
 
@@ -247,6 +270,7 @@ const expectedRoutes = [
     '/book/layers',
     '/lore/search', '/lore/index', '/lore', '/doc', '/docs', '/beats', '/beats/overview',
     '/doc/generate/status', '/doc/generate/latest',
+    '/image-model',
     '/book/cover-draft', '/book/readme', '/session/receipt', '/session/pending', '/analysis/status', '/analysis/coverage',
     '/analysis/receipt', '/analysis/staged', '/skeleton', '/skeleton/doc',
     '/prod/list', '/prod/meta', '/prod/items', '/prod/item', '/prod/prompt', '/prod/takes',
@@ -300,6 +324,177 @@ const expectedRoutes = [
     await byPath.get('/api/motai/state').fetch(new Request('http://local/api/motai/state'))
   ).json()
   assert.equal(afterSettings.data.settings.autosaveMs, 1234, 'host: settings survive in state')
+
+  /* ------------------------------- 图片模型 ------------------------------- */
+  /*
+   * 这一段全程不联网：供应商那一侧换成 mock fetch，凭据那一侧是上面的内存表。
+   * 断言的是四处约定——未配置时不出图、密钥不进书库、探测不花钱、错误翻成人话。
+   */
+  const imageGet = () =>
+    byPath.get('/api/motai/image-model').fetch(new Request('http://local/api/motai/image-model'))
+  const imagePost = (path, body) =>
+    byPath.get(path).fetch(
+      new Request(`http://local${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    )
+  const imageCover = (body) => imagePost('/api/motai/book/cover-image', body)
+
+  const freshModel = await (await imageGet()).json()
+  assert.equal(freshModel.ok, true, 'image: view ok')
+  assert.equal(freshModel.data.settings.provider, 'openai', 'image: default provider')
+  assert.equal(freshModel.data.settings.baseUrl, 'https://api.openai.com/v1', 'image: default base url')
+  assert.equal(freshModel.data.hasKey, false, 'image: no key before saving one')
+  assert.equal(freshModel.data.presets.length, 5, 'image: five provider presets')
+
+  const unconfigured = await imageCover({ title: '还没有模型' })
+  assert.equal(unconfigured.status, 400, 'image: cover without a key is a 400')
+  const unconfiguredBody = await unconfigured.json()
+  assert.equal(unconfiguredBody.code, 'invalid_argument', 'image: cover refusal code')
+  assert.ok(
+    unconfiguredBody.message.includes('图片模型'),
+    'image: refusal names the settings page',
+  )
+
+  const savedModel = await imagePost('/api/motai/image-model/save', {
+    provider: 'openai',
+    baseUrl: 'https://api.openai.com/v1/',
+    model: 'gpt-image-1',
+    apiKey: 'sk-smoke-secret',
+  })
+  const savedModelBody = await savedModel.json()
+  assert.equal(savedModelBody.ok, true, 'image: save ok')
+  assert.equal(savedModelBody.data.settings.baseUrl, 'https://api.openai.com/v1', 'image: trailing slash trimmed')
+  assert.equal(savedModelBody.data.hasKey, true, 'image: hasKey follows the record')
+  const stateText = await readFile(join(process.env.MOTAI_LIBRARY, '.motai', 'state.json'), 'utf8')
+  assert.ok(!stateText.includes('sk-smoke-secret'), 'image: the key never reaches state.json')
+  assert.ok(stateText.includes('gpt-image-1'), 'image: the model is in state.json')
+
+  const realFetch = globalThis.fetch
+  const withFetch = async (impl, run) => {
+    globalThis.fetch = impl
+    try {
+      return await run()
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  }
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
+  const pngAnswer = {
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({ data: [{ b64_json: pngBytes.toString('base64') }] }),
+    headers: new Headers(),
+  }
+
+  // 免费探测：/models 通了就不出图，也不该花钱。
+  const probeOk = await withFetch(
+    async () => ({
+      ok: true,
+      status: 200,
+      text: async () => '{}',
+      headers: new Headers(),
+    }),
+    () => imagePost('/api/motai/image-model/test', {}),
+  )
+  const probeOkBody = await probeOk.json()
+  assert.equal(probeOkBody.data.ok, true, 'image: probe reports ok')
+  assert.ok(probeOkBody.data.message.includes('没有出图'), 'image: probe says it did not draw')
+
+  const probeDenied = await withFetch(
+    async () => ({
+      ok: false,
+      status: 401,
+      text: async () => '{"error":"invalid api key"}',
+      headers: new Headers(),
+    }),
+    () => imagePost('/api/motai/image-model/test', {}),
+  )
+  const probeDeniedBody = await probeDenied.json()
+  assert.equal(probeDeniedBody.data.ok, false, 'image: 401 fails the test')
+  assert.ok(probeDeniedBody.data.message.includes('密钥无效'), 'image: 401 names the key')
+
+  // 出图：请求体与鉴权头都按 OpenAI 兼容约定发出。
+  let drawn = null
+  const covered = await withFetch(
+    async (url, init) => {
+      drawn = { url, init }
+      return pngAnswer
+    },
+    () => imageCover({ title: '雾港', author: '某人', summary: '一个关于旧港口的故事。' }),
+  )
+  const coveredBody = await covered.json()
+  assert.equal(coveredBody.ok, true, 'image: cover draws')
+  assert.equal(coveredBody.data.image, `data:image/png;base64,${pngBytes.toString('base64')}`, 'image: png data url')
+  assert.equal(drawn.url, 'https://api.openai.com/v1/images/generations', 'image: generation url')
+  assert.equal(drawn.init.headers.Authorization, 'Bearer sk-smoke-secret', 'image: bearer auth')
+  const requestBody = JSON.parse(drawn.init.body)
+  assert.equal(requestBody.model, 'gpt-image-1', 'image: model in body')
+  assert.equal(requestBody.size, '1024x1536', 'image: portrait size')
+  assert.equal(requestBody.response_format, 'b64_json', 'image: asks for bytes')
+  assert.ok(
+    requestBody.prompt.includes('不要出现任何文字') && requestBody.prompt.includes('雾港'),
+    'image: prompt keeps text out and names the book',
+  )
+  assert.equal(drawn.init.signal instanceof AbortSignal, true, 'image: the call carries a deadline')
+
+  const vendorDown = await withFetch(
+    async () => ({
+      ok: false,
+      status: 429,
+      text: async () => '{"error":"rate limited"}',
+      headers: new Headers(),
+    }),
+    () => imageCover({ title: '限流' }),
+  )
+  assert.equal(vendorDown.status, 503, 'image: a vendor failure is a 503')
+  const vendorDownBody = await vendorDown.json()
+  assert.ok(vendorDownBody.message.includes('限流'), 'image: 429 names throttling or balance')
+
+  const notAnImage = await withFetch(
+    async () => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({ data: [{ b64_json: Buffer.from('not a picture').toString('base64') }] }),
+      headers: new Headers(),
+    }),
+    () => imageCover({ title: '假图' }),
+  )
+  assert.equal(notAnImage.status, 502, 'image: a non-image answer is refused')
+
+  const tooBig = await withFetch(
+    async (url) => {
+      if (url.endsWith('/images/generations')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ data: [{ url: 'https://cdn.example.com/cover.png' }] }),
+          headers: new Headers(),
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        body: new Response('').body,
+        headers: new Headers({ 'content-length': String(8 * 1024 * 1024) }),
+      }
+    },
+    () => imageCover({ title: '太大' }),
+  )
+  assert.equal(tooBig.status, 502, 'image: a download over 6 MB is refused')
+
+  const timedOut = await withFetch(
+    async () => {
+      throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+    },
+    () => imageCover({ title: '超时' }),
+  )
+  assert.equal(timedOut.status, 503, 'image: a timeout is a 503')
+  const timedOutBody = await timedOut.json()
+  assert.ok(timedOutBody.message.includes('90 秒'), 'image: the timeout names the deadline')
 
   const sessionRoute = await byPath
     .get('/api/motai/session/open')
@@ -602,6 +797,7 @@ await build({
     paragraphs: join(repoRoot, 'src/core/paragraphs.ts'),
     source: join(repoRoot, 'src/core/source.ts'),
     production: join(repoRoot, 'src/core/production.ts'),
+    imageModel: join(repoRoot, 'src/core/image-model.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
@@ -621,6 +817,98 @@ const archive = await import(pathToFileURL(join(bundleDir, 'archive.js')).href +
 const docgen = await import(pathToFileURL(join(bundleDir, 'docgen.js')).href + stamp)
 const appearance = await import(pathToFileURL(join(bundleDir, 'appearance.js')).href + stamp)
 const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).href + stamp)
+const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).href + stamp)
+
+/*
+ * 图片模型的纯函数那一半：预设、地址规整、请求体、返回值与人话错误。
+ * 路由那一段已经用 mock fetch 验过链路，这里只钉住每条分支的取值。
+ */
+{
+  assert.equal(imageModel.credentialIdOf('openai'), 'motai/image-openai', 'image-model: record key')
+  for (const id of ['openai', 'siliconflow', 'ark', 'dashscope', 'custom']) {
+    assert.equal(
+      /^motai\/image-[a-z][a-z0-9-]*$/.test(imageModel.credentialIdOf(id)),
+      true,
+      `image-model: ${id} yields a legal record key`,
+    )
+  }
+  assert.equal(imageModel.normalizeBaseUrl(' https://x.dev/v1// '), 'https://x.dev/v1', 'image-model: url trimmed')
+  assert.equal(imageModel.isHttpUrl('https://x.dev'), true, 'image-model: https is a url')
+  assert.equal(imageModel.isHttpUrl('file:///etc/passwd'), false, 'image-model: file is not')
+  assert.equal(imageModel.isHttpUrl(''), false, 'image-model: empty is not a url')
+  assert.equal(imageModel.isImageProviderId('ark'), true, 'image-model: known provider')
+  assert.equal(imageModel.isImageProviderId('nope'), false, 'image-model: unknown provider')
+  assert.equal(imageModel.isAsyncProvider('ark'), true, 'image-model: ark polls')
+  assert.equal(imageModel.isAsyncProvider('openai'), false, 'image-model: openai is sync')
+
+  const before = imageModel.normalizeImageModelSettings(undefined)
+  assert.equal(before.provider, 'openai', 'image-model: default provider')
+  assert.equal(before.lastCheck, null, 'image-model: no check yet')
+  const seeded = imageModel.seedForProvider('siliconflow', before)
+  assert.equal(seeded.baseUrl, 'https://api.siliconflow.cn/v1', 'image-model: seed brings its url')
+  assert.equal(seeded.model, 'Kwai-Kolors/Kolors', 'image-model: seed brings its model')
+  const kept = imageModel.seedForProvider('custom', seeded)
+  assert.equal(kept.baseUrl, seeded.baseUrl, 'image-model: custom keeps what is there')
+  const messy = imageModel.normalizeImageModelSettings({
+    provider: 'ark',
+    baseUrl: 'https://ark.example/api/v3/',
+    model: '  doubao  ',
+    lastCheck: { at: '2026-01-01T00:00:00.000Z', ok: true, message: 'ok' },
+  })
+  assert.equal(messy.baseUrl, 'https://ark.example/api/v3', 'image-model: stored url normalized')
+  assert.equal(messy.model, 'doubao', 'image-model: stored model trimmed')
+  assert.equal(messy.lastCheck.ok, true, 'image-model: last check survives')
+
+  const request = imageModel.buildImageRequest(
+    { provider: 'openai', baseUrl: 'https://a.b/v1/', model: 'm' },
+    '画一张',
+  )
+  assert.equal(request.url, 'https://a.b/v1/images/generations', 'image-model: generation path')
+  const body = JSON.parse(request.init.body)
+  assert.equal(body.model, 'm', 'image-model: model in body')
+  assert.equal(body.response_format, 'b64_json', 'image-model: bytes requested')
+  assert.equal(body.n, 1, 'image-model: one image')
+  assert.equal(imageModel.imageAuthHeaders('k').Authorization, 'Bearer k', 'image-model: bearer header')
+
+  assert.equal(imageModel.imageSizeOf('openai', 'gpt-image-1'), '1024x1536', 'image-model: portrait size')
+  assert.equal(imageModel.imageSizeOf('custom', 'anything'), '1024x1024', 'image-model: square fallback')
+
+  assert.deepEqual(
+    imageModel.parseImageResponse({ data: [{ b64_json: 'AAA' }] }),
+    { kind: 'b64', data: 'AAA' },
+    'image-model: base64 answer',
+  )
+  assert.deepEqual(
+    imageModel.parseImageResponse({ data: [{ url: 'https://cdn.example.com/x.png' }] }),
+    { kind: 'url', url: 'https://cdn.example.com/x.png' },
+    'image-model: url answer',
+  )
+  assert.equal(imageModel.parseImageResponse({ data: [] }), null, 'image-model: empty data')
+  assert.equal(imageModel.parseImageResponse(null), null, 'image-model: null body')
+  assert.equal(
+    imageModel.parseImageResponse({ data: [{ url: 'file:///etc/passwd' }] }),
+    null,
+    'image-model: only http urls are followed',
+  )
+
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
+  assert.equal(imageModel.sniffImageMime(png), 'image/png', 'image-model: png magic')
+  assert.equal(imageModel.sniffImageMime(new Uint8Array(12)), null, 'image-model: zeros are not an image')
+
+  assert.ok(imageModel.describeImageError(401, '').includes('密钥'), 'image-model: 401 names the key')
+  assert.ok(imageModel.describeImageError(429, '').includes('限流'), 'image-model: 429 names throttling')
+  assert.ok(imageModel.describeImageError(503, '').includes('不可用'), 'image-model: 5xx names the vendor')
+  assert.ok(imageModel.describeImageError(500, 'boom').includes('boom'), 'image-model: vendor words kept')
+  assert.ok(
+    imageModel.describeImageError(500, 'x'.repeat(400)).length < 260,
+    'image-model: vendor words are excerpted',
+  )
+
+  const prompt = imageModel.imagePromptOf({ title: '雾港', author: '某人', summary: '旧港口。' })
+  assert.ok(prompt.includes('不要出现任何文字'), 'image-model: prompt keeps text out')
+  assert.ok(prompt.includes('雾港') && prompt.includes('旧港口。'), 'image-model: prompt carries the brief')
+  assert.ok(prompt.includes('下三分之一'), 'image-model: prompt leaves room for the title')
+}
 
 /**
  * Production frontmatter is shared by items, prompts and asset cards (design D3).

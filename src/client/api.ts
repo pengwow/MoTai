@@ -45,6 +45,9 @@ import type {
   ExportScope,
   BookCover,
   CoverDraft,
+  ImageModelSettings,
+  ImageModelView,
+  ImageTestResult,
   LayerView,
   LoreContent,
   LoreEntry,
@@ -159,6 +162,29 @@ export const api = {
    */
   coverDraft: (bookId: string): Promise<CoverDraft> =>
     call(`/book/cover-draft?bookId=${encodeURIComponent(bookId)}`),
+  /** The image model behind AI covers; the key is reduced to `hasKey`. */
+  imageModel: (): Promise<ImageModelView> => call('/image-model'),
+  saveImageModel: (
+    input: ImageModelSettings & { apiKey?: string },
+  ): Promise<ImageModelView> => post('/image-model/save', input),
+  /** One connectivity check: free probe first, a billed image only if the vendor has no `/models`. */
+  testImageModel: (
+    input: Partial<ImageModelSettings> & { apiKey?: string },
+  ): Promise<ImageTestResult> => post('/image-model/test', input),
+  /**
+   * Draw a cover with the configured image model.
+   *
+   * The answer is the vendor's image as a data URL; the client crops it, typesets
+   * the title and re-encodes it under the `book.json` payload cap. A brand-new
+   * book has no directory yet, so `bookId` is optional and only used for logging.
+   */
+  generateCoverImage: (input: {
+    bookId?: string
+    title: string
+    author: string
+    summary: string
+    hint?: string
+  }): Promise<{ image: string }> => post('/book/cover-image', input),
   openBook: (bookId: string): Promise<BookTree> => post('/book/open', { bookId }),
   createBook: (input: {
     title: string

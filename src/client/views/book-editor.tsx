@@ -7,22 +7,20 @@
  * modes: cover, title, author, tags, blurb.
  *
  * Cover: uploaded (downscaled in the browser), generated as an SVG from the
- * title, or drawn by the writing agent. All three end up as a data URL in
- * `book.json`, so nothing else has to move.
+ * title, or drawn by the image model configured in Settings. All three end up as
+ * a data URL in `book.json`, so nothing else has to move.
  *
- * The agent route is the odd one: the client cannot receive bytes from a chat
- * answer, so it asks the agent to *write a file* under `<book>/.motai/covers/`
- * and then polls `/book/cover-draft` for it. That is why the button turns into a
- * wait — and why it needs a book that already exists: the brief is built on the
- * Host from the saved title, author and blurb.
+ * The image-model route is one request and one answer: the Host calls the vendor
+ * (the key never reaches the page), the client crops the art, typesets the title
+ * and keeps the result in the form. Nothing is written until 保存.
  */
 import * as React from 'react'
 import { BOOK_SUMMARY_MAX, invalidBookTitleChars } from '../../core/book-input'
-import type { BookCover, BookListEntry, CoverDraft } from '../../core/types'
-import { ApiError, api, messageOf } from '../api'
+import type { BookCover, BookListEntry, ImageModelView } from '../../core/types'
+import { api, messageOf } from '../api'
 import {
   CoverUploadError,
-  coverFromDraft,
+  aiCover,
   generatedCover,
   paletteOf,
   uploadedCover,
@@ -141,25 +139,7 @@ const noteLine: React.CSSProperties = {
   marginTop: 2,
 }
 const noteLineBad: React.CSSProperties = { ...noteLine, color: 'var(--mt-warn)' }
-/** "不再等待" / "取回 AI 封面": a link on its own line under the sentence it acts on. */
-const stopLink: React.CSSProperties = {
-  ...linkButton,
-  display: 'block',
-  height: 'auto',
-  padding: 0,
-  marginTop: 3,
-  fontSize: uiFont(10.5),
-  color: 'var(--mt-accent)',
-  textDecoration: 'underline',
-  textUnderlineOffset: 2,
-}
-
-/** How often the editor asks whether the agent has saved a cover yet. */
-const POLL_MS = 1500
-/** Long enough for a session that has to think; short enough not to hang forever. */
-const WAIT_MS = 120_000
-
-type AiPhase = 'idle' | 'waiting' | 'done' | 'timeout' | 'error'
+type AiPhase = 'idle' | 'waiting' | 'done' | 'error'
 /** Whether the current artwork follows the title, or is something we must not overwrite. */
 type CoverSource = 'none' | 'auto' | 'fixed'
 
@@ -185,104 +165,57 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
   /** The title's own inline error, so a blocked 创建 says which character is wrong. */
   const [titleError, setTitleError] = React.useState('')
   const fileInput = React.useRef<HTMLInputElement | null>(null)
-  const aiTimer = React.useRef<number | null>(null)
   const trapped = useFocusTrap<HTMLDivElement>(true, onClose)
 
-  const stopWaiting = React.useCallback((): void => {
-    if (aiTimer.current !== null) {
-      window.clearTimeout(aiTimer.current)
-      aiTimer.current = null
+  const [imageModel, setImageModel] = React.useState<ImageModelView | null>(null)
+
+  // The image model is library-level and configured in Settings; this dialog only
+  // needs to know whether it is usable and, when it is not, say where to go.
+  React.useEffect(() => {
+    let live = true
+    void api
+      .imageModel()
+      .then((next) => {
+        if (live) setImageModel(next)
+      })
+      .catch(() => {
+        // A Host without the route simply leaves the button disabled.
+      })
+    return () => {
+      live = false
     }
   }, [])
-  // Closing the dialog mid-wait must not leave a timer poking a dead component.
-  React.useEffect(() => stopWaiting, [stopWaiting])
 
-  /** Take a draft out of `.motai/covers/` and make it the preview. */
-  const adoptDraft = React.useCallback(async (draft: CoverDraft): Promise<void> => {
-    setCover(await coverFromDraft(draft))
-    setSource('fixed')
-    setAi('done')
-    setAiNote('')
-  }, [])
-
-  /**
-   * Watch the covers directory until the agent writes something newer than `since`.
-   *
-   * Deliberately not tied to the write request: that resolves as soon as the
-   * prompt is queued, minutes before the agent has drawn anything. A failed poll
-   * is ignored — the Host may be mid-restart — and the deadline ends the wait.
-   */
-  const waitForCover = React.useCallback(
-    (bookId: string, since: number, deadline: number): void => {
-      const tick = async (): Promise<void> => {
-        aiTimer.current = null
-        try {
-          const draft = await api.coverDraft(bookId)
-          const stamped = draft.exists && draft.updatedAt ? Date.parse(draft.updatedAt) : Number.NaN
-          if (draft.exists && stamped >= since) {
-            await adoptDraft(draft)
-            return
-          }
-        } catch (cause) {
-          // A missing route means this Host predates the feature (the client bundle
-          // is newer than the process serving it); waiting two minutes for that
-          // would blame the agent for something it was never asked to do.
-          if (cause instanceof ApiError && cause.status === 404) {
-            setAi('error')
-            setAiNote(t('bookFormAiNoRoute'))
-            return
-          }
-          // Anything else is transient; the deadline is what gives up.
-        }
-        if (Date.now() > deadline) {
-          setAi('timeout')
-          return
-        }
-        aiTimer.current = window.setTimeout(() => void tick(), POLL_MS)
-      }
-      void tick()
-    },
-    [adoptDraft],
+  /** Whether Settings holds a complete image model (address, model and a key). */
+  const imageReady = Boolean(
+    imageModel?.hasKey &&
+      imageModel.settings.baseUrl.trim().length > 0 &&
+      imageModel.settings.model.trim().length > 0,
   )
 
   /**
-   * Release switch for 「让 AI 画封面」.
+   * Draw a cover with the configured image model.
    *
-   * The author is validating it by hand; this constant is the only gate.
+   * One request, one answer: the Host calls the vendor, the page crops the result
+   * and typesets the title. A book that does not exist yet still gets a cover —
+   * the brief only needs the values on screen.
    */
-  const AI_COVER_READY = true
-
-  /** Ask the writing agent to design a cover, then wait for the file it writes. */
   const runAi = async (): Promise<void> => {
-    if (!book || ai === 'waiting') return
-    const since = Date.now()
+    if (ai === 'waiting' || !imageReady) return
     setAi('waiting')
     setAiNote('')
+    const bookTitle = title.trim() || t('bookFormUntitled')
     try {
-      await api.writeRequest({
-        bookId: book.id,
-        mode: 'cover',
-        instruction: note.trim() || undefined,
+      const answer = await api.generateCoverImage({
+        ...(book ? { bookId: book.id } : {}),
+        title: bookTitle,
+        author: author.trim(),
+        summary: summary.trim(),
+        ...(note.trim().length > 0 ? { hint: note.trim() } : {}),
       })
-    } catch (cause) {
-      setAi('error')
-      setAiNote(`${t('bookFormAiFailed')}${messageOf(cause)}`)
-      return
-    }
-    waitForCover(book.id, since, since + WAIT_MS)
-  }
-
-  /** After a timeout: look once more, without asking again. */
-  const pickupDraft = async (): Promise<void> => {
-    if (!book) return
-    try {
-      const draft = await api.coverDraft(book.id)
-      if (!draft.exists) {
-        setAi('timeout')
-        setAiNote(t('bookFormAiTimeout'))
-        return
-      }
-      await adoptDraft(draft)
+      setCover(await aiCover(answer.image, bookTitle, author.trim()))
+      setSource('fixed')
+      setAi('done')
     } catch (cause) {
       setAi('error')
       setAiNote(`${t('bookFormAiFailed')}${messageOf(cause)}`)
@@ -560,51 +493,32 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
                   style={{ ...input, flex: '1 1 auto' }}
                   value={note}
                   maxLength={80}
-                  disabled={!AI_COVER_READY || creating || ai === 'waiting'}
+                  disabled={!imageReady || ai === 'waiting'}
                   aria-label={t('bookFormAiNote')}
                   placeholder={t('bookFormAiNote')}
                   onChange={(event) => setNote(event.target.value)}
                 />
                 <button
                   style={primary}
-                  disabled={!AI_COVER_READY || creating || ai === 'waiting' || coverBusy}
-                  title={AI_COVER_READY ? undefined : t('bookFormAiHold')}
+                  disabled={!imageReady || ai === 'waiting' || coverBusy}
+                  title={imageReady ? undefined : t('bookFormAiNoModel')}
                   onClick={() => void runAi()}
                 >
-                  {ai === 'waiting' ? t('bookFormAiBusy') : t('bookFormAi')}
+                  {ai === 'waiting'
+                    ? t('bookFormAiBusy')
+                    : ai === 'done'
+                      ? t('bookFormAiRetry')
+                      : t('bookFormAi')}
                 </button>
               </div>
-              {!AI_COVER_READY ? (
-                <span style={hint}>{t('bookFormAiHold')}</span>
-              ) : creating ? (
-                <span style={hint}>{t('bookFormAiCreateFirst')}</span>
+              {!imageReady ? (
+                <span style={{ ...hint, color: 'var(--mt-warn)' }}>{t('bookFormAiNoModel')}</span>
               ) : ai === 'waiting' ? (
-                <div style={noteLine}>
-                  <span>{t('bookFormAiWaiting')}</span>
-                  <button
-                    style={stopLink}
-                    onClick={() => {
-                      stopWaiting()
-                      setAi('timeout')
-                      setAiNote(t('bookFormAiTimeout'))
-                    }}
-                  >
-                    {t('bookFormAiStop')}
-                  </button>
-                </div>
+                <span style={noteLine}>{t('bookFormAiWaiting')}</span>
               ) : ai === 'done' ? (
                 <span style={noteLine}>{t('bookFormAiDone')}</span>
-              ) : ai === 'timeout' ? (
-                <div style={noteLineBad}>
-                  <span>{aiNote || t('bookFormAiTimeout')}</span>
-                  <button style={stopLink} onClick={() => void pickupDraft()}>
-                    {t('bookFormAiPickup')}
-                  </button>
-                </div>
               ) : ai === 'error' ? (
                 <span style={noteLineBad}>{aiNote}</span>
-              ) : !AI_COVER_READY ? (
-                <span style={hint}>{t('bookFormAiHold')}</span>
               ) : (
                 <span style={hint}>{t('bookFormAiHint')}</span>
               )}

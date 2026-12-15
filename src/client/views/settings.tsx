@@ -10,12 +10,15 @@ import * as React from 'react'
 import type { Appearance } from '../appearance'
 import type {
   HealthReport,
+  ImageModelView,
+  ImageProviderId,
   ModelCatalogView,
   MotaiModelSelection,
   MotaiSettings,
   MotaiState,
 } from '../../core/types'
 import { api, messageOf } from '../api'
+import { seedForProvider } from '../../core/image-model'
 import { useTranslate, type ClientContext } from '../ctx'
 import { useHoverTip } from '../hover-tip'
 import { ModelField } from '../model'
@@ -26,8 +29,10 @@ import {
   label,
   linkButton,
   pageTitle,
+  primary,
   row,
   select,
+  spacer,
   uiFont,
 } from '../styles'
 import { AppearanceSample, AppearanceSection } from './appearance'
@@ -92,12 +97,15 @@ const SETTINGS_CSS = `
     grid-template-areas:
       'general model'
       'preview preview'
+      'image image'
       'skeleton library'
       'version library';
   }
   .motai-settings-general { grid-area: general; }
   /* 示例跨两列：一张按真实字号排的纸要 700px 宽，半栏塞不下，字就只能跟着缩小。 */
   .motai-settings-preview { grid-area: preview; }
+  /* 图片模型也要整行：地址一列、密钥一列，半栏会把地址截成两段。 */
+  .motai-settings-image { grid-area: image; }
   .motai-settings-model { grid-area: model; }
   .motai-settings-skeleton { grid-area: skeleton; }
   .motai-settings-library { grid-area: library; }
@@ -151,6 +159,20 @@ const pkgLink: React.CSSProperties = {
 }
 
 const control: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5 }
+const sectionTitle: React.CSSProperties = {
+  fontSize: uiFont(13.5),
+  fontWeight: 650,
+  color: 'var(--mt-text)',
+  letterSpacing: '.02em',
+}
+const badge = (ok: boolean): React.CSSProperties => ({
+  padding: '1px 8px',
+  borderRadius: 999,
+  border: `1px solid ${ok ? 'var(--mt-ok)' : 'var(--mt-line-2)'}`,
+  color: ok ? 'var(--mt-ok)' : 'var(--mt-text-3)',
+  fontSize: uiFont(11),
+  whiteSpace: 'nowrap',
+})
 /** 与宿主夹取的范围一致（core/service.ts 的 AUTOSAVE_RANGE / BUDGET_RANGE）。 */
 const AUTOSAVE_MIN = 200
 const AUTOSAVE_MAX = 5000
@@ -187,6 +209,14 @@ export function SettingsView({
   /** 两处数字输入：自动保存要避开正在敲的那一格，别把半截数字改回去。 */
   const autosaveRef = React.useRef<HTMLInputElement | null>(null)
   const budgetRef = React.useRef<HTMLInputElement | null>(null)
+  /**
+   * 图片模型与写作模型分开存：它有自己的一张价、自己的密钥，改动还要显式保存
+   * （密钥输入框不能自动存，否则敲到一半就写进去了）。
+   */
+  const [imageModel, setImageModel] = React.useState<ImageModelView | null>(null)
+  const [imageKey, setImageKey] = React.useState('')
+  const [imageBusy, setImageBusy] = React.useState<'save' | 'test' | null>(null)
+  const [imageStatus, setImageStatus] = React.useState<{ ok: boolean; text: string } | null>(null)
   /** The page swaps to its sub-pages in place; the panel's own view stays `settings`. */
   const [sub, setSub] = React.useState<'main' | 'skeleton'>('main')
 
@@ -203,6 +233,21 @@ export function SettingsView({
         if (!live) return
         setCatalog(next)
         setDefaultModel(next.default)
+      })
+      .catch((cause: unknown) => {
+        if (live) onError(messageOf(cause))
+      })
+    return () => {
+      live = false
+    }
+  }, [onError])
+
+  React.useEffect(() => {
+    let live = true
+    void api
+      .imageModel()
+      .then((next) => {
+        if (live) setImageModel(next)
       })
       .catch((cause: unknown) => {
         if (live) onError(messageOf(cause))
@@ -251,6 +296,62 @@ export function SettingsView({
       await persist()
     } catch (cause) {
       onError(messageOf(cause))
+    }
+  }
+
+  const changeImage = (patch: Partial<ImageModelView['settings']>): void => {
+    setImageModel((current) =>
+      current === null ? current : { ...current, settings: { ...current.settings, ...patch } },
+    )
+    setImageStatus(null)
+  }
+
+  /** 换服务商只带回它的默认地址与建议模型；`custom` 不覆盖已经填好的内容。 */
+  const chooseProvider = (id: ImageProviderId): void => {
+    setImageModel((current) =>
+      current === null ? current : { ...current, settings: seedForProvider(id, current.settings) },
+    )
+    setImageStatus(null)
+  }
+
+  const saveImage = async (): Promise<void> => {
+    if (imageModel === null) return
+    setImageBusy('save')
+    try {
+      const next = await api.saveImageModel({
+        ...imageModel.settings,
+        ...(imageKey.trim().length > 0 ? { apiKey: imageKey.trim() } : {}),
+      })
+      setImageModel(next)
+      setImageKey('')
+      setImageStatus({ ok: true, text: t('saveSaved') })
+    } catch (cause) {
+      setImageStatus({ ok: false, text: messageOf(cause) })
+    } finally {
+      setImageBusy(null)
+    }
+  }
+
+  /** 测的是屏幕上这一份，可能就是还没保存的；Host 会把它当作临时配置用。 */
+  const testImage = async (): Promise<void> => {
+    if (imageModel === null) return
+    setImageBusy('test')
+    setImageStatus(null)
+    try {
+      const result = await api.testImageModel({
+        ...imageModel.settings,
+        ...(imageKey.trim().length > 0 ? { apiKey: imageKey.trim() } : {}),
+      })
+      setImageStatus({
+        ok: result.ok,
+        text: result.ok
+          ? `${t('settingsImageCheckOk')} · ${(result.ms / 1000).toFixed(1)}s · ${result.message}`
+          : `${t('settingsImageCheckFail')}：${result.message}`,
+      })
+    } catch (cause) {
+      setImageStatus({ ok: false, text: messageOf(cause) })
+    } finally {
+      setImageBusy(null)
     }
   }
 
@@ -406,6 +507,143 @@ export function SettingsView({
                 </label>
               </div>
             </div>
+          </div>
+
+          <div className="motai-settings-card motai-settings-image" style={section}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+              <span style={sectionTitle}>{t('settingsImageTitle')}</span>
+              <span style={hint}>{t('settingsImageSubtitle')}</span>
+              <span style={spacer} />
+              <span style={badge(imageModel?.hasKey === true)}>
+                {imageModel?.hasKey ? t('settingsImageConfigured') : t('settingsImageUnconfigured')}
+              </span>
+            </div>
+            <span style={hint}>{t('settingsImageShared')}</span>
+            {imageModel === null ? (
+              <span style={hint}>{t('loading')}</span>
+            ) : (
+              <>
+                <div className="motai-set-field">
+                  <span style={label}>{t('settingsImageProvider')}</span>
+                  <div style={control}>
+                    <select
+                      style={select}
+                      value={imageModel.settings.provider}
+                      onChange={(event) =>
+                        chooseProvider(event.currentTarget.value as ImageProviderId)
+                      }
+                    >
+                      {imageModel.presets.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.name}
+                        </option>
+                      ))}
+                    </select>
+                    <span style={hint}>{t('settingsImageProviderHint')}</span>
+                    {imageModel.presets.find((item) => item.id === imageModel.settings.provider)
+                      ?.async ? (
+                      <span style={{ ...hint, color: 'var(--mt-warn)' }}>
+                        {t('settingsImageAsync')}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="motai-set-field">
+                  <span style={label}>{t('settingsImageBaseUrl')}</span>
+                  <div style={control}>
+                    <input
+                      style={{ ...input, fontFamily: 'var(--mt-mono)', fontSize: uiFont(11.5) }}
+                      value={imageModel.settings.baseUrl}
+                      title={imageModel.settings.baseUrl}
+                      spellCheck={false}
+                      placeholder="https://api.openai.com/v1"
+                      onChange={(event) => changeImage({ baseUrl: event.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="motai-set-field">
+                  <span style={label}>{t('settingsImageModel')}</span>
+                  <div style={control}>
+                    <input
+                      style={{ ...input, fontFamily: 'var(--mt-mono)', fontSize: uiFont(11.5) }}
+                      value={imageModel.settings.model}
+                      spellCheck={false}
+                      placeholder="gpt-image-1"
+                      onChange={(event) => changeImage({ model: event.target.value })}
+                    />
+                    <span style={hint}>{t('settingsImageModelHint')}</span>
+                  </div>
+                </div>
+
+                <div className="motai-set-field">
+                  <span style={label}>{t('settingsImageKey')}</span>
+                  <div style={control}>
+                    <input
+                      style={{ ...input, fontFamily: 'var(--mt-mono)', fontSize: uiFont(11.5) }}
+                      type="password"
+                      value={imageKey}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={
+                        imageModel.hasKey ? t('settingsImageKeySaved') : t('settingsImageKeyEmpty')
+                      }
+                      onChange={(event) => {
+                        setImageKey(event.target.value)
+                        setImageStatus(null)
+                      }}
+                    />
+                    <span style={hint}>{t('settingsImageKeyHint')}</span>
+                  </div>
+                </div>
+
+                <div style={row}>
+                  <button
+                    style={button}
+                    disabled={imageBusy !== null}
+                    onClick={() => void testImage()}
+                  >
+                    {imageBusy === 'test' ? t('settingsImageTesting') : t('settingsImageTest')}
+                  </button>
+                  <span style={hint}>{t('settingsImageTestCost')}</span>
+                  <span style={spacer} />
+                  {imageStatus !== null ? (
+                    <span
+                      style={{
+                        ...hint,
+                        color: imageStatus.ok ? 'var(--mt-ok)' : 'var(--mt-error)',
+                      }}
+                    >
+                      {imageStatus.text}
+                    </span>
+                  ) : imageModel.settings.lastCheck !== null ? (
+                    <span
+                      style={{
+                        ...hint,
+                        color: imageModel.settings.lastCheck.ok ? 'var(--mt-ok)' : 'var(--mt-error)',
+                      }}
+                    >
+                      {imageModel.settings.lastCheck.ok
+                        ? t('settingsImageCheckOk')
+                        : t('settingsImageCheckFail')}
+                      {' · '}
+                      {imageModel.settings.lastCheck.message}
+                    </span>
+                  ) : (
+                    <span style={hint}>{t('settingsImageNever')}</span>
+                  )}
+                  <button
+                    style={primary}
+                    disabled={imageBusy !== null}
+                    onClick={() => void saveImage()}
+                  >
+                    {imageBusy === 'save' ? t('loading') : t('settingsImageSave')}
+                  </button>
+                </div>
+                <span style={hint}>{t('settingsImagePrompt')}</span>
+              </>
+            )}
           </div>
 
           <div className="motai-settings-card motai-settings-skeleton" style={section}>

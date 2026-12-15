@@ -26,6 +26,10 @@ function normalize(parsed: Partial<PluginState>): PluginState {
     sessions,
     settings:
       parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : undefined,
+    // The image model is normalized again by the service on read; here it only has
+    // to survive the round trip.
+    imageModel:
+      parsed.imageModel && typeof parsed.imageModel === 'object' ? parsed.imageModel : undefined,
   }
 }
 
@@ -50,6 +54,7 @@ export function createStatePort(repo: BookRepo, libraryRoot: string): StatePort 
             lastBookId: state.lastBookId,
             sessions: state.sessions ?? {},
             ...(state.settings ? { settings: state.settings } : {}),
+            ...(state.imageModel ? { imageModel: state.imageModel } : {}),
           },
           null,
           2,

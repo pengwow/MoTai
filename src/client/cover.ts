@@ -218,6 +218,87 @@ export async function uploadedCover(file: File): Promise<BookCover> {
 }
 
 /**
+ * Turn the image model's answer into a cover.
+ *
+ * The vendor draws the artwork; the title and author are typeset here. Image
+ * models routinely get Chinese glyphs wrong, and the book's own name is the one
+ * thing every reader reads — so the prompt asks for art with a quiet lower third,
+ * and this function puts the type back on top.
+ *
+ * @param source - the vendor's image as a data URL.
+ * @param title - rendered as up to three lines at the foot of the cover.
+ * @param author - a small line under the title; empty is fine.
+ */
+export async function aiCover(source: string, title: string, author: string): Promise<BookCover> {
+  const image = await loadImage(source)
+  const canvas = document.createElement('canvas')
+  canvas.width = COVER_WIDTH
+  canvas.height = COVER_HEIGHT
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('canvas is unavailable')
+
+  const scale = Math.max(COVER_WIDTH / image.width, COVER_HEIGHT / image.height)
+  const width = image.width * scale
+  const height = image.height * scale
+  context.drawImage(image, (COVER_WIDTH - width) / 2, (COVER_HEIGHT - height) / 2, width, height)
+
+  // A scrim, not a panel: the art stays visible while the foot stays readable.
+  const scrim = context.createLinearGradient(0, COVER_HEIGHT * 0.34, 0, COVER_HEIGHT)
+  scrim.addColorStop(0, 'rgba(12, 10, 9, 0)')
+  scrim.addColorStop(0.55, 'rgba(12, 10, 9, 0.46)')
+  scrim.addColorStop(1, 'rgba(12, 10, 9, 0.86)')
+  context.fillStyle = scrim
+  context.fillRect(0, 0, COVER_WIDTH, COVER_HEIGHT)
+
+  const lines = wrapTitle(title)
+  const lineHeight = 56
+  const titleTop = COVER_HEIGHT - 128 - (lines.length - 1) * lineHeight
+  context.textBaseline = 'alphabetic'
+  context.fillStyle = '#f5efe3'
+  context.font = '48px "Songti SC", "STSong", "Noto Serif SC", serif'
+  context.shadowColor = 'rgba(0, 0, 0, 0.45)'
+  context.shadowBlur = 8
+  lines.forEach((line, index) => {
+    // Canvas has no tracking; the drawn covers use a wide one, so space it by hand.
+    let x = 54
+    for (const char of line) {
+      context.fillText(char, x, titleTop + index * lineHeight)
+      x += context.measureText(char).width + 8
+    }
+  })
+  context.shadowBlur = 0
+
+  // The same short rule the generated covers put above the title block.
+  context.fillStyle = 'rgba(245, 239, 227, 0.5)'
+  context.fillRect(54, titleTop - 34, 64, 1)
+
+  if (author.trim().length > 0) {
+    context.fillStyle = 'rgba(245, 239, 227, 0.72)'
+    context.font = '16px "Songti SC", "STSong", "Noto Serif SC", serif'
+    let x = 56
+    for (const char of author.trim()) {
+      context.fillText(char, x, COVER_HEIGHT - 50)
+      x += context.measureText(char).width + 3
+    }
+  }
+
+  // Cinnabar seal, like the covers composed here.
+  context.fillStyle = '#a8452f'
+  context.fillRect(COVER_WIDTH - 82, COVER_HEIGHT - 86, 34, 34)
+  context.fillStyle = '#fff'
+  context.font = '17px "Songti SC", "STSong", serif'
+  context.textAlign = 'center'
+  context.fillText(title.trim().slice(0, 1) || '墨', COVER_WIDTH - 65, COVER_HEIGHT - 62)
+  context.textAlign = 'left'
+
+  for (const quality of [0.82, 0.72, 0.6, 0.48]) {
+    const url = canvas.toDataURL('image/jpeg', quality)
+    if (url.length <= UPLOAD_MAX_CHARS) return { kind: 'image', url }
+  }
+  throw new Error('image is too large')
+}
+
+/**
  * Turn what the agent left in `.motai/covers/` into a cover we can store.
  *
  * An SVG is kept as-is (a few KB, scales, and keeps its type crisp); anything
