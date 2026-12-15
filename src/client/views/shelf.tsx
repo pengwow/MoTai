@@ -87,7 +87,10 @@ const chip: React.CSSProperties = {
 }
 const grid: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+  // 300px against a ~950px pane leaves two 415px cards and 550px-tall covers:
+  // a gallery, not a shelf. 220px gives three across at that width, and still
+  // grows to a comfortable 250–280px when the pane is wide.
+  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
   gap: 16,
 }
 const card: React.CSSProperties = {

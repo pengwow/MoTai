@@ -276,6 +276,12 @@ const cases: Record<string, Case> = {
       coverBox !== undefined && Math.abs(coverBox.width / coverBox.height - 0.75) < 0.01,
       coverBox === undefined ? 'missing' : `${Math.round(coverBox.width)}×${Math.round(coverBox.height)}`,
     )
+    const cardBox = (document.querySelector('.motai-book') as HTMLElement).getBoundingClientRect()
+    expect(
+      '书架卡片收在 220–300px，不再撑成一整屏',
+      cardBox.width >= 220 && cardBox.width <= 300,
+      `${Math.round(cardBox.width)}px`,
+    )
     const cardOpen = Array.from(document.querySelectorAll('.motai-book button')).map(
       (node) => (node.textContent || '').trim(),
     )
