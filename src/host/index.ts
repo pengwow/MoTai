@@ -1369,6 +1369,42 @@ export function apply(ctx: HostContext) {
     return lines.filter((line) => line !== '').join('\n')
   }
 
+  /**
+   * The brief for a book that the author created with the opening wizard.
+   *
+   * The wizard's answers already sit in `.motai/guide.json`, so the prompt names the
+   * file instead of repeating it: one source for the brief, and a skill that can be
+   * re-run by hand if the first session was interrupted. The skill carries the
+   * document-by-document recipe; this prompt only says "do it once, do not write prose".
+   */
+  const buildGuidePrompt = async (bookId: string): Promise<string> => {
+    const brief = await service.readGuide(bookId)
+    if (brief === null) throw invalid('this book has no opening guide')
+    const meta = await service.readBook(bookId)
+    const skipLabels: Record<string, string> = {
+      position: '定位',
+      story: '故事与主角',
+      world: '世界观',
+      outline: '大纲',
+    }
+    const skipped = brief.guide.skipped
+      .map((id) => skipLabels[id] ?? id)
+      .filter((label) => label.length > 0)
+    return [
+      '【开书引导】这本书刚建好，作者选了引导创建。先加载技能 motai-start（用 skill 工具），再按它把骨架搭好。',
+      '',
+      `书：《${meta.title}》 · 写作语言：${brief.locale === 'en' ? '英文' : '中文'}`,
+      '过程说明和最后的汇报都用这本书的语言（中文书写中文，英文书写英文）；不要先写一句英文旁白，直接调用工具。',
+      '作者的完整选择在 .motai/guide.json（用 read 读取）；再读 README.md 与要改的骨架文档。',
+      '按技能里的顺序写：定位与总纲 → 世界观三层规则 → 主角卡与人物索引 → 文风与温度 → 情节线状态 → 第一章细纲 → 初始状态。',
+      '作者没填的项按类型给建议并标「（建议，可改）」；拿不准的写「（待定）」，不要编。主角姓名与类型都缺时只问一次，问完继续。',
+      skipped.length > 0
+        ? `作者交给 Agent 的部分：${skipped.join('、')}。按技能给一次建议并标「（建议，可改）」，不要为了填空反复追问；同人原著这类无法推断的信息按技能问一次。`
+        : '',
+      '这次不写 chapters/ 正文，不改 book.json，不问已经给出的信息。写完用一段话汇报：写了哪些文件、下一步三条建议。',
+    ].join('\n')
+  }
+
   /** Assemble the instruction the writing agent receives (§12.4 budgets, trimmed for M2). */
   const buildWritePrompt = async (input: {
     bookId: string
@@ -1942,7 +1978,11 @@ export function apply(ctx: HostContext) {
     const agent = (resolved as { agent?: { id?: unknown } }).agent
     if (agent === undefined || typeof agent.id !== 'string') throw notFound('session is not live')
     try {
-      const accepted = await questions.answer({ id: agent.id }, callId, { answers })
+      // DSH checks the live Agent by identity (`agents.get(id) === agent`), not
+      // just by id. Passing `{ id }` here makes every answer look like it came
+      // from a dead caller: "human interaction requires the exact live calling
+      // agent". Keep the resolved instance intact.
+      const accepted = await questions.answer(agent as { id: string }, callId, { answers })
       pendingCalls.delete(callId)
       return { accepted: true, queued: accepted === false }
     } catch (cause) {
@@ -3019,6 +3059,7 @@ export function apply(ctx: HostContext) {
         tags: body.tags,
         cover: body.cover,
         locale: localeOf(body),
+        ...(body.guide === undefined ? {} : { guide: body.guide }),
       })
       // A book starts its version history immediately (v0.3 D2); a machine without
       // `git` still gets a usable book, just without per-turn versions.
@@ -3967,6 +4008,26 @@ export function apply(ctx: HostContext) {
         quotes: quoteListOf(body),
         sessionId: optionalString(body, 'sessionId', 120),
       })
+    }),
+
+    /**
+     * Start the opening-guide task for a book the wizard created.
+     *
+     * Separate from `/write-request`: that route speaks about a chapter, and this
+     * task has no chapter. It reads `.motai/guide.json` so the call can be retried
+     * after a failed session without losing the author's answers.
+     */
+    route('POST', '/guide/start', async (request) => {
+      const body = await readJson(request)
+      const bookId = requiredString(body, 'bookId', 80)
+      const content = await buildGuidePrompt(bookId)
+      const sent = await sendToSession({
+        bookId,
+        slot: 'write',
+        content,
+        label: 'opening guide',
+      })
+      return { sessionId: sent.sessionId, requestId: sent.requestId }
     }),
 
     /**

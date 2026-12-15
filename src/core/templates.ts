@@ -110,21 +110,27 @@ chapters/ holds the prose; .motai/ is plugin-private derived data (word counts, 
     zh: `# 世界观规则
 
 > 这一层是真相：读者暂时看不到，但作者与 Agent 写的时候必须遵守。规则要变，先改这里，再改正文。
+> 三层规则按顺序定：核心冲突 → 物理层 → 社会层 → 约束层。规则对双方一致，不为情节让步。
 
-## 一、世界基本法则
+## 一、核心冲突
 
-- （法则一：写死的东西，不能违反）
-- （法则二：违反的代价是什么，由谁承担）
+- （这本书真正在打的是什么：个人 vs 体系 / 人与人 / 人与自己；下面的每一条设定都为它服务）
 
-## 二、力量、技术、制度的边界
+## 二、物理层：世界的基本法则
 
-- （能做到什么；代价是什么；谁有权做）
+- （有没有超自然；能量、技术或能力的来源、使用方式、边界分别是什么）
+- （代价是什么、由谁承担；写死的东西不能违反）
 
-## 三、禁忌与例外
+## 三、社会层：权力、阶层与禁忌
 
-- （绝对不能发生的事；什么条件下可以破例）
+- （权力怎么分；钱怎么流动；律法、阶层、日常文化；主要冲突由哪一层承载）
 
-## 四、单元设定索引
+## 四、约束层：代价与绝对禁区
+
+- （绝对不能发生的事；什么条件下可以破例，破例要付什么代价）
+- （力量上限与稀缺资源；主角为什么不能随手用某一招）
+
+## 五、单元设定索引
 
 world/arcs/ 一个单元一个文件，正文只有两节，标题固定：## A 面 · 读者视角 与 ## B 面 · 设定真相。
 本文件只放跨单元共用的规则，单元内的规则写进对应的 arc 文件。
@@ -132,21 +138,27 @@ world/arcs/ 一个单元一个文件，正文只有两节，标题固定：## A 
     en: `# World rules
 
 > This is the truth layer: the reader cannot see it yet, and the writer and the agent must obey it. If a rule must change, change it here first, then change the text.
+> Settle three layers in order: core conflict → physics → society → constraints. Rules bind both sides and never bend for the plot.
 
-## 1. Basic laws of the world
+## 1. Core conflict
 
-- (Law one: something fixed, never contradicted)
-- (Law two: what breaking it costs, and who pays)
+- (What this book is really fighting: a person against a system / another person / themselves; every rule below serves it)
 
-## 2. Limits of power, technology, and institutions
+## 2. Physics: the basic laws of the world
 
-- (What can be done; what it costs; who is allowed to do it)
+- (Is there the supernatural? Where do energy, technology, or power come from, how are they used, and where are the limits?)
+- (What does it cost, and who pays? What is fixed must never be contradicted)
 
-## 3. Taboos and exceptions
+## 3. Society: power, class, and taboo
 
-- (What must never happen; under what conditions the rule bends)
+- (How power is divided; how money moves; law, class, daily culture; which layer carries the main conflict)
 
-## 4. Arc sheet index
+## 4. Constraints: cost and absolute limits
+
+- (What must never happen; under what conditions the rule bends, and what breaking it costs)
+- (The ceiling of power and the scarce resource; why the protagonist cannot simply use a certain move)
+
+## 5. Arc sheet index
 
 world/arcs/ holds one file per arc with exactly two fixed sections: ## Side A · reader view and ## Side B · author truth.
 Keep shared rules here; rules that belong to one arc go in that arc's file.
@@ -249,6 +261,9 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
 ## 二、卡片格式
 
 - 每张卡首部固定两行：tier: S|A|B|C 与 aliases: []（没有别名就留空数组）。
+- 卡的正文是五维：基本身份、核心性格、灵魂场域、语言指纹、关系与弧线。
+  分级要求：S 级五维齐全、灵魂场域 ≥5 条铁律；A 级五维齐全、3–4 条；B 级身份 + 核心性格 + 语言指纹；C 级一个记忆钩子 + 一句话。
+- 灵魂场域是「在 X 情况下他一定会 Y」「任何情况下他都不会 Z」；一旦写下，全书不得破坏，剧情要破坏就改剧情或改这一页，不允许「就这一次」。
 - 缺 tier 的卡归“未分层”，不参与索引排序。
 - 正文里出现别名时按同一人处理，别名统一写进 aliases。
 `,
@@ -268,6 +283,9 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
 ## 2. Card format
 
 - The first two lines of a card are fixed: tier: S|A|B|C and aliases: [] (an empty array when there are none).
+- The body has five dimensions: basic identity, core personality, soul field, speech fingerprint, relations and arc.
+  Requirements by tier: S has all five and at least five soul-field laws; A has all five and three or four laws; B keeps identity + core personality + speech fingerprint; C gets one memory hook and one sentence.
+- The soul field reads "in situation X they always do Y" or "they never do Z"; once written, no chapter may break it. If the plot demands it, change the plot or this page — never "just this once".
 - A card without tier counts as unranked and is not sorted into this index.
 - An alias in the prose refers to the same person; record every alias in aliases.
 `,
@@ -333,6 +351,17 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
 
 > 全书粗骨架：开卷前由作者与 Agent 一起定，三卷各写目标与转折；一章的拍子写进细纲。
 
+## 〇、定位
+
+- 场景：短篇 / 中篇 / 长篇网文 / 同人
+- 篇幅：短（3k–30k）/ 中（30k–100k）/ 长（100k+）
+- 类型：
+- 视角：第一人称 / 第三人称限知 / 第三人称全知 / 多视角
+- 温度：1 平稳 / 2 轻推 / 3 紧绷 / 4 高潮 / 5 失控
+- 同人：（仅同人）原著 / 角色 / 时间线锚点 / 同人类型 / CP 层级
+
+> 这六行先定，再写下面的大纲；类型决定文风取向，温度决定句子长短与节拍配比。
+
 ## 一、一句话故事
 
 - （主角要什么；谁或什么拦着；输了会怎样）
@@ -353,6 +382,17 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
     en: `# Master outline
 
 > The book's coarse skeleton: the writer and the agent settle it before the first chapter, one goal and turn per volume. Chapter beats do not go in this file.
+
+## 0. Positioning
+
+- Scene: short story / novella / serial / fanfic
+- Length: short (3k–30k) / medium (30k–100k) / long (100k+)
+- Genre:
+- Point of view: first / third limited / omniscient / multiple
+- Temperature: 1 steady / 2 light / 3 tense / 4 climax / 5 unhinged
+- Fanfic: (fanfic only) source work / characters / timeline anchor / kind / CP tier
+
+> Settle these six lines before the outline below; the genre decides the style knobs, and the temperature decides sentence length and beat ratio.
 
 ## 1. One-sentence story
 
@@ -570,6 +610,9 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 
 - [ ] 叙述人称与时态：（第一人称 / 第三人称限知 / 全知；过去时还是现在时）
 - [ ] 句子节奏：（常规 15–30 字；紧张段落用短句，一句一个动作）
+- [ ] 温度档与节拍配比：（1 平稳 40/30/20/10 · 2 轻推 20/20/40/20 · 3 紧绷 15/25/35/25 · 4 高潮 5/40/15/40 · 5 失控 0–10/50/10/30）
+- [ ] 概述与完整戏剧化的比例：（约 3:1；同时间同地点不切场景，用环境推移或动作承接缝合）
+- [ ] 类型取向：（喜剧靠动作加码 / 恐怖靠不可见之物 / 仙侠抬语言与宿命 / 悬疑给公平线索 / 言情演而不说 / 科幻规则自洽 / 现实克制留白）
 - [ ] 禁用词与禁用腔（AI 腔）：（作者列出；排比三段、“不是……而是……”连用、结尾升华都算）
 - [ ] 视角纪律：（每章只跟一个人；不写他看不到、听不到、想不到的东西）
 - [ ] 血腥与恐怖的描写尺度：（写到哪停；用未知、代价、时间压力替代直写）
@@ -588,6 +631,9 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 
 - [ ] Person and tense: (first person / third limited / omniscient; past or present)
 - [ ] Sentence rhythm: (normal 12–25 words; tense passages run short, one action per sentence)
+- [ ] Temperature and beat ratio: (1 steady 40/30/20/10 · 2 light 20/20/40/20 · 3 tense 15/25/35/25 · 4 climax 5/40/15/40 · 5 unhinged 0–10/50/10/30)
+- [ ] Summary to full dramatization: (about 3:1; never cut a scene inside one time and place — stitch with a moving environment or a carried action)
+- [ ] Genre orientation: (comedy escalates through action / horror stays unseen / xianxia lifts language and fate / mystery gives fair clues / romance shows rather than says / sci-fi keeps its rules consistent / realism stays restrained and leaves gaps)
 - [ ] Banned words and AI voice: (the writer lists them; three-part lists, chains of "not X but Y", a closing that explains the theme)
 - [ ] Point of view: (one viewpoint character per chapter; never write what they cannot see, hear, or think)
 - [ ] Violence and horror: (where the camera stops; the unknown and the cost carry the dread)
@@ -718,18 +764,36 @@ aliases: []
 
 > 一人一卡。tier 写 S/A/B/C（缺省算未分层），别名写进 aliases。
 
-## 五维
+## 一、基本身份
 
-- 欲望：
-- 恐惧：
-- 能力：
-- 关系：
-- 秘密：
+- 姓名 / 年龄 / 性别：
+- 记忆锚点（1–2 个具体画面，不是数值清单）：
+- 职业 / 年代 / 背景：
 
-## 出场与弧线
+## 二、核心性格
 
+- 核心驱动（支撑他活下去的东西）：
+- 价值锚（他绝不做什么）：
+- 恐惧与执念：
+- 冲突下的第一反应（对抗 / 回避 / 观察 / 逃离）：
+
+## 三、灵魂场域
+
+- （在 X 情况下他一定会 Y；任何情况下他都不会 Z）
+- （3–5 条不可违背的铁律；S 级 ≥5 条，A 级 3–4 条。写下就不得破坏，剧情要破坏就改剧情或改这里）
+
+## 四、语言指纹
+
+- 句形（短句 / 反问 / 自我否定 / 爱用比喻）：
+- 口头禅（1–3 个高频标记）：
+- 禁忌词（这个角色永远不会说的词）：
+- 生气的表现方式（冷笑 / 开骂 / 沉默）：
+
+## 五、关系与弧线
+
+- 关系图与方向：
 - 首次出场：
-- 这一部里要完成的转变：
+- 成长目标（从什么状态到什么状态；成长不必等于变强）：
 `,
     en: `---
 tier: B
@@ -740,18 +804,36 @@ aliases: []
 
 > One card per character. tier is S/A/B/C (missing means unranked); aliases go in aliases.
 
-## Five axes
+## 1. Basic identity
 
-- Wants:
-- Fears:
-- Can do:
-- Relations:
-- Secret:
+- Name / age / gender:
+- Memory anchors (one or two concrete images, not a stat sheet):
+- Occupation / era / background:
 
-## First appearance and arc
+## 2. Core personality
 
-- First appears:
-- Change to complete in this part:
+- Core drive (what keeps them going):
+- Value anchor (what they would never do):
+- Fears and obsessions:
+- First reaction under pressure (fight / avoid / observe / flee):
+
+## 3. Soul field
+
+- (In situation X they always do Y; they never do Z)
+- (Three to five unbreakable laws; S needs at least five, A needs three or four. Once written, no chapter may break them — change the plot or change this page)
+
+## 4. Speech fingerprint
+
+- Sentence shape (short / rhetorical / self-correcting / fond of metaphor):
+- Verbal tics (one to three recurring marks):
+- Forbidden words (what this character would never say):
+- How anger shows (a cold laugh / swearing / silence):
+
+## 5. Relations and arc
+
+- Relationship map and direction:
+- First appearance:
+- Growth target (from one state to another; growth does not have to mean getting stronger):
 `,
   },
   plot: {

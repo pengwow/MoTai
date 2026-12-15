@@ -6,7 +6,13 @@
  * live behind the card's hover `⋯`, so the grid stays calm.
  */
 import * as React from 'react'
-import type { BookListEntry, BrokenBook, MotaiState, RecentChapter } from '../../core/types'
+import type {
+  BookListEntry,
+  BrokenBook,
+  GuideStartResult,
+  MotaiState,
+  RecentChapter,
+} from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
@@ -62,6 +68,10 @@ export interface ShelfProps {
   onOpen: (bookId: string) => void
   /** Open a book directly on one chapter (used by the hero and the recent list). */
   onOpenChapter: (bookId: string, chapterId: string) => void
+  /** Created by the wizard and the agent already started: open it with its progress. */
+  onGuide?: (bookId: string, started: GuideStartResult) => void
+  /** Created by the wizard, but sending the task failed: open it and keep the reason. */
+  onGuideError?: (bookId: string, message: string) => void
   onRefresh: () => Promise<void>
   onError: (message: string) => void
 }
@@ -356,7 +366,16 @@ function updatedLabel(iso: string, locale: 'zh' | 'en'): string {
   return locale === 'en' ? `${days}d ago` : `${days} 天前`
 }
 
-export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }: ShelfProps) {
+export function Shelf({
+  ctx,
+  state,
+  onOpen,
+  onOpenChapter,
+  onGuide,
+  onGuideError,
+  onRefresh,
+  onError,
+}: ShelfProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
   const [query, setQuery] = React.useState('')
@@ -806,10 +825,20 @@ export function Shelf({ ctx, state, onOpen, onOpenChapter, onRefresh, onError }:
           ctx={ctx}
           book={editor === 'new' ? null : editor}
           onClose={() => setEditor(null)}
-          onSaved={(bookId, created) => {
+          onSaved={(bookId, created, guide, failure) => {
             setEditor(null)
             void onRefresh().then(() => {
-              if (created) onOpen(bookId)
+              if (!created) return
+              if (failure !== undefined) {
+                if (onGuideError !== undefined) onGuideError(bookId, failure)
+                else {
+                  onOpen(bookId)
+                  onError(failure)
+                }
+                return
+              }
+              if (guide !== undefined && onGuide !== undefined) onGuide(bookId, guide)
+              else onOpen(bookId)
             })
           }}
           onError={onError}

@@ -12,6 +12,7 @@ import type {
   BookTree,
   ChapterNode,
   ChapterStatus,
+  GuideStartResult,
   LayerView,
   PublishView,
   MotaiSettings,
@@ -64,6 +65,7 @@ import { PaneResizer } from './resizer'
 import { MotaiRail, railTabsFor, type RailTab } from './rail'
 import { PublishDesk } from './publish-desk'
 import { ReadmeDialog } from './readme-dialog'
+import { GuideStrip } from './guide-strip'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
@@ -1120,6 +1122,9 @@ export interface ProjectProps {
   revealSource?: { path: string; index?: number; excerpt?: string; key: number } | null
   /** 目标用掉了：面板据此清空，避免每次重渲染都重新定位。 */
   onSourceRevealed?: () => void
+  /** Started by the opening wizard: show its progress until the author dismisses it. */
+  guideRequest?: GuideStartResult | null
+  onGuideDone?: () => void
 }
 
 export function Project({
@@ -1134,6 +1139,8 @@ export function Project({
   onOpenSettings,
   revealSource,
   onSourceRevealed,
+  guideRequest = null,
+  onGuideDone,
 }: ProjectProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
@@ -3587,6 +3594,16 @@ export function Project({
             </button>
           </div>
         ) : null}
+
+        {guideRequest === null ? null : (
+          <GuideStrip
+            bookId={bookId}
+            requestId={guideRequest.requestId}
+            t={t}
+            onOpenSession={() => jumpToSession(guideRequest.sessionId)}
+            {...(onGuideDone === undefined ? {} : { onDone: onGuideDone })}
+          />
+        )}
 
         {review === null ? null : (
           <RewriteReview

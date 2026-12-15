@@ -211,7 +211,13 @@ export interface CoverDraft {
 }
 
 /** Which vendor's image API a cover request goes to. */
-export type ImageProviderId = 'ark' | 'dashscope' | 'openai' | 'siliconflow' | 'custom'
+export type ImageProviderId =
+  | 'ark'
+  | 'dashscope'
+  | 'openai'
+  | 'siliconflow'
+  | 'zhipu'
+  | 'custom'
 
 /**
  * The image model that draws AI covers.
@@ -299,6 +305,76 @@ export interface BookListEntry {
   chapterCount: number
   words: number
   updatedAt: string
+}
+
+/**
+ * What the author chose in the opening wizard (`docs/superpowers/specs/2026-12-15-motai-start-guide-design.md`).
+ *
+ * It is written to `<book>/.motai/guide.json` at creation and then read by the
+ * writing agent: the wizard only collects the decisions, the `motai-start` skill
+ * turns them into world rules, cast cards and an outline. Kept out of `book.json`
+ * on purpose — that file is the shelf's metadata, and this is a one-time brief.
+ */
+export type GuideScene = 'short' | 'novella' | 'serial' | 'fanfic'
+export type GuideLength = 'short' | 'medium' | 'long'
+export type GuidePov = 'first' | 'third-limited' | 'third-omniscient' | 'multi'
+export type GuideStructure = 'three-act' | 'four-beat' | 'webnovel'
+export type GuideTemperature = 1 | 2 | 3 | 4 | 5
+/** A wizard step the author explicitly handed to the agent instead of deciding. */
+export type GuideStepId = 'position' | 'story' | 'world' | 'outline'
+export type FanficKind = 'extend' | 'sequel' | 'if' | 'au' | 'cp' | 'crossover' | 'oc'
+export type FanficCp = 'canon' | 'semi-canon' | 'fandom' | 'original'
+
+export interface BookGuide {
+  version: 1
+  scene: GuideScene
+  length: GuideLength
+  genre: string
+  pov: GuidePov
+  temperature: GuideTemperature
+  /**
+   * Steps marked 「交给 Agent」. Empty means every shown value was the author's
+   * decision; a listed step is tentative and the skill must propose, not assume.
+   */
+  skipped: GuideStepId[]
+  fanfic?: {
+    source: string
+    characters: string
+    anchor: string
+    kind: FanficKind
+    cp: FanficCp
+  }
+  story: {
+    want: string
+    obstacle: string
+    stake: string
+    conflict: string
+    firstHook: string
+  }
+  protagonist: {
+    name: string
+    identity: string
+    drive: string
+    never: string
+    speech: string
+  }
+  world: {
+    physics: string
+    cost: string
+    society: string
+    taboo: string
+  }
+  outline: {
+    structure: GuideStructure
+    volumes: string[]
+    endState: string
+  }
+}
+
+/** What starting the opening-guide task returns: the session to watch and its answer. */
+export interface GuideStartResult {
+  sessionId: string
+  requestId: string
 }
 
 export interface ChapterNode {

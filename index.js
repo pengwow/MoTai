@@ -23,10 +23,10 @@ var PUBLISH_LOG_MAX = 200;
 var CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
 var CJK_GLOBAL = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
 var LATIN_WORD = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
-function countWords(text3) {
-  if (!text3) return 0;
-  const cjk = text3.match(CJK)?.length ?? 0;
-  const latin = text3.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
+function countWords(text4) {
+  if (!text4) return 0;
+  const cjk = text4.match(CJK)?.length ?? 0;
+  const latin = text4.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
   return cjk + latin;
 }
 
@@ -86,18 +86,18 @@ function decodeManuscript(bytes) {
     return { text: new TextDecoder("utf-8").decode(bytes.subarray(3)), encoding: "utf-8", warnings };
   }
   if (at(0) === 255 && at(1) === 254) {
-    const text3 = tryDecode(bytes.subarray(2), "utf-16le");
-    if (text3 != null) return { text: text3, encoding: "utf-16le", warnings };
+    const text4 = tryDecode(bytes.subarray(2), "utf-16le");
+    if (text4 != null) return { text: text4, encoding: "utf-16le", warnings };
     warnings.push("utf-16le BOM could not be decoded; fell back to utf-8");
   }
   if (at(0) === 254 && at(1) === 255) {
-    const text3 = tryDecode(bytes.subarray(2), "utf-16be");
-    if (text3 != null) return { text: text3, encoding: "utf-16be", warnings };
+    const text4 = tryDecode(bytes.subarray(2), "utf-16be");
+    if (text4 != null) return { text: text4, encoding: "utf-16be", warnings };
     warnings.push("utf-16be BOM could not be decoded; fell back to utf-8");
   }
   if (bytes.length >= 4 && at(1) === 0 && at(3) === 0) {
-    const text3 = tryDecode(bytes, "utf-16le");
-    if (text3 != null) return { text: text3, encoding: "utf-16le", warnings };
+    const text4 = tryDecode(bytes, "utf-16le");
+    if (text4 != null) return { text: text4, encoding: "utf-16le", warnings };
   }
   const utf82 = tryDecode(bytes, "utf-8");
   if (utf82 != null) return { text: utf82, encoding: "utf-8", warnings };
@@ -113,10 +113,10 @@ function excerptOf(body) {
   const flat2 = body.replace(/\s+/g, " ").trim();
   return flat2.length > 80 ? `${flat2.slice(0, 80)}\u2026` : flat2;
 }
-function splitManuscript(text3, patternId, volumes, fallbackTitle) {
+function splitManuscript(text4, patternId, volumes, fallbackTitle) {
   const spec = IMPORT_PATTERNS.find((pattern) => pattern.id === patternId) ?? IMPORT_PATTERNS[0];
   const warnings = [];
-  const normalized = text3.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const normalized = text4.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const chapters = [];
   const volumesSeen = [];
   let currentVolume = "";
@@ -285,13 +285,13 @@ function textOfMessage(message) {
   const content = message.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  let text3 = "";
+  let text4 = "";
   for (const part of content) {
     if (part === null || typeof part !== "object") continue;
     const block2 = part;
-    if (block2.type === "text" && typeof block2.text === "string") text3 += block2.text;
+    if (block2.type === "text" && typeof block2.text === "string") text4 += block2.text;
   }
-  return text3;
+  return text4;
 }
 function argsOf(raw) {
   if (typeof raw !== "string" || raw.length === 0) return {};
@@ -606,6 +606,7 @@ function beatsDir(layout) {
 }
 var STATS_FILE = `${PRIVATE_DIR}/stats.json`;
 var COVERS_DIR = `${PRIVATE_DIR}/covers`;
+var GUIDE_FILE = `${PRIVATE_DIR}/guide.json`;
 var PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`;
 var DEFAULT_VOLUME = "vol-01";
 function sanitizeVolume(volume) {
@@ -933,14 +934,14 @@ function normalize(raw) {
   return raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 function parseFrontmatter(raw) {
-  const text3 = normalize(raw);
-  if (!text3.startsWith(`${HEADER}
-`)) return emptyFrontmatter(text3);
-  const end = text3.indexOf(`
+  const text4 = normalize(raw);
+  if (!text4.startsWith(`${HEADER}
+`)) return emptyFrontmatter(text4);
+  const end = text4.indexOf(`
 ${HEADER}`, 4);
-  if (end === -1) return emptyFrontmatter(text3);
-  const header = text3.slice(4, end);
-  const body = text3.slice(end + 4).replace(/^\n/, "");
+  if (end === -1) return emptyFrontmatter(text4);
+  const header = text4.slice(4, end);
+  const body = text4.slice(end + 4).replace(/^\n/, "");
   const fm = { order: [], lists: {}, values: {}, loose: [], body, hasHeader: true };
   for (const line of header.split("\n")) {
     const trimmed2 = line.trim();
@@ -1016,64 +1017,64 @@ function fmSet(fm, key, value) {
 
 // src/core/hash.ts
 import { createHash } from "node:crypto";
-function sha8(text3) {
-  return createHash("sha1").update(text3).digest("hex").slice(0, 12);
+function sha8(text4) {
+  return createHash("sha1").update(text4).digest("hex").slice(0, 12);
 }
 
 // src/core/source.ts
 import { join } from "node:path";
 
 // src/core/paragraphs.ts
-function normalizeParagraph(text3) {
-  return text3.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+function normalizeParagraph(text4) {
+  return text4.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 }
 function normalizeNewlines(raw) {
   return raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 function bodyOf2(raw) {
-  const text3 = normalizeNewlines(raw);
-  const fm = parseFrontmatter(text3);
-  if (!fm.hasHeader) return { text: text3, start: 0 };
-  return { text: fm.body, start: text3.length - fm.body.length };
+  const text4 = normalizeNewlines(raw);
+  const fm = parseFrontmatter(text4);
+  if (!fm.hasHeader) return { text: text4, start: 0 };
+  return { text: fm.body, start: text4.length - fm.body.length };
 }
-function blocksOf(text3) {
+function blocksOf(text4) {
   const out = [];
   const blank = /\n[ \t]*\n/g;
   let cursor = 0;
-  let hit = blank.exec(text3);
+  let hit = blank.exec(text4);
   while (hit !== null) {
     out.push({ start: cursor, end: hit.index });
     cursor = hit.index + hit[0].length;
-    hit = blank.exec(text3);
+    hit = blank.exec(text4);
   }
-  out.push({ start: cursor, end: text3.length });
+  out.push({ start: cursor, end: text4.length });
   return out;
 }
-function trimmed(text3, block2) {
+function trimmed(text4, block2) {
   let start = block2.start;
   let end = block2.end;
-  while (start < end && /\s/.test(text3[start])) start += 1;
-  while (end > start && /\s/.test(text3[end - 1])) end -= 1;
+  while (start < end && /\s/.test(text4[start])) start += 1;
+  while (end > start && /\s/.test(text4[end - 1])) end -= 1;
   return { start, end };
 }
 function paragraphsOf(raw) {
-  const { text: text3 } = bodyOf2(raw);
+  const { text: text4 } = bodyOf2(raw);
   const out = [];
-  for (const block2 of blocksOf(text3)) {
-    const span = trimmed(text3, block2);
+  for (const block2 of blocksOf(text4)) {
+    const span = trimmed(text4, block2);
     if (span.start >= span.end) continue;
     out.push({
       index: out.length + 1,
-      raw: text3.slice(block2.start, block2.end),
-      text: normalizeParagraph(text3.slice(block2.start, block2.end))
+      raw: text4.slice(block2.start, block2.end),
+      text: normalizeParagraph(text4.slice(block2.start, block2.end))
     });
   }
   return out;
 }
 
 // src/core/source.ts
-function hashParagraph(text3) {
-  return sha8(normalizeParagraph(text3));
+function hashParagraph(text4) {
+  return sha8(normalizeParagraph(text4));
 }
 function resolveSource(ref, raw) {
   if (raw === null) return { kind: "missing" };
@@ -1083,7 +1084,7 @@ function resolveSource(ref, raw) {
   const excerpt = ref.excerpt === void 0 ? "" : normalizeParagraph(ref.excerpt);
   const probe = excerpt.slice(0, 12);
   const head = excerpt.slice(0, 1);
-  const near = (text3) => probe.length === 0 || text3.includes(probe) || head.length > 0 && text3.startsWith(head);
+  const near = (text4) => probe.length === 0 || text4.includes(probe) || head.length > 0 && text4.startsWith(head);
   if (ref.para !== void 0) {
     const at = list2.find((paragraph) => paragraph.index === ref.para);
     if (at !== void 0 && near(at.text)) return { kind: "edited", index: at.index };
@@ -1313,8 +1314,8 @@ async function readItem(deps, productionId, path) {
   if (raw === null) return null;
   return decodeItem(rel, raw);
 }
-function etagOf(text3) {
-  return sha8(text3);
+function etagOf(text4) {
+  return sha8(text4);
 }
 async function saveItem(deps, productionId, path, input) {
   const rel = assertItemPath(
@@ -1352,9 +1353,9 @@ async function saveItem(deps, productionId, path, input) {
     delete next.sourcePara;
     delete next.sourceExcerpt;
   }
-  const text3 = encodeItem(next);
-  await deps.repo.writeText(absolute2, text3);
-  return { item: { ...next, path: rel }, etag: etagOf(text3) };
+  const text4 = encodeItem(next);
+  await deps.repo.writeText(absolute2, text4);
+  return { item: { ...next, path: rel }, etag: etagOf(text4) };
 }
 async function nextSeq(deps, dir, prefix) {
   const entries = await deps.repo.listDir(dir).catch(() => []);
@@ -1514,9 +1515,9 @@ async function saveAsset(deps, id, input) {
   if (input.source) fmSet(fm, "source", input.source);
   const absolute2 = join2(deps.root, rel);
   await deps.repo.ensureDir(absolute2.slice(0, absolute2.lastIndexOf("/")));
-  const text3 = serializeFrontmatter(fm);
-  await deps.repo.writeText(absolute2, text3);
-  return withMissing(deps, decodeAsset(id, input.type, text3));
+  const text4 = serializeFrontmatter(fm);
+  await deps.repo.writeText(absolute2, text4);
+  return withMissing(deps, decodeAsset(id, input.type, text4));
 }
 async function putAssetMedia(deps, name, bytes) {
   if (bytes.byteLength === 0) throw invalid("media file is empty");
@@ -1703,8 +1704,8 @@ function isLayerDeclarationPath(path) {
   const segments = path.split("/");
   return segments.length === 2 && segments[1] === LAYER_DECLARATION_FILE && isLayerDirName(segments[0] ?? "");
 }
-function clip(text3, max) {
-  const clean = text3.trim();
+function clip(text4, max) {
+  const clean = text4.trim();
   const chars = [...clean];
   return chars.length > max ? chars.slice(0, max).join("") : clean;
 }
@@ -1719,9 +1720,9 @@ function parseLayerDeclaration(raw, fallbackTitle) {
     return { title: fallback, hint: "" };
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) return { title: fallback, hint: "" };
-  const record = data;
-  const title = typeof record.title === "string" ? clip(record.title, LAYER_TITLE_MAX) : "";
-  const hint = typeof record.hint === "string" ? clip(record.hint, LAYER_HINT_MAX) : "";
+  const record2 = data;
+  const title = typeof record2.title === "string" ? clip(record2.title, LAYER_TITLE_MAX) : "";
+  const hint = typeof record2.hint === "string" ? clip(record2.hint, LAYER_HINT_MAX) : "";
   return { title: title.length > 0 ? title : fallback, hint };
 }
 function layerDeclarationJson(input) {
@@ -1785,24 +1786,24 @@ function assertLayerDocPath(path, layerIds) {
 // src/core/search.ts
 var CONTEXT_CHARS = 26;
 var EMPTY = { hits: [], total: 0, docs: 0, truncated: false };
-function cutBefore(text3) {
-  const at = text3.lastIndexOf("\n");
-  return at < 0 ? { text: text3, cut: false } : { text: text3.slice(at + 1), cut: true };
+function cutBefore(text4) {
+  const at = text4.lastIndexOf("\n");
+  return at < 0 ? { text: text4, cut: false } : { text: text4.slice(at + 1), cut: true };
 }
-function cutAfter(text3) {
-  const at = text3.indexOf("\n");
-  return at < 0 ? { text: text3, cut: false } : { text: text3.slice(0, at), cut: true };
+function cutAfter(text4) {
+  const at = text4.indexOf("\n");
+  return at < 0 ? { text: text4, cut: false } : { text: text4.slice(0, at), cut: true };
 }
-function flat(text3) {
-  return text3.replace(/\s+/g, " ");
+function flat(text4) {
+  return text4.replace(/\s+/g, " ");
 }
-function hitOf(doc, text3, offset, length) {
+function hitOf(doc, text4, offset, length) {
   const start = Math.max(0, offset - CONTEXT_CHARS);
-  const end = Math.min(text3.length, offset + length + CONTEXT_CHARS);
-  const left = cutBefore(text3.slice(start, offset));
-  const right = cutAfter(text3.slice(offset + length, end));
+  const end = Math.min(text4.length, offset + length + CONTEXT_CHARS);
+  const left = cutBefore(text4.slice(start, offset));
+  const right = cutAfter(text4.slice(offset + length, end));
   const clippedLeft = left.cut || start > 0;
-  const clippedRight = right.cut || end < text3.length;
+  const clippedRight = right.cut || end < text4.length;
   return {
     scope: doc.scope,
     id: doc.id,
@@ -1811,7 +1812,7 @@ function hitOf(doc, text3, offset, length) {
     ...doc.layer === void 0 ? {} : { layer: doc.layer },
     offset,
     before: (clippedLeft ? "\u2026" : "") + flat(left.text.trimStart()),
-    match: flat(text3.slice(offset, offset + length)),
+    match: flat(text4.slice(offset, offset + length)),
     after: flat(right.text.trimEnd()) + (clippedRight ? "\u2026" : "")
   };
 }
@@ -1879,18 +1880,18 @@ function parseDraftMeta(raw) {
     return null;
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const record = data;
-  const requestId = typeof record.requestId === "string" ? record.requestId : "";
-  const path = typeof record.path === "string" ? record.path : "";
-  const createdAt = typeof record.createdAt === "string" ? record.createdAt : "";
-  const base = typeof record.base === "string" ? record.base : "";
-  const baseWords = typeof record.baseWords === "number" ? record.baseWords : 0;
+  const record2 = data;
+  const requestId = typeof record2.requestId === "string" ? record2.requestId : "";
+  const path = typeof record2.path === "string" ? record2.path : "";
+  const createdAt = typeof record2.createdAt === "string" ? record2.createdAt : "";
+  const base = typeof record2.base === "string" ? record2.base : "";
+  const baseWords = typeof record2.baseWords === "number" ? record2.baseWords : 0;
   if (!DOCGEN_REQUEST_PATTERN.test(requestId)) return null;
-  if (path.length === 0 || createdAt.length === 0 || !isDocGenAction(record.action)) return null;
+  if (path.length === 0 || createdAt.length === 0 || !isDocGenAction(record2.action)) return null;
   return {
     requestId,
     path,
-    action: record.action,
+    action: record2.action,
     base,
     baseWords,
     createdAt
@@ -1916,8 +1917,8 @@ function isExpired(createdAt, now = Date.now()) {
   const created = Date.parse(createdAt);
   return Number.isNaN(created) || now - created > DOCGEN_TTL_MS;
 }
-var trimHead = (text3, max) => text3.length > max ? `${text3.slice(0, max)}\u2026` : text3;
-var trimTail = (text3, max) => text3.length > max ? `\u2026${text3.slice(-max)}` : text3;
+var trimHead = (text4, max) => text4.length > max ? `${text4.slice(0, max)}\u2026` : text4;
+var trimTail = (text4, max) => text4.length > max ? `\u2026${text4.slice(-max)}` : text4;
 function buildDocPromptText(input) {
   const titles = BUILTIN_LAYER_TITLES;
   const hints = BUILTIN_LAYER_HINTS;
@@ -2033,6 +2034,14 @@ var IMAGE_PROVIDER_PRESETS = [
     async: true
   },
   {
+    id: "zhipu",
+    name: "\u667A\u8C31 BigModel",
+    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    model: "cogview-3-flash",
+    priceNote: "\u6309\u5F20\u8BA1\u8D39",
+    async: false
+  },
+  {
     id: "custom",
     name: "\u81EA\u5B9A\u4E49",
     baseUrl: "",
@@ -2046,7 +2055,7 @@ function isImageProviderId(value) {
   return typeof value === "string" && PROVIDER_IDS.includes(value);
 }
 function imageProviderPreset(id) {
-  return IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? IMAGE_PROVIDER_PRESETS[4];
+  return IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === "custom");
 }
 function normalizeBaseUrl(value) {
   return value.trim().replace(/\/+$/, "");
@@ -2061,12 +2070,12 @@ function isHttpUrl(value) {
   }
 }
 function normalizeImageModelSettings(raw) {
-  const record = raw ?? {};
-  const provider = isImageProviderId(record.provider) ? record.provider : "openai";
+  const record2 = raw ?? {};
+  const provider = isImageProviderId(record2.provider) ? record2.provider : "openai";
   const preset = imageProviderPreset(provider);
-  const baseUrl = typeof record.baseUrl === "string" ? normalizeBaseUrl(record.baseUrl) : preset.baseUrl;
-  const model = typeof record.model === "string" ? record.model.trim() : preset.model;
-  const lastCheck = record.lastCheck;
+  const baseUrl = typeof record2.baseUrl === "string" ? normalizeBaseUrl(record2.baseUrl) : preset.baseUrl;
+  const model = typeof record2.model === "string" ? record2.model.trim() : preset.model;
+  const lastCheck = record2.lastCheck;
   return {
     provider,
     baseUrl,
@@ -2087,6 +2096,7 @@ function imageSizeOf(provider, model) {
   if (provider === "siliconflow") return "1024x1536";
   if (provider === "ark") return name.includes("seedream") ? "1024x1536" : "1024x1024";
   if (provider === "dashscope") return "1024x1536";
+  if (provider === "zhipu") return name.includes("glm-image") ? "1088x1472" : "864x1152";
   return "1024x1024";
 }
 function imagePromptOf(input) {
@@ -2108,13 +2118,7 @@ function buildImageRequest(config, prompt, size = imageSizeOf(config.provider, c
     init: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: config.model,
-        prompt,
-        n: 1,
-        size,
-        response_format: "b64_json"
-      })
+      body: JSON.stringify({ model: config.model, prompt, size })
     }
   };
 }
@@ -2122,8 +2126,8 @@ function imageAuthHeaders(key) {
   return { Authorization: `Bearer ${key}` };
 }
 function parseImageResponse(json2) {
-  const record = json2;
-  const list2 = record?.data;
+  const record2 = json2;
+  const list2 = record2?.data;
   if (!Array.isArray(list2) || list2.length === 0) return null;
   const first = list2[0];
   if (typeof first?.b64_json === "string" && first.b64_json.length > 0) {
@@ -2135,9 +2139,9 @@ function parseImageResponse(json2) {
   return null;
 }
 function excerptOf2(body) {
-  const text3 = body.replace(/\s+/g, " ").trim();
-  if (text3.length === 0) return "";
-  return text3.length > 160 ? `${text3.slice(0, 160)}\u2026` : text3;
+  const text4 = body.replace(/\s+/g, " ").trim();
+  if (text4.length === 0) return "";
+  return text4.length > 160 ? `${text4.slice(0, 160)}\u2026` : text4;
 }
 function describeImageError(status, body) {
   const tail = excerptOf2(body);
@@ -2451,18 +2455,18 @@ function normalizePublishDoc(raw, now = /* @__PURE__ */ new Date()) {
   const chaptersRaw = input.chapters && typeof input.chapters === "object" ? input.chapters : {};
   for (const [key, value] of Object.entries(chaptersRaw)) {
     if (!key.startsWith("chapters/") || !key.endsWith(".md") || key.includes("..")) continue;
-    const record = normalizeRecord(value, now);
-    if (record) chapters[key] = record;
+    const record2 = normalizeRecord(value, now);
+    if (record2) chapters[key] = record2;
   }
   const retired = {};
   const retiredRaw = input.retired && typeof input.retired === "object" ? input.retired : {};
   for (const [key, value] of Object.entries(retiredRaw)) {
     if (!key.startsWith("chapters/") || key.includes("..")) continue;
-    const record = normalizeRecord(value, now);
-    if (!record) continue;
+    const record2 = normalizeRecord(value, now);
+    if (!record2) continue;
     const extra = value;
     retired[key] = {
-      ...record,
+      ...record2,
       retiredAt: isoOrNull(extra.retiredAt) ?? now.toISOString(),
       retiredReason: text2(extra.retiredReason, 200) || "chapter-deleted"
     };
@@ -2513,9 +2517,9 @@ function applyPublishPlan(doc, chapters, now) {
   const previous = {};
   const records = { ...doc.chapters };
   const frozen = {};
-  for (const record of Object.values(records)) {
-    if (record.state === "uploaded" || record.state === "scheduled" || record.state === "published" || record.pinned) {
-      if (record.plannedAt) frozen[record.plannedAt] = (frozen[record.plannedAt] ?? 0) + 1;
+  for (const record2 of Object.values(records)) {
+    if (record2.state === "uploaded" || record2.state === "scheduled" || record2.state === "published" || record2.pinned) {
+      if (record2.plannedAt) frozen[record2.plannedAt] = (frozen[record2.plannedAt] ?? 0) + 1;
     }
   }
   const candidates = chapters.map((chapter) => ({ id: chapter.id, record: records[chapter.id] })).filter(
@@ -2557,15 +2561,15 @@ function canTransition(from, to, reset = false) {
   return ALLOWED[from].includes(to);
 }
 function applyPublishTransition(input) {
-  const { record, to, now } = input;
-  if (!canTransition(record.state, to, input.reset)) {
-    throw invalid(`cannot move a chapter from ${record.state} to ${to}`);
+  const { record: record2, to, now } = input;
+  if (!canTransition(record2.state, to, input.reset)) {
+    throw invalid(`cannot move a chapter from ${record2.state} to ${to}`);
   }
   if (to === "blocked" && (input.reason ?? "").trim().length === 0) {
     throw invalid("a blocked chapter needs a reason");
   }
   const stamp = now.toISOString();
-  const next = { ...record, state: to, updatedAt: stamp };
+  const next = { ...record2, state: to, updatedAt: stamp };
   if (to === "ready") {
     next.uploadedAt = null;
     next.scheduledAt = null;
@@ -2574,16 +2578,16 @@ function applyPublishTransition(input) {
     next.contentHash = null;
     if (!next.plannedAt) next.plannedAt = null;
   } else if (to === "uploaded") {
-    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.uploadedAt = record2.uploadedAt ?? stamp;
     next.contentHash = input.hash;
     next.reason = null;
   } else if (to === "scheduled") {
-    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.uploadedAt = record2.uploadedAt ?? stamp;
     next.scheduledAt = isoOrNull(input.scheduledAt) ?? stamp;
     next.contentHash = input.hash;
     next.reason = null;
   } else if (to === "published") {
-    next.uploadedAt = record.uploadedAt ?? stamp;
+    next.uploadedAt = record2.uploadedAt ?? stamp;
     next.publishedAt = isoOrNull(input.publishedAt) ?? stamp;
     next.contentHash = input.hash;
     next.reason = null;
@@ -2602,44 +2606,44 @@ function applyPublishTransition(input) {
 }
 function publishText(markdown) {
   const warnings = [];
-  let text3 = markdown.replace(/\r\n/g, "\n");
-  text3 = text3.replace(/^---\n[\s\S]*?\n---\n?/, "");
-  text3 = text3.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt) => {
+  let text4 = markdown.replace(/\r\n/g, "\n");
+  text4 = text4.replace(/^---\n[\s\S]*?\n---\n?/, "");
+  text4 = text4.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt) => {
     warnings.push(alt.trim().length > 0 ? `\u56FE\u7247\u672A\u6253\u5305\uFF1A${alt.trim()}` : "\u56FE\u7247\u672A\u6253\u5305");
     return "";
   });
-  text3 = text3.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  text3 = text3.replace(/<[^>]+>/g, "");
-  text3 = text3.replace(/^```[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, (_match, code) => {
+  text4 = text4.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  text4 = text4.replace(/<[^>]+>/g, "");
+  text4 = text4.replace(/^```[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, (_match, code) => {
     warnings.push("\u4EE3\u7801\u56F4\u680F\u5DF2\u53BB\u6389\uFF0C\u4EC5\u4FDD\u7559\u5185\u5BB9");
     return code;
   });
-  text3 = text3.replace(/^#{1,6}[ \t]+/gm, "");
-  text3 = text3.replace(/^>[ \t]?/gm, "");
-  text3 = text3.replace(/^[ \t]*[-*+][ \t]+/gm, "");
-  text3 = text3.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
-  text3 = text3.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => {
+  text4 = text4.replace(/^#{1,6}[ \t]+/gm, "");
+  text4 = text4.replace(/^>[ \t]?/gm, "");
+  text4 = text4.replace(/^[ \t]*[-*+][ \t]+/gm, "");
+  text4 = text4.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
+  text4 = text4.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => {
     warnings.push("\u5206\u9694\u7EBF\u5DF2\u8F6C\u4E3A\u7A7A\u884C");
     return "";
   });
-  text3 = text3.replace(/`([^`]+)`/g, "$1");
-  text3 = text3.replace(/\*\*([^*]+)\*\*/g, "$1");
-  text3 = text3.replace(/__([^_]+)__/g, "$1");
-  text3 = text3.replace(/~~([^~]+)~~/g, "$1");
-  text3 = text3.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
-  text3 = text3.replace(/(^|[^_])_([^_\n]+)_/g, "$1$2");
-  text3 = text3.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
-  text3 = text3.replace(/\n{3,}/g, "\n\n").trim();
-  return { body: text3, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
+  text4 = text4.replace(/`([^`]+)`/g, "$1");
+  text4 = text4.replace(/\*\*([^*]+)\*\*/g, "$1");
+  text4 = text4.replace(/__([^_]+)__/g, "$1");
+  text4 = text4.replace(/~~([^~]+)~~/g, "$1");
+  text4 = text4.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2");
+  text4 = text4.replace(/(^|[^_])_([^_\n]+)_/g, "$1$2");
+  text4 = text4.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
+  text4 = text4.replace(/\n{3,}/g, "\n\n").trim();
+  return { body: text4, warnings, hadImages: warnings.some((warning) => warning.startsWith("\u56FE\u7247")) };
 }
 function hashPublishText(title, body) {
   return `sha256:${createHash3("sha256").update(`${title}
 ${body}`).digest("hex")}`;
 }
 function publishBuffer(doc, now) {
-  const count2 = Object.values(doc.chapters).filter((record) => {
-    if (record.state !== "uploaded" && record.state !== "scheduled") return false;
-    const at = parseInstant(record.plannedAt);
+  const count2 = Object.values(doc.chapters).filter((record2) => {
+    if (record2.state !== "uploaded" && record2.state !== "scheduled") return false;
+    const at = parseInstant(record2.plannedAt);
     return at !== null && at.getTime() > now.getTime();
   }).length;
   const perDay = doc.plan.cadence.times.length * doc.plan.cadence.chaptersPerSlot;
@@ -2701,8 +2705,8 @@ function crc32(bytes) {
   for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 255] ^ crc >>> 8;
   return (crc ^ 4294967295) >>> 0;
 }
-function utf8(text3) {
-  return new TextEncoder().encode(text3);
+function utf8(text4) {
+  return new TextEncoder().encode(text4);
 }
 function decodeUtf8(bytes) {
   return new TextDecoder("utf-8").decode(bytes);
@@ -2884,28 +2888,28 @@ function readZip(bytes, limits) {
 }
 
 // src/core/epub.ts
-function escapeXml(text3) {
-  return text3.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function escapeXml(text4) {
+  return text4.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function inlineText(text3) {
-  return escapeXml(text3).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+function inlineText(text4) {
+  return escapeXml(text4).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
 }
 var IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 function imgTag(alt, name) {
   return `<img src="${escapeXml(name)}" alt="${escapeXml(alt)}"/>`;
 }
-function inline(text3, resolveImage) {
-  if (!resolveImage) return inlineText(text3);
+function inline(text4, resolveImage) {
+  if (!resolveImage) return inlineText(text4);
   const parts = [];
   let last = 0;
   IMAGE.lastIndex = 0;
-  for (let match = IMAGE.exec(text3); match; match = IMAGE.exec(text3)) {
-    parts.push(inlineText(text3.slice(last, match.index)));
+  for (let match = IMAGE.exec(text4); match; match = IMAGE.exec(text4)) {
+    parts.push(inlineText(text4.slice(last, match.index)));
     const name = resolveImage(match[2] ?? "");
     parts.push(name ? imgTag(match[1] ?? "", name) : inlineText(match[0]));
     last = match.index + match[0].length;
   }
-  parts.push(inlineText(text3.slice(last)));
+  parts.push(inlineText(text4.slice(last)));
   return parts.join("");
 }
 function markdownToXhtml(markdown, resolveImage) {
@@ -3241,21 +3245,27 @@ chapters/ holds the prose; .motai/ is plugin-private derived data (word counts, 
     zh: `# \u4E16\u754C\u89C2\u89C4\u5219
 
 > \u8FD9\u4E00\u5C42\u662F\u771F\u76F8\uFF1A\u8BFB\u8005\u6682\u65F6\u770B\u4E0D\u5230\uFF0C\u4F46\u4F5C\u8005\u4E0E Agent \u5199\u7684\u65F6\u5019\u5FC5\u987B\u9075\u5B88\u3002\u89C4\u5219\u8981\u53D8\uFF0C\u5148\u6539\u8FD9\u91CC\uFF0C\u518D\u6539\u6B63\u6587\u3002
+> \u4E09\u5C42\u89C4\u5219\u6309\u987A\u5E8F\u5B9A\uFF1A\u6838\u5FC3\u51B2\u7A81 \u2192 \u7269\u7406\u5C42 \u2192 \u793E\u4F1A\u5C42 \u2192 \u7EA6\u675F\u5C42\u3002\u89C4\u5219\u5BF9\u53CC\u65B9\u4E00\u81F4\uFF0C\u4E0D\u4E3A\u60C5\u8282\u8BA9\u6B65\u3002
 
-## \u4E00\u3001\u4E16\u754C\u57FA\u672C\u6CD5\u5219
+## \u4E00\u3001\u6838\u5FC3\u51B2\u7A81
 
-- \uFF08\u6CD5\u5219\u4E00\uFF1A\u5199\u6B7B\u7684\u4E1C\u897F\uFF0C\u4E0D\u80FD\u8FDD\u53CD\uFF09
-- \uFF08\u6CD5\u5219\u4E8C\uFF1A\u8FDD\u53CD\u7684\u4EE3\u4EF7\u662F\u4EC0\u4E48\uFF0C\u7531\u8C01\u627F\u62C5\uFF09
+- \uFF08\u8FD9\u672C\u4E66\u771F\u6B63\u5728\u6253\u7684\u662F\u4EC0\u4E48\uFF1A\u4E2A\u4EBA vs \u4F53\u7CFB / \u4EBA\u4E0E\u4EBA / \u4EBA\u4E0E\u81EA\u5DF1\uFF1B\u4E0B\u9762\u7684\u6BCF\u4E00\u6761\u8BBE\u5B9A\u90FD\u4E3A\u5B83\u670D\u52A1\uFF09
 
-## \u4E8C\u3001\u529B\u91CF\u3001\u6280\u672F\u3001\u5236\u5EA6\u7684\u8FB9\u754C
+## \u4E8C\u3001\u7269\u7406\u5C42\uFF1A\u4E16\u754C\u7684\u57FA\u672C\u6CD5\u5219
 
-- \uFF08\u80FD\u505A\u5230\u4EC0\u4E48\uFF1B\u4EE3\u4EF7\u662F\u4EC0\u4E48\uFF1B\u8C01\u6709\u6743\u505A\uFF09
+- \uFF08\u6709\u6CA1\u6709\u8D85\u81EA\u7136\uFF1B\u80FD\u91CF\u3001\u6280\u672F\u6216\u80FD\u529B\u7684\u6765\u6E90\u3001\u4F7F\u7528\u65B9\u5F0F\u3001\u8FB9\u754C\u5206\u522B\u662F\u4EC0\u4E48\uFF09
+- \uFF08\u4EE3\u4EF7\u662F\u4EC0\u4E48\u3001\u7531\u8C01\u627F\u62C5\uFF1B\u5199\u6B7B\u7684\u4E1C\u897F\u4E0D\u80FD\u8FDD\u53CD\uFF09
 
-## \u4E09\u3001\u7981\u5FCC\u4E0E\u4F8B\u5916
+## \u4E09\u3001\u793E\u4F1A\u5C42\uFF1A\u6743\u529B\u3001\u9636\u5C42\u4E0E\u7981\u5FCC
 
-- \uFF08\u7EDD\u5BF9\u4E0D\u80FD\u53D1\u751F\u7684\u4E8B\uFF1B\u4EC0\u4E48\u6761\u4EF6\u4E0B\u53EF\u4EE5\u7834\u4F8B\uFF09
+- \uFF08\u6743\u529B\u600E\u4E48\u5206\uFF1B\u94B1\u600E\u4E48\u6D41\u52A8\uFF1B\u5F8B\u6CD5\u3001\u9636\u5C42\u3001\u65E5\u5E38\u6587\u5316\uFF1B\u4E3B\u8981\u51B2\u7A81\u7531\u54EA\u4E00\u5C42\u627F\u8F7D\uFF09
 
-## \u56DB\u3001\u5355\u5143\u8BBE\u5B9A\u7D22\u5F15
+## \u56DB\u3001\u7EA6\u675F\u5C42\uFF1A\u4EE3\u4EF7\u4E0E\u7EDD\u5BF9\u7981\u533A
+
+- \uFF08\u7EDD\u5BF9\u4E0D\u80FD\u53D1\u751F\u7684\u4E8B\uFF1B\u4EC0\u4E48\u6761\u4EF6\u4E0B\u53EF\u4EE5\u7834\u4F8B\uFF0C\u7834\u4F8B\u8981\u4ED8\u4EC0\u4E48\u4EE3\u4EF7\uFF09
+- \uFF08\u529B\u91CF\u4E0A\u9650\u4E0E\u7A00\u7F3A\u8D44\u6E90\uFF1B\u4E3B\u89D2\u4E3A\u4EC0\u4E48\u4E0D\u80FD\u968F\u624B\u7528\u67D0\u4E00\u62DB\uFF09
+
+## \u4E94\u3001\u5355\u5143\u8BBE\u5B9A\u7D22\u5F15
 
 world/arcs/ \u4E00\u4E2A\u5355\u5143\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6B63\u6587\u53EA\u6709\u4E24\u8282\uFF0C\u6807\u9898\u56FA\u5B9A\uFF1A## A \u9762 \xB7 \u8BFB\u8005\u89C6\u89D2 \u4E0E ## B \u9762 \xB7 \u8BBE\u5B9A\u771F\u76F8\u3002
 \u672C\u6587\u4EF6\u53EA\u653E\u8DE8\u5355\u5143\u5171\u7528\u7684\u89C4\u5219\uFF0C\u5355\u5143\u5185\u7684\u89C4\u5219\u5199\u8FDB\u5BF9\u5E94\u7684 arc \u6587\u4EF6\u3002
@@ -3263,21 +3273,27 @@ world/arcs/ \u4E00\u4E2A\u5355\u5143\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6B63\u6587\u
     en: `# World rules
 
 > This is the truth layer: the reader cannot see it yet, and the writer and the agent must obey it. If a rule must change, change it here first, then change the text.
+> Settle three layers in order: core conflict \u2192 physics \u2192 society \u2192 constraints. Rules bind both sides and never bend for the plot.
 
-## 1. Basic laws of the world
+## 1. Core conflict
 
-- (Law one: something fixed, never contradicted)
-- (Law two: what breaking it costs, and who pays)
+- (What this book is really fighting: a person against a system / another person / themselves; every rule below serves it)
 
-## 2. Limits of power, technology, and institutions
+## 2. Physics: the basic laws of the world
 
-- (What can be done; what it costs; who is allowed to do it)
+- (Is there the supernatural? Where do energy, technology, or power come from, how are they used, and where are the limits?)
+- (What does it cost, and who pays? What is fixed must never be contradicted)
 
-## 3. Taboos and exceptions
+## 3. Society: power, class, and taboo
 
-- (What must never happen; under what conditions the rule bends)
+- (How power is divided; how money moves; law, class, daily culture; which layer carries the main conflict)
 
-## 4. Arc sheet index
+## 4. Constraints: cost and absolute limits
+
+- (What must never happen; under what conditions the rule bends, and what breaking it costs)
+- (The ceiling of power and the scarce resource; why the protagonist cannot simply use a certain move)
+
+## 5. Arc sheet index
 
 world/arcs/ holds one file per arc with exactly two fixed sections: ## Side A \xB7 reader view and ## Side B \xB7 author truth.
 Keep shared rules here; rules that belong to one arc go in that arc's file.
@@ -3380,6 +3396,9 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
 ## \u4E8C\u3001\u5361\u7247\u683C\u5F0F
 
 - \u6BCF\u5F20\u5361\u9996\u90E8\u56FA\u5B9A\u4E24\u884C\uFF1Atier: S|A|B|C \u4E0E aliases: []\uFF08\u6CA1\u6709\u522B\u540D\u5C31\u7559\u7A7A\u6570\u7EC4\uFF09\u3002
+- \u5361\u7684\u6B63\u6587\u662F\u4E94\u7EF4\uFF1A\u57FA\u672C\u8EAB\u4EFD\u3001\u6838\u5FC3\u6027\u683C\u3001\u7075\u9B42\u573A\u57DF\u3001\u8BED\u8A00\u6307\u7EB9\u3001\u5173\u7CFB\u4E0E\u5F27\u7EBF\u3002
+  \u5206\u7EA7\u8981\u6C42\uFF1AS \u7EA7\u4E94\u7EF4\u9F50\u5168\u3001\u7075\u9B42\u573A\u57DF \u22655 \u6761\u94C1\u5F8B\uFF1BA \u7EA7\u4E94\u7EF4\u9F50\u5168\u30013\u20134 \u6761\uFF1BB \u7EA7\u8EAB\u4EFD + \u6838\u5FC3\u6027\u683C + \u8BED\u8A00\u6307\u7EB9\uFF1BC \u7EA7\u4E00\u4E2A\u8BB0\u5FC6\u94A9\u5B50 + \u4E00\u53E5\u8BDD\u3002
+- \u7075\u9B42\u573A\u57DF\u662F\u300C\u5728 X \u60C5\u51B5\u4E0B\u4ED6\u4E00\u5B9A\u4F1A Y\u300D\u300C\u4EFB\u4F55\u60C5\u51B5\u4E0B\u4ED6\u90FD\u4E0D\u4F1A Z\u300D\uFF1B\u4E00\u65E6\u5199\u4E0B\uFF0C\u5168\u4E66\u4E0D\u5F97\u7834\u574F\uFF0C\u5267\u60C5\u8981\u7834\u574F\u5C31\u6539\u5267\u60C5\u6216\u6539\u8FD9\u4E00\u9875\uFF0C\u4E0D\u5141\u8BB8\u300C\u5C31\u8FD9\u4E00\u6B21\u300D\u3002
 - \u7F3A tier \u7684\u5361\u5F52\u201C\u672A\u5206\u5C42\u201D\uFF0C\u4E0D\u53C2\u4E0E\u7D22\u5F15\u6392\u5E8F\u3002
 - \u6B63\u6587\u91CC\u51FA\u73B0\u522B\u540D\u65F6\u6309\u540C\u4E00\u4EBA\u5904\u7406\uFF0C\u522B\u540D\u7EDF\u4E00\u5199\u8FDB aliases\u3002
 `,
@@ -3399,6 +3418,9 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
 ## 2. Card format
 
 - The first two lines of a card are fixed: tier: S|A|B|C and aliases: [] (an empty array when there are none).
+- The body has five dimensions: basic identity, core personality, soul field, speech fingerprint, relations and arc.
+  Requirements by tier: S has all five and at least five soul-field laws; A has all five and three or four laws; B keeps identity + core personality + speech fingerprint; C gets one memory hook and one sentence.
+- The soul field reads "in situation X they always do Y" or "they never do Z"; once written, no chapter may break it. If the plot demands it, change the plot or this page \u2014 never "just this once".
 - A card without tier counts as unranked and is not sorted into this index.
 - An alias in the prose refers to the same person; record every alias in aliases.
 `
@@ -3464,6 +3486,17 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
 
 > \u5168\u4E66\u7C97\u9AA8\u67B6\uFF1A\u5F00\u5377\u524D\u7531\u4F5C\u8005\u4E0E Agent \u4E00\u8D77\u5B9A\uFF0C\u4E09\u5377\u5404\u5199\u76EE\u6807\u4E0E\u8F6C\u6298\uFF1B\u4E00\u7AE0\u7684\u62CD\u5B50\u5199\u8FDB\u7EC6\u7EB2\u3002
 
+## \u3007\u3001\u5B9A\u4F4D
+
+- \u573A\u666F\uFF1A\u77ED\u7BC7 / \u4E2D\u7BC7 / \u957F\u7BC7\u7F51\u6587 / \u540C\u4EBA
+- \u7BC7\u5E45\uFF1A\u77ED\uFF083k\u201330k\uFF09/ \u4E2D\uFF0830k\u2013100k\uFF09/ \u957F\uFF08100k+\uFF09
+- \u7C7B\u578B\uFF1A
+- \u89C6\u89D2\uFF1A\u7B2C\u4E00\u4EBA\u79F0 / \u7B2C\u4E09\u4EBA\u79F0\u9650\u77E5 / \u7B2C\u4E09\u4EBA\u79F0\u5168\u77E5 / \u591A\u89C6\u89D2
+- \u6E29\u5EA6\uFF1A1 \u5E73\u7A33 / 2 \u8F7B\u63A8 / 3 \u7D27\u7EF7 / 4 \u9AD8\u6F6E / 5 \u5931\u63A7
+- \u540C\u4EBA\uFF1A\uFF08\u4EC5\u540C\u4EBA\uFF09\u539F\u8457 / \u89D2\u8272 / \u65F6\u95F4\u7EBF\u951A\u70B9 / \u540C\u4EBA\u7C7B\u578B / CP \u5C42\u7EA7
+
+> \u8FD9\u516D\u884C\u5148\u5B9A\uFF0C\u518D\u5199\u4E0B\u9762\u7684\u5927\u7EB2\uFF1B\u7C7B\u578B\u51B3\u5B9A\u6587\u98CE\u53D6\u5411\uFF0C\u6E29\u5EA6\u51B3\u5B9A\u53E5\u5B50\u957F\u77ED\u4E0E\u8282\u62CD\u914D\u6BD4\u3002
+
 ## \u4E00\u3001\u4E00\u53E5\u8BDD\u6545\u4E8B
 
 - \uFF08\u4E3B\u89D2\u8981\u4EC0\u4E48\uFF1B\u8C01\u6216\u4EC0\u4E48\u62E6\u7740\uFF1B\u8F93\u4E86\u4F1A\u600E\u6837\uFF09
@@ -3484,6 +3517,17 @@ Keep shared rules here; rules that belong to one arc go in that arc's file.
     en: `# Master outline
 
 > The book's coarse skeleton: the writer and the agent settle it before the first chapter, one goal and turn per volume. Chapter beats do not go in this file.
+
+## 0. Positioning
+
+- Scene: short story / novella / serial / fanfic
+- Length: short (3k\u201330k) / medium (30k\u2013100k) / long (100k+)
+- Genre:
+- Point of view: first / third limited / omniscient / multiple
+- Temperature: 1 steady / 2 light / 3 tense / 4 climax / 5 unhinged
+- Fanfic: (fanfic only) source work / characters / timeline anchor / kind / CP tier
+
+> Settle these six lines before the outline below; the genre decides the style knobs, and the temperature decides sentence length and beat ratio.
 
 ## 1. One-sentence story
 
@@ -3701,6 +3745,9 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 
 - [ ] \u53D9\u8FF0\u4EBA\u79F0\u4E0E\u65F6\u6001\uFF1A\uFF08\u7B2C\u4E00\u4EBA\u79F0 / \u7B2C\u4E09\u4EBA\u79F0\u9650\u77E5 / \u5168\u77E5\uFF1B\u8FC7\u53BB\u65F6\u8FD8\u662F\u73B0\u5728\u65F6\uFF09
 - [ ] \u53E5\u5B50\u8282\u594F\uFF1A\uFF08\u5E38\u89C4 15\u201330 \u5B57\uFF1B\u7D27\u5F20\u6BB5\u843D\u7528\u77ED\u53E5\uFF0C\u4E00\u53E5\u4E00\u4E2A\u52A8\u4F5C\uFF09
+- [ ] \u6E29\u5EA6\u6863\u4E0E\u8282\u62CD\u914D\u6BD4\uFF1A\uFF081 \u5E73\u7A33 40/30/20/10 \xB7 2 \u8F7B\u63A8 20/20/40/20 \xB7 3 \u7D27\u7EF7 15/25/35/25 \xB7 4 \u9AD8\u6F6E 5/40/15/40 \xB7 5 \u5931\u63A7 0\u201310/50/10/30\uFF09
+- [ ] \u6982\u8FF0\u4E0E\u5B8C\u6574\u620F\u5267\u5316\u7684\u6BD4\u4F8B\uFF1A\uFF08\u7EA6 3:1\uFF1B\u540C\u65F6\u95F4\u540C\u5730\u70B9\u4E0D\u5207\u573A\u666F\uFF0C\u7528\u73AF\u5883\u63A8\u79FB\u6216\u52A8\u4F5C\u627F\u63A5\u7F1D\u5408\uFF09
+- [ ] \u7C7B\u578B\u53D6\u5411\uFF1A\uFF08\u559C\u5267\u9760\u52A8\u4F5C\u52A0\u7801 / \u6050\u6016\u9760\u4E0D\u53EF\u89C1\u4E4B\u7269 / \u4ED9\u4FA0\u62AC\u8BED\u8A00\u4E0E\u5BBF\u547D / \u60AC\u7591\u7ED9\u516C\u5E73\u7EBF\u7D22 / \u8A00\u60C5\u6F14\u800C\u4E0D\u8BF4 / \u79D1\u5E7B\u89C4\u5219\u81EA\u6D3D / \u73B0\u5B9E\u514B\u5236\u7559\u767D\uFF09
 - [ ] \u7981\u7528\u8BCD\u4E0E\u7981\u7528\u8154\uFF08AI \u8154\uFF09\uFF1A\uFF08\u4F5C\u8005\u5217\u51FA\uFF1B\u6392\u6BD4\u4E09\u6BB5\u3001\u201C\u4E0D\u662F\u2026\u2026\u800C\u662F\u2026\u2026\u201D\u8FDE\u7528\u3001\u7ED3\u5C3E\u5347\u534E\u90FD\u7B97\uFF09
 - [ ] \u89C6\u89D2\u7EAA\u5F8B\uFF1A\uFF08\u6BCF\u7AE0\u53EA\u8DDF\u4E00\u4E2A\u4EBA\uFF1B\u4E0D\u5199\u4ED6\u770B\u4E0D\u5230\u3001\u542C\u4E0D\u5230\u3001\u60F3\u4E0D\u5230\u7684\u4E1C\u897F\uFF09
 - [ ] \u8840\u8165\u4E0E\u6050\u6016\u7684\u63CF\u5199\u5C3A\u5EA6\uFF1A\uFF08\u5199\u5230\u54EA\u505C\uFF1B\u7528\u672A\u77E5\u3001\u4EE3\u4EF7\u3001\u65F6\u95F4\u538B\u529B\u66FF\u4EE3\u76F4\u5199\uFF09
@@ -3719,6 +3766,9 @@ the volume-level plan lives in plot/beats/<volume>/_index.md.
 
 - [ ] Person and tense: (first person / third limited / omniscient; past or present)
 - [ ] Sentence rhythm: (normal 12\u201325 words; tense passages run short, one action per sentence)
+- [ ] Temperature and beat ratio: (1 steady 40/30/20/10 \xB7 2 light 20/20/40/20 \xB7 3 tense 15/25/35/25 \xB7 4 climax 5/40/15/40 \xB7 5 unhinged 0\u201310/50/10/30)
+- [ ] Summary to full dramatization: (about 3:1; never cut a scene inside one time and place \u2014 stitch with a moving environment or a carried action)
+- [ ] Genre orientation: (comedy escalates through action / horror stays unseen / xianxia lifts language and fate / mystery gives fair clues / romance shows rather than says / sci-fi keeps its rules consistent / realism stays restrained and leaves gaps)
 - [ ] Banned words and AI voice: (the writer lists them; three-part lists, chains of "not X but Y", a closing that explains the theme)
 - [ ] Point of view: (one viewpoint character per chapter; never write what they cannot see, hear, or think)
 - [ ] Violence and horror: (where the camera stops; the unknown and the cost carry the dread)
@@ -3822,18 +3872,36 @@ aliases: []
 
 > \u4E00\u4EBA\u4E00\u5361\u3002tier \u5199 S/A/B/C\uFF08\u7F3A\u7701\u7B97\u672A\u5206\u5C42\uFF09\uFF0C\u522B\u540D\u5199\u8FDB aliases\u3002
 
-## \u4E94\u7EF4
+## \u4E00\u3001\u57FA\u672C\u8EAB\u4EFD
 
-- \u6B32\u671B\uFF1A
-- \u6050\u60E7\uFF1A
-- \u80FD\u529B\uFF1A
-- \u5173\u7CFB\uFF1A
-- \u79D8\u5BC6\uFF1A
+- \u59D3\u540D / \u5E74\u9F84 / \u6027\u522B\uFF1A
+- \u8BB0\u5FC6\u951A\u70B9\uFF081\u20132 \u4E2A\u5177\u4F53\u753B\u9762\uFF0C\u4E0D\u662F\u6570\u503C\u6E05\u5355\uFF09\uFF1A
+- \u804C\u4E1A / \u5E74\u4EE3 / \u80CC\u666F\uFF1A
 
-## \u51FA\u573A\u4E0E\u5F27\u7EBF
+## \u4E8C\u3001\u6838\u5FC3\u6027\u683C
 
+- \u6838\u5FC3\u9A71\u52A8\uFF08\u652F\u6491\u4ED6\u6D3B\u4E0B\u53BB\u7684\u4E1C\u897F\uFF09\uFF1A
+- \u4EF7\u503C\u951A\uFF08\u4ED6\u7EDD\u4E0D\u505A\u4EC0\u4E48\uFF09\uFF1A
+- \u6050\u60E7\u4E0E\u6267\u5FF5\uFF1A
+- \u51B2\u7A81\u4E0B\u7684\u7B2C\u4E00\u53CD\u5E94\uFF08\u5BF9\u6297 / \u56DE\u907F / \u89C2\u5BDF / \u9003\u79BB\uFF09\uFF1A
+
+## \u4E09\u3001\u7075\u9B42\u573A\u57DF
+
+- \uFF08\u5728 X \u60C5\u51B5\u4E0B\u4ED6\u4E00\u5B9A\u4F1A Y\uFF1B\u4EFB\u4F55\u60C5\u51B5\u4E0B\u4ED6\u90FD\u4E0D\u4F1A Z\uFF09
+- \uFF083\u20135 \u6761\u4E0D\u53EF\u8FDD\u80CC\u7684\u94C1\u5F8B\uFF1BS \u7EA7 \u22655 \u6761\uFF0CA \u7EA7 3\u20134 \u6761\u3002\u5199\u4E0B\u5C31\u4E0D\u5F97\u7834\u574F\uFF0C\u5267\u60C5\u8981\u7834\u574F\u5C31\u6539\u5267\u60C5\u6216\u6539\u8FD9\u91CC\uFF09
+
+## \u56DB\u3001\u8BED\u8A00\u6307\u7EB9
+
+- \u53E5\u5F62\uFF08\u77ED\u53E5 / \u53CD\u95EE / \u81EA\u6211\u5426\u5B9A / \u7231\u7528\u6BD4\u55BB\uFF09\uFF1A
+- \u53E3\u5934\u7985\uFF081\u20133 \u4E2A\u9AD8\u9891\u6807\u8BB0\uFF09\uFF1A
+- \u7981\u5FCC\u8BCD\uFF08\u8FD9\u4E2A\u89D2\u8272\u6C38\u8FDC\u4E0D\u4F1A\u8BF4\u7684\u8BCD\uFF09\uFF1A
+- \u751F\u6C14\u7684\u8868\u73B0\u65B9\u5F0F\uFF08\u51B7\u7B11 / \u5F00\u9A82 / \u6C89\u9ED8\uFF09\uFF1A
+
+## \u4E94\u3001\u5173\u7CFB\u4E0E\u5F27\u7EBF
+
+- \u5173\u7CFB\u56FE\u4E0E\u65B9\u5411\uFF1A
 - \u9996\u6B21\u51FA\u573A\uFF1A
-- \u8FD9\u4E00\u90E8\u91CC\u8981\u5B8C\u6210\u7684\u8F6C\u53D8\uFF1A
+- \u6210\u957F\u76EE\u6807\uFF08\u4ECE\u4EC0\u4E48\u72B6\u6001\u5230\u4EC0\u4E48\u72B6\u6001\uFF1B\u6210\u957F\u4E0D\u5FC5\u7B49\u4E8E\u53D8\u5F3A\uFF09\uFF1A
 `,
     en: `---
 tier: B
@@ -3844,18 +3912,36 @@ aliases: []
 
 > One card per character. tier is S/A/B/C (missing means unranked); aliases go in aliases.
 
-## Five axes
+## 1. Basic identity
 
-- Wants:
-- Fears:
-- Can do:
-- Relations:
-- Secret:
+- Name / age / gender:
+- Memory anchors (one or two concrete images, not a stat sheet):
+- Occupation / era / background:
 
-## First appearance and arc
+## 2. Core personality
 
-- First appears:
-- Change to complete in this part:
+- Core drive (what keeps them going):
+- Value anchor (what they would never do):
+- Fears and obsessions:
+- First reaction under pressure (fight / avoid / observe / flee):
+
+## 3. Soul field
+
+- (In situation X they always do Y; they never do Z)
+- (Three to five unbreakable laws; S needs at least five, A needs three or four. Once written, no chapter may break them \u2014 change the plot or change this page)
+
+## 4. Speech fingerprint
+
+- Sentence shape (short / rhetorical / self-correcting / fond of metaphor):
+- Verbal tics (one to three recurring marks):
+- Forbidden words (what this character would never say):
+- How anger shows (a cold laugh / swearing / silence):
+
+## 5. Relations and arc
+
+- Relationship map and direction:
+- First appearance:
+- Growth target (from one state to another; growth does not have to mean getting stronger):
 `
   },
   plot: {
@@ -4006,6 +4092,141 @@ function extractSkeletonDoc(input) {
   return { path, content: body };
 }
 
+// src/core/guide.ts
+var GUIDE_MAX_CHARS = 16e3;
+var TEXT_MAX = 300;
+var NEVER_MAX = 800;
+var GENRE_MAX = 40;
+var VOLUME_MAX = 300;
+var SCENES = ["short", "novella", "serial", "fanfic"];
+var LENGTHS = ["short", "medium", "long"];
+var POVS = ["first", "third-limited", "third-omniscient", "multi"];
+var STRUCTURES = ["three-act", "four-beat", "webnovel"];
+var FANFIC_KINDS = [
+  "extend",
+  "sequel",
+  "if",
+  "au",
+  "cp",
+  "crossover",
+  "oc"
+];
+var FANFIC_CP = ["canon", "semi-canon", "fandom", "original"];
+var SKIP_STEPS = ["position", "story", "world", "outline"];
+function record(value, label) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid(`guide: ${label} must be an object`);
+  }
+  return value;
+}
+function text3(value, label, max) {
+  if (value === void 0 || value === null) return "";
+  if (typeof value !== "string") throw invalid(`guide: ${label} must be a string`);
+  return value.replace(/\r\n?/g, "\n").trim().slice(0, max);
+}
+function oneOf(value, allowed, label) {
+  if (typeof value !== "string" || !allowed.includes(value)) {
+    throw invalid(`guide: unknown ${label}`);
+  }
+  return value;
+}
+function section(value, label) {
+  if (value === void 0 || value === null) return {};
+  return record(value, label);
+}
+function normalizeGuide(input) {
+  const raw = record(input, "guide");
+  if (raw.version !== 1) throw invalid("guide: version must be 1");
+  const skippedValue = raw.skipped;
+  if (skippedValue !== void 0 && skippedValue !== null && !Array.isArray(skippedValue)) {
+    throw invalid("guide: skipped must be an array");
+  }
+  const skipped = [];
+  for (const item of skippedValue ?? []) {
+    if (typeof item !== "string" || !SKIP_STEPS.includes(item)) {
+      throw invalid("guide: unknown skipped step");
+    }
+    if (!skipped.includes(item)) skipped.push(item);
+  }
+  const scene = oneOf(raw.scene, SCENES, "scene");
+  const genre = text3(raw.genre, "genre", GENRE_MAX);
+  if (genre.length === 0 && !skipped.includes("position")) {
+    throw invalid("guide: genre is required");
+  }
+  const temperature = raw.temperature;
+  if (typeof temperature !== "number" || !Number.isInteger(temperature) || temperature < 1 || temperature > 5) {
+    throw invalid("guide: temperature must be 1\u20135");
+  }
+  const story = section(raw.story, "story");
+  const protagonist = section(raw.protagonist, "protagonist");
+  const world = section(raw.world, "world");
+  const outline = section(raw.outline, "outline");
+  const volumesValue = outline.volumes;
+  if (volumesValue !== void 0 && volumesValue !== null && !Array.isArray(volumesValue)) {
+    throw invalid("guide: outline.volumes must be an array");
+  }
+  const volumesRaw = Array.isArray(volumesValue) ? volumesValue : [];
+  const volumes = volumesRaw.slice(0, 3).map((item) => {
+    if (typeof item !== "string") throw invalid("guide: outline.volumes must hold strings");
+    return item.trim().slice(0, VOLUME_MAX);
+  });
+  while (volumes.length < 3) volumes.push("");
+  let fanfic;
+  if (scene === "fanfic") {
+    const value = skipped.includes("position") ? section(raw.fanfic, "fanfic") : record(raw.fanfic, "fanfic");
+    const source = text3(value.source, "fanfic.source", TEXT_MAX);
+    if (source.length === 0 && !skipped.includes("position")) {
+      throw invalid("guide: a fanfic brief needs the source work");
+    }
+    fanfic = {
+      source,
+      characters: text3(value.characters, "fanfic.characters", TEXT_MAX),
+      anchor: text3(value.anchor, "fanfic.anchor", TEXT_MAX),
+      kind: value.kind === void 0 || value.kind === null ? "extend" : oneOf(value.kind, FANFIC_KINDS, "fanfic kind"),
+      cp: value.cp === void 0 || value.cp === null ? "canon" : oneOf(value.cp, FANFIC_CP, "fanfic cp")
+    };
+  }
+  const guide = {
+    version: 1,
+    scene,
+    length: oneOf(raw.length, LENGTHS, "length"),
+    genre,
+    pov: oneOf(raw.pov, POVS, "pov"),
+    temperature,
+    skipped,
+    ...fanfic === void 0 ? {} : { fanfic },
+    story: {
+      want: text3(story.want, "story.want", TEXT_MAX),
+      obstacle: text3(story.obstacle, "story.obstacle", TEXT_MAX),
+      stake: text3(story.stake, "story.stake", TEXT_MAX),
+      conflict: text3(story.conflict, "story.conflict", TEXT_MAX),
+      firstHook: text3(story.firstHook, "story.firstHook", TEXT_MAX)
+    },
+    protagonist: {
+      name: text3(protagonist.name, "protagonist.name", TEXT_MAX),
+      identity: text3(protagonist.identity, "protagonist.identity", TEXT_MAX),
+      drive: text3(protagonist.drive, "protagonist.drive", TEXT_MAX),
+      never: text3(protagonist.never, "protagonist.never", NEVER_MAX),
+      speech: text3(protagonist.speech, "protagonist.speech", TEXT_MAX)
+    },
+    world: {
+      physics: text3(world.physics, "world.physics", TEXT_MAX),
+      cost: text3(world.cost, "world.cost", TEXT_MAX),
+      society: text3(world.society, "world.society", TEXT_MAX),
+      taboo: text3(world.taboo, "world.taboo", TEXT_MAX)
+    },
+    outline: {
+      structure: oneOf(outline.structure, STRUCTURES, "outline structure"),
+      volumes,
+      endState: text3(outline.endState, "outline.endState", TEXT_MAX)
+    }
+  };
+  if (JSON.stringify(guide).length > GUIDE_MAX_CHARS) {
+    throw invalid("guide: too large");
+  }
+  return guide;
+}
+
 // src/core/lore.ts
 var LEVELS = ["name", "brief", "full"];
 var DEFAULT_LORE_LEVEL = "brief";
@@ -4058,9 +4279,9 @@ var ALIAS_KEYS = ["aliases", "alias", "\u522B\u540D", "\u522B\u79F0"];
 var LEVEL_KEYS = ["level", "detail", "\u7EA7\u522B", "\u663E\u793A\u7EA7\u522B"];
 var BODY_KEYS = ["body", "content", "description", "summary", "\u7B80\u4ECB", "\u63CF\u8FF0", "\u6B63\u6587", "\u5185\u5BB9", "\u8BBE\u5B9A"];
 var LIST_KEYS = ["entries", "items", "lore", "characters", "list", "\u89D2\u8272\u5361", "\u8D44\u6599"];
-function pick(record, keys) {
+function pick(record2, keys) {
   const normalized = /* @__PURE__ */ new Map();
-  for (const [key, value] of Object.entries(record)) {
+  for (const [key, value] of Object.entries(record2)) {
     normalized.set(key.trim().toLowerCase(), value);
   }
   for (const key of keys) {
@@ -4081,31 +4302,31 @@ function levelOf(value) {
   if (raw === "full" || raw === "\u8BE6\u7EC6" || raw === "\u5B8C\u6574") return "full";
   return void 0;
 }
-function rowOf(record, index, errors) {
-  const name = textOf(pick(record, NAME_KEYS)).trim();
+function rowOf(record2, index, errors) {
+  const name = textOf(pick(record2, NAME_KEYS)).trim();
   if (name.length === 0) {
     errors.push(`\u7B2C ${index + 1} \u6761\u7F3A\u5C11\u540D\u79F0\uFF0C\u5DF2\u8DF3\u8FC7`);
     return null;
   }
-  const aliasRaw = pick(record, ALIAS_KEYS);
+  const aliasRaw = pick(record2, ALIAS_KEYS);
   const aliases = Array.isArray(aliasRaw) ? aliasRaw.map((item) => textOf(item).trim()).filter((item) => item.length > 0) : splitAliases(textOf(aliasRaw));
-  const body = textOf(pick(record, BODY_KEYS)).replace(/\r\n/g, "\n").trim();
-  const group = textOf(pick(record, GROUP_KEYS)).trim();
+  const body = textOf(pick(record2, BODY_KEYS)).replace(/\r\n/g, "\n").trim();
+  const group = textOf(pick(record2, GROUP_KEYS)).trim();
   return {
     name: name.slice(0, 60),
     ...group.length > 0 ? { group: group.slice(0, 40) } : {},
     title: name,
     aliases,
-    ...levelOf(pick(record, LEVEL_KEYS)) ? { level: levelOf(pick(record, LEVEL_KEYS)) } : {},
+    ...levelOf(pick(record2, LEVEL_KEYS)) ? { level: levelOf(pick(record2, LEVEL_KEYS)) } : {},
     body
   };
 }
-function parseCsv(text3) {
+function parseCsv(text4) {
   const rows = [];
   let row = [];
   let field = "";
   let quoted = false;
-  const source = text3.replace(/^\uFEFF/, "");
+  const source = text4.replace(/^\uFEFF/, "");
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
     if (quoted) {
@@ -4145,8 +4366,8 @@ function parseCsv(text3) {
   }
   return rows.filter((cells) => cells.some((cell) => cell.trim().length > 0));
 }
-function detectDelimiter(text3) {
-  const firstLine = text3.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
+function detectDelimiter(text4) {
+  const firstLine = text4.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
   const counts = [
     [",", (firstLine.match(/,/g) ?? []).length],
     ["	", (firstLine.match(/\t/g) ?? []).length],
@@ -4155,29 +4376,29 @@ function detectDelimiter(text3) {
   counts.sort((a, b) => b[1] - a[1]);
   return counts[0][1] > 0 ? counts[0][0] : ",";
 }
-function parseCsvRows(text3) {
+function parseCsvRows(text4) {
   const errors = [];
-  const delimiter = detectDelimiter(text3);
-  const table = parseCsv(delimiter === "," ? text3 : text3.replaceAll(delimiter, ","));
+  const delimiter = detectDelimiter(text4);
+  const table = parseCsv(delimiter === "," ? text4 : text4.replaceAll(delimiter, ","));
   if (table.length === 0) return { rows: [], errors: ["\u6587\u4EF6\u662F\u7A7A\u7684"] };
   const header = table[0].map((cell) => cell.trim());
   const rows = [];
   for (let index = 1; index < table.length; index += 1) {
     const cells = table[index];
-    const record = {};
+    const record2 = {};
     header.forEach((key, column) => {
-      if (key.length > 0) record[key] = cells[column] ?? "";
+      if (key.length > 0) record2[key] = cells[column] ?? "";
     });
-    const row = rowOf(record, index, errors);
+    const row = rowOf(record2, index, errors);
     if (row) rows.push(row);
   }
   return { rows, errors };
 }
-function parseJsonRows(text3) {
+function parseJsonRows(text4) {
   const errors = [];
   let parsed;
   try {
-    parsed = JSON.parse(text3.replace(/^\uFEFF/, ""));
+    parsed = JSON.parse(text4.replace(/^\uFEFF/, ""));
   } catch (cause) {
     return { rows: [], errors: [`JSON \u89E3\u6790\u5931\u8D25\uFF1A${cause instanceof Error ? cause.message : "\u672A\u77E5\u9519\u8BEF"}`] };
   }
@@ -4207,8 +4428,8 @@ function parseJsonRows(text3) {
   });
   return { rows, errors };
 }
-function parseLoreImport(text3, format = "auto") {
-  const trimmed2 = text3.replace(/^\uFEFF/, "").trim();
+function parseLoreImport(text4, format = "auto") {
+  const trimmed2 = text4.replace(/^\uFEFF/, "").trim();
   if (trimmed2.length === 0) return { format: "csv", rows: [], errors: ["\u5185\u5BB9\u662F\u7A7A\u7684"] };
   const kind = format === "json" || format === "auto" && /^[[{]/.test(trimmed2) ? "json" : "csv";
   const parsed = kind === "json" ? parseJsonRows(trimmed2) : parseCsvRows(trimmed2);
@@ -4335,19 +4556,19 @@ function assertBookTitle(title) {
 }
 function readCoverField(input) {
   if (!input || typeof input !== "object") return void 0;
-  const record = input;
-  const url = typeof record.url === "string" ? record.url.trim() : "";
+  const record2 = input;
+  const url = typeof record2.url === "string" ? record2.url.trim() : "";
   if (url.length === 0 || url.length > COVER_MAX_CHARS) return void 0;
   if (!COVER_PREFIXES.some((prefix) => url.startsWith(prefix))) return void 0;
-  return { kind: record.kind === "image" ? "image" : "svg", url };
+  return { kind: record2.kind === "image" ? "image" : "svg", url };
 }
 function normalizeCover(input) {
   if (input === void 0) return void 0;
   if (input === null) return null;
   if (typeof input !== "object") throw invalid("cover must be an object or null");
-  const record = input;
-  const url = typeof record.url === "string" ? record.url.trim() : "";
-  const kind = record.kind === "image" ? "image" : "svg";
+  const record2 = input;
+  const url = typeof record2.url === "string" ? record2.url.trim() : "";
+  const kind = record2.kind === "image" ? "image" : "svg";
   if (url.length === 0) return null;
   if (url.length > COVER_MAX_CHARS) throw invalid("cover is too large");
   if (!COVER_PREFIXES.some((prefix) => url.startsWith(prefix))) {
@@ -4667,6 +4888,28 @@ var MotaiService = class {
     await this.ready();
     return this.requireMeta(bookId);
   }
+  /**
+   * The opening brief written by the wizard, if this book had one.
+   *
+   * A missing, half-written or hand-edited file reads as `null`: the brief is an
+   * input to a one-time task, never a reason the shelf or the writing desk fails
+   * to open a book.
+   */
+  async readGuide(bookId) {
+    await this.ready();
+    await this.requireMeta(bookId);
+    const raw = await this.repo.readText(this.absolute(bookId, GUIDE_FILE));
+    if (raw === null || raw.trim().length === 0) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return {
+        locale: parsed.locale === "en" ? "en" : "zh",
+        guide: normalizeGuide(parsed.guide)
+      };
+    } catch {
+      return null;
+    }
+  }
   async readTree(bookId) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
@@ -4805,12 +5048,12 @@ var MotaiService = class {
     });
   }
   /** Append to a setting document, creating its parent directory when needed. */
-  async appendDoc(bookId, doc, text3) {
+  async appendDoc(bookId, doc, text4) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const name = STATE_DOC_FILES[doc];
     if (!name) throw invalid(`unknown state document: ${String(doc)}`);
-    const addition = text3.trim();
+    const addition = text4.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const relative = `${SETTING_DIR}/${name}`;
     const absolute2 = this.absolute(bookId, relative);
@@ -4998,11 +5241,11 @@ var MotaiService = class {
     return { path, content, words: countWords(content) };
   }
   /** Append a block to a context document (the agent's progress/state channel). */
-  async appendContextDoc(bookId, name, text3) {
+  async appendContextDoc(bookId, name, text4) {
     await this.ready();
     const meta = await this.requireMeta(bookId);
     const path = await this.contextDocPath(meta, name);
-    const addition = text3.trim();
+    const addition = text4.trim();
     if (addition.length === 0) throw invalid("text is required to append");
     const absolute2 = this.absolute(bookId, path);
     return this.withLock(`${bookId}\0${path}`, async () => {
@@ -6178,9 +6421,9 @@ ${content.content.trim()}`);
   }
   /** SVG travel as their source: no base64 bloat, and still readable in git. */
   async coverSvgUrl(absolute2) {
-    const text3 = await this.repo.readText(absolute2);
-    if (!text3) return null;
-    const body = text3.replace(/^\uFEFF/, "").trim();
+    const text4 = await this.repo.readText(absolute2);
+    if (!text4) return null;
+    const body = text4.replace(/^\uFEFF/, "").trim();
     if (!body.startsWith("<svg")) return null;
     if (/<script|foreignObject|\son[a-z]+\s*=/i.test(body)) return null;
     const url = `data:image/svg+xml;utf8,${encodeURIComponent(body)}`;
@@ -6268,6 +6511,7 @@ ${content.content.trim()}`);
     const title = input.title?.trim();
     if (!title) throw invalid("title is required");
     assertBookTitle(title);
+    const guide = input.guide === void 0 ? void 0 : normalizeGuide(input.guide);
     const locale = input.locale === "en" ? "en" : "zh";
     const id = newBookId();
     const dir = this.bookDir(id);
@@ -6299,6 +6543,13 @@ ${content.content.trim()}`);
 `);
     await this.repo.writeText(join3(dir, ".gitignore"), BOOK_GITIGNORE);
     await this.writeSkeleton(id, locale, title);
+    if (guide !== void 0) {
+      await this.repo.writeText(
+        this.absolute(id, GUIDE_FILE),
+        `${JSON.stringify({ version: 1, locale, createdAt: now, guide }, null, 2)}
+`
+      );
+    }
     await this.createChapter({
       bookId: id,
       volume: DEFAULT_VOLUME,
@@ -6942,37 +7193,37 @@ ${content.content.trim()}`);
     const pushUnique = (target, value) => {
       if (!target.includes(value)) target.push(value);
     };
-    for (const [chapterId, record] of Object.entries(doc.chapters)) {
+    for (const [chapterId, record2] of Object.entries(doc.chapters)) {
       const chapter = byId.get(chapterId);
       if (!chapter) {
         attention.orphan.push(chapterId);
         ledger.push({
           chapterId,
           title: parseChapterFileName(chapterId.split("/").pop() ?? "")?.title ?? chapterId,
-          state: record.state,
-          plannedAt: record.plannedAt,
-          uploadedAt: record.uploadedAt,
-          scheduledAt: record.scheduledAt,
-          publishedAt: record.publishedAt,
-          platformUrl: record.platformUrl,
+          state: record2.state,
+          plannedAt: record2.plannedAt,
+          uploadedAt: record2.uploadedAt,
+          scheduledAt: record2.scheduledAt,
+          publishedAt: record2.publishedAt,
+          platformUrl: record2.platformUrl,
           retired: false,
           flags: ["orphan"]
         });
         continue;
       }
-      const title = record.titleOverride ?? chapter.title;
-      const publishedAt = record.publishedAt ? new Date(record.publishedAt).getTime() : Number.NaN;
-      const changedAfterPublish = record.state === "published" && Number.isFinite(publishedAt) && (stats[chapterId]?.mtimeMs ?? 0) > publishedAt - 6e4;
-      const inspectText = record.state === "ready" || record.state === "uploaded" || record.state === "scheduled" || changedAfterPublish;
-      const text3 = inspectText ? await this.publishTextOf(bookId, chapterId, title) : null;
-      const stale = text3 !== null && (record.state === "uploaded" || record.state === "scheduled" || record.state === "published") && record.contentHash !== null && record.contentHash !== text3.hash;
+      const title = record2.titleOverride ?? chapter.title;
+      const publishedAt = record2.publishedAt ? new Date(record2.publishedAt).getTime() : Number.NaN;
+      const changedAfterPublish = record2.state === "published" && Number.isFinite(publishedAt) && (stats[chapterId]?.mtimeMs ?? 0) > publishedAt - 6e4;
+      const inspectText = record2.state === "ready" || record2.state === "uploaded" || record2.state === "scheduled" || changedAfterPublish;
+      const text4 = inspectText ? await this.publishTextOf(bookId, chapterId, title) : null;
+      const stale = text4 !== null && (record2.state === "uploaded" || record2.state === "scheduled" || record2.state === "published") && record2.contentHash !== null && record2.contentHash !== text4.hash;
       const flags = flagsOf({
-        record,
+        record: record2,
         chapterStatus: chapter.status,
         words: chapter.words,
         title,
         stale,
-        hasImages: text3?.warnings.some((warning) => warning.startsWith("\u56FE\u7247")) ?? false,
+        hasImages: text4?.warnings.some((warning) => warning.startsWith("\u56FE\u7247")) ?? false,
         now,
         rules: doc.rules
       });
@@ -6980,48 +7231,48 @@ ${content.content.trim()}`);
         chapterId,
         title,
         words: chapter.words,
-        state: record.state,
-        plannedAt: record.plannedAt,
-        uploadBy: record.uploadBy,
-        note: record.note,
-        reason: record.reason,
+        state: record2.state,
+        plannedAt: record2.plannedAt,
+        uploadBy: record2.uploadBy,
+        note: record2.note,
+        reason: record2.reason,
         flags
       };
-      if (record.state !== "published" && record.state !== "skipped") queue.push(item);
+      if (record2.state !== "published" && record2.state !== "skipped") queue.push(item);
       ledger.push({
         chapterId,
         title,
-        state: record.state,
-        plannedAt: record.plannedAt,
-        uploadedAt: record.uploadedAt,
-        scheduledAt: record.scheduledAt,
-        publishedAt: record.publishedAt,
-        platformUrl: record.platformUrl,
+        state: record2.state,
+        plannedAt: record2.plannedAt,
+        uploadedAt: record2.uploadedAt,
+        scheduledAt: record2.scheduledAt,
+        publishedAt: record2.publishedAt,
+        platformUrl: record2.platformUrl,
         retired: false,
         flags
       });
       if (flags.includes("late")) pushUnique(attention.late, chapterId);
       if (flags.includes("awaiting-confirm")) pushUnique(attention.awaiting, chapterId);
       if (flags.includes("stale")) pushUnique(attention.stale, chapterId);
-      if (record.state === "blocked") pushUnique(attention.blocked, chapterId);
-      if (record.state === "ready") {
-        const uploadBy = record.uploadBy ? new Date(record.uploadBy).getTime() : Number.NaN;
+      if (record2.state === "blocked") pushUnique(attention.blocked, chapterId);
+      if (record2.state === "ready") {
+        const uploadBy = record2.uploadBy ? new Date(record2.uploadBy).getTime() : Number.NaN;
         if (Number.isFinite(uploadBy) && uploadBy <= now.getTime()) pushUnique(attention.due, chapterId);
         else if (Number.isFinite(uploadBy) && uploadBy <= now.getTime() + 864e5) {
           pushUnique(attention.today, chapterId);
         }
       }
     }
-    for (const [chapterId, record] of Object.entries(doc.retired)) {
+    for (const [chapterId, record2] of Object.entries(doc.retired)) {
       ledger.push({
         chapterId,
         title: parseChapterFileName(chapterId.split("/").pop() ?? "")?.title ?? chapterId,
-        state: record.state,
-        plannedAt: record.plannedAt,
-        uploadedAt: record.uploadedAt,
-        scheduledAt: record.scheduledAt,
-        publishedAt: record.publishedAt,
-        platformUrl: record.platformUrl,
+        state: record2.state,
+        plannedAt: record2.plannedAt,
+        uploadedAt: record2.uploadedAt,
+        scheduledAt: record2.scheduledAt,
+        publishedAt: record2.publishedAt,
+        platformUrl: record2.platformUrl,
         retired: true,
         flags: ["orphan"]
       });
@@ -7106,15 +7357,15 @@ ${content.content.trim()}`);
       const tree = await this.readTree(input.bookId);
       const chapter = this.publishChapters(tree).find((item) => item.id === input.chapterId);
       if (!chapter) throw notFound(`chapter not found: ${input.chapterId}`);
-      const record = doc.chapters[input.chapterId];
-      if (!record) throw notFound("chapter is not in the publish queue");
-      const title = record.titleOverride ?? chapter.title;
-      const text3 = await this.publishTextOf(input.bookId, input.chapterId, title);
+      const record2 = doc.chapters[input.chapterId];
+      if (!record2) throw notFound("chapter is not in the publish queue");
+      const title = record2.titleOverride ?? chapter.title;
+      const text4 = await this.publishTextOf(input.bookId, input.chapterId, title);
       const nextRecord = applyPublishTransition({
-        record,
+        record: record2,
         to: input.to,
         now: /* @__PURE__ */ new Date(),
-        hash: text3.hash,
+        hash: text4.hash,
         ...input.reason === void 0 ? {} : { reason: input.reason },
         ...input.reset === void 0 ? {} : { reset: input.reset },
         ...input.platformChapterId === void 0 ? {} : { platformChapterId: input.platformChapterId },
@@ -7142,9 +7393,9 @@ ${content.content.trim()}`);
       if (input.expectedRevision !== void 0 && input.expectedRevision !== doc.revision) {
         throw conflict("\u53D1\u5E03\u53F0\u8D26\u5728\u522B\u5904\u6539\u8FC7\u4E86", { revision: doc.revision });
       }
-      const record = doc.chapters[input.chapterId];
-      if (!record) throw notFound("chapter is not in the publish queue");
-      const next = { ...record, updatedAt: iso() };
+      const record2 = doc.chapters[input.chapterId];
+      if (!record2) throw notFound("chapter is not in the publish queue");
+      const next = { ...record2, updatedAt: iso() };
       if (input.plannedAt !== void 0) {
         if (input.plannedAt === null) {
           next.pinned = false;
@@ -7232,15 +7483,15 @@ ${content.content.trim()}`);
       throw invalid("\u6240\u9009\u7AE0\u8282\u5DF2\u4E0D\u5728\u4E66\u4E2D");
     }
     if (ids.length === 0) {
-      ids = Object.entries(doc.chapters).filter(([, record]) => record.state === "ready").filter(([, record]) => {
-        const uploadBy = record.uploadBy ? new Date(record.uploadBy).getTime() : Number.NaN;
+      ids = Object.entries(doc.chapters).filter(([, record2]) => record2.state === "ready").filter(([, record2]) => {
+        const uploadBy = record2.uploadBy ? new Date(record2.uploadBy).getTime() : Number.NaN;
         return Number.isFinite(uploadBy) && uploadBy <= now.getTime() + 864e5;
       }).sort(
         ([, left], [, right]) => (left.plannedAt ?? "").localeCompare(right.plannedAt ?? "")
       ).map(([chapterId]) => chapterId);
     }
     if (ids.length === 0) {
-      ids = Object.entries(doc.chapters).filter(([, record]) => record.state === "ready").sort(
+      ids = Object.entries(doc.chapters).filter(([, record2]) => record2.state === "ready").sort(
         ([, left], [, right]) => (left.plannedAt ?? "").localeCompare(right.plannedAt ?? "")
       ).slice(0, 3).map(([chapterId]) => chapterId);
     }
@@ -7253,17 +7504,17 @@ ${content.content.trim()}`);
     let bytes = 0;
     for (const chapterId of ids) {
       const chapter = byId.get(chapterId);
-      const record = doc.chapters[chapterId];
-      if (!chapter || !record) continue;
-      const title = record.titleOverride ?? chapter.title;
-      const text3 = await this.publishTextOf(input.bookId, chapterId, title);
-      const chapterWarnings = [...text3.warnings];
+      const record2 = doc.chapters[chapterId];
+      if (!chapter || !record2) continue;
+      const title = record2.titleOverride ?? chapter.title;
+      const text4 = await this.publishTextOf(input.bookId, chapterId, title);
+      const chapterWarnings = [...text4.warnings];
       if (chapter.words < doc.rules.minWords) chapterWarnings.push(`\u5B57\u6570\u4F4E\u4E8E ${doc.rules.minWords}`);
       if (title.length > doc.rules.titleMax) chapterWarnings.push(`\u6807\u9898\u8D85\u8FC7 ${doc.rules.titleMax} \u5B57`);
       if (chapter.status === "draft") chapterWarnings.push("\u7AE0\u8282\u8FD8\u662F\u8349\u7A3F");
-      bytes += new TextEncoder().encode(text3.body).length;
+      bytes += new TextEncoder().encode(text4.body).length;
       if (bytes > PUBLISH_PACK_MAX_BYTES) throw limitExceeded("\u53D1\u5E03\u5305\u8D85\u8FC7 8 MiB\uFF0C\u8BF7\u5206\u6279");
-      files.push({ chapterId, title, body: text3.body, words: chapter.words, warnings: chapterWarnings });
+      files.push({ chapterId, title, body: text4.body, words: chapter.words, warnings: chapterWarnings });
       warnings.push(...chapterWarnings);
     }
     return {
@@ -7304,11 +7555,11 @@ ${content.content.trim()}`);
         const raw = await this.repo.readText(this.publishPath(bookId));
         if (raw === null) return;
         const doc = normalizePublishDoc(JSON.parse(raw), /* @__PURE__ */ new Date());
-        const record = doc.chapters[from];
-        if (!record) return;
+        const record2 = doc.chapters[from];
+        if (!record2) return;
         const chapters = { ...doc.chapters };
         delete chapters[from];
-        chapters[to] = { ...record, updatedAt: iso() };
+        chapters[to] = { ...record2, updatedAt: iso() };
         await this.writePublish(bookId, { ...doc, chapters, revision: doc.revision + 1 });
       } catch {
       }
@@ -7321,8 +7572,8 @@ ${content.content.trim()}`);
         const raw = await this.repo.readText(this.publishPath(bookId));
         if (raw === null) return;
         const doc = normalizePublishDoc(JSON.parse(raw), /* @__PURE__ */ new Date());
-        const record = doc.chapters[chapterId];
-        if (!record) return;
+        const record2 = doc.chapters[chapterId];
+        if (!record2) return;
         const chapters = { ...doc.chapters };
         delete chapters[chapterId];
         await this.writePublish(bookId, {
@@ -7330,7 +7581,7 @@ ${content.content.trim()}`);
           chapters,
           retired: {
             ...doc.retired,
-            [chapterId]: { ...record, retiredAt: iso(), retiredReason: "chapter-deleted" }
+            [chapterId]: { ...record2, retiredAt: iso(), retiredReason: "chapter-deleted" }
           },
           revision: doc.revision + 1
         });
@@ -8491,8 +8742,8 @@ function readConfig() {
   }
   let read;
   try {
-    const text3 = readFileSync2(file, "utf8").replace(/^\uFEFF/, "");
-    const parsed = JSON.parse(text3);
+    const text4 = readFileSync2(file, "utf8").replace(/^\uFEFF/, "");
+    const parsed = JSON.parse(text4);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       read = { root: null, warning: `library config is not a JSON object: ${file}` };
     } else {
@@ -9227,11 +9478,11 @@ async function drawWithVendor(config, key, prompt) {
     { ...request.init, headers },
     IMAGE_REQUEST_TIMEOUT_MS
   );
-  const text3 = await response.text();
-  if (!response.ok) throw unavailable(describeImageError(response.status, text3));
+  const text4 = await response.text();
+  if (!response.ok) throw unavailable(describeImageError(response.status, text4));
   let body;
   try {
-    body = JSON.parse(text3);
+    body = JSON.parse(text4);
   } catch {
     throw new MotaiError("unavailable", "\u56FE\u7247\u670D\u52A1\u5546\u7684\u8FD4\u56DE\u4E0D\u662F JSON", 502);
   }
@@ -9245,25 +9496,25 @@ async function probeVendor(config, key) {
   const url = `${normalizeBaseUrl(config.baseUrl)}/models`;
   const response = await fetchWithin(url, { headers: imageAuthHeaders(key) }, IMAGE_PROBE_TIMEOUT_MS);
   if (response.ok) return { ok: true };
-  const text3 = await response.text().catch(() => "");
+  const text4 = await response.text().catch(() => "");
   if (response.status === 404 || response.status === 405) {
     return { ok: false, unsupported: true, message: "" };
   }
-  return { ok: false, unsupported: false, message: describeImageError(response.status, text3) };
+  return { ok: false, unsupported: false, message: describeImageError(response.status, text4) };
 }
 async function readJson(request) {
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > REQUEST_MAX_BYTES) {
     throw new MotaiError("limit_exceeded", "request body too large", 413);
   }
-  const text3 = await request.text();
-  if (text3.length > REQUEST_MAX_BYTES) {
+  const text4 = await request.text();
+  if (text4.length > REQUEST_MAX_BYTES) {
     throw new MotaiError("limit_exceeded", "request body too large", 413);
   }
-  if (text3.trim().length === 0) return {};
+  if (text4.trim().length === 0) return {};
   let parsed;
   try {
-    parsed = JSON.parse(text3);
+    parsed = JSON.parse(text4);
   } catch {
     throw invalid2("body must be valid JSON");
   }
@@ -9307,11 +9558,11 @@ function sourceInputOf(body, key) {
   }
   const raw = value;
   const path = requiredString(raw, "path", 400);
-  const text3 = requiredString(raw, "text", 4e3);
+  const text4 = requiredString(raw, "text", 4e3);
   const para = Number(raw.para);
   return {
     path,
-    text: text3,
+    text: text4,
     ...Number.isInteger(para) && para > 0 ? { para } : {}
   };
 }
@@ -9376,11 +9627,11 @@ function quoteListOf(body) {
   const quotes = [];
   for (const item of value) {
     if (typeof item !== "object" || item === null) continue;
-    const record = item;
-    const chapterId = typeof record["chapterId"] === "string" ? record["chapterId"] : "";
-    const text3 = typeof record["text"] === "string" ? record["text"] : "";
-    if (chapterId.length === 0 || text3.trim().length === 0) continue;
-    quotes.push({ chapterId, text: text3 });
+    const record2 = item;
+    const chapterId = typeof record2["chapterId"] === "string" ? record2["chapterId"] : "";
+    const text4 = typeof record2["text"] === "string" ? record2["text"] : "";
+    if (chapterId.length === 0 || text4.trim().length === 0) continue;
+    quotes.push({ chapterId, text: text4 });
   }
   return quotes.length > 0 ? quotes : void 0;
 }
@@ -9499,9 +9750,9 @@ function apply(ctx) {
   const imageKeyOf = async (provider) => {
     const store = credentials();
     if (store === void 0) return void 0;
-    const record = await store.readRecord(credentialIdOf(provider));
-    if (record === void 0 || record.kind !== "api-key") return void 0;
-    const value = typeof record.key === "string" ? record.key.trim() : "";
+    const record2 = await store.readRecord(credentialIdOf(provider));
+    if (record2 === void 0 || record2.kind !== "api-key") return void 0;
+    const value = typeof record2.key === "string" ? record2.key.trim() : "";
     return value.length > 0 ? value : void 0;
   };
   const setImageKey = async (provider, key) => {
@@ -9811,6 +10062,29 @@ function apply(ctx) {
     ];
     return lines.filter((line) => line !== "").join("\n");
   };
+  const buildGuidePrompt = async (bookId) => {
+    const brief = await service.readGuide(bookId);
+    if (brief === null) throw invalid2("this book has no opening guide");
+    const meta = await service.readBook(bookId);
+    const skipLabels = {
+      position: "\u5B9A\u4F4D",
+      story: "\u6545\u4E8B\u4E0E\u4E3B\u89D2",
+      world: "\u4E16\u754C\u89C2",
+      outline: "\u5927\u7EB2"
+    };
+    const skipped = brief.guide.skipped.map((id) => skipLabels[id] ?? id).filter((label) => label.length > 0);
+    return [
+      "\u3010\u5F00\u4E66\u5F15\u5BFC\u3011\u8FD9\u672C\u4E66\u521A\u5EFA\u597D\uFF0C\u4F5C\u8005\u9009\u4E86\u5F15\u5BFC\u521B\u5EFA\u3002\u5148\u52A0\u8F7D\u6280\u80FD motai-start\uFF08\u7528 skill \u5DE5\u5177\uFF09\uFF0C\u518D\u6309\u5B83\u628A\u9AA8\u67B6\u642D\u597D\u3002",
+      "",
+      `\u4E66\uFF1A\u300A${meta.title}\u300B \xB7 \u5199\u4F5C\u8BED\u8A00\uFF1A${brief.locale === "en" ? "\u82F1\u6587" : "\u4E2D\u6587"}`,
+      "\u8FC7\u7A0B\u8BF4\u660E\u548C\u6700\u540E\u7684\u6C47\u62A5\u90FD\u7528\u8FD9\u672C\u4E66\u7684\u8BED\u8A00\uFF08\u4E2D\u6587\u4E66\u5199\u4E2D\u6587\uFF0C\u82F1\u6587\u4E66\u5199\u82F1\u6587\uFF09\uFF1B\u4E0D\u8981\u5148\u5199\u4E00\u53E5\u82F1\u6587\u65C1\u767D\uFF0C\u76F4\u63A5\u8C03\u7528\u5DE5\u5177\u3002",
+      "\u4F5C\u8005\u7684\u5B8C\u6574\u9009\u62E9\u5728 .motai/guide.json\uFF08\u7528 read \u8BFB\u53D6\uFF09\uFF1B\u518D\u8BFB README.md \u4E0E\u8981\u6539\u7684\u9AA8\u67B6\u6587\u6863\u3002",
+      "\u6309\u6280\u80FD\u91CC\u7684\u987A\u5E8F\u5199\uFF1A\u5B9A\u4F4D\u4E0E\u603B\u7EB2 \u2192 \u4E16\u754C\u89C2\u4E09\u5C42\u89C4\u5219 \u2192 \u4E3B\u89D2\u5361\u4E0E\u4EBA\u7269\u7D22\u5F15 \u2192 \u6587\u98CE\u4E0E\u6E29\u5EA6 \u2192 \u60C5\u8282\u7EBF\u72B6\u6001 \u2192 \u7B2C\u4E00\u7AE0\u7EC6\u7EB2 \u2192 \u521D\u59CB\u72B6\u6001\u3002",
+      "\u4F5C\u8005\u6CA1\u586B\u7684\u9879\u6309\u7C7B\u578B\u7ED9\u5EFA\u8BAE\u5E76\u6807\u300C\uFF08\u5EFA\u8BAE\uFF0C\u53EF\u6539\uFF09\u300D\uFF1B\u62FF\u4E0D\u51C6\u7684\u5199\u300C\uFF08\u5F85\u5B9A\uFF09\u300D\uFF0C\u4E0D\u8981\u7F16\u3002\u4E3B\u89D2\u59D3\u540D\u4E0E\u7C7B\u578B\u90FD\u7F3A\u65F6\u53EA\u95EE\u4E00\u6B21\uFF0C\u95EE\u5B8C\u7EE7\u7EED\u3002",
+      skipped.length > 0 ? `\u4F5C\u8005\u4EA4\u7ED9 Agent \u7684\u90E8\u5206\uFF1A${skipped.join("\u3001")}\u3002\u6309\u6280\u80FD\u7ED9\u4E00\u6B21\u5EFA\u8BAE\u5E76\u6807\u300C\uFF08\u5EFA\u8BAE\uFF0C\u53EF\u6539\uFF09\u300D\uFF0C\u4E0D\u8981\u4E3A\u4E86\u586B\u7A7A\u53CD\u590D\u8FFD\u95EE\uFF1B\u540C\u4EBA\u539F\u8457\u8FD9\u7C7B\u65E0\u6CD5\u63A8\u65AD\u7684\u4FE1\u606F\u6309\u6280\u80FD\u95EE\u4E00\u6B21\u3002` : "",
+      "\u8FD9\u6B21\u4E0D\u5199 chapters/ \u6B63\u6587\uFF0C\u4E0D\u6539 book.json\uFF0C\u4E0D\u95EE\u5DF2\u7ECF\u7ED9\u51FA\u7684\u4FE1\u606F\u3002\u5199\u5B8C\u7528\u4E00\u6BB5\u8BDD\u6C47\u62A5\uFF1A\u5199\u4E86\u54EA\u4E9B\u6587\u4EF6\u3001\u4E0B\u4E00\u6B65\u4E09\u6761\u5EFA\u8BAE\u3002"
+    ].join("\n");
+  };
   const buildWritePrompt = async (input) => {
     if (input.mode === "cover") return buildCoverPrompt(input.bookId, input.instruction);
     const [meta, tree] = await Promise.all([
@@ -9825,12 +10099,12 @@ function apply(ctx) {
     const layout = bookLayout(meta);
     const layered = layout === LAYOUT_V2;
     const readContext = async (name) => ((await service.readContextDoc(input.bookId, name))?.content ?? "").trim();
-    const trimTail2 = (text3, maxChars) => {
-      if (!text3) return "";
-      const body = text3.trim();
+    const trimTail2 = (text4, maxChars) => {
+      if (!text4) return "";
+      const body = text4.trim();
       return body.length > maxChars ? `\u2026${body.slice(-maxChars)}` : body;
     };
-    const trimHead2 = (text3, maxChars) => text3.length > maxChars ? `${text3.slice(0, maxChars)}\u2026` : text3;
+    const trimHead2 = (text4, maxChars) => text4.length > maxChars ? `${text4.slice(0, maxChars)}\u2026` : text4;
     const outlineText = await readContext("outline");
     const beats = current ? await service.readBeats(input.bookId, current.id) : null;
     const layeredLines = [];
@@ -9883,14 +10157,14 @@ ${trimTail2(tropes, 700)}` : "",
       for (const quote of input.quotes.slice(0, QUOTE_MAX_COUNT)) {
         const chapter = chapters.find((item) => item.id === quote.chapterId);
         if (!chapter) continue;
-        const text3 = quote.text.trim();
+        const text4 = quote.text.trim();
         const room = QUOTE_BUDGET_CHARS - used;
         if (room <= 0) {
           cut = true;
           break;
         }
-        const body = text3.length > room ? text3.slice(0, room) : text3;
-        if (body.length < text3.length) cut = true;
+        const body = text4.length > room ? text4.slice(0, room) : text4;
+        if (body.length < text4.length) cut = true;
         used += body.length;
         quoteLines.push(
           `[${quoteLines.length + 1}] ${chapter.title}\uFF08${countWords(body)} \u5B57\uFF09`,
@@ -10092,13 +10366,13 @@ ${lore}` : "",
     const questions = [];
     for (const entry of args.questions) {
       if (entry === null || typeof entry !== "object") continue;
-      const record = entry;
-      const id = typeof record.id === "string" ? record.id : "";
-      const question = typeof record.question === "string" ? record.question : "";
+      const record2 = entry;
+      const id = typeof record2.id === "string" ? record2.id : "";
+      const question = typeof record2.question === "string" ? record2.question : "";
       if (id.length === 0 || question.length === 0) continue;
       const options = [];
-      if (Array.isArray(record.options)) {
-        for (const option of record.options) {
+      if (Array.isArray(record2.options)) {
+        for (const option of record2.options) {
           if (option === null || typeof option !== "object") continue;
           const label = option.label;
           const description = option.description;
@@ -10109,10 +10383,10 @@ ${lore}` : "",
       questions.push({
         id,
         question,
-        ...typeof record.detail === "string" ? { detail: record.detail } : {},
-        ...typeof record.header === "string" ? { header: record.header } : {},
+        ...typeof record2.detail === "string" ? { detail: record2.detail } : {},
+        ...typeof record2.header === "string" ? { header: record2.header } : {},
         ...options.length > 0 ? { options } : {},
-        ...record.multiSelect === true ? { multiSelect: true } : {}
+        ...record2.multiSelect === true ? { multiSelect: true } : {}
       });
     }
     return questions;
@@ -10183,11 +10457,11 @@ ${lore}` : "",
     const answers = [];
     for (const entry of raw) {
       if (entry === null || typeof entry !== "object") throw invalid2("each answer must be an object");
-      const record = entry;
-      const id = typeof record.id === "string" ? record.id : "";
+      const record2 = entry;
+      const id = typeof record2.id === "string" ? record2.id : "";
       if (id.length === 0) throw invalid2("each answer needs an id");
-      const selected = Array.isArray(record.selected) ? record.selected.filter((item) => typeof item === "string") : [];
-      const custom = typeof record.custom === "string" && record.custom.trim().length > 0 ? record.custom.trim() : void 0;
+      const selected = Array.isArray(record2.selected) ? record2.selected.filter((item) => typeof item === "string") : [];
+      const custom = typeof record2.custom === "string" && record2.custom.trim().length > 0 ? record2.custom.trim() : void 0;
       if (selected.length === 0 && custom === void 0) throw invalid2(`answer ${id} is empty`);
       answers.push({ id, selected, ...custom === void 0 ? {} : { custom } });
     }
@@ -10215,7 +10489,7 @@ ${lore}` : "",
     const agent = resolved.agent;
     if (agent === void 0 || typeof agent.id !== "string") throw notFound("session is not live");
     try {
-      const accepted = await questions.answer({ id: agent.id }, callId, { answers });
+      const accepted = await questions.answer(agent, callId, { answers });
       pendingCalls.delete(callId);
       return { accepted: true, queued: accepted === false };
     } catch (cause) {
@@ -10336,13 +10610,13 @@ ${lore}` : "",
     const content = message.content;
     if (typeof content === "string") return content;
     if (!Array.isArray(content)) return "";
-    let text3 = "";
+    let text4 = "";
     for (const part of content) {
       if (part === null || typeof part !== "object") continue;
       const block2 = part;
-      if (block2.type === "text" && typeof block2.text === "string") text3 += block2.text;
+      if (block2.type === "text" && typeof block2.text === "string") text4 += block2.text;
     }
-    return text3;
+    return text4;
   };
   const lastAnswer = (sessionId) => {
     const sessions = serviceOf("sessions");
@@ -10351,10 +10625,10 @@ ${lore}` : "",
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
       if (message?.role !== "assistant") continue;
-      const text3 = textOfMessage2(message).trim();
-      if (text3.length === 0) continue;
-      const bytes = new TextEncoder().encode(text3);
-      if (bytes.length <= RECEIPT_MAX_BYTES) return { text: text3, truncated: false };
+      const text4 = textOfMessage2(message).trim();
+      if (text4.length === 0) continue;
+      const bytes = new TextEncoder().encode(text4);
+      if (bytes.length <= RECEIPT_MAX_BYTES) return { text: text4, truncated: false };
       return { text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)), truncated: true };
     }
     return { text: "", truncated: false };
@@ -10375,16 +10649,16 @@ ${lore}` : "",
       }
     }
     if (at < 0) return { accepted: false, text: "", truncated: false };
-    let text3 = "";
+    let text4 = "";
     for (let index = at + 1; index < messages.length; index += 1) {
       const message = messages[index];
       if (message.role === "user" && rpcIdOf(message).length > 0) break;
       if (message.role !== "assistant") continue;
       const body = textOfMessage2(message).trim();
-      if (body.length > 0) text3 = body;
+      if (body.length > 0) text4 = body;
     }
-    const bytes = new TextEncoder().encode(text3);
-    if (bytes.length <= RECEIPT_MAX_BYTES) return { accepted: true, text: text3, truncated: false };
+    const bytes = new TextEncoder().encode(text4);
+    if (bytes.length <= RECEIPT_MAX_BYTES) return { accepted: true, text: text4, truncated: false };
     return {
       accepted: true,
       text: new TextDecoder().decode(bytes.slice(0, RECEIPT_MAX_BYTES)),
@@ -10689,11 +10963,11 @@ ${lore}` : "",
     } catch {
       throw new MotaiError("archive_corrupt", `imported book.json is not valid JSON: ${id}`, 400);
     }
-    const record = meta;
-    if (!record || typeof record !== "object" || record.id !== id) {
+    const record2 = meta;
+    if (!record2 || typeof record2 !== "object" || record2.id !== id) {
       throw new MotaiError("archive_corrupt", `imported book.json id does not match its folder: ${id}`, 400);
     }
-    if (typeof record.title !== "string" || record.title.trim().length === 0) {
+    if (typeof record2.title !== "string" || record2.title.trim().length === 0) {
       throw new MotaiError("archive_corrupt", `imported book.json has no title: ${id}`, 400);
     }
   };
@@ -11082,7 +11356,8 @@ ${lore}` : "",
         summary: optionalString(body, "summary", 2e3),
         tags: body.tags,
         cover: body.cover,
-        locale: localeOf(body)
+        locale: localeOf(body),
+        ...body.guide === void 0 ? {} : { guide: body.guide }
       });
       try {
         await ensureRepo(bookDirOf(created.book.id));
@@ -11917,6 +12192,25 @@ ${lore}` : "",
         quotes: quoteListOf(body),
         sessionId: optionalString(body, "sessionId", 120)
       });
+    }),
+    /**
+     * Start the opening-guide task for a book the wizard created.
+     *
+     * Separate from `/write-request`: that route speaks about a chapter, and this
+     * task has no chapter. It reads `.motai/guide.json` so the call can be retried
+     * after a failed session without losing the author's answers.
+     */
+    route("POST", "/guide/start", async (request) => {
+      const body = await readJson(request);
+      const bookId = requiredString(body, "bookId", 80);
+      const content = await buildGuidePrompt(bookId);
+      const sent = await sendToSession({
+        bookId,
+        slot: "write",
+        content,
+        label: "opening guide"
+      });
+      return { sessionId: sent.sessionId, requestId: sent.requestId };
     }),
     /**
      * Everything both model pickers need: the catalog, the default, and this book.

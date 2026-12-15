@@ -49,6 +49,7 @@ import type {
   BookDocRef,
   BookDocSlot,
   BookDocsView,
+  BookGuide,
   ChapterContent,
   ChapterNode,
   ChapterStatus,
@@ -193,6 +194,7 @@ import {
   DEFAULT_VOLUME,
   PRIVATE_DIR,
   COVERS_DIR,
+  GUIDE_FILE,
   README_FILE,
   SETTING_DIR,
   STATS_FILE,
@@ -214,6 +216,7 @@ import {
   volumeDisplayNumber,
 } from './layout'
 import type { BookRepo } from './repo'
+import { normalizeGuide } from './guide'
 import {
   DEFAULT_LORE_LEVEL,
   parseLoreDocument,
@@ -434,6 +437,7 @@ const MIME_BY_EXT: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
 }
+
 function coverKindOf(name: string): 'svg' | 'image' | null {
   const mime = MIME_BY_EXT[extname(name).toLowerCase()]
   if (!mime) return null
@@ -571,6 +575,8 @@ export interface CreateBookInput {
   tags?: unknown
   cover?: unknown
   locale?: 'zh' | 'en'
+  /** The opening wizard's answers; written to `.motai/guide.json` for `motai-start`. */
+  guide?: unknown
 }
 
 export interface ImportBookInput {
@@ -926,6 +932,29 @@ export class MotaiService {
   async readBook(bookId: string): Promise<BookMeta> {
     await this.ready()
     return this.requireMeta(bookId)
+  }
+
+  /**
+   * The opening brief written by the wizard, if this book had one.
+   *
+   * A missing, half-written or hand-edited file reads as `null`: the brief is an
+   * input to a one-time task, never a reason the shelf or the writing desk fails
+   * to open a book.
+   */
+  async readGuide(bookId: string): Promise<{ locale: 'zh' | 'en'; guide: BookGuide } | null> {
+    await this.ready()
+    await this.requireMeta(bookId)
+    const raw = await this.repo.readText(this.absolute(bookId, GUIDE_FILE))
+    if (raw === null || raw.trim().length === 0) return null
+    try {
+      const parsed = JSON.parse(raw) as { locale?: unknown; guide?: unknown }
+      return {
+        locale: parsed.locale === 'en' ? 'en' : 'zh',
+        guide: normalizeGuide(parsed.guide),
+      }
+    } catch {
+      return null
+    }
   }
 
   async readTree(bookId: string): Promise<BookTree> {
@@ -2778,6 +2807,9 @@ export class MotaiService {
     const title = input.title?.trim()
     if (!title) throw invalid('title is required')
     assertBookTitle(title)
+    // Validated before the first directory is made: a malformed brief is a client
+    // bug, and a bug must not leave a half-created book behind.
+    const guide = input.guide === undefined ? undefined : normalizeGuide(input.guide)
     const locale = input.locale === 'en' ? 'en' : 'zh'
     const id = newBookId()
     const dir = this.bookDir(id)
@@ -2811,6 +2843,12 @@ export class MotaiService {
     await this.repo.writeText(join(dir, BOOK_META_FILE), `${JSON.stringify(meta, null, 2)}\n`)
     await this.repo.writeText(join(dir, '.gitignore'), BOOK_GITIGNORE)
     await this.writeSkeleton(id, locale, title)
+    if (guide !== undefined) {
+      await this.repo.writeText(
+        this.absolute(id, GUIDE_FILE),
+        `${JSON.stringify({ version: 1, locale, createdAt: now, guide }, null, 2)}\n`,
+      )
+    }
     await this.createChapter({
       bookId: id,
       volume: DEFAULT_VOLUME,

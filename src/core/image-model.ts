@@ -59,6 +59,14 @@ export const IMAGE_PROVIDER_PRESETS: readonly ImageProviderPreset[] = [
     async: true,
   },
   {
+    id: 'zhipu',
+    name: '智谱 BigModel',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'cogview-3-flash',
+    priceNote: '按张计费',
+    async: false,
+  },
+  {
     id: 'custom',
     name: '自定义',
     baseUrl: '',
@@ -75,7 +83,10 @@ export function isImageProviderId(value: unknown): value is ImageProviderId {
 }
 
 export function imageProviderPreset(id: ImageProviderId): ImageProviderPreset {
-  return IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? IMAGE_PROVIDER_PRESETS[4]!
+  return (
+    IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === id) ??
+    IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === 'custom')!
+  )
 }
 
 /** 提交-轮询式服务商：首版不接，界面据此给出提示而不是静默失败。 */
@@ -154,6 +165,9 @@ export function imageSizeOf(provider: ImageProviderId, model: string): string {
   if (provider === 'siliconflow') return '1024x1536'
   if (provider === 'ark') return name.includes('seedream') ? '1024x1536' : '1024x1024'
   if (provider === 'dashscope') return '1024x1536'
+  // 智谱两家分开算：`glm-image` 走 32 的倍数、2048 上限那一档，推荐值里最接近 3:4 的是
+  // 1088×1472；cogview 系列走另一档枚举，864×1152 正好是 3:4。
+  if (provider === 'zhipu') return name.includes('glm-image') ? '1088x1472' : '864x1152'
   return '1024x1024'
 }
 
@@ -206,7 +220,13 @@ export function imagePromptOf(input: {
   return parts.join('\n')
 }
 
-/** 请求体：OpenAI 兼容的 `/images/generations`。 */
+/**
+ * 请求体：OpenAI 兼容的 `/images/generations`。
+ *
+ * 只带三个各家都认的字段。`n` 默认 1，`response_format` 反倒是风险：OpenAI 的
+ * `gpt-image-1` 不认这个参数（它总是回 b64），智谱的文档里也没有它，多带一个就可能
+ * 400。返回是 url 还是 b64 由 `parseImageResponse` 两种都接住，这里不必指定。
+ */
 export function buildImageRequest(
   config: Pick<ImageModelSettings, 'provider' | 'baseUrl' | 'model'>,
   prompt: string,
@@ -217,13 +237,7 @@ export function buildImageRequest(
     init: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: config.model,
-        prompt,
-        n: 1,
-        size,
-        response_format: 'b64_json',
-      }),
+      body: JSON.stringify({ model: config.model, prompt, size }),
     },
   }
 }

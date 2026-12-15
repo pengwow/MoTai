@@ -392,6 +392,14 @@ const IMAGE_PRESETS: ImageProviderPreset[] = [
     async: true,
   },
   {
+    id: 'zhipu',
+    name: '智谱 BigModel',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'cogview-3-flash',
+    priceNote: '按张计费',
+    async: false,
+  },
+  {
     id: 'custom',
     name: '自定义',
     baseUrl: '',
@@ -499,6 +507,8 @@ export const calls: {
   prodItemCreate: Array<Record<string, unknown>>
   readChapter: string[]
   saveSettings: Array<Record<string, unknown>>
+  createBook: Array<Record<string, unknown>>
+  startGuide: string[]
 } = {
   writeRequest: [],
   reveal: [],
@@ -529,6 +539,8 @@ export const calls: {
   prodItemCreate: [],
   readChapter: [],
   saveSettings: [],
+  createBook: [],
+  startGuide: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -540,6 +552,8 @@ const holdAnswers = params.get('hold') === '1'
 const answered = new Set<string>()
 /** `busy=1`: the session reports the pending request as still queued (a chat turn holds it). */
 const busyHeld = params.get('busy') === '1'
+/** `createfail=1`: createBook rejects, to exercise the in-dialog error line. */
+const createFails = params.get('createfail') === '1'
 /** The oldest request the fake session has taken but not answered. */
 function pendingId(): string | undefined {
   for (let index = 1; index <= calls.writeRequest.length; index += 1) {
@@ -1386,6 +1400,19 @@ const base = {
   },
   tree: async () => liveTree(),
   openBook: async () => liveTree(),
+  /** UI smoke only: a new book is enough to open; the stub ignores its id. */
+  createBook: async (input: Record<string, unknown>) => {
+    calls.createBook.push(input)
+    if (createFails) throw new ApiError('invalid', 'guide: genre is required', 400)
+    return {
+      book: { ...tree.book, id: 'b_new', title: String(input.title ?? '新书') },
+      tree: liveTree(),
+    }
+  },
+  startGuide: async (bookId: string) => {
+    calls.startGuide.push(bookId)
+    return { sessionId: 's1', requestId: 'guide-1' }
+  },
   readChapter: async (_bookId: string, chapterId?: string): Promise<ChapterContent> => {
     calls.readChapter.push(chapterId ?? content.id)
     return { ...content, content: liveText, etag: liveEtag }

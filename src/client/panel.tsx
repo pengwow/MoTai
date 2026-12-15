@@ -3,7 +3,7 @@
  * and one open project, and reports whether the host routes answered.
  */
 import * as React from 'react'
-import type { HealthReport, MotaiState } from '../core/types'
+import type { GuideStartResult, HealthReport, MotaiState } from '../core/types'
 import { api, messageOf } from './api'
 import { appearanceStyle, readAppearance, saveAppearance, type Appearance } from './appearance'
 import { useTranslate, type ClientContext } from './ctx'
@@ -123,6 +123,12 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
   const [state, setState] = React.useState<MotaiState | null>(null)
   const [view, setView] = React.useState<View>(() => viewOf(readMemory()))
   const [error, setError] = React.useState<string | null>(null)
+  /** The opening task a wizard just started; lives until its strip is dismissed. */
+  const [guide, setGuide] = React.useState<({ bookId: string } & GuideStartResult) | null>(null)
+  /** The book was created but its opening task was not sent; shown until dismissed. */
+  const [guideFailure, setGuideFailure] = React.useState<{ bookId: string; message: string } | null>(
+    null,
+  )
   /** 制作面 → 写作面的跳转目标；`key` 让同一段被点第二次也生效。 */
   const [reveal, setReveal] = React.useState<RevealTarget | null>(null)
   const [health, setHealth] = React.useState<HealthReport | null>(null)
@@ -169,6 +175,19 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
     setError(null)
     show({ kind: 'project', bookId })
     void refresh()
+  }
+
+  /** The wizard already sent the task: open the book *and* put its progress on screen. */
+  const openGuidedBook = (bookId: string, started: GuideStartResult): void => {
+    setGuideFailure(null)
+    setGuide({ bookId, ...started })
+    openBook(bookId)
+  }
+
+  /** The book exists; opening it must not swallow why the opening task failed. */
+  const openGuidedFailure = (bookId: string, message: string): void => {
+    setGuideFailure({ bookId, message })
+    openBook(bookId)
   }
 
   /** Jump straight into one chapter (the shelf's hero and recent list). */
@@ -243,6 +262,15 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
         </button>
       </div>
 
+      {guideFailure !== null && view.kind === 'project' && view.bookId === guideFailure.bookId ? (
+        <div style={banner}>
+          <span>{guideFailure.message}</span>
+          <button style={button} onClick={() => setGuideFailure(null)}>
+            {t('guideStripDismiss')}
+          </button>
+        </div>
+      ) : null}
+
       {error ? (
         <div style={banner}>
           <span>
@@ -300,6 +328,12 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
                   onOpenSettings={() => show({ kind: 'settings' })}
                   revealSource={reveal !== null && reveal.bookId === view.bookId ? reveal : null}
                   onSourceRevealed={() => setReveal(null)}
+                  guideRequest={
+                    guide !== null && guide.bookId === view.bookId
+                      ? { sessionId: guide.sessionId, requestId: guide.requestId }
+                      : null
+                  }
+                  onGuideDone={() => setGuide(null)}
                 />
               </div>
             </div>
@@ -308,8 +342,18 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
           <Shelf
             ctx={ctx}
             state={state}
-            onOpen={openBook}
-            onOpenChapter={openChapter}
+            onOpen={(bookId) => {
+              setGuide(null)
+              setGuideFailure(null)
+              openBook(bookId)
+            }}
+            onOpenChapter={(bookId, chapterId) => {
+              setGuide(null)
+              setGuideFailure(null)
+              openChapter(bookId, chapterId)
+            }}
+            onGuide={openGuidedBook}
+            onGuideError={openGuidedFailure}
             onRefresh={refresh}
             onError={(message) => setError(message)}
           />

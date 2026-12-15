@@ -276,12 +276,6 @@ const cases: Record<string, Case> = {
       coverBox !== undefined && Math.abs(coverBox.width / coverBox.height - 0.75) < 0.01,
       coverBox === undefined ? 'missing' : `${Math.round(coverBox.width)}×${Math.round(coverBox.height)}`,
     )
-    const cardBox = (document.querySelector('.motai-book') as HTMLElement).getBoundingClientRect()
-    expect(
-      '书架卡片收在 220–300px，不再撑成一整屏',
-      cardBox.width >= 220 && cardBox.width <= 300,
-      `${Math.round(cardBox.width)}px`,
-    )
     await until(() => {
       const image = document.querySelector('.motai-book img') as HTMLImageElement | null
       return image !== null && image.complete && image.naturalWidth > 0
@@ -291,6 +285,12 @@ const cases: Record<string, Case> = {
       '生成的封面按 600×800 输出',
       coverImage !== null && coverImage.naturalWidth === 600 && coverImage.naturalHeight === 800,
       coverImage === null ? 'missing' : `${coverImage.naturalWidth}×${coverImage.naturalHeight}`,
+    )
+    const cardBox = (document.querySelector('.motai-book') as HTMLElement).getBoundingClientRect()
+    expect(
+      '书架卡片收在 220–300px，不再撑成一整屏',
+      cardBox.width >= 220 && cardBox.width <= 300,
+      `${Math.round(cardBox.width)}px`,
     )
     const cardOpen = Array.from(document.querySelectorAll('.motai-book button')).map(
       (node) => (node.textContent || '').trim(),
@@ -3019,6 +3019,125 @@ const cases: Record<string, Case> = {
       drawn === null ? 'missing' : `${drawn.naturalWidth}×${drawn.naturalHeight}`,
     )
     expect('AI 封面说明已生成', text().includes('已生成，保存后生效'))
+  },
+
+  /** 开书引导：五步填完、按类型填入建议、创建后状态条出现。 */
+  guide: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('新建书')
+    await until(() => byExact('引导创建') !== undefined, '新建书对话框')
+    await press('引导创建')
+    await until(() => text().includes('第 1 / 5 步'), '五步向导')
+    expect('新建书默认直接创建，切到引导后有步骤条', text().includes('基本信息'))
+
+    setInput('input[placeholder="例如：长夜将尽"]', '引导测试书')
+    await press('下一步')
+    await until(() => text().includes('第 2 / 5 步'), '定位步骤')
+    await press('仙侠', true)
+    await press('下一步')
+    await until(() => text().includes('第 3 / 5 步'), '故事与主角')
+    await press('下一步')
+    await until(() => text().includes('第 4 / 5 步'), '世界观')
+    await press('按类型填入建议')
+    await until(
+      () =>
+        Array.from(document.querySelectorAll('textarea')).some((node) =>
+          (node.value ?? '').includes('灵气'),
+        ),
+      '按类型建议填进世界观',
+    )
+    expect('按类型填入建议只填文字，不阻塞下一步', true)
+    await press('下一步')
+    await until(() => text().includes('第 5 / 5 步'), '大纲与确认')
+    expect('确认页摘要带着类型与世界观', text().includes('仙侠') && text().includes('灵气'))
+    await press('创建并开始')
+    await until(() => calls.startGuide.length === 1, '开书任务投递')
+    const created = calls.createBook[0] as { guide?: { genre?: string; skipped?: string[] } }
+    expect('创建请求带着引导设定', created?.guide?.genre === '仙侠')
+    expect(
+      '没有勾跳过时 skipped 为空',
+      Array.isArray(created?.guide?.skipped) && created.guide.skipped.length === 0,
+    )
+    expect('开书任务指向新书', calls.startGuide[0] === 'b_new')
+    await until(() => text().includes('开书引导'), '开书状态条')
+    expect('书页上出现开书引导状态条', true)
+  },
+
+  /** 定位整步交给 Agent：不用选类型也能下一步，创建时 skipped 带走。 */
+  guideSkip: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('新建书')
+    await until(() => byExact('引导创建') !== undefined, '新建书对话框')
+    await press('引导创建')
+    await until(() => text().includes('第 1 / 5 步'), '五步向导')
+    setInput('input[placeholder="例如：长夜将尽"]', '跳过定位的书')
+    await press('下一步')
+    await until(() => text().includes('第 2 / 5 步'), '定位步骤')
+    const skip = document.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    expect('定位步骤有「交给 Agent」勾选', skip !== null)
+    skip?.click()
+    await sleep(30)
+    expect('勾上后不选类型也能继续', byExact('下一步')?.disabled === false)
+    await press('下一步')
+    await until(() => text().includes('第 3 / 5 步'), '故事与主角')
+    await press('下一步')
+    await until(() => text().includes('第 4 / 5 步'), '世界观')
+    await press('下一步')
+    await until(() => text().includes('第 5 / 5 步'), '大纲与确认')
+    expect('确认页把跳过的定位写成「交给 Agent」', text().includes('交给 Agent'))
+    await press('创建并开始')
+    await until(() => calls.startGuide.length === 1, '开书任务投递')
+    const created = calls.createBook[0] as { guide?: { genre?: string; skipped?: string[] } }
+    expect('空类型只在跳过定位时合法', created?.guide?.genre === '')
+    expect('skipped 带着 position', JSON.stringify(created?.guide?.skipped) === '["position"]')
+  },
+
+  /** 类型留空时直接下一步：自动交出定位，勾选框同步勾上，可返回取消。 */
+  guideHandOff: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('新建书')
+    await until(() => byExact('引导创建') !== undefined, '新建书对话框')
+    await press('引导创建')
+    await until(() => text().includes('第 1 / 5 步'), '五步向导')
+    setInput('input[placeholder="例如：长夜将尽"]', '自动交出的书')
+    await press('下一步')
+    await until(() => text().includes('第 2 / 5 步'), '定位步骤')
+    // 不选类型、不勾选，直接下一步。
+    await press('下一步')
+    await until(() => text().includes('已把定位交给 Agent'), '自动交出定位的提示')
+    expect('步骤条标出定位已交给 Agent', text().includes('2. 定位 · 交给 Agent'))
+    await press('上一步')
+    await until(() => text().includes('第 2 / 5 步'), '回到定位')
+    const skip = document.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    expect('自动交回后勾选框已勾上', skip?.checked === true)
+    expect('自动交回后定位字段停用', document.querySelector('fieldset')?.disabled === true)
+    await press('下一步')
+    await until(() => text().includes('第 3 / 5 步'), '故事与主角')
+    await press('下一步')
+    await until(() => text().includes('第 4 / 5 步'), '世界观')
+    await press('下一步')
+    await until(() => text().includes('第 5 / 5 步'), '大纲与确认')
+    expect('摘要保留已选场景并标出交给 Agent', text().includes('长篇网文') && text().includes('交给 Agent'))
+    await press('创建并开始')
+    await until(() => calls.startGuide.length === 1, '开书任务投递')
+    const created = calls.createBook[0] as { guide?: { genre?: string; skipped?: string[] } }
+    expect(
+      '空类型与 skipped=position 一起带给 Host',
+      created?.guide?.genre === '' && JSON.stringify(created?.guide?.skipped) === '["position"]',
+    )
+  },
+
+  /** 创建请求失败时，原因要留在弹窗里；面板的红色 banner 在弹窗后面看不见。 */
+  createFail: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('新建书')
+    await until(() => byExact('直接创建') !== undefined, '新建书对话框')
+    setInput('input[placeholder="例如：长夜将尽"]', '创建失败的书')
+    await press('创建', true)
+    await until(() => calls.createBook.length === 1, '创建请求')
+    await until(() => text().includes('没有保存成功'), '弹窗里的创建错误')
+    expect('创建失败时弹窗不关闭', byExact('创建') !== undefined)
+    expect('错误原因在弹窗里可见', text().includes('guide: genre is required'))
   },
 
   /**

@@ -175,6 +175,7 @@ const expectedRoutes = [
   '/api/motai/version/list',
   '/api/motai/version/restore',
   '/api/motai/write-request',
+  '/api/motai/guide/start',
   '/api/motai/session/receipt',
   '/api/motai/analysis/status',
   '/api/motai/analysis/coverage',
@@ -347,7 +348,7 @@ const expectedRoutes = [
   assert.equal(freshModel.data.settings.provider, 'openai', 'image: default provider')
   assert.equal(freshModel.data.settings.baseUrl, 'https://api.openai.com/v1', 'image: default base url')
   assert.equal(freshModel.data.hasKey, false, 'image: no key before saving one')
-  assert.equal(freshModel.data.presets.length, 5, 'image: five provider presets')
+  assert.equal(freshModel.data.presets.length, 6, 'image: six provider presets')
 
   const unconfigured = await imageCover({ title: '还没有模型' })
   assert.equal(unconfigured.status, 400, 'image: cover without a key is a 400')
@@ -433,7 +434,7 @@ const expectedRoutes = [
   const requestBody = JSON.parse(drawn.init.body)
   assert.equal(requestBody.model, 'gpt-image-1', 'image: model in body')
   assert.equal(requestBody.size, '1024x1536', 'image: portrait size')
-  assert.equal(requestBody.response_format, 'b64_json', 'image: asks for bytes')
+  assert.equal(requestBody.n, undefined, 'image: no per-vendor extras')
   assert.ok(
     requestBody.prompt.includes('不要出现任何文字') && requestBody.prompt.includes('雾港'),
     'image: prompt keeps text out and names the book',
@@ -825,7 +826,7 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
  */
 {
   assert.equal(imageModel.credentialIdOf('openai'), 'motai/image-openai', 'image-model: record key')
-  for (const id of ['openai', 'siliconflow', 'ark', 'dashscope', 'custom']) {
+  for (const id of ['openai', 'siliconflow', 'ark', 'dashscope', 'zhipu', 'custom']) {
     assert.equal(
       /^motai\/image-[a-z][a-z0-9-]*$/.test(imageModel.credentialIdOf(id)),
       true,
@@ -866,12 +867,18 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
   assert.equal(request.url, 'https://a.b/v1/images/generations', 'image-model: generation path')
   const body = JSON.parse(request.init.body)
   assert.equal(body.model, 'm', 'image-model: model in body')
-  assert.equal(body.response_format, 'b64_json', 'image-model: bytes requested')
-  assert.equal(body.n, 1, 'image-model: one image')
+  assert.deepEqual(Object.keys(body).sort(), ['model', 'prompt', 'size'], 'image-model: only the shared fields')
   assert.equal(imageModel.imageAuthHeaders('k').Authorization, 'Bearer k', 'image-model: bearer header')
 
   assert.equal(imageModel.imageSizeOf('openai', 'gpt-image-1'), '1024x1536', 'image-model: portrait size')
   assert.equal(imageModel.imageSizeOf('custom', 'anything'), '1024x1024', 'image-model: square fallback')
+  assert.equal(
+    imageModel.IMAGE_PROVIDER_PRESETS.find((preset) => preset.id === 'zhipu')?.model,
+    'cogview-3-flash',
+    'image-model: zhipu defaults to CogView-3-Flash',
+  )
+  assert.equal(imageModel.imageSizeOf('zhipu', 'glm-image'), '1088x1472', 'image-model: glm-image portrait')
+  assert.equal(imageModel.imageSizeOf('zhipu', 'cogview-4'), '864x1152', 'image-model: cogview portrait')
 
   assert.deepEqual(
     imageModel.parseImageResponse({ data: [{ b64_json: 'AAA' }] }),
@@ -3646,6 +3653,130 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
   assert.ok(await readFile(join(bookDir, '.gitignore'), 'utf8'), 'service: gitignore')
   assert.equal(savedState.lastBookId, bookId, 'service: lastBookId recorded')
 
+  /* 开书引导：向导的选择落在 .motai/guide.json，由 motai-start 读取。 */
+  {
+  const guideRoot = join(library, 'guide-books')
+  const guideService = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { lastBookId: null }
+      },
+      async write() {},
+    },
+    guideRoot,
+  )
+  const plain = await guideService.createBook({ title: '无引导', locale: 'zh' })
+  assert.equal(await guideService.readGuide(plain.book.id), null, 'guide: a plain book has no brief')
+  const guided = await guideService.createBook({
+    title: '引导一号',
+    locale: 'zh',
+    guide: {
+      version: 1,
+      scene: 'fanfic',
+      length: 'medium',
+      genre: '悬疑',
+      pov: 'third-limited',
+      temperature: 3,
+      skipped: [],
+      fanfic: {
+        source: '某作品',
+        characters: '甲、乙',
+        anchor: '第二章后',
+        kind: 'if',
+        cp: 'semi-canon',
+      },
+      story: {
+        want: '找到失踪的人',
+        obstacle: '旧友隐瞒',
+        stake: '真相永远埋掉',
+        conflict: '',
+        firstHook: '',
+      },
+      protagonist: {
+        name: '沈砚',
+        identity: '报社校对',
+        drive: '把话说清楚',
+        never: '不撒谎\n不连累同伴',
+        speech: '短句，爱反问',
+      },
+      world: { physics: '', cost: '', society: '', taboo: '' },
+      outline: { structure: 'three-act', volumes: ['卷一找到线人'], endState: '他接受沉默' },
+    },
+  })
+  const brief = await guideService.readGuide(guided.book.id)
+  assert.ok(brief !== null, 'guide: the brief is readable')
+  assert.equal(brief.locale, 'zh', 'guide: locale recorded')
+  assert.equal(brief.guide.scene, 'fanfic', 'guide: scene kept')
+  assert.equal(brief.guide.protagonist.never.includes('\n'), true, 'guide: line breaks kept')
+  assert.deepEqual(
+    brief.guide.outline.volumes,
+    ['卷一找到线人', '', ''],
+    'guide: three volume slots',
+  )
+  const guideFile = JSON.parse(
+    await readFile(join(guideRoot, guided.book.id, '.motai/guide.json'), 'utf8'),
+  )
+  assert.equal(guideFile.version, 1, 'guide: file version')
+  assert.equal(guideFile.guide.genre, '悬疑', 'guide: genre stored as written')
+  await assert.rejects(
+    () =>
+      guideService.createBook({
+        title: '坏引导',
+        locale: 'zh',
+        guide: {
+          version: 1,
+          scene: 'nope',
+          length: 'long',
+          genre: '仙侠',
+          pov: 'first',
+          temperature: 2,
+          outline: { structure: 'three-act', volumes: [] },
+        },
+      }),
+    /guide: unknown scene/,
+    'guide: an unknown scene is refused',
+  )
+
+  // 勾了「交给 Agent」的定位：类型可以留空，skipped 原样带回给技能。
+  const openGuide = {
+    version: 1,
+    scene: 'short',
+    length: 'short',
+    genre: '',
+    pov: 'multi',
+    temperature: 1,
+    skipped: [],
+    story: { want: '', obstacle: '', stake: '', conflict: '', firstHook: '' },
+    protagonist: { name: '', identity: '', drive: '', never: '', speech: '' },
+    world: { physics: '', cost: '', society: '', taboo: '' },
+    outline: { structure: 'three-act', volumes: ['', '', ''], endState: '' },
+  }
+  const skippedBook = await guideService.createBook({
+    title: '跳过定位',
+    locale: 'zh',
+    guide: { ...openGuide, skipped: ['position'] },
+  })
+  const skippedBrief = await guideService.readGuide(skippedBook.book.id)
+  assert.deepEqual(skippedBrief.guide.skipped, ['position'], 'guide: skipped steps round-trip')
+  assert.equal(skippedBrief.guide.genre, '', 'guide: a skipped position may leave the genre open')
+  const openFanfic = await guideService.createBook({
+    title: '跳过定位同人',
+    locale: 'zh',
+    guide: { ...openGuide, scene: 'fanfic', skipped: ['position'] },
+  })
+  assert.equal(
+    (await guideService.readGuide(openFanfic.book.id))?.guide.fanfic?.source,
+    '',
+    'guide: a skipped position may leave the fanfic source open for one question',
+  )
+  await assert.rejects(
+    () => guideService.createBook({ title: '空类型', locale: 'zh', guide: openGuide }),
+    /genre is required/,
+    'guide: an empty genre is refused unless the position step was skipped',
+  )
+  }
+
   // The navigation page is the one document at the book root, so it does not go
   // through the layer path rules; editing it must not reorder the shelf.
   const readme = await service.readReadme(bookId)
@@ -4544,9 +4675,26 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
   const sixth = await service.createBook({ title: '骨架六号', locale: 'zh' })
   assert.match(
     (await service.readBookDoc(sixth.book.id, { slot: 'world.rules' })).content,
-    /世界基本法则/,
+    /物理层/,
     'skeleton: after reset a book gets the built-in template again',
   )
+  assert.match(
+    (await service.readBookDoc(sixth.book.id, { slot: 'world.rules' })).content,
+    /核心冲突/,
+    'skeleton: the rules template follows the three-layer method',
+  )
+  assert.match(
+    (await service.readBookDoc(sixth.book.id, { slot: 'plot.outline' })).content,
+    /〇、定位/,
+    'skeleton: the outline template carries the positioning block',
+  )
+  assert.match(
+    (await service.readBookDoc(sixth.book.id, { slot: 'world.style' })).content,
+    /温度档与节拍配比/,
+    'skeleton: the style sheet carries the temperature row',
+  )
+  const castSkeleton = await service.createBookDoc(sixth.book.id, 'cast')
+  assert.match(castSkeleton.content, /灵魂场域/, 'skeleton: a new cast card has the soul field')
 
   // Path validation: only the five layers plus the chapter template.
   for (const bad of ['plot/beats/vol-01/ch-0001.md', 'setting/outline.md', 'chapters/ch-0001.md', '../x.md']) {
@@ -5979,6 +6127,9 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
   let sessionModel = null
   /** A live Session stand-in: the receipt route reads only `deriveMessages()`. */
   const liveSession = { messages: [], deriveMessages() { return this.messages } }
+  /** The live root Agent the answer route must hand back verbatim. */
+  const liveAgent = { id: 'a_live' }
+  const answeredCalls = []
   /** What the fake controller reports as the session's passive state. */
   let sessionState = { running: false, queue: [], pendingInput: [] }
   const ctx = {
@@ -6049,6 +6200,17 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
           },
           async projections() {
             return { values: { modelSelection: { next: sessionModel } } }
+          },
+          async resolveAgent(sessionId) {
+            return sessionId === 's_1' ? { agent: liveAgent } : { error: 'not live' }
+          },
+        }
+      }
+      if (name === 'userQuestions') {
+        return {
+          async answer(agent, callId, answer) {
+            answeredCalls.push({ agent, callId, answer })
+            return true
           },
         }
       }
@@ -6128,6 +6290,21 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
   assert.equal(opened.data.sessionCreated, true, 'session: first open creates')
   assert.equal(opened.data.workspaceCreated, true, 'session: first open registers the workspace')
   assert.equal(created[0].agentPreset, 'motai-writer', 'session: created with the writing preset')
+
+  // DSH identifies the caller by object identity. A `{ id }` copy is rejected as
+  // a dead caller, so the route must pass the exact live Agent it resolved.
+  const answeredRoute = await (
+    await post('/api/motai/session/answer', {
+      bookId,
+      sessionId: opened.data.sessionId,
+      callId: 'call-1',
+      answers: [{ id: 'q1', selected: ['沈砚'] }],
+    })
+  ).json()
+  assert.equal(answeredRoute.ok, true, 'session answer: accepted')
+  assert.equal(answeredCalls.length, 1, 'session answer: reached userQuestions.answer')
+  assert.equal(answeredCalls[0].agent, liveAgent, 'session answer: passes the live Agent instance')
+  assert.equal(answeredCalls[0].callId, 'call-1', 'session answer: forwards the call id')
   // The Client labels a conversation from `Workspace.sessionIds`; a Session created
   // with only a `cwd` is not a member, which is what showed "选择工作区" over a book.
   assert.equal(created[0].workspaceId, opened.data.workspaceId, 'session: created by workspace')
@@ -6397,6 +6574,42 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
     !rewritePrompt.includes('追加一行进展'),
     'write-request: rewrite does not ask for a progress note',
   )
+
+  /* ---- 开书引导：读 .motai/guide.json，把任务投给写作会话 ---- */
+  const guidedBook = await seed.createBook({
+    title: '引导投递书',
+    locale: 'zh',
+    guide: {
+      version: 1,
+      scene: 'serial',
+      length: 'long',
+      genre: '',
+      pov: 'third-limited',
+      temperature: 2,
+      skipped: ['position'],
+      story: { want: '', obstacle: '', stake: '', conflict: '', firstHook: '' },
+      protagonist: { name: '江烬', identity: '', drive: '', never: '', speech: '' },
+      world: { physics: '', cost: '', society: '', taboo: '' },
+      outline: { structure: 'webnovel', volumes: ['', '', ''], endState: '' },
+    },
+  })
+  const guidedStart = await (
+    await post('/api/motai/guide/start', { bookId: guidedBook.book.id })
+  ).json()
+  assert.equal(guidedStart.ok, true, 'guide: start accepted')
+  assert.equal(typeof guidedStart.data.sessionId, 'string', 'guide: session returned')
+  assert.equal(typeof guidedStart.data.requestId, 'string', 'guide: request id returned')
+  const guidePrompt = prompts[prompts.length - 1].content[0].text
+  assert.equal(prompts[prompts.length - 1].requestId, guidedStart.data.requestId, 'guide: prompt carries the request id')
+  assert.ok(guidePrompt.includes('【开书引导】'), 'guide: prompt is an opening task')
+  assert.ok(guidePrompt.includes('motai-start'), 'guide: prompt names the skill')
+  assert.ok(guidePrompt.includes('.motai/guide.json'), 'guide: prompt names the brief file')
+  assert.ok(guidePrompt.includes('不写 chapters/ 正文'), 'guide: prompt keeps prose out')
+  assert.ok(guidePrompt.includes('交给 Agent'), 'guide: prompt names the skipped step')
+  assert.ok(guidePrompt.includes('定位'), 'guide: prompt says which section is left open')
+  const noBrief = await (await post('/api/motai/guide/start', { bookId })).json()
+  assert.equal(noBrief.ok, false, 'guide: a book without a brief is refused')
+  assert.equal(noBrief.code, 'invalid_argument', 'guide: refusal is an invalid argument')
 
   // 「完成」是作者对这一版正文的判断，不是禁止编辑：提示词要说清楚该不该动它，
   // 以及改了之后状态会自己退回去（否则 Agent 会额外去"修"状态）。

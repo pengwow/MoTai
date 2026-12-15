@@ -114,6 +114,8 @@ export const STATS_FILE = `${PRIVATE_DIR}/stats.json`
  * bad generation never overwrites a cover the writer already has.
  */
 export const COVERS_DIR = `${PRIVATE_DIR}/covers`
+/** The opening brief the wizard wrote; read by the `motai-start` skill. */
+export const GUIDE_FILE = `${PRIVATE_DIR}/guide.json`
 export const PLUGIN_STATE_FILE = `${PRIVATE_DIR}/state.json`
 
 /**

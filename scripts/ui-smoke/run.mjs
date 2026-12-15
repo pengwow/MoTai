@@ -68,6 +68,10 @@ await build({
 /** One page per flow: module state and stub counters start clean every time. */
 const cases = [
   { id: 'shelf', query: '' },
+  { id: 'guide', query: '' },
+  { id: 'guideSkip', query: '' },
+  { id: 'guideHandOff', query: '' },
+  { id: 'createFail', query: 'createfail=1' },
   { id: 'write', query: '' },
   { id: 'chapterMenu', query: '' },
   { id: 'settle', query: '' },

@@ -23,6 +23,8 @@ import type {
   BeatsContent,
   BeatsOverview,
   BookMeta,
+  BookGuide,
+  GuideStartResult,
   BookTree,
   BookDocContent,
   BookDocsView,
@@ -193,7 +195,12 @@ export const api = {
     tags?: string[]
     cover?: BookCover | null
     locale: 'zh' | 'en'
+    /** Only for the guided flow; written to `.motai/guide.json` by the Host. */
+    guide?: BookGuide
   }): Promise<{ book: BookMeta; tree: BookTree }> => post('/book/create', input),
+  /** Ask the writing agent to turn `.motai/guide.json` into the book's skeleton. */
+  startGuide: (bookId: string): Promise<GuideStartResult> =>
+    post('/guide/start', { bookId }),
   updateBook: (input: {
     bookId: string
     title?: string

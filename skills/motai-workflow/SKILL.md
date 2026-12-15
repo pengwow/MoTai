@@ -12,11 +12,13 @@ description: 写完/改完一章的固定流水线——读设定、定目标、
 1. `motai_structure` → `tree`：看这本书现在有哪些卷、哪些章、每章字数与状态。确认目标章是新建还是已有。
 2. 先读这本书根目录的 `README.md`（分层书都有它）：它写明各层各放什么、先读哪些、每章要更新哪些。
    提示词里的层表就是这本书实际的目录；作者可能加了自定义层（`<层>/_layer.json` 写名字与一句用途），
-   那些层按需用 `motai_context` 读，不要往不存在的目录里写。老书没有这页，按下面 3–5 的旧名字读即可。
+   那些层按需用 `motai_context` 读，不要往不存在的目录里写。老书没有这页，按下面几步的旧名字读即可。
 3. `motai_context` → `read`，`doc: outline`（分层书写 `plot.outline`）：看主线与本章在结构里的位置。
-4. `motai_context` → `read`，`doc: state.facts`（老书写 `progress`）与 `doc: state.cast`（老书写
+4. 读 `plot/outline.md` 的「〇、定位」与 `world/style.md`：这一章该用哪档温度、句子长短、禁用词与类型取向。
+   没有 `world/style.md` 就按 `motai-craft` 的默认温度与通用清单。
+5. `motai_context` → `read`，`doc: state.facts`（老书写 `progress`）与 `doc: state.cast`（老书写
    `characterStates`）：看已锁死的事实、人物此刻的处境与认知。
-5. 需要时再读 `world/rules.md`（不能违反的规则）、未结算伏笔与钩子，以及上一章的正文文件
+6. 需要时再读 `world/rules.md`（不能违反的规则）、未结算伏笔与钩子，以及上一章的正文文件
    （`chapters/...`），只取最后一两屏，用来接语气。
 
 `motai_context` 两种名字都认：分层书用槽位（`plot.outline` / `state.facts` / `state.cast` /
@@ -33,7 +35,8 @@ description: 写完/改完一章的固定流水线——读设定、定目标、
 
 - 新建章节用 `motai_structure` → `create`（传入 `title`），然后用文件工具 `write` 写正文到返回的 `chapterId` 路径。
 - 已有章节用 `edit` 做局部替换；需要大改时先读整章再写回，写回前保留原有能用的段落。
-- 按 `motai-craft` 清单自检：场景有变化、节奏有起伏、对白有区分度、没有 AI 腔。
+- 按这本书的温度写句子长短；约 3:1 的概述与完整戏剧化，同时间同地点不切场景；章末留一个具体的钩子。
+- 按 `motai-craft` 清单自检：场景有变化、节奏有起伏、对白有区分度、人物不串味、没有 AI 腔。
 
 ## 4. 严格审稿（用 subagent）
 

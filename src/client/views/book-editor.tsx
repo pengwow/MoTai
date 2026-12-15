@@ -16,7 +16,7 @@
  */
 import * as React from 'react'
 import { BOOK_SUMMARY_MAX, invalidBookTitleChars } from '../../core/book-input'
-import type { BookCover, BookListEntry, ImageModelView } from '../../core/types'
+import type { BookCover, BookListEntry, GuideStartResult, ImageModelView } from '../../core/types'
 import { api, messageOf } from '../api'
 import {
   CoverUploadError,
@@ -27,6 +27,15 @@ import {
 } from '../cover'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
 import { useFocusTrap } from '../focus'
+import {
+  emptyGuide,
+  GuideStepBody,
+  GuideSummary,
+  stepIdOf,
+  stepProblem,
+  toBookGuide,
+  type GuideDraft,
+} from './book-guide'
 import {
   button,
   column,
@@ -50,7 +59,13 @@ export interface BookEditorProps {
   /** `null` opens the dialog in create mode. */
   book: BookListEntry | null
   onClose: () => void
-  onSaved: (bookId: string, created: boolean) => void
+  onSaved: (
+    bookId: string,
+    created: boolean,
+    guide?: GuideStartResult,
+    /** The book exists but its opening task could not be sent. */
+    failure?: string,
+  ) => void
   onError: (message: string) => void
 }
 
@@ -139,6 +154,66 @@ const noteLine: React.CSSProperties = {
   marginTop: 2,
 }
 const noteLineBad: React.CSSProperties = { ...noteLine, color: 'var(--mt-warn)' }
+/** 直接创建 / 引导创建：两个并排的胶囊，选中的一枚带底色。 */
+const modeRow: React.CSSProperties = {
+  display: 'flex',
+  gap: 4,
+  padding: 3,
+  borderRadius: 8,
+  border: '1px solid var(--mt-line-2)',
+  background: 'var(--mt-surface-2)',
+  alignSelf: 'flex-start',
+}
+const modeItem = (on: boolean): React.CSSProperties => ({
+  ...button,
+  height: 28,
+  padding: '0 12px',
+  borderRadius: 6,
+  border: on ? '1px solid var(--mt-accent)' : '1px solid transparent',
+  background: on ? 'var(--mt-surface)' : 'transparent',
+  color: on ? 'var(--mt-text)' : 'var(--mt-text-2)',
+})
+/** 五步的进度条：已走完的、当前的、还没到的各一种颜色。 */
+const stepBar: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 4,
+  alignItems: 'center',
+}
+const stepChip = (state: 'done' | 'current' | 'todo'): React.CSSProperties => ({
+  padding: '3px 8px',
+  borderRadius: 999,
+  fontSize: uiFont(10.5),
+  border: `1px solid ${
+    state === 'current' ? 'var(--mt-accent)' : 'var(--mt-line-2)'
+  }`,
+  color:
+    state === 'current'
+      ? 'var(--mt-text)'
+      : state === 'done'
+        ? 'var(--mt-text-2)'
+        : 'var(--mt-text-3)',
+  background:
+    state === 'current'
+      ? 'color-mix(in srgb, var(--mt-accent) 12%, transparent)'
+      : 'transparent',
+})
+const guideBody: React.CSSProperties = {
+  minHeight: 320,
+  maxHeight: '52vh',
+  overflowY: 'auto',
+  paddingRight: 4,
+}
+
+/** The five step labels, in order; index 0 is the basic form. */
+const GUIDE_STEP_KEYS = [
+  'guideStepBasics',
+  'guideStepPosition',
+  'guideStepStory',
+  'guideStepWorld',
+  'guideStepOutline',
+] as const
+
 type AiPhase = 'idle' | 'waiting' | 'done' | 'error'
 /** Whether the current artwork follows the title, or is something we must not overwrite. */
 type CoverSource = 'none' | 'auto' | 'fixed'
@@ -164,6 +239,17 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
   const [note, setNote] = React.useState('')
   /** The title's own inline error, so a blocked 创建 says which character is wrong. */
   const [titleError, setTitleError] = React.useState('')
+  /** 创建模式的两条路；编辑模式不出现这个开关。 */
+  const [flow, setFlow] = React.useState<'direct' | 'guided'>('direct')
+  /** 0 = 基本信息，1–4 = 定位 / 故事与主角 / 世界观 / 大纲与确认。 */
+  const [step, setStep] = React.useState(0)
+  const [draft, setDraft] = React.useState<GuideDraft>(() => emptyGuide())
+  /** 当前这一步为什么不能继续；离开这一步就清掉。 */
+  const [formError, setFormError] = React.useState('')
+  /** 必填项留空时自动交给 Agent 后的提示；不是错误，用 hint 样式显示。 */
+  const [formNotice, setFormNotice] = React.useState(false)
+  /** 创建 / 保存请求失败的原因；放在对话框里，不然会被弹窗盖住。 */
+  const [saveError, setSaveError] = React.useState('')
   const fileInput = React.useRef<HTMLInputElement | null>(null)
   const trapped = useFocusTrap<HTMLDivElement>(true, onClose)
 
@@ -278,13 +364,30 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
 
   const save = async (): Promise<void> => {
     if (busy) return
+    const guided = creating && flow === 'guided'
     const titleChanged = creating || title.trim() !== (book?.title ?? '')
     const problem = titleChanged ? titleProblem() : ''
     if (problem.length > 0) {
-      setTitleError(problem)
+      if (guided) {
+        setStep(0)
+        setFormError(problem)
+        setFormNotice(false)
+      } else {
+        setTitleError(problem)
+      }
       return
     }
     setTitleError('')
+    if (guided) {
+      const problem = stepProblem(1, draft, t)
+      if (problem !== null) {
+        setStep(1)
+        setFormError(problem)
+        setFormNotice(false)
+        return
+      }
+    }
+    setSaveError('')
     setBusy(true)
     try {
       if (creating) {
@@ -295,8 +398,26 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
           tags,
           cover,
           locale,
+          ...(guided ? { guide: toBookGuide(draft, t) } : {}),
         })
-        onSaved(created.book.id, true)
+        if (!guided) {
+          onSaved(created.book.id, true)
+          return
+        }
+        // 书已经建好，开书任务失败不能把它回滚；把原因说清楚，书照常打开。
+        try {
+          const started = await api.startGuide(created.book.id)
+          onSaved(created.book.id, true, started)
+        } catch (cause) {
+          // The book stays; do not clear the explanation with the panel's "open a
+          // book" reset. The shelf hands this sentence to the panel after opening.
+          onSaved(
+            created.book.id,
+            true,
+            undefined,
+            t('guideStartFailed').replace('{message}', messageOf(cause)),
+          )
+        }
       } else {
         await api.updateBook({
           bookId: book.id,
@@ -310,7 +431,9 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
         onSaved(book.id, false)
       }
     } catch (cause) {
-      onError(messageOf(cause))
+      const message = messageOf(cause)
+      setSaveError(`${t('bookFormSaveFailed')}${message}`)
+      onError(message)
     } finally {
       setBusy(false)
     }
@@ -332,7 +455,63 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
           {!creating ? <span style={hint}>{book.title}</span> : null}
         </div>
 
-        <div style={body}>
+        {creating ? (
+          <div style={{ ...column, gap: 6 }}>
+            <div style={modeRow} role="tablist" aria-label={t('bookFormCreate')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={flow === 'direct'}
+                style={modeItem(flow === 'direct')}
+                disabled={busy}
+                onClick={() => {
+                  setFlow('direct')
+                  setStep(0)
+                  setFormError('')
+                  setFormNotice(false)
+                  setSaveError('')
+                }}
+              >
+                {t('bookFormDirect')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={flow === 'guided'}
+                style={modeItem(flow === 'guided')}
+                disabled={busy}
+                onClick={() => {
+                  setFlow('guided')
+                  setStep(0)
+                  setFormError('')
+                  setFormNotice(false)
+                  setSaveError('')
+                }}
+              >
+                {t('bookFormGuide')}
+              </button>
+            </div>
+            {flow === 'guided' ? <span style={hint}>{t('bookFormGuideHint')}</span> : null}
+          </div>
+        ) : null}
+
+        {creating && flow === 'guided' ? (
+          <div style={stepBar}>
+            {GUIDE_STEP_KEYS.map((key, index) => (
+              <span
+                key={key}
+                style={stepChip(index === step ? 'current' : index < step ? 'done' : 'todo')}
+              >
+                {index + 1}. {t(key)}
+                {index > 0 && draft.skipped[stepIdOf(index as 1 | 2 | 3 | 4)]
+                  ? ` · ${t('guideSkipped')}`
+                  : ''}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <div style={creating && flow === 'guided' && step > 0 ? { display: 'none' } : body}>
           <div>
             <div
               style={{
@@ -484,7 +663,7 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
               its failure reasons are sentences, and 168 px of column turns them
               into a wall of wrapped text.
             */}
-            <div style={field}>
+            <div style={creating && flow === 'guided' ? { ...field, display: 'none' } : field}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                 <span style={label}>{t('bookFormAiField')}</span>
               </div>
@@ -526,18 +705,124 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
           </div>
         </div>
 
-        <div style={{ ...row, gap: 8 }}>
-          <span style={spacer} />
-          <button style={button} disabled={busy} onClick={onClose}>
-            {t('cancel')}
-          </button>
-          <button
-            style={primary}
-            disabled={busy || title.trim().length === 0}
-            onClick={() => void save()}
-          >
-            {creating ? t('createBook') : t('save')}
-          </button>
+        {creating && flow === 'guided' && step > 0 ? (
+          <div style={guideBody}>
+            <GuideStepBody
+              step={step as 1 | 2 | 3 | 4}
+              draft={draft}
+              t={t}
+              locale={locale}
+              onChange={(next) => {
+                setDraft(next)
+                setFormError('')
+                setFormNotice(false)
+              }}
+            />
+            {step === 4 ? (
+              <>
+                <div style={{ height: 1, background: 'var(--mt-line)', margin: '14px 0' }} />
+                <span style={{ ...hint, display: 'block', marginBottom: 6 }}>
+                  {t('guideReviewHint')}
+                </span>
+                <GuideSummary draft={draft} t={t} />
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        {saveError.length > 0 ? (
+          <div style={{ ...errorText, marginBottom: 8 }} role="alert">
+            {saveError}
+          </div>
+        ) : null}
+
+        <div style={{ ...row, gap: 8, flexWrap: 'wrap' }}>
+          {creating && flow === 'guided' ? (
+            <>
+              <span
+                style={
+                  formError.length > 0 && !formNotice
+                    ? { ...errorText, flex: '1 1 220px' }
+                    : { ...hint, flex: '1 1 220px' }
+                }
+              >
+                {formError.length > 0
+                  ? formError
+                  : t('guideStepOf')
+                      .replace('{n}', String(step + 1))
+                      .replace('{total}', String(GUIDE_STEP_KEYS.length))}
+              </span>
+              {step > 0 ? (
+                <button
+                  style={button}
+                  disabled={busy}
+                  onClick={() => {
+                    setStep(step - 1)
+                    setFormError('')
+                    setFormNotice(false)
+                  }}
+                >
+                  {t('guideBack')}
+                </button>
+              ) : (
+                <button style={button} disabled={busy} onClick={onClose}>
+                  {t('cancel')}
+                </button>
+              )}
+              {step < GUIDE_STEP_KEYS.length - 1 ? (
+                <button
+                  style={primary}
+                  disabled={busy || (step === 0 && title.trim().length === 0)}
+                  onClick={() => {
+                    const problem =
+                      step === 0
+                        ? titleProblem()
+                        : (stepProblem(step, draft, t) ?? '')
+                    if (problem.length > 0) {
+                      // 定位的类型 / 同人原著留空时，不硬拦：把这一步交给
+                      // Agent，保留作者已经选好的场景、篇幅、视角与温度。
+                      if (step === 1) {
+                        setDraft({
+                          ...draft,
+                          skipped: { ...draft.skipped, position: true },
+                        })
+                        setFormError(t('guideHandedOff'))
+                        setFormNotice(true)
+                        setStep(step + 1)
+                        return
+                      }
+                      setFormError(problem)
+                      setFormNotice(false)
+                      return
+                    }
+                    setFormError('')
+                    setFormNotice(false)
+                    setStep(step + 1)
+                  }}
+                >
+                  {t('guideNext')}
+                </button>
+              ) : (
+                <button style={primary} disabled={busy} onClick={() => void save()}>
+                  {busy ? t('guideCreating') : t('guideCreate')}
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <span style={spacer} />
+              <button style={button} disabled={busy} onClick={onClose}>
+                {t('cancel')}
+              </button>
+              <button
+                style={primary}
+                disabled={busy || title.trim().length === 0}
+                onClick={() => void save()}
+              >
+                {creating ? t('createBook') : t('save')}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -16,10 +16,11 @@ The current release focuses on **story text**: novels and scripts share the same
 - **Versions and export**: every book folder is a git repository with per-turn snapshots and restore; whole book / volume / chapter as Markdown, plain text or EPUB.
 - **Fanqie publish desk**: queue, plan, ledger and setup, with buffer and deadline warnings.
 - **Book skeleton, custom layers and settings**: maintain the fourteen seed documents, turn a top-level folder into a custom layer, pick a model per book and set library-wide preferences.
+- **Opening guide (optional)**: create a book directly, or take five guided steps — basics, positioning (scene / length / genre / point of view / temperature, plus source work and CP tier for fanfic), story and lead, the three world layers, and the outline. Every step except the basics can be handed to the agent; leaving the genre empty and pressing Next hands positioning over automatically and keeps the chosen scene, length, POV and temperature. The answers go to `.motai/guide.json`; the writing agent loads the `motai-start` skill and turns the empty skeleton into world rules, five-dimension cast cards, an outline and chapter-one beats. Prose still waits for you. A strip in the desk reports progress; skipping the guide is the old direct form.
 
 ## Three steps
 
-1. Open "墨台" in the sidebar, then create a book or import one.
+1. Open "墨台" in the sidebar, then create a book (directly, or with the guided steps) or import one.
 2. Press "Open writing session": the book folder becomes a DSH workspace.
 3. Write a while, then hit continue / review, or tell the session "write chapter 3".
 
