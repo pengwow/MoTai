@@ -248,11 +248,9 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
   /**
    * Release switch for 「让 AI 画封面」.
    *
-   * Off at the author's request. The feature itself works — the reason it was held
-   * back (covers not surviving a save) is fixed and covered by the smoke check — so
-   * flipping this to `true` is the whole release, no other code reads it.
+   * The author is validating it by hand; this constant is the only gate.
    */
-  const AI_COVER_READY = false
+  const AI_COVER_READY = true
 
   /** Ask the writing agent to design a cover, then wait for the file it writes. */
   const runAi = async (): Promise<void> => {

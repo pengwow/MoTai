@@ -2946,10 +2946,7 @@ const cases: Record<string, Case> = {
     )
   },
 
-  /**
-   * AI cover is paused behind `AI_COVER_READY = false`: the control has to be
-   * visibly disabled *and* say why, instead of silently doing nothing.
-   */
+  /** AI cover is released for hand validation: editing a book enables the control. */
   cover: async () => {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
     ;(document.querySelector('.motai-more') as HTMLElement).click()
@@ -2963,12 +2960,13 @@ const cases: Record<string, Case> = {
     await until(() => text().includes('AI 封面'), '书表单')
     const ai = byText('让 AI 画封面')
     expect('表单里有 AI 封面按钮', ai !== undefined)
-    expect('AI 封面按钮暂时不可点', ai !== undefined && ai.disabled)
-    expect('表单说明了暂停的原因', text().includes('AI 封面暂时停用'))
+    expect('AI 封面按钮可点', ai !== undefined && !ai.disabled)
+    expect('表单不再说明暂停', !text().includes('AI 封面暂时停用'))
+    expect('表单说明了 AI 封面的去向', text().includes('写作 Agent 会按书名'))
     const note = document.querySelector(
       'input[placeholder="想画成什么样（可选）"]',
     ) as HTMLInputElement | null
-    expect('封面说明输入框也停用', note !== null && note.disabled)
+    expect('封面说明输入框可用', note !== null && !note.disabled)
 
     // 600×800 upload: the browser crops and re-encodes before anything reaches book.json.
     const canvas = document.createElement('canvas')
