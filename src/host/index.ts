@@ -1112,7 +1112,7 @@ export function apply(ctx: HostContext) {
       instruction?.trim() ? `作者对封面的要求：${instruction.trim()}` : '',
       '',
       '硬性要求（会被程序检查，逐条照做）：',
-      `1. 根元素写成 \`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 0 480 640">\`，只画一个文件。`,
+      `1. 根元素写成 \`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 480 640">\`，只画一个文件。`,
       '2. 只允许 rect / circle / ellipse / path / line / polyline / polygon / text / tspan / g / defs / linearGradient / radialGradient / stop。'
         + '不允许 `<image>`、`<foreignObject>`、`<script>`、外部字体（font-family 用 `Songti SC, STSong, serif`）；'
         + '除了根元素必须带的 `xmlns="http://www.w3.org/2000/svg"`，不要再出现任何 http(s) 链接或 `@import`。',

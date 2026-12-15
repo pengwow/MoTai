@@ -272,7 +272,7 @@ const cases: Record<string, Case> = {
     expect('继续写卡片指向最近一章', text().includes('继续写') && text().includes('第一盏灯'))
     const coverBox = document.querySelector('.motai-book img')?.getBoundingClientRect()
     expect(
-      '书架封面保持 480×640 的 3:4 比例',
+      '书架封面保持 600×800 的 3:4 比例',
       coverBox !== undefined && Math.abs(coverBox.width / coverBox.height - 0.75) < 0.01,
       coverBox === undefined ? 'missing' : `${Math.round(coverBox.width)}×${Math.round(coverBox.height)}`,
     )
@@ -281,6 +281,16 @@ const cases: Record<string, Case> = {
       '书架卡片收在 220–300px，不再撑成一整屏',
       cardBox.width >= 220 && cardBox.width <= 300,
       `${Math.round(cardBox.width)}px`,
+    )
+    await until(() => {
+      const image = document.querySelector('.motai-book img') as HTMLImageElement | null
+      return image !== null && image.complete && image.naturalWidth > 0
+    }, '书架封面解码')
+    const coverImage = document.querySelector('.motai-book img') as HTMLImageElement | null
+    expect(
+      '生成的封面按 600×800 输出',
+      coverImage !== null && coverImage.naturalWidth === 600 && coverImage.naturalHeight === 800,
+      coverImage === null ? 'missing' : `${coverImage.naturalWidth}×${coverImage.naturalHeight}`,
     )
     const cardOpen = Array.from(document.querySelectorAll('.motai-book button')).map(
       (node) => (node.textContent || '').trim(),
@@ -2959,6 +2969,46 @@ const cases: Record<string, Case> = {
       'input[placeholder="想画成什么样（可选）"]',
     ) as HTMLInputElement | null
     expect('封面说明输入框也停用', note !== null && note.disabled)
+
+    // 600×800 upload: the browser crops and re-encodes before anything reaches book.json.
+    const canvas = document.createElement('canvas')
+    canvas.width = 600
+    canvas.height = 800
+    const context = canvas.getContext('2d')
+    context!.fillStyle = '#405060'
+    context!.fillRect(0, 0, 600, 800)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    expect('测试图可以生成', blob !== null)
+    const fileInput = document.querySelector(
+      '[role="dialog"] input[type="file"]',
+    ) as HTMLInputElement
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([blob!], 'cover.png', { type: 'image/png' }))
+    fileInput.files = transfer.files
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await until(() => {
+      const image = document.querySelector('[role="dialog"] img') as HTMLImageElement | null
+      return image !== null && image.complete && image.naturalWidth === 600 && image.naturalHeight === 800
+    }, '600×800 封面预览')
+    expect('上传封面输出 600×800', true)
+
+    const huge = new DataTransfer()
+    huge.items.add(new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' }))
+    fileInput.files = huge.files
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await until(() => text().includes('封面不能超过 5MB'), '5MB 封面提示')
+    expect('超过 5MB 的封面被拦下', true)
+
+    setInput('input[placeholder="例如：长夜将尽"]', '坏@书名')
+    await pressDialog('保存')
+    await until(() => text().includes('书名含有不支持的字符'), '非法书名提示')
+    expect('非法书名不提交', document.querySelector('[role="dialog"]') !== null)
+
+    setInput('[role="dialog"] textarea', '字'.repeat(600))
+    await sleep(30)
+    const summary = document.querySelector('[role="dialog"] textarea') as HTMLTextAreaElement
+    expect('简介最多 500 字', summary.value.length === 500, `${summary.value.length}`)
+    expect('简介计数显示 500 / 500', text().includes('500 / 500'))
   },
 
   /**

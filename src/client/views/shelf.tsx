@@ -111,7 +111,7 @@ const cover = (color: string): React.CSSProperties => ({
   // Must be the containing block for the artwork: without `relative` the image
   // resolves `inset: 0` against the card and swallows the title and buttons.
   position: 'relative',
-  // The artwork is composed at 480×640. The card must keep that 3:4 window,
+  // Cover artwork is stored at 600×800. The card must keep that 3:4 window,
   // otherwise a portrait cover becomes a horizontal slice of its middle.
   aspectRatio: '3 / 4',
   margin: '-12px -12px 0',
@@ -128,7 +128,7 @@ const coverArt: React.CSSProperties = {
   width: '100%',
   height: '100%',
   objectFit: 'cover',
-  // The card window is 3:4, like the stored 480×640 covers, so the composition
+  // The card window is 3:4, like the stored 600×800 covers, so the composition
   // (including its own lettering) stays whole instead of being sliced.
   objectPosition: 'center',
   display: 'block',

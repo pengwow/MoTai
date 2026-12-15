@@ -84,6 +84,11 @@ import {
 } from './types'
 import { MotaiError, conflict, invalid, limitExceeded, notFound } from './errors'
 import {
+  BOOK_SUMMARY_MAX,
+  COVER_UPLOAD_MAX_BYTES,
+  invalidBookTitleChars,
+} from './book-input'
+import {
   PUBLISH_FILE,
   applyPublishPlan,
   applyPublishTransition,
@@ -420,9 +425,6 @@ const MIME_BY_EXT: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
 }
-/** A 4 MB draft is already generous; base64 would otherwise flood JSON. */
-const COVER_SOURCE_MAX_BYTES = 4 * 1024 * 1024
-
 function coverKindOf(name: string): 'svg' | 'image' | null {
   const mime = MIME_BY_EXT[extname(name).toLowerCase()]
   if (!mime) return null
@@ -445,6 +447,14 @@ export function normalizeTags(input: unknown): string[] {
     if (tags.length >= TAG_MAX_COUNT) break
   }
   return tags
+}
+
+/** The same whitelist the new-book form uses; the API is not a second front door. */
+function assertBookTitle(title: string): void {
+  const bad = invalidBookTitleChars(title)
+  if (bad.length > 0) {
+    throw invalid(`title contains unsupported characters: ${bad.slice(0, 6).join(' ')}`)
+  }
 }
 
 /** `undefined` keeps the current cover; `null` removes it. */
@@ -2590,7 +2600,7 @@ export class MotaiService {
       const kind = coverKindOf(entry.name)
       if (!kind) continue
       const info = await this.repo.stat(join(dir, entry.name))
-      if (!info || info.size === 0 || info.size > COVER_SOURCE_MAX_BYTES) continue
+      if (!info || info.size === 0 || info.size > COVER_UPLOAD_MAX_BYTES) continue
       candidates.push({ name: entry.name, kind, mtimeMs: info.mtimeMs, size: info.size })
     }
     // Newest first, and a candidate that turns out not to *be* a cover (a truncated
@@ -2723,6 +2733,7 @@ export class MotaiService {
     await this.ready()
     const title = input.title?.trim()
     if (!title) throw invalid('title is required')
+    assertBookTitle(title)
     const locale = input.locale === 'en' ? 'en' : 'zh'
     const id = newBookId()
     const dir = this.bookDir(id)
@@ -2734,7 +2745,7 @@ export class MotaiService {
       id,
       title,
       author: (input.author ?? '').trim(),
-      summary: (input.summary ?? '').slice(0, 2000),
+      summary: (input.summary ?? '').slice(0, BOOK_SUMMARY_MAX),
       tags: normalizeTags(input.tags),
       ...(() => {
         const cover = normalizeCover(input.cover)
@@ -2892,11 +2903,17 @@ export class MotaiService {
     await this.ready()
     const meta = await this.requireMeta(input.bookId)
     const cover = normalizeCover(input.cover)
+    const nextTitle =
+      input.title === undefined ? meta.title : input.title.trim() || meta.title
+    // Imported books may carry a filename with punctuation this form never writes.
+    // Keep them editable: only a title the author actually changes is re-checked.
+    if (input.title !== undefined && nextTitle !== meta.title) assertBookTitle(nextTitle)
     const next: BookMeta = {
       ...meta,
-      title: input.title === undefined ? meta.title : input.title.trim() || meta.title,
+      title: nextTitle,
       author: input.author === undefined ? meta.author : input.author.trim(),
-      summary: input.summary === undefined ? meta.summary : input.summary.slice(0, 2000),
+      summary:
+        input.summary === undefined ? meta.summary : input.summary.slice(0, BOOK_SUMMARY_MAX),
       tags: input.tags === undefined ? (meta.tags ?? []) : normalizeTags(input.tags),
       updatedAt: iso(),
     }

@@ -1995,6 +1995,14 @@ function revealInFileManager(target) {
 import { createHash as createHash4 } from "node:crypto";
 import { basename, dirname as dirname2, extname, join as join3, sep } from "node:path";
 
+// src/core/book-input.ts
+var COVER_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+var BOOK_SUMMARY_MAX = 500;
+var TITLE_CHAR = /^[\p{Script=Han}A-Za-z0-9 \uFF01\uFF0C\uFF1F\u3010\u3011\uFF1A!,\?\[\]:]$/u;
+function invalidBookTitleChars(title) {
+  return [...new Set(Array.from(title).filter((char) => !TITLE_CHAR.test(char)))];
+}
+
 // src/core/publish.ts
 import { createHash as createHash3 } from "node:crypto";
 var PUBLISH_FILE = "publish.json";
@@ -4126,7 +4134,6 @@ var MIME_BY_EXT = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp"
 };
-var COVER_SOURCE_MAX_BYTES = 4 * 1024 * 1024;
 function coverKindOf(name) {
   const mime = MIME_BY_EXT[extname(name).toLowerCase()];
   if (!mime) return null;
@@ -4147,6 +4154,12 @@ function normalizeTags(input) {
     if (tags.length >= TAG_MAX_COUNT) break;
   }
   return tags;
+}
+function assertBookTitle(title) {
+  const bad = invalidBookTitleChars(title);
+  if (bad.length > 0) {
+    throw invalid(`title contains unsupported characters: ${bad.slice(0, 6).join(" ")}`);
+  }
 }
 function readCoverField(input) {
   if (!input || typeof input !== "object") return void 0;
@@ -5940,7 +5953,7 @@ ${content.content.trim()}`);
       const kind = coverKindOf(entry.name);
       if (!kind) continue;
       const info = await this.repo.stat(join3(dir, entry.name));
-      if (!info || info.size === 0 || info.size > COVER_SOURCE_MAX_BYTES) continue;
+      if (!info || info.size === 0 || info.size > COVER_UPLOAD_MAX_BYTES) continue;
       candidates.push({ name: entry.name, kind, mtimeMs: info.mtimeMs, size: info.size });
     }
     candidates.sort((left, right) => right.mtimeMs - left.mtimeMs);
@@ -6050,6 +6063,7 @@ ${content.content.trim()}`);
     await this.ready();
     const title = input.title?.trim();
     if (!title) throw invalid("title is required");
+    assertBookTitle(title);
     const locale = input.locale === "en" ? "en" : "zh";
     const id = newBookId();
     const dir = this.bookDir(id);
@@ -6060,7 +6074,7 @@ ${content.content.trim()}`);
       id,
       title,
       author: (input.author ?? "").trim(),
-      summary: (input.summary ?? "").slice(0, 2e3),
+      summary: (input.summary ?? "").slice(0, BOOK_SUMMARY_MAX),
       tags: normalizeTags(input.tags),
       ...(() => {
         const cover = normalizeCover(input.cover);
@@ -6206,11 +6220,13 @@ ${content.content.trim()}`);
     await this.ready();
     const meta = await this.requireMeta(input.bookId);
     const cover = normalizeCover(input.cover);
+    const nextTitle = input.title === void 0 ? meta.title : input.title.trim() || meta.title;
+    if (input.title !== void 0 && nextTitle !== meta.title) assertBookTitle(nextTitle);
     const next = {
       ...meta,
-      title: input.title === void 0 ? meta.title : input.title.trim() || meta.title,
+      title: nextTitle,
       author: input.author === void 0 ? meta.author : input.author.trim(),
-      summary: input.summary === void 0 ? meta.summary : input.summary.slice(0, 2e3),
+      summary: input.summary === void 0 ? meta.summary : input.summary.slice(0, BOOK_SUMMARY_MAX),
       tags: input.tags === void 0 ? meta.tags ?? [] : normalizeTags(input.tags),
       updatedAt: iso()
     };
@@ -9431,7 +9447,7 @@ function apply(ctx) {
       instruction?.trim() ? `\u4F5C\u8005\u5BF9\u5C01\u9762\u7684\u8981\u6C42\uFF1A${instruction.trim()}` : "",
       "",
       "\u786C\u6027\u8981\u6C42\uFF08\u4F1A\u88AB\u7A0B\u5E8F\u68C0\u67E5\uFF0C\u9010\u6761\u7167\u505A\uFF09\uFF1A",
-      `1. \u6839\u5143\u7D20\u5199\u6210 \`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 0 480 640">\`\uFF0C\u53EA\u753B\u4E00\u4E2A\u6587\u4EF6\u3002`,
+      `1. \u6839\u5143\u7D20\u5199\u6210 \`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 480 640">\`\uFF0C\u53EA\u753B\u4E00\u4E2A\u6587\u4EF6\u3002`,
       '2. \u53EA\u5141\u8BB8 rect / circle / ellipse / path / line / polyline / polygon / text / tspan / g / defs / linearGradient / radialGradient / stop\u3002\u4E0D\u5141\u8BB8 `<image>`\u3001`<foreignObject>`\u3001`<script>`\u3001\u5916\u90E8\u5B57\u4F53\uFF08font-family \u7528 `Songti SC, STSong, serif`\uFF09\uFF1B\u9664\u4E86\u6839\u5143\u7D20\u5FC5\u987B\u5E26\u7684 `xmlns="http://www.w3.org/2000/svg"`\uFF0C\u4E0D\u8981\u518D\u51FA\u73B0\u4EFB\u4F55 http(s) \u94FE\u63A5\u6216 `@import`\u3002',
       "3. \u56DB\u5468\u7559 24px \u5B89\u5168\u8FB9\u8DDD\uFF0C\u4EFB\u4F55\u56FE\u5F62\u90FD\u4E0D\u8981\u538B\u5230\u753B\u5E03\u8FB9\u7F18\u4E4B\u5916\u3002",
       `4. \u4E66\u540D\u5FC5\u987B\u7528 \`<text>\` \u771F\u5B9E\u5199\u5728\u5C01\u9762\u4E0A\uFF0C\u4E0D\u8981\u8F6C\u6210\u8DEF\u5F84\uFF1A\u5B57\u53F7 \u2265 36\uFF0C\u6700\u591A 3 \u884C\uFF0C\u884C\u9AD8 56\uFF0C\u8D77\u70B9 x=54\uFF0C\u6700\u540E\u4E00\u884C\u57FA\u7EBF\u4E0D\u8D85\u8FC7 y=560\uFF1B\u4E2D\u6587\u52A0 \`letter-spacing="6"\`\u3002`,

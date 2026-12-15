@@ -41,6 +41,14 @@ function conflict(message, details) {
   return new MotaiError("conflict", message, 409, details);
 }
 
+// src/core/book-input.ts
+var COVER_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+var BOOK_SUMMARY_MAX = 500;
+var TITLE_CHAR = /^[\p{Script=Han}A-Za-z0-9 \uFF01\uFF0C\uFF1F\u3010\u3011\uFF1A!,\?\[\]:]$/u;
+function invalidBookTitleChars(title) {
+  return [...new Set(Array.from(title).filter((char) => !TITLE_CHAR.test(char)))];
+}
+
 // src/core/publish.ts
 import { createHash } from "node:crypto";
 var PUBLISH_FILE = "publish.json";
@@ -3704,7 +3712,6 @@ var MIME_BY_EXT = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp"
 };
-var COVER_SOURCE_MAX_BYTES = 4 * 1024 * 1024;
 function coverKindOf(name2) {
   const mime = MIME_BY_EXT[extname(name2).toLowerCase()];
   if (!mime) return null;
@@ -3725,6 +3732,12 @@ function normalizeTags(input) {
     if (tags.length >= TAG_MAX_COUNT) break;
   }
   return tags;
+}
+function assertBookTitle(title) {
+  const bad = invalidBookTitleChars(title);
+  if (bad.length > 0) {
+    throw invalid(`title contains unsupported characters: ${bad.slice(0, 6).join(" ")}`);
+  }
 }
 function readCoverField(input) {
   if (!input || typeof input !== "object") return void 0;
@@ -5518,7 +5531,7 @@ ${content.content.trim()}`);
       const kind = coverKindOf(entry.name);
       if (!kind) continue;
       const info = await this.repo.stat(join3(dir, entry.name));
-      if (!info || info.size === 0 || info.size > COVER_SOURCE_MAX_BYTES) continue;
+      if (!info || info.size === 0 || info.size > COVER_UPLOAD_MAX_BYTES) continue;
       candidates.push({ name: entry.name, kind, mtimeMs: info.mtimeMs, size: info.size });
     }
     candidates.sort((left, right) => right.mtimeMs - left.mtimeMs);
@@ -5628,6 +5641,7 @@ ${content.content.trim()}`);
     await this.ready();
     const title = input.title?.trim();
     if (!title) throw invalid("title is required");
+    assertBookTitle(title);
     const locale = input.locale === "en" ? "en" : "zh";
     const id = newBookId();
     const dir = this.bookDir(id);
@@ -5638,7 +5652,7 @@ ${content.content.trim()}`);
       id,
       title,
       author: (input.author ?? "").trim(),
-      summary: (input.summary ?? "").slice(0, 2e3),
+      summary: (input.summary ?? "").slice(0, BOOK_SUMMARY_MAX),
       tags: normalizeTags(input.tags),
       ...(() => {
         const cover = normalizeCover(input.cover);
@@ -5784,11 +5798,13 @@ ${content.content.trim()}`);
     await this.ready();
     const meta = await this.requireMeta(input.bookId);
     const cover = normalizeCover(input.cover);
+    const nextTitle = input.title === void 0 ? meta.title : input.title.trim() || meta.title;
+    if (input.title !== void 0 && nextTitle !== meta.title) assertBookTitle(nextTitle);
     const next = {
       ...meta,
-      title: input.title === void 0 ? meta.title : input.title.trim() || meta.title,
+      title: nextTitle,
       author: input.author === void 0 ? meta.author : input.author.trim(),
-      summary: input.summary === void 0 ? meta.summary : input.summary.slice(0, 2e3),
+      summary: input.summary === void 0 ? meta.summary : input.summary.slice(0, BOOK_SUMMARY_MAX),
       tags: input.tags === void 0 ? meta.tags ?? [] : normalizeTags(input.tags),
       updatedAt: iso()
     };

@@ -3256,6 +3256,44 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
 }
 
 {
+  // The new-book contract is enforced on the Host too: a client is not the only
+  // way into the API, and a title the form refuses must not slip in through POST.
+  const root = await mkdtemp(join(tmpdir(), 'motai-input-'))
+  let state = { lastBookId: null }
+  const service = new MotaiService(
+    nodeBookRepo,
+    {
+      async read() {
+        return { ...state }
+      },
+      async write(next) {
+        state = { ...next }
+      },
+    },
+    root,
+  )
+  const allowed = await service.createBook({
+    title: '长夜【上】：灯！？，ABC123',
+    summary: '字'.repeat(600),
+    locale: 'zh',
+  })
+  assert.equal(allowed.book.title, '长夜【上】：灯！？，ABC123', 'input: allowed title kept')
+  assert.equal(allowed.book.summary.length, 500, 'input: blurb capped at 500')
+  const ascii = await service.createBook({ title: 'ABC!?[]: 123', locale: 'zh' })
+  assert.equal(ascii.book.title, 'ABC!?[]: 123', 'input: ASCII punctuation accepted')
+  await assert.rejects(
+    () => service.createBook({ title: '坏@书名', locale: 'zh' }),
+    /unsupported characters/,
+    'input: unsupported title rejected',
+  )
+  await assert.rejects(
+    () => service.updateBook({ bookId: allowed.book.id, title: '坏。书名' }),
+    /unsupported characters/,
+    'input: unsupported rename rejected',
+  )
+}
+
+{
   const libraryRoot = join(library, 'books')
   let savedState = { lastBookId: null }
   const statePort = {
@@ -3504,6 +3542,17 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   await utimes(join(coversDir, 'evil.svg'), newestEvil, newestEvil)
   assert.equal((await service.readCoverDraft(bookId)).path, '.motai/covers/new.svg', 'cover: script-bearing svg refused')
 
+  // An upload over 5 MB never reaches the canvas in the client; the draft
+  // pickup has the same ceiling so a hand-dropped file cannot bypass it.
+  await writeFile(join(coversDir, 'huge.png'), Buffer.alloc(5 * 1024 * 1024 + 1))
+  const newestHuge = new Date(Date.now() + 240_000)
+  await utimes(join(coversDir, 'huge.png'), newestHuge, newestHuge)
+  assert.equal(
+    (await service.readCoverDraft(bookId)).path,
+    '.motai/covers/new.svg',
+    'cover: draft over 5 MB ignored',
+  )
+
   // Tags and cover have to survive every write path.
   //
   // The service keeps `updatedAt` fresh by rewriting book.json from the meta it
@@ -3511,7 +3560,7 @@ const prodFormat = await import(pathToFileURL(join(bundleDir, 'prodFormat.js')).
   // saves — a chapter included. That is exactly how the shelf lost every cover
   // and tag one save after they were set, with the fake data in the screenshots
   // hiding it.
-  const coverSvg = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640"></svg>')}`
+  const coverSvg = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"></svg>')}`
   const tagged = await service.updateBook({
     bookId,
     tags: ['悬疑', '民国', '长篇', '悬疑'],

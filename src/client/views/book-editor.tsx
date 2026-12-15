@@ -17,9 +17,16 @@
  * Host from the saved title, author and blurb.
  */
 import * as React from 'react'
+import { BOOK_SUMMARY_MAX, invalidBookTitleChars } from '../../core/book-input'
 import type { BookCover, BookListEntry, CoverDraft } from '../../core/types'
 import { ApiError, api, messageOf } from '../api'
-import { coverFromDraft, generatedCover, paletteOf, uploadedCover } from '../cover'
+import {
+  CoverUploadError,
+  coverFromDraft,
+  generatedCover,
+  paletteOf,
+  uploadedCover,
+} from '../cover'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
 import { useFocusTrap } from '../focus'
 import {
@@ -28,6 +35,7 @@ import {
   dialogCard,
   dialogOverlay,
   dialogTitle,
+  errorText,
   hint,
   input,
   label,
@@ -174,6 +182,8 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
   const [ai, setAi] = React.useState<AiPhase>('idle')
   const [aiNote, setAiNote] = React.useState('')
   const [note, setNote] = React.useState('')
+  /** The title's own inline error, so a blocked 创建 says which character is wrong. */
+  const [titleError, setTitleError] = React.useState('')
   const fileInput = React.useRef<HTMLInputElement | null>(null)
   const aiTimer = React.useRef<number | null>(null)
   const trapped = useFocusTrap<HTMLDivElement>(true, onClose)
@@ -291,6 +301,7 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
 
   const changeTitle = (next: string): void => {
     setTitle(next)
+    setTitleError('')
     if (source === 'auto') setCover(generatedCover(next || t('bookFormUntitled'), author, variant))
   }
 
@@ -313,14 +324,36 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
       setAi('idle')
       setAiNote('')
     } catch (cause) {
-      onError(messageOf(cause))
+      const message =
+        cause instanceof CoverUploadError
+          ? cause.reason === 'too-large'
+            ? t('bookFormCoverTooLarge')
+            : t('bookFormCoverTooSmall')
+          : messageOf(cause)
+      onError(message)
     } finally {
       setCoverBusy(false)
     }
   }
 
+  /** Why the current title cannot be saved, or `''` when it is fine. */
+  const titleProblem = (): string => {
+    const value = title.trim()
+    if (value.length === 0) return t('bookFormTitleRequired')
+    const bad = invalidBookTitleChars(value)
+    if (bad.length === 0) return ''
+    return t('bookFormTitleInvalid').replace('{chars}', bad.slice(0, 6).join(' '))
+  }
+
   const save = async (): Promise<void> => {
-    if (title.trim().length === 0 || busy) return
+    if (busy) return
+    const titleChanged = creating || title.trim() !== (book?.title ?? '')
+    const problem = titleChanged ? titleProblem() : ''
+    if (problem.length > 0) {
+      setTitleError(problem)
+      return
+    }
+    setTitleError('')
     setBusy(true)
     try {
       if (creating) {
@@ -440,6 +473,11 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
                 placeholder={t('bookTitlePlaceholder')}
                 onChange={(event) => changeTitle(event.target.value)}
               />
+              {titleError.length > 0 ? (
+                <span style={errorText} role="alert">
+                  {titleError}
+                </span>
+              ) : null}
             </div>
 
             <div style={field}>
@@ -496,16 +534,16 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                 <span style={label}>{t('bookFormSummary')}</span>
                 <span style={spacer} />
-                <span style={counter(summary.length > 180)}>
-                  {summary.length} / 200
+                <span style={counter(summary.length > BOOK_SUMMARY_MAX - 50)}>
+                  {summary.length} / {BOOK_SUMMARY_MAX}
                 </span>
               </div>
               <textarea
                 style={{ ...textarea, minHeight: 96 }}
-                maxLength={200}
+                maxLength={BOOK_SUMMARY_MAX}
                 value={summary}
                 placeholder={t('bookFormSummaryPlaceholder')}
-                onChange={(event) => setSummary(event.target.value.slice(0, 200))}
+                onChange={(event) => setSummary(event.target.value.slice(0, BOOK_SUMMARY_MAX))}
               />
               <span style={hint}>{t('bookFormSummaryHint')}</span>
             </div>

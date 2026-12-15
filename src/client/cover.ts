@@ -7,7 +7,7 @@
  *   motif, seal). It is deterministic: the same title always yields the same
  *   cover, so nothing has to be stored to reproduce it, and it costs ~2 KB.
  * - **uploaded** — the writer's own image, downscaled and centre-cropped to
- *   480×640 JPEG before it leaves the page. A phone photo is 4 MB; the cap the
+ *   600×800 JPEG before it leaves the page. A phone photo can be 5 MB; the cap the
  *   Host enforces on `book.json` is 220 KB, so the resize is not a nicety.
  *
  * A third source is on its way: the writing agent can be asked to design a cover
@@ -18,11 +18,25 @@
  */
 import type { BookCover, CoverDraft } from '../core/types'
 import { BOOK_PALETTES, hashText } from '../core/palette'
+import {
+  COVER_HEIGHT,
+  COVER_UPLOAD_MAX_BYTES,
+  COVER_WIDTH,
+} from '../core/book-input'
 
-export const COVER_WIDTH = 480
-export const COVER_HEIGHT = 640
+export { COVER_HEIGHT, COVER_WIDTH }
+/** The generated artwork is drawn on a 480×640 grid, then rendered at 600×800. */
+const COVER_ART_WIDTH = 480
+const COVER_ART_HEIGHT = 640
 /** Leaves headroom under the Host's 220 KB ceiling once base64 inflation is counted. */
 const UPLOAD_MAX_CHARS = 180_000
+
+/** A user-facing reason an upload cannot become a cover. */
+export class CoverUploadError extends Error {
+  constructor(readonly reason: 'too-large' | 'too-small') {
+    super(reason)
+  }
+}
 
 interface Palette {
   from: string
@@ -73,7 +87,7 @@ export function generatedCover(title: string, author: string, variant = 0): Book
   const spin = ((hashText(title) + variant * 37) % 4) * 90
   const lines = wrapTitle(title)
   const lineHeight = 56
-  const titleTop = COVER_HEIGHT - 128 - (lines.length - 1) * lineHeight
+  const titleTop = COVER_ART_HEIGHT - 128 - (lines.length - 1) * lineHeight
   const titleText = lines
     .map(
       (line, index) =>
@@ -84,13 +98,13 @@ export function generatedCover(title: string, author: string, variant = 0): Book
   const titleHeight = lines.length * lineHeight
   const seal = escapeXml(title.trim().slice(0, 1) || '墨')
   const authorLine = author.trim()
-    ? `<text x="56" y="${COVER_HEIGHT - 50}" fill="${palette.ink}" opacity="0.7" ` +
+    ? `<text x="56" y="${COVER_ART_HEIGHT - 50}" fill="${palette.ink}" opacity="0.7" ` +
       `font-family="Songti SC, STSong, serif" font-size="16" letter-spacing="3">${escapeXml(author.trim())}</text>`
     : ''
 
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${COVER_WIDTH}" height="${COVER_HEIGHT}" ` +
-    `viewBox="0 0 ${COVER_WIDTH} ${COVER_HEIGHT}">` +
+    `viewBox="0 0 ${COVER_ART_WIDTH} ${COVER_ART_HEIGHT}">` +
     `<defs>` +
     `<linearGradient id="g" x1="0" y1="0" x2="0.7" y2="1">` +
     `<stop offset="0" stop-color="${palette.from}"/><stop offset="1" stop-color="${palette.to}"/>` +
@@ -100,27 +114,27 @@ export function generatedCover(title: string, author: string, variant = 0): Book
     `<stop offset="1" stop-color="${palette.ink}" stop-opacity="0"/>` +
     `</radialGradient>` +
     `</defs>` +
-    `<rect width="${COVER_WIDTH}" height="${COVER_HEIGHT}" fill="url(#g)"/>` +
-    `<rect width="${COVER_WIDTH}" height="${COVER_HEIGHT}" fill="url(#glow)"/>` +
+    `<rect width="${COVER_ART_WIDTH}" height="${COVER_ART_HEIGHT}" fill="url(#g)"/>` +
+    `<rect width="${COVER_ART_WIDTH}" height="${COVER_ART_HEIGHT}" fill="url(#glow)"/>` +
     // Rule marks near the head: the thing that makes it read as a title page.
     `<rect x="54" y="96" width="86" height="3" fill="${palette.accent}"/>` +
     `<rect x="54" y="112" width="40" height="1" fill="${palette.ink}" opacity="0.35"/>` +
     `<rect x="54" y="120" width="22" height="1" fill="${palette.ink}" opacity="0.22"/>` +
-    `<g transform="rotate(${spin} ${COVER_WIDTH / 2} ${COVER_HEIGHT / 2})" opacity="0.5">` +
-    `<circle cx="${COVER_WIDTH * 0.74}" cy="${COVER_HEIGHT * 0.26}" r="150" fill="none" ` +
+    `<g transform="rotate(${spin} ${COVER_ART_WIDTH / 2} ${COVER_ART_HEIGHT / 2})" opacity="0.5">` +
+    `<circle cx="${COVER_ART_WIDTH * 0.74}" cy="${COVER_ART_HEIGHT * 0.26}" r="150" fill="none" ` +
     `stroke="${palette.ink}" stroke-opacity="0.22" stroke-width="1.2"/>` +
-    `<circle cx="${COVER_WIDTH * 0.74}" cy="${COVER_HEIGHT * 0.26}" r="106" fill="none" ` +
+    `<circle cx="${COVER_ART_WIDTH * 0.74}" cy="${COVER_ART_HEIGHT * 0.26}" r="106" fill="none" ` +
     `stroke="${palette.ink}" stroke-opacity="0.14" stroke-width="0.8"/>` +
     `</g>` +
-    `<rect x="24" y="24" width="${COVER_WIDTH - 48}" height="${COVER_HEIGHT - 48}" fill="none" ` +
+    `<rect x="24" y="24" width="${COVER_ART_WIDTH - 48}" height="${COVER_ART_HEIGHT - 48}" fill="none" ` +
     `stroke="${palette.ink}" stroke-opacity="0.28" stroke-width="1"/>` +
     // A short rule under the title block anchors it.
     `<rect x="54" y="${titleTop + titleHeight - 34}" width="64" height="1" fill="${palette.ink}" opacity="0.4"/>` +
     titleText +
     authorLine +
-    `<rect x="${COVER_WIDTH - 82}" y="${COVER_HEIGHT - 86}" width="34" height="34" rx="4" ` +
+    `<rect x="${COVER_ART_WIDTH - 82}" y="${COVER_ART_HEIGHT - 86}" width="34" height="34" rx="4" ` +
     `fill="${palette.accent}" opacity="0.92"/>` +
-    `<text x="${COVER_WIDTH - 65}" y="${COVER_HEIGHT - 62}" fill="#fff" font-size="17" ` +
+    `<text x="${COVER_ART_WIDTH - 65}" y="${COVER_ART_HEIGHT - 62}" fill="#fff" font-size="17" ` +
     `text-anchor="middle" font-family="Songti SC, STSong, serif">${seal}</text>` +
     `</svg>`
 
@@ -171,8 +185,14 @@ function readAsDataUrl(file: File): Promise<string> {
  * large noisy photo still lands inside `book.json`. SVG sources must not come
  * here — rasterising them would lose the crisp type for no reason.
  */
-async function fitCover(source: string): Promise<BookCover> {
+async function fitCover(source: string, requireFullSize = false): Promise<BookCover> {
   const image = await loadImage(source)
+  if (
+    requireFullSize &&
+    (image.naturalWidth < COVER_WIDTH || image.naturalHeight < COVER_HEIGHT)
+  ) {
+    throw new CoverUploadError('too-small')
+  }
   const canvas = document.createElement('canvas')
   canvas.width = COVER_WIDTH
   canvas.height = COVER_HEIGHT
@@ -193,7 +213,8 @@ async function fitCover(source: string): Promise<BookCover> {
 
 /** Centre-crop `file` to the cover aspect ratio and re-encode it as JPEG. */
 export async function uploadedCover(file: File): Promise<BookCover> {
-  return fitCover(await readAsDataUrl(file))
+  if (file.size > COVER_UPLOAD_MAX_BYTES) throw new CoverUploadError('too-large')
+  return fitCover(await readAsDataUrl(file), true)
 }
 
 /**

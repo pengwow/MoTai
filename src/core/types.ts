@@ -182,7 +182,7 @@ export interface LibraryImportResult {
  * stays one plain JSON file (no sidecar assets, no new route, still greppable and
  * `git`-diffable). That is only affordable because the payload is small: a
  * generated cover is a ~2 KB SVG, and an uploaded one is downscaled in the browser
- * to 480×640 JPEG before it is sent. The Host refuses anything over
+ * to 600×800 JPEG before it is sent. The Host refuses anything over
  * `COVER_MAX_CHARS`.
  */
 export interface BookCover {
