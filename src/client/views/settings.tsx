@@ -184,7 +184,6 @@ export function SettingsView({
   const [catalog, setCatalog] = React.useState<ModelCatalogView | null>(null)
   const [defaultModel, setDefaultModel] = React.useState<MotaiModelSelection | null>(null)
   const [busy, setBusy] = React.useState(false)
-  const [saved, setSaved] = React.useState(false)
   /** 两处数字输入：自动保存要避开正在敲的那一格，别把半截数字改回去。 */
   const autosaveRef = React.useRef<HTMLInputElement | null>(null)
   const budgetRef = React.useRef<HTMLInputElement | null>(null)
@@ -242,7 +241,6 @@ export function SettingsView({
         ...(catalog ? { defaultModel } : {}),
       })
       onSaved(next)
-      setSaved(true)
     } finally {
       setBusy(false)
     }
@@ -291,13 +289,6 @@ export function SettingsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, dirty, typedInRange, busy, autosave, budgetKb, format, perTurn, defaultModel])
 
-  /** 保存过的提示只亮一小会儿，之后回到「改动自动保存」。 */
-  React.useEffect(() => {
-    if (!saved) return
-    const id = window.setTimeout(() => setSaved(false), 2400)
-    return () => window.clearTimeout(id)
-  }, [saved])
-
   if (!settings) return <div className="motai-page" style={hint}>{t('loading')}</div>
 
   if (sub === 'skeleton') {
@@ -334,7 +325,6 @@ export function SettingsView({
                   t={t}
                   onChange={(selection) => {
                     setDefaultModel(selection)
-                    setSaved(false)
                   }}
                 />
                 <span style={hint}>{t('settingsModelHint')}</span>
@@ -356,7 +346,6 @@ export function SettingsView({
                   value={autosave}
                   onChange={(event) => {
                     setAutosave(event.target.value)
-                    setSaved(false)
                   }}
                   onBlur={() => {
                     if (dirty) void save()
@@ -376,7 +365,6 @@ export function SettingsView({
                   value={budgetKb}
                   onChange={(event) => {
                     setBudgetKb(event.target.value)
-                    setSaved(false)
                   }}
                   onBlur={() => {
                     if (dirty) void save()
@@ -394,7 +382,6 @@ export function SettingsView({
                   value={format}
                   onChange={(event) => {
                     setFormat(event.currentTarget.value === 'txt' ? 'txt' : 'md')
-                    setSaved(false)
                   }}
                 >
                   <option value="md">{t('settingsFormatMd')}</option>
@@ -413,18 +400,11 @@ export function SettingsView({
                     checked={perTurn}
                     onChange={(event) => {
                       setPerTurn(event.currentTarget.checked)
-                      setSaved(false)
                     }}
                   />
                   <span style={hint}>{t('settingsSnapshotPerTurnHint')}</span>
                 </label>
               </div>
-            </div>
-
-            <div style={{ ...row, justifyContent: 'flex-end' }}>
-              <span style={hint}>
-                {busy ? t('settingsSaving') : saved ? t('settingsSaved') : t('settingsAutoSave')}
-              </span>
             </div>
           </div>
 

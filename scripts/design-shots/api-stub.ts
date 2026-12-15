@@ -380,6 +380,7 @@ export const calls: {
   prodSceneDelete: Array<Record<string, unknown>>
   prodItemCreate: Array<Record<string, unknown>>
   readChapter: string[]
+  saveSettings: Array<Record<string, unknown>>
 } = {
   writeRequest: [],
   reveal: [],
@@ -409,6 +410,7 @@ export const calls: {
   prodSceneDelete: [],
   prodItemCreate: [],
   readChapter: [],
+  saveSettings: [],
 }
 
 /** Last write mode asked for; the fake session answers accordingly. */
@@ -1296,6 +1298,7 @@ const base = {
   saveSettings: async (next: MotaiSettings) => {
     // 和真宿主一样落盘：离开设置页再回来要能读到刚存的值。
     Object.assign(settings, next)
+    calls.saveSettings.push({ ...next })
     return settings
   },
   listLore: async () => lore,

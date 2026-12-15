@@ -2143,14 +2143,25 @@ const cases: Record<string, Case> = {
     )
     npm?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
 
-    // 设置页没有「保存设置」按钮：和「通用」一样改完就存。
+    // 设置页没有「保存设置」按钮，也没有「已保存」之类的提示：改完自己存。
     expect('没有保存按钮', byExact('保存设置') === undefined)
+    const modelText = (): string => document.querySelector('.motai-settings-model')?.textContent ?? ''
+    expect(
+      '没有保存状态提示',
+      !modelText().includes('改动自动保存') &&
+        !modelText().includes('保存中') &&
+        !modelText().includes('已保存'),
+      modelText().slice(-30),
+    )
     const autosaveBox = document.querySelectorAll<HTMLInputElement>('.motai-settings-model input')[0]
     expect('自动保存间隔就在设置里', autosaveBox !== undefined && autosaveBox.value === '800')
     autosaveBox?.focus()
     setInput('.motai-settings-model input', '900')
     autosaveBox?.blur()
-    await until(() => (document.querySelector('.motai-settings-model')?.textContent ?? '').includes('已保存'), '自动保存反馈')
+    await until(
+      () => calls.saveSettings.some((item) => item.autosaveMs === 900),
+      '改完自动保存',
+    )
     expect('改完自动保存', true)
     await until(
       () => (document.querySelectorAll<HTMLInputElement>('.motai-settings-model input')[0]?.value ?? '') === '900',
@@ -2165,7 +2176,7 @@ const cases: Record<string, Case> = {
     const perTurnBefore = perTurn?.checked
     perTurn?.click()
     await until(
-      () => (document.querySelector('.motai-settings-model')?.textContent ?? '').includes('已保存'),
+      () => calls.saveSettings.some((item) => item.snapshotPerTurn === !perTurnBefore),
       '勾选后自动保存',
     )
     expect('勾选后自动保存', perTurn?.checked === !perTurnBefore)
