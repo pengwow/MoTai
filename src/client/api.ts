@@ -46,6 +46,7 @@ import type {
   ExportResult,
   ExportScope,
   BookCover,
+  BookSerialStatus,
   CoverDraft,
   ImageModelSettings,
   ImageModelView,
@@ -194,6 +195,8 @@ export const api = {
     summary?: string
     tags?: string[]
     cover?: BookCover | null
+    serialStatus?: BookSerialStatus
+    plannedChapters?: number
     locale: 'zh' | 'en'
     /** Only for the guided flow; written to `.motai/guide.json` by the Host. */
     guide?: BookGuide
@@ -209,6 +212,9 @@ export const api = {
     tags?: string[]
     /** `null` removes the cover; omit to keep it. */
     cover?: BookCover | null
+    serialStatus?: BookSerialStatus
+    /** `null` clears the plan; omit to keep it. */
+    plannedChapters?: number | null
   }): Promise<BookMeta> => post('/book/update', input),
   deleteBook: (bookId: string): Promise<{ deleted: true }> =>
     post('/book/delete', { bookId }),

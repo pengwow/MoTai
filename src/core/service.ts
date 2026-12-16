@@ -26,6 +26,7 @@ import type {
   BeatsOverview,
   BeatsOverviewRow,
   BookListEntry,
+  BookSerialStatus,
   LoreImportFormat,
   LoreImportResult,
   ExportFormat,
@@ -71,6 +72,10 @@ import type {
   RecentChapter,
   SaveChapterResult,
   ShelfActivity,
+  ShelfModuleId,
+  ShelfModules,
+  ShelfTriage,
+  WordLedger,
   SkeletonDocContent,
   SkeletonDocRef,
   SkeletonExtractMode,
@@ -89,6 +94,7 @@ import { normalizeImageModelSettings } from './image-model'
 import {
   BOOK_SUMMARY_MAX,
   COVER_UPLOAD_MAX_BYTES,
+  PLANNED_CHAPTERS_MAX,
   invalidBookTitleChars,
 } from './book-input'
 import {
@@ -108,6 +114,7 @@ import {
   readinessOf,
 } from './publish'
 import { countWords } from './words'
+import { addWords, normalizeLedger, summarizeWriting } from './ledger'
 import { decodeManuscript, splitManuscript, importPattern, titleFromFileName } from './import'
 import * as production from './production'
 import { buildEpub, type EpubChapter, type EpubImage } from './epub'
@@ -265,6 +272,11 @@ export interface PluginState {
    * synced or committed, so the key lives in the DSH credential store instead.
    */
   imageModel?: ImageModelSettings
+  /**
+   * Daily word ledger: `YYYY-MM-DD` (local) → net words written that day. Optional:
+   * libraries from before the ledger simply lack it and read as an empty history.
+   */
+  daily?: WordLedger
 }
 
 /** Local calendar day, `YYYY-MM-DD`. Local, not UTC: "today" must match the wall clock. */
@@ -349,12 +361,44 @@ export interface StateDocContent {
   words: number
 }
 
+const SHELF_MODULE_IDS: ShelfModuleId[] = [
+  'today',
+  'streak',
+  'triage',
+  'hero',
+  'activity',
+  'recent',
+  'week',
+  'status',
+  'progress',
+]
+
+/**
+ * Missing keys mean "shown": a library from before this setting existed opens with
+ * every block it always had. Only an explicit `false` hides something.
+ */
+export function normalizeShelfModules(raw: unknown): ShelfModules {
+  const input = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const out = {} as ShelfModules
+  for (const id of SHELF_MODULE_IDS) {
+    out[id] = typeof input[id] === 'boolean' ? (input[id] as boolean) : true
+  }
+  return out
+}
+
+/** Goals are the author's own numbers; 0 means "no goal" and is the default. */
+const GOAL_MAX = 1_000_000
+
 export const DEFAULT_SETTINGS: MotaiSettings = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
   defaultExportFormat: 'md',
   snapshotPerTurn: true,
   defaultModel: null,
+  // We do not put a word target on a writer who never asked for one.
+  dailyGoal: 0,
+  weeklyGoal: 0,
+  shelfModules: normalizeShelfModules(undefined),
 }
 
 const AUTOSAVE_RANGE = [200, 5000] as const
@@ -417,6 +461,9 @@ export function normalizeSettings(raw: unknown): MotaiSettings {
         ? input.snapshotPerTurn
         : DEFAULT_SETTINGS.snapshotPerTurn,
     defaultModel: normalizeModelSelection(input.defaultModel),
+    dailyGoal: clampInt(input.dailyGoal, 0, GOAL_MAX, DEFAULT_SETTINGS.dailyGoal),
+    weeklyGoal: clampInt(input.weeklyGoal, 0, GOAL_MAX, DEFAULT_SETTINGS.weeklyGoal),
+    shelfModules: normalizeShelfModules(input.shelfModules),
   }
 }
 
@@ -460,6 +507,50 @@ export function normalizeTags(input: unknown): string[] {
     if (tags.length >= TAG_MAX_COUNT) break
   }
   return tags
+}
+
+/**
+ * Book-card metadata: serial state (badge on the cover) and the author's own
+ * chapter plan (denominator of the progress bar, never a default goal).
+ */
+function normalizeSerialStatus(raw: unknown): BookSerialStatus {
+  return raw === 'completed' || raw === 'paused' ? raw : 'serial'
+}
+
+/** Read side never throws: a damaged value simply means "no plan yet". */
+function normalizePlannedChapters(raw: unknown): number | undefined {
+  const value =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw)
+        : Number.NaN
+  if (!Number.isFinite(value)) return undefined
+  const rounded = Math.round(value)
+  return rounded >= 1 ? Math.min(rounded, PLANNED_CHAPTERS_MAX) : undefined
+}
+
+/** Write side: undefined keeps, null/0 clears, anything else must be a sane positive integer. */
+function parsePlannedChapters(raw: unknown): number | undefined {
+  if (raw === null || raw === undefined) return undefined
+  const value =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw)
+        : Number.NaN
+  if (!Number.isFinite(value)) throw invalid('plannedChapters must be a number or null')
+  const rounded = Math.round(value)
+  if (rounded <= 0) return undefined
+  if (rounded > PLANNED_CHAPTERS_MAX) {
+    throw invalid(`plannedChapters cannot exceed ${PLANNED_CHAPTERS_MAX}`)
+  }
+  return rounded
+}
+
+function parseSerialStatus(raw: unknown): BookSerialStatus {
+  if (raw === 'serial' || raw === 'completed' || raw === 'paused') return raw
+  throw invalid('serialStatus must be serial, completed or paused')
 }
 
 /** The same whitelist the new-book form uses; the API is not a second front door. */
@@ -574,6 +665,10 @@ export interface CreateBookInput {
   summary?: string
   tags?: unknown
   cover?: unknown
+  /** Absent / `serial` = 连载; the badge can be changed in the book form later. */
+  serialStatus?: unknown
+  /** Optional chapter plan (1–PLANNED_CHAPTERS_MAX); absent = no plan. */
+  plannedChapters?: unknown
   locale?: 'zh' | 'en'
   /** The opening wizard's answers; written to `.motai/guide.json` for `motai-start`. */
   guide?: unknown
@@ -614,6 +709,10 @@ export interface UpdateBookInput {
   tags?: unknown
   /** `undefined` keeps, `null` removes. */
   cover?: unknown
+  /** `undefined` keeps the current state. */
+  serialStatus?: unknown
+  /** `undefined` keeps, `null` (or 0) clears the plan. */
+  plannedChapters?: unknown
 }
 
 /** Resolve an image src against the chapter directory, never escaping the book. */
@@ -736,6 +835,10 @@ export class MotaiService {
       settings: normalizeSettings(pluginState.settings),
       recent: shelf.recent,
       activity: shelf.activity,
+      // A library without a ledger (older version, or the file was lost) reads as an
+      // empty history: all zeros, never an error.
+      writing: summarizeWriting(normalizeLedger(pluginState.daily), new Date()),
+      triage: shelf.triage,
       broken: shelf.broken,
     }
   }
@@ -747,10 +850,18 @@ export class MotaiService {
 
   async saveSettings(patch: Partial<MotaiSettings>): Promise<MotaiSettings> {
     await this.ready()
-    const saved = await this.updateState((state) => ({
-      ...state,
-      settings: normalizeSettings({ ...normalizeSettings(state.settings), ...patch }),
-    }))
+    const saved = await this.updateState((state) => {
+      const current = normalizeSettings(state.settings)
+      return {
+        ...state,
+        settings: normalizeSettings({
+          ...current,
+          ...patch,
+          // Merged key by key so flipping one switch never resets the others.
+          shelfModules: normalizeShelfModules({ ...current.shelfModules, ...(patch.shelfModules ?? {}) }),
+        }),
+      }
+    })
     return normalizeSettings(saved.settings)
   }
 
@@ -805,6 +916,7 @@ export class MotaiService {
     books: BookListEntry[]
     recent: RecentChapter[]
     activity: ShelfActivity
+    triage: ShelfTriage
     broken: BrokenBook[]
   }> {
     await this.ready()
@@ -818,6 +930,7 @@ export class MotaiService {
       .map((entry) => entry.name)
       .sort()
     const brokenBooks: BrokenBook[] = []
+    const draftsByBook: Array<{ bookId: string; title: string; drafts: number }> = []
     const metas = new Map<string, BookMeta | null>()
     for (const dir of dirs) metas.set(dir, await this.readMeta(dir))
     // A directory owns its id. Anything else that claims the same id is a copy, and
@@ -844,8 +957,19 @@ export class MotaiService {
         chapterCount: scanned.length,
         words: Object.values(stats).reduce((sum, item) => sum + item.words, 0),
         updatedAt: meta.updatedAt,
+        serialStatus: meta.serialStatus ?? 'serial',
+        ...(meta.plannedChapters ? { plannedChapters: meta.plannedChapters } : {}),
         order: meta.order,
       })
+
+      // 「待定稿」counts chapters that have text but were not marked 定稿. A chapter
+      // that is still empty is not nagging anyone.
+      let drafts = 0
+      for (const chapter of scanned) {
+        const stat = stats[chapter.id]
+        if (stat && stat.status === 'draft' && stat.words > 0) drafts += 1
+      }
+      if (drafts > 0) draftsByBook.push({ bookId: meta.id, title: meta.title, drafts })
 
       for (const chapter of scanned) {
         const stat = stats[chapter.id]
@@ -882,9 +1006,15 @@ export class MotaiService {
           chapterCount: book.chapterCount,
           words: book.words,
           updatedAt: book.updatedAt,
+          serialStatus: book.serialStatus,
+          ...(book.plannedChapters ? { plannedChapters: book.plannedChapters } : {}),
         })),
       recent: touched.slice(0, 12),
       activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) },
+      triage: {
+        drafts: draftsByBook.reduce((sum, item) => sum + item.drafts, 0),
+        books: draftsByBook.sort((a, b) => b.drafts - a.drafts || a.title.localeCompare(b.title)),
+      },
       broken: brokenBooks,
     }
   }
@@ -2811,6 +2941,9 @@ export class MotaiService {
     // bug, and a bug must not leave a half-created book behind.
     const guide = input.guide === undefined ? undefined : normalizeGuide(input.guide)
     const locale = input.locale === 'en' ? 'en' : 'zh'
+    const serialStatus =
+      input.serialStatus === undefined ? 'serial' : parseSerialStatus(input.serialStatus)
+    const plannedChapters = parsePlannedChapters(input.plannedChapters)
     const id = newBookId()
     const dir = this.bookDir(id)
     const now = iso()
@@ -2827,6 +2960,8 @@ export class MotaiService {
         const cover = normalizeCover(input.cover)
         return cover ? { cover } : {}
       })(),
+      ...(serialStatus !== 'serial' ? { serialStatus } : {}),
+      ...(plannedChapters !== undefined ? { plannedChapters } : {}),
       coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0]!,
       order,
       createdAt: now,
@@ -2998,6 +3133,18 @@ export class MotaiService {
         input.summary === undefined ? meta.summary : input.summary.slice(0, BOOK_SUMMARY_MAX),
       tags: input.tags === undefined ? (meta.tags ?? []) : normalizeTags(input.tags),
       updatedAt: iso(),
+    }
+    if (input.serialStatus !== undefined) {
+      const serialStatus = parseSerialStatus(input.serialStatus)
+      // `serial` is the default, so storing it as "absent" keeps old files clean
+      // and lets a book switch back from 完结/暂停 without a stale field.
+      if (serialStatus === 'serial') delete next.serialStatus
+      else next.serialStatus = serialStatus
+    }
+    if (input.plannedChapters !== undefined) {
+      const plannedChapters = parsePlannedChapters(input.plannedChapters)
+      if (plannedChapters === undefined) delete next.plannedChapters
+      else next.plannedChapters = plannedChapters
     }
     if (cover === null) delete next.cover
     else if (cover) next.cover = cover
@@ -4851,6 +4998,10 @@ export class MotaiService {
       // save after they were written.
       const tags = normalizeTags(parsed.tags)
       const cover = readCoverField(parsed.cover)
+      // Tolerant on purpose: a hand-edited/unknown status reads as 连载 and a
+      // damaged chapter plan reads as "no plan", never hiding the book.
+      const serialStatus = normalizeSerialStatus(parsed.serialStatus)
+      const plannedChapters = normalizePlannedChapters(parsed.plannedChapters)
       return {
         // A meta written before v2 has no field at all; an unknown value is treated
         // as v1 rather than guessed, so a hand-edited file never half-migrates.
@@ -4861,6 +5012,8 @@ export class MotaiService {
         summary: typeof parsed.summary === 'string' ? parsed.summary : '',
         ...(tags.length > 0 ? { tags } : {}),
         ...(cover ? { cover } : {}),
+        ...(serialStatus !== 'serial' ? { serialStatus } : {}),
+        ...(plannedChapters !== undefined ? { plannedChapters } : {}),
         coverColor: typeof parsed.coverColor === 'string' ? parsed.coverColor : COVER_COLORS[0]!,
         order: typeof parsed.order === 'number' ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : iso(),
@@ -4934,32 +5087,42 @@ export class MotaiService {
     bookId: string,
     scanned: ScannedChapter[],
   ): Promise<Record<string, StatsEntry>> {
-    const stats = await this.readStats(bookId)
-    let dirty = false
-    const next: Record<string, StatsEntry> = {}
-    for (const chapter of scanned) {
-      const absolute = this.absolute(bookId, chapter.id)
-      const stat = await this.repo.stat(absolute)
-      if (!stat) continue
-      const previous = stats[chapter.id]
-      if (previous && previous.mtimeMs === stat.mtimeMs) {
-        next[chapter.id] = previous
-        continue
+    // Serialized per book: two overlapping scans would otherwise both see the same
+    // "previous" row and record the same words twice in the daily ledger.
+    return this.withLock(`stats:${bookId}`, async () => {
+      const stats = await this.readStats(bookId)
+      let dirty = false
+      const next: Record<string, StatsEntry> = {}
+      for (const chapter of scanned) {
+        const absolute = this.absolute(bookId, chapter.id)
+        const stat = await this.repo.stat(absolute)
+        if (!stat) continue
+        const previous = stats[chapter.id]
+        if (previous && previous.mtimeMs === stat.mtimeMs) {
+          next[chapter.id] = previous
+          continue
+        }
+        const content = (await this.repo.readText(absolute)) ?? ''
+        const words = countWords(content)
+        // Reached only for a chapter that is new here or whose file moved since the
+        // last index: either way this row describes different text, so it is a draft.
+        next[chapter.id] = {
+          words,
+          mtimeMs: stat.mtimeMs,
+          status: 'draft',
+        }
+        dirty = true
+        // A file may have been written by a native editor or an Agent turn instead of
+        // saveChapter. `previous` exists only for text this Host already counted, so
+        // imports and first scans never show up as "written today"; the change is
+        // credited to the day the file was last written, not the day we noticed.
+        if (previous) await this.recordWords(localDay(new Date(stat.mtimeMs)), words - previous.words)
       }
-      const content = (await this.repo.readText(absolute)) ?? ''
-      // Reached only for a chapter that is new here or whose file moved since the
-      // last index: either way this row describes different text, so it is a draft.
-      next[chapter.id] = {
-        words: countWords(content),
-        mtimeMs: stat.mtimeMs,
-        status: 'draft',
+      if (dirty || Object.keys(next).length !== Object.keys(stats).length) {
+        await this.writeStats(bookId, next)
       }
-      dirty = true
-    }
-    if (dirty || Object.keys(next).length !== Object.keys(stats).length) {
-      await this.writeStats(bookId, next)
-    }
-    return next
+      return next
+    })
   }
 
   private async readStats(bookId: string): Promise<Record<string, StatsEntry>> {
@@ -5012,17 +5175,43 @@ export class MotaiService {
     chapterId: string,
     patch: { words: number; mtimeMs: number; status?: ChapterStatus; reopenOnMtime?: boolean },
   ): Promise<StatsEntry> {
-    const stats = await this.readStats(bookId)
-    const previous = stats[chapterId]
-    const moved = previous !== undefined && previous.mtimeMs !== patch.mtimeMs
-    const next: StatsEntry = {
-      words: patch.words,
-      mtimeMs: patch.mtimeMs,
-      status: patch.status ?? (patch.reopenOnMtime === true && moved ? 'draft' : previous?.status ?? 'draft'),
+    return this.withLock(`stats:${bookId}`, async () => {
+      const stats = await this.readStats(bookId)
+      const previous = stats[chapterId]
+      const moved = previous !== undefined && previous.mtimeMs !== patch.mtimeMs
+      const next: StatsEntry = {
+        words: patch.words,
+        mtimeMs: patch.mtimeMs,
+        status: patch.status ?? (patch.reopenOnMtime === true && moved ? 'draft' : previous?.status ?? 'draft'),
+      }
+      stats[chapterId] = next
+      await this.writeStats(bookId, stats)
+      // Only a chapter the Host had already counted can produce a delta: a new or
+      // imported chapter starts its own baseline instead of counting as today's work.
+      if (previous) await this.recordWords(localDay(new Date(patch.mtimeMs)), patch.words - previous.words)
+      return next
+    })
+  }
+
+  /**
+   * Add a chapter's word change to the local day's ledger row.
+   *
+   * Deliberately swallowed: the ledger is a convenience on top of the manuscript, and
+   * a failed ledger write (read-only folder, full disk) must never fail the save that
+   * triggered it. A missing row simply means that day has no recorded words.
+   */
+  private async recordWords(day: string, delta: number): Promise<void> {
+    if (!Number.isFinite(delta) || Math.round(delta) === 0) return
+    try {
+      await this.updateState((state) => {
+        const current = normalizeLedger(state.daily)
+        const next = addWords(current, day, delta)
+        if (next === current) return state
+        return { ...state, daily: next }
+      })
+    } catch {
+      /* bookkeeping only */
     }
-    stats[chapterId] = next
-    await this.writeStats(bookId, stats)
-    return next
   }
 
   /**

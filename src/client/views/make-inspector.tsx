@@ -19,6 +19,7 @@ import { paragraphsOf } from '../../core/paragraphs'
 import { api } from '../api'
 import { useTranslate, type ClientContext, type Translate } from '../ctx'
 import { assetIdsOf, frameOf, shotLabel, sourceLabel } from './prod-lib'
+import { useHoverTip } from '../hover-tip'
 
 export interface InspectorDraft {
   title: string
@@ -64,6 +65,7 @@ function isChipField(kind: string): boolean {
 export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
   const { ctx, bookId, form, item, stale, prompt, takes, assets, busy, notice, drawer } = props
   const t = useTranslate(ctx)
+  const tip = useHoverTip()
   const [draft, setDraft] = React.useState<InspectorDraft | null>(null)
   const [promptOpen, setPromptOpen] = React.useState(false)
 
@@ -183,12 +185,26 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
           <button className="pr-btn pri sm" disabled={busy} onClick={() => props.onSave(draft)}>
             {t('prodSave')}
           </button>
-          <button className="pr-btn gh sm" disabled={busy} onClick={() => props.onMove(-1)} title={t('prodUp')}>
-            ↑
-          </button>
-          <button className="pr-btn gh sm" disabled={busy} onClick={() => props.onMove(1)} title={t('prodDown')}>
-            ↓
-          </button>
+          <span style={{ display: 'inline-flex' }} {...tip.tip({ label: t('prodUp') })}>
+            <button
+              className="pr-btn gh sm"
+              disabled={busy}
+              style={busy ? { pointerEvents: 'none' } : undefined}
+              onClick={() => props.onMove(-1)}
+            >
+              ↑
+            </button>
+          </span>
+          <span style={{ display: 'inline-flex' }} {...tip.tip({ label: t('prodDown') })}>
+            <button
+              className="pr-btn gh sm"
+              disabled={busy}
+              style={busy ? { pointerEvents: 'none' } : undefined}
+              onClick={() => props.onMove(1)}
+            >
+              ↓
+            </button>
+          </span>
           <span className="pr-grow" />
           <button className="pr-btn gh sm" disabled={busy} onClick={() => props.onRemove(item)}>
             {t('prodDelete')}
@@ -199,7 +215,7 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
         <div className="pr-lbl">{t('prodTabAssets')}</div>
         <div className="pr-chips">
           {refs.map((id) => (
-            <span key={id} className="pr-chip" title={id}>
+            <span key={id} className="pr-chip" {...tip.tip({ label: id, multiline: true })}>
               @{titleOf(id)}
             </span>
           ))}
@@ -276,15 +292,21 @@ export function MakeInspector(props: MakeInspectorProps): React.JSX.Element {
               })
             )}
 
-            <button className="pr-btn pri pr-dispatch" disabled title={t('prodDispatchBlocked')}>
-              ＋ {t('prodDispatch')}
-            </button>
+            <span
+              style={{ display: 'inline-flex', width: '100%' }}
+              {...tip.tip({ label: t('prodDispatchBlocked') })}
+            >
+              <button className="pr-btn pri pr-dispatch" disabled style={{ pointerEvents: 'none' }}>
+                ＋ {t('prodDispatch')}
+              </button>
+            </span>
             <div className="pr-note" style={{ marginTop: 4 }}>
               {t('prodDispatchBlocked')}
             </div>
           </>
         )}
       </div>
+      {tip.node}
     </div>
   )
 }
@@ -328,6 +350,7 @@ function SourceBlock({
   const [now, setNow] = React.useState<string | null>(null)
   const [reading, setReading] = React.useState(false)
   const [unread, setUnread] = React.useState(false)
+  const tip = useHoverTip()
   React.useEffect(() => {
     setNow(null)
     setUnread(false)
@@ -352,7 +375,12 @@ function SourceBlock({
   return (
     <div className={`pr-source ${kind ?? ''}`}>
       <div className="pr-source-head">
-        <span className="pr-source-doc" title={item.source}>
+        <span
+          className="pr-source-doc"
+          {...(item.source === undefined
+            ? {}
+            : tip.tip({ label: item.source, multiline: true }))}
+        >
           {sourceLabel(item.source ?? '')}
         </span>
         {para.length > 0 ? <span className="pr-source-para">{para}</span> : null}
@@ -386,6 +414,7 @@ function SourceBlock({
           <div className="pr-note">{t('prodSourceEditedHint')}</div>
         </>
       ) : null}
+      {tip.node}
     </div>
   )
 }

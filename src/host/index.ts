@@ -2945,6 +2945,11 @@ export function apply(ctx: HostContext) {
         ...(typeof body.snapshotPerTurn === 'boolean'
           ? { snapshotPerTurn: body.snapshotPerTurn }
           : {}),
+        ...(body.dailyGoal === undefined ? {} : { dailyGoal: Number(body.dailyGoal) }),
+        ...(body.weeklyGoal === undefined ? {} : { weeklyGoal: Number(body.weeklyGoal) }),
+        ...(body.shelfModules && typeof body.shelfModules === 'object' && !Array.isArray(body.shelfModules)
+          ? { shelfModules: body.shelfModules as MotaiSettings['shelfModules'] }
+          : {}),
         ...(defaultModel === undefined ? {} : { defaultModel }),
       })
       // The Host keeps its own default for Sessions started outside MoTai; mirror
@@ -3059,6 +3064,8 @@ export function apply(ctx: HostContext) {
         tags: body.tags,
         cover: body.cover,
         locale: localeOf(body),
+        ...(body.serialStatus === undefined ? {} : { serialStatus: body.serialStatus }),
+        ...(body.plannedChapters === undefined ? {} : { plannedChapters: body.plannedChapters }),
         ...(body.guide === undefined ? {} : { guide: body.guide }),
       })
       // A book starts its version history immediately (v0.3 D2); a machine without
@@ -3142,6 +3149,8 @@ export function apply(ctx: HostContext) {
         tags: body.tags,
         // Keep the "absent vs null" distinction: absent leaves the cover alone.
         ...('cover' in body ? { cover: body.cover } : {}),
+        ...(body.serialStatus === undefined ? {} : { serialStatus: body.serialStatus }),
+        ...('plannedChapters' in body ? { plannedChapters: body.plannedChapters } : {}),
       })
     }),
 

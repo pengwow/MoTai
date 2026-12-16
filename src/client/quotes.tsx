@@ -7,6 +7,7 @@
  * the hard cap: this is a pointer at a sentence, not a second draft of the book.
  */
 
+import { useHoverTip } from './hover-tip'
 import { uiFontCss } from './styles'
 import * as React from 'react'
 
@@ -62,6 +63,7 @@ const QUOTE_CSS = `
 
 export function QuoteList({ quotes, onRemove, t }: QuoteListProps): React.ReactElement | null {
   const [expanded, setExpanded] = React.useState(false)
+  const tip = useHoverTip()
   if (quotes.length === 0) return null
   const folded = expanded ? [] : quotes.slice(VISIBLE)
   const shown = expanded ? quotes : quotes.slice(0, VISIBLE)
@@ -74,7 +76,7 @@ export function QuoteList({ quotes, onRemove, t }: QuoteListProps): React.ReactE
       </span>
       {shown.map((quote) => (
         <div key={quote.id} className="motai-quotes-row">
-          <span className="motai-quotes-text" title={quote.text}>
+          <span className="motai-quotes-text" {...tip.tip({ label: quote.text, multiline: true })}>
             {quote.text}
           </span>
           <span className="motai-quotes-words">
@@ -84,7 +86,7 @@ export function QuoteList({ quotes, onRemove, t }: QuoteListProps): React.ReactE
             type="button"
             className="motai-quotes-x"
             aria-label={t('quoteRemove')}
-            title={t('quoteRemove')}
+            {...tip.tip({ label: t('quoteRemove') })}
             onClick={() => onRemove(quote.id)}
           >
             ✕
@@ -101,6 +103,7 @@ export function QuoteList({ quotes, onRemove, t }: QuoteListProps): React.ReactE
           {t('quoteLess')}
         </button>
       ) : null}
+      {tip.node}
     </div>
   )
 }

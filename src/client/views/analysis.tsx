@@ -22,6 +22,7 @@ import { api, messageOf } from '../api'
 import { PendingCard } from '../pending'
 import type { Translate } from '../ctx'
 import { useFocusTrap } from '../focus'
+import { useHoverTip } from '../hover-tip'
 import { LineDiff } from './doc-view'
 import {
   button,
@@ -393,6 +394,7 @@ export function AnalysisPane({
   const [confirmDiscard, setConfirmDiscard] = React.useState(false)
   const [chosen, setChosen] = React.useState<Set<string>>(new Set())
   const [, tick] = React.useState(0)
+  const tip = useHoverTip()
 
   // A pass can sit on one long chapter for a minute: the clock keeps moving so the
   // pane never looks frozen just because the card count has not changed.
@@ -637,13 +639,13 @@ export function AnalysisPane({
             />
           ))}
         </div>
-        <span style={nowText} title={now}>
+        <span style={nowText} {...tip.tip({ label: now, multiline: true })}>
           {now}
         </span>
         {live?.line ? (
           <span
             style={{ ...hint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-            title={live.line}
+            {...tip.tip({ label: live.line, multiline: true })}
           >
             {t('analysisSaid').replace('{line}', live.line)}
           </span>
@@ -665,6 +667,7 @@ export function AnalysisPane({
             jump={false}
           />
         )}
+        {tip.node}
       </>
     )
   }
@@ -763,7 +766,7 @@ export function AnalysisPane({
                       whiteSpace: 'nowrap',
                       fontSize: uiFont(12),
                     }}
-                    title={file.path}
+                    {...tip.tip({ label: file.path, multiline: true })}
                   >
                     {file.path}
                   </span>
@@ -818,6 +821,7 @@ export function AnalysisPane({
           </button>
         </div>
       )}
+      {tip.node}
     </>
   )
 }

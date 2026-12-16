@@ -9,8 +9,10 @@
  *
  * Fixed, so a scrolled chapter tree or a 234px rail still gets a card that is not
  * clipped; `pointer-events: none`, so it never steals the `mouseleave` that hides it.
+ * Every tooltip (including calendar-day cells) renders through the same `TipCard`.
  */
 import * as React from 'react'
+import type { Translate } from './ctx'
 import { uiFont } from './styles'
 
 export interface TipText {
@@ -18,6 +20,8 @@ export interface TipText {
   label: string
   /** One short line: a shortcut, or what clicking changes. */
   hint?: string
+  /** Long text reveals (full title / path / summary) wrap inside the card instead of nowrap. */
+  multiline?: boolean
 }
 
 export interface TipHandlers {
@@ -122,24 +126,75 @@ export function useHoverTip(): { tip: (text: TipText) => TipHandlers; node: Reac
 
   const node =
     anchor === null ? null : (
-      <div
-        ref={box}
-        className="motai-tip"
-        role="tooltip"
-        style={{
-          ...tipBox,
-          left: position?.left ?? 0,
-          top: position?.top ?? 0,
-          visibility: position === null ? 'hidden' : 'visible',
-          ...(position?.above === true ? { transform: 'translateY(-100%)' } : {}),
-        }}
-      >
-        <span style={tipLabel}>{anchor.label}</span>
-        {anchor.hint === undefined ? null : <span style={tipHint}>{anchor.hint}</span>}
-      </div>
+      <TipCard
+        boxRef={box}
+        left={position?.left ?? 0}
+        top={position?.top ?? 0}
+        visible={position !== null}
+        above={position?.above === true}
+        label={anchor.label}
+        hint={anchor.hint}
+        multiline={anchor.multiline === true}
+      />
     )
 
   return { tip, node }
+}
+
+interface TipCardProps {
+  boxRef: React.RefObject<HTMLDivElement | null>
+  left: number
+  top: number
+  visible: boolean
+  above?: boolean
+  label: string
+  hint?: string | undefined
+  multiline?: boolean
+}
+
+/**
+ * The one visual card behind every hover tooltip.
+ *
+ * Buttons, long text reveals and the calendar-day cards (writing activity, streak
+ * dots, weekly bars) all render this component, so surface, border, type scale and
+ * spacing cannot drift apart between them.
+ */
+function TipCard({
+  boxRef,
+  left,
+  top,
+  visible,
+  above,
+  label,
+  hint,
+  multiline,
+}: TipCardProps): React.ReactElement {
+  return (
+    <div
+      ref={boxRef}
+      className="motai-tip"
+      role="tooltip"
+      style={{
+        ...tipBox,
+        left,
+        top,
+        visibility: visible ? 'visible' : 'hidden',
+        ...(above === true ? { transform: 'translateY(-100%)' } : {}),
+      }}
+    >
+      <span
+        className="motai-tip-label"
+        style={multiline === true ? tipLabelMultiline : tipLabel}
+      >
+        {label}
+      </span>
+      {hint === undefined ? null : (
+        <span className="motai-tip-hint" style={tipHint}>
+          {hint}
+        </span>
+      )}
+    </div>
+  )
 }
 
 /**
@@ -167,6 +222,12 @@ const tipLabel: React.CSSProperties = {
   whiteSpace: 'nowrap',
 }
 
+const tipLabelMultiline: React.CSSProperties = {
+  ...tipLabel,
+  whiteSpace: 'normal',
+  overflowWrap: 'anywhere',
+}
+
 const tipHint: React.CSSProperties = {
   display: 'block',
   color: 'var(--mt-text-3)',
@@ -175,4 +236,133 @@ const tipHint: React.CSSProperties = {
   // 说明可以换行：`nowrap` 会让长句顶出 `maxWidth`，在窄窗口里直接溢出到屏外。
   whiteSpace: 'normal',
   overflowWrap: 'anywhere',
+}
+/** 2026 年 12 月 16 日 / Dec 16, 2026 — the bold first line of a day card. */
+function dayDateLabel(iso: string, locale: 'zh' | 'en'): string {
+  const date = new Date(`${iso}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return iso
+  return locale === 'en'
+    ? date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+    : `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`
+}
+
+/** 周五 / Fri — the weekday shown in the day card. */
+function dayWeekdayLabel(iso: string, locale: 'zh' | 'en'): string {
+  const date = new Date(`${iso}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return ''
+  if (locale === 'en') return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()] ?? ''
+  return `周${['日', '一', '二', '三', '四', '五', '六'][date.getDay()] ?? ''}`
+}
+
+interface DayHover {
+  iso: string
+  words: number
+  /** False for days before the ledger starts: they have no record, not a zero. */
+  known: boolean
+  center: number
+  top: number
+  bottom: number
+}
+
+/**
+ * The calendar-day card shared by the year heat map, the seven streak dots and the
+ * seven word bars.
+ *
+ * It draws the same `TipCard` as every other tooltip: a date label, then
+ * `weekday · words` (or 没写 / 还没有记录) as the hint. One hook owns its
+ * measurement and listeners; callers only spread `handlers` on the container whose
+ * descendants carry `data-day` / `data-words` / `data-known`, and render `node` once.
+ */
+export function useDayHoverTip(
+  t: Translate,
+  locale: 'zh' | 'en',
+): { handlers: React.DOMAttributes<HTMLElement>; node: React.ReactNode } {
+  const [hover, setHover] = React.useState<DayHover | null>(null)
+  const [pos, setPos] = React.useState<{ left: number; top: number } | null>(null)
+  const box = React.useRef<HTMLDivElement | null>(null)
+
+  React.useLayoutEffect(() => {
+    const element = box.current
+    if (hover === null || element === null) return
+    const width = element.offsetWidth
+    const height = element.offsetHeight
+    const left = Math.max(8, Math.min(hover.center - width / 2, window.innerWidth - width - 8))
+    const above = hover.top - height - 8 >= 8
+    const top = above
+      ? hover.top - height - 8
+      : Math.min(hover.bottom + 8, Math.max(8, window.innerHeight - height - 8))
+    setPos({ left: Math.round(left), top: Math.round(top) })
+  }, [hover])
+
+  // A card that stays put while the page moves underneath points at nothing.
+  React.useEffect(() => {
+    if (hover === null) return
+    const hide = (): void => setHover(null)
+    const key = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') hide()
+    }
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+      window.removeEventListener('keydown', key)
+    }
+  }, [hover])
+
+  const handlers: React.DOMAttributes<HTMLElement> = {
+    onMouseOver: (event) => {
+      const target = (event.target as HTMLElement).closest<HTMLElement>('[data-day]')
+      const iso = target?.dataset.day
+      if (target == null || iso === undefined) return
+      const rect = target.getBoundingClientRect()
+      setPos(null)
+      setHover({
+        iso,
+        words: Number(target.dataset.words ?? '0') || 0,
+        known: target.dataset.known === '1',
+        center: rect.left + rect.width / 2,
+        top: rect.top,
+        bottom: rect.bottom,
+      })
+    },
+    onMouseOut: (event) => {
+      const from = (event.target as HTMLElement).closest('[data-day]')
+      if (from === null) return
+      // Moving between days must not flash the card away: the next mouseover on the
+      // same container replaces it in place.
+      const to =
+        event.relatedTarget instanceof HTMLElement
+          ? event.relatedTarget.closest('[data-day]')
+          : null
+      if (to !== null) return
+      setHover(null)
+    },
+    onMouseLeave: () => setHover(null),
+  }
+
+  const hint =
+    hover === null
+      ? ''
+      : `${dayWeekdayLabel(hover.iso, locale)} · ${
+          hover.words > 0
+            ? `${Math.round(hover.words).toLocaleString('en-US')} ${t('wordsUnit')}`
+            : hover.known
+              ? t('shelfActNone')
+              : t('shelfActNoRecord')
+        }`
+  const node =
+    hover === null ? null : (
+      <TipCard
+        boxRef={box}
+        left={pos?.left ?? 0}
+        top={pos?.top ?? 0}
+        visible={pos !== null}
+        label={dayDateLabel(hover.iso, locale)}
+        hint={hint}
+      />
+    )
+
+  return { handlers, node }
 }

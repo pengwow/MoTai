@@ -3000,7 +3000,7 @@ export function Project({
           {narrow ? null : (
             <button
               style={treeFoldButton}
-              title={t('treeFold')}
+              {...tip.tip({ label: t('treeFold') })}
               aria-label={t('treeFold')}
               aria-expanded
               onClick={() => setTreeCollapsed(true)}
@@ -3017,7 +3017,9 @@ export function Project({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {/* 书名一行就够：书头常驻之后，两行标题会一直占着目录的宽度。 */}
               <div
-                title={tree.book.title}
+                {...(tree.book.title.length > 0
+                  ? tip.tip({ label: tree.book.title, multiline: true })
+                  : {})}
                 style={{
                   fontSize: uiFont(13.5),
                   fontWeight: 600,
@@ -3033,7 +3035,7 @@ export function Project({
               {publishView && Array.isArray(publishView.queue) && publishView.queue.length > 0 ? (
                 <button
                   style={{ ...linkButton, padding: '0 5px', flex: '0 0 auto', fontSize: uiFont(11) }}
-                  title={t('publishDesk')}
+                  {...tip.tip({ label: t('publishDesk') })}
                   onClick={() => setPublishOpen(true)}
                 >
                   {t('publishBuffer')} {publishView.buffer.count}/{publishView.buffer.target}
@@ -3131,7 +3133,7 @@ export function Project({
                     <span className="motai-volume-count" style={volumeClosedCount}>
                       {volume.chapters.some((chapter) => chapter.id === chapterId) ? (
                         <span
-                          title={t('chapterRefCurrent')}
+                          {...tip.tip({ label: t('chapterRefCurrent') })}
                           style={{ color: 'var(--mt-accent)', marginRight: 4 }}
                         >
                           ●
@@ -3145,7 +3147,9 @@ export function Project({
                     style={volumeFold}
                     aria-expanded={!foldedVolumes.has(volume.id)}
                     aria-label={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
-                    title={foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold')}
+                    {...tip.tip({
+                      label: foldedVolumes.has(volume.id) ? t('volumeUnfold') : t('volumeFold'),
+                    })}
                     onClick={() => toggleVolume(volume.id)}
                   >
                     <span aria-hidden>{foldedVolumes.has(volume.id) ? '▸' : '▾'}</span>
@@ -3202,7 +3206,9 @@ export function Project({
                       ) : (
                         <button
                           style={menuItemDanger}
-                          title={volume.chapters.length > 0 ? t('volumeNotEmpty') : undefined}
+                          {...(volume.chapters.length > 0
+                            ? tip.tip({ label: t('volumeNotEmpty'), multiline: true })
+                            : {})}
                           onClick={() => setConfirmVolume(volume.id)}
                         >
                           <MenuIcon name="trash" />
@@ -3214,7 +3220,11 @@ export function Project({
                 </h3>
                 {foldedVolumes.has(volume.id) ? null : (
                 <>
-                    <ul className="motai-chapters" style={chapterList} title={t('dragHint')}>
+                    <ul
+                      className="motai-chapters"
+                      style={chapterList}
+                      {...tip.tip({ label: t('dragHint'), multiline: true })}
+                    >
                       {volume.chapters.map((chapter) => (
                         <li
                           key={chapter.id}
@@ -3259,7 +3269,12 @@ export function Project({
                           <button
                             style={chapterRow(chapter.id === chapterId)}
                             onClick={() => void switchChapter(chapter.id)}
-                            title={chapter.title}
+                            {...tip.tip({ label: chapter.title, multiline: true })}
+                            onMouseEnter={(event) => {
+                              // 列表本身有拖动说明：停在章节名上只该看到章节名。
+                              event.stopPropagation()
+                              tip.tip({ label: chapter.title, multiline: true }).onMouseEnter(event)
+                            }}
                           >
                             <span className="motai-chapter-title" style={chapterName}>
                               {chapter.title}
@@ -3309,7 +3324,11 @@ export function Project({
               >
                 + {t('newChapter')}
               </button>
-              <button style={dashedButton} title={t('newVolume')} onClick={() => void addVolume()}>
+              <button
+                style={dashedButton}
+                {...tip.tip({ label: t('newVolume') })}
+                onClick={() => void addVolume()}
+              >
                 ＋{t('volumeWord')}
               </button>
             </div>
@@ -3403,7 +3422,7 @@ export function Project({
               thin divider: 展开目录 written vertically, the book name down the spine. */}
           <button
             style={treeSpineButton}
-            title={t('treeUnfold')}
+            {...tip.tip({ label: t('treeUnfold') })}
             aria-label={t('treeUnfold')}
             aria-expanded={false}
             onClick={() => setTreeCollapsed(false)}
@@ -3413,7 +3432,12 @@ export function Project({
             </span>
           </button>
           {tree === null ? null : (
-            <span style={treeSpineBook} title={tree.book.title}>
+            <span
+              style={treeSpineBook}
+              {...(tree.book.title.length > 0
+                ? tip.tip({ label: tree.book.title, multiline: true })
+                : {})}
+            >
               {tree.book.title}
             </span>
           )}
@@ -3462,7 +3486,12 @@ export function Project({
               ☰
             </button>
           ) : null}
-          <h2 style={bookTitle} title={current?.title}>
+          <h2
+            style={bookTitle}
+            {...(current != null && current.title.length > 0
+              ? tip.tip({ label: current.title, multiline: true })
+              : {})}
+          >
             {current ? current.title : t('untitledChapter')}
           </h2>
           <span style={metaText}>
@@ -3474,7 +3503,10 @@ export function Project({
               <button
                 className={`motai-chapter-seal${current.status === 'done' ? '' : ' draft'}`}
                 style={chapterSeal(current.status === 'done')}
-                title={current.status === 'done' ? t('settledLock') : t('settleHint')}
+                {...tip.tip({
+                  label: current.status === 'done' ? t('settledLock') : t('settleHint'),
+                  multiline: true,
+                })}
                 aria-label={current.status === 'done' ? t('editSettled') : t('markDone')}
                 aria-pressed={current.status === 'done'}
                 onClick={() => {
@@ -3858,7 +3890,7 @@ export function Project({
                     <button
                       className="motai-queue-x"
                       style={queueX}
-                      title={t('queueCancel')}
+                      {...tip.tip({ label: t('queueCancel') })}
                       aria-label={t('queueCancel')}
                       onClick={() => dropJob(job.id)}
                     >
@@ -3920,22 +3952,26 @@ export function Project({
                 <button
                   type="button"
                   style={composerQuick}
-                  title={settled ? t('aiNext') : t('aiContinue')}
+                  {...tip.tip({ label: settled ? t('aiNext') : t('aiContinue') })}
                   onClick={() => void continueWriting()}
                 >
                   {settled ? '→' : '⏎'} {settled ? t('aiNext') : t('aiContinue')}
                 </button>
               )}
-              <button
-                type="button"
-                style={sendButton(canSend)}
-                disabled={!canSend}
-                title={t('aiSend')}
-                aria-label={t('aiSend')}
-                onClick={() => void sendNow()}
+              <span
+                style={{ display: 'inline-flex', flex: '0 0 auto' }}
+                {...tip.tip({ label: t('aiSend') })}
               >
-                {t('aiSend')}
-              </button>
+                <button
+                  type="button"
+                  style={{ ...sendButton(canSend), ...(canSend ? {} : { pointerEvents: 'none' }) }}
+                  disabled={!canSend}
+                  aria-label={t('aiSend')}
+                  onClick={() => void sendNow()}
+                >
+                  {t('aiSend')}
+                </button>
+              </span>
             </div>
             {composerOpen ? (
               <div style={composerRow}>

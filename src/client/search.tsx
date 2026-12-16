@@ -11,6 +11,7 @@
  */
 
 import { uiFont, uiFontCss } from './styles'
+import { useHoverTip } from './hover-tip'
 import * as React from 'react'
 import type { SearchHit, SearchResult, SearchScope } from '../core/search'
 import type { Translate } from './ctx'
@@ -233,6 +234,7 @@ export function SearchPanel({
   onPick,
   onClose,
 }: SearchPanelProps): React.ReactElement {
+  const tip = useHoverTip()
   const groups = result === null ? [] : groupHits(result.hits)
   const hits = result?.hits.length ?? 0
   const scopes: Array<{ id: SearchScope | 'all'; label: string }> = [
@@ -270,7 +272,7 @@ export function SearchPanel({
             }
           }}
         />
-        <button className="motai-search-x" title={t('searchClose')} onClick={onClose}>✕</button>
+        <button className="motai-search-x" {...tip.tip({ label: t('searchClose') })} onClick={onClose}>✕</button>
       </div>
       <div className="motai-search-tabs">
         {scopes.map((item) => (
@@ -341,6 +343,7 @@ export function SearchPanel({
                 : `${chapters} ${t('searchChaptersUnit')} · ${result.total} ${t('searchHitsUnit')}`}
         </span>
       </div>
+      {tip.node}
     </div>
   )
 }
@@ -365,6 +368,7 @@ export function SearchBar({
   onExpand,
   onClose,
 }: SearchBarProps): React.ReactElement {
+  const tip = useHoverTip()
   const hits = result?.hits ?? []
   const current = hits[index]
   return (
@@ -381,13 +385,14 @@ export function SearchBar({
             {current.title}
           </span>
         )}
-        <button className="motai-search-step" title={t('searchPrev')} onClick={() => onStep(-1)}>↑</button>
-        <button className="motai-search-step" title={t('searchNext')} onClick={() => onStep(1)}>↓</button>
+        <button className="motai-search-step" {...tip.tip({ label: t('searchPrev') })} onClick={() => onStep(-1)}>↑</button>
+        <button className="motai-search-step" {...tip.tip({ label: t('searchNext') })} onClick={() => onStep(1)}>↓</button>
         <button className="motai-search-all" onClick={onExpand}>
           {`${t('searchAllHits')} ${hits.length}`}
         </button>
-        <button className="motai-search-x" title={t('searchClose')} onClick={onClose}>✕</button>
+        <button className="motai-search-x" {...tip.tip({ label: t('searchClose') })} onClick={onClose}>✕</button>
       </div>
+      {tip.node}
     </div>
   )
 }

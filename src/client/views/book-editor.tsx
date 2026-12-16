@@ -15,8 +15,18 @@
  * and keeps the result in the form. Nothing is written until 保存.
  */
 import * as React from 'react'
-import { BOOK_SUMMARY_MAX, invalidBookTitleChars } from '../../core/book-input'
-import type { BookCover, BookListEntry, GuideStartResult, ImageModelView } from '../../core/types'
+import {
+  BOOK_SUMMARY_MAX,
+  PLANNED_CHAPTERS_MAX,
+  invalidBookTitleChars,
+} from '../../core/book-input'
+import type {
+  BookCover,
+  BookListEntry,
+  BookSerialStatus,
+  GuideStartResult,
+  ImageModelView,
+} from '../../core/types'
 import { api, messageOf } from '../api'
 import {
   CoverUploadError,
@@ -27,6 +37,7 @@ import {
 } from '../cover'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
 import { useFocusTrap } from '../focus'
+import { useHoverTip } from '../hover-tip'
 import {
   emptyGuide,
   GuideStepBody,
@@ -141,6 +152,12 @@ const chipRemove: React.CSSProperties = {
   lineHeight: 1,
 }
 const field: React.CSSProperties = { ...column, gap: 6 }
+/** Pressed state for the small status picker, same paint as the 通用 segments. */
+const pickOn: React.CSSProperties = {
+  background: 'var(--mt-accent)',
+  color: 'var(--mt-on-accent)',
+  border: '1px solid transparent',
+}
 const counter = (near: boolean): React.CSSProperties => ({
   fontSize: uiFont(10.5),
   color: near ? 'var(--mt-warn)' : 'var(--mt-text-3)',
@@ -221,12 +238,22 @@ type CoverSource = 'none' | 'auto' | 'fixed'
 export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
+  const tip = useHoverTip()
   const creating = book === null
   const [title, setTitle] = React.useState(book?.title ?? '')
   const [author, setAuthor] = React.useState(book?.author ?? '')
   const [summary, setSummary] = React.useState(book?.summary ?? '')
   const [tags, setTags] = React.useState<string[]>(book?.tags ?? [])
   const [tagDraft, setTagDraft] = React.useState('')
+  /** 书卡上的连载状态；缺省是连载。 */
+  const [serialStatus, setSerialStatus] = React.useState<BookSerialStatus>(
+    book?.serialStatus ?? 'serial',
+  )
+  /** 作者自己填的计划章数；留空表示不设，不画进度条。 */
+  const [plannedChapters, setPlannedChapters] = React.useState(
+    book?.plannedChapters ? String(book.plannedChapters) : '',
+  )
+  const [plannedError, setPlannedError] = React.useState('')
   const [cover, setCover] = React.useState<BookCover | null>(
     book?.coverUrl ? { kind: book.coverUrl.startsWith('data:image/svg') ? 'svg' : 'image', url: book.coverUrl } : null,
   )
@@ -353,6 +380,15 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
     }
   }
 
+  /** `null` = no plan; `'invalid'` blocks the save with an inline message. */
+  const parsePlan = (): number | null | 'invalid' => {
+    const raw = plannedChapters.trim()
+    if (raw.length === 0) return null
+    const value = Number(raw)
+    if (!Number.isInteger(value) || value < 1 || value > PLANNED_CHAPTERS_MAX) return 'invalid'
+    return value
+  }
+
   /** Why the current title cannot be saved, or `''` when it is fine. */
   const titleProblem = (): string => {
     const value = title.trim()
@@ -378,6 +414,12 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
       return
     }
     setTitleError('')
+    const planned = parsePlan()
+    if (planned === 'invalid') {
+      setPlannedError(t('bookFormPlannedInvalid'))
+      return
+    }
+    setPlannedError('')
     if (guided) {
       const problem = stepProblem(1, draft, t)
       if (problem !== null) {
@@ -397,6 +439,8 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
           summary,
           tags,
           cover,
+          serialStatus,
+          ...(planned !== null ? { plannedChapters: planned } : {}),
           locale,
           ...(guided ? { guide: toBookGuide(draft, t) } : {}),
         })
@@ -427,6 +471,9 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
           tags,
           // `null` removes the artwork; the Host keeps it when the key is absent.
           cover,
+          serialStatus,
+          // `null` clears the plan; omit would keep the old number.
+          plannedChapters: planned,
         })
         onSaved(book.id, false)
       }
@@ -640,6 +687,58 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
               <span style={hint}>{t('bookFormTagsHint')}</span>
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12, alignItems: 'start' }}>
+              <div style={field}>
+                <span style={label}>{t('bookFormSerialStatus')}</span>
+                <div
+                  role="group"
+                  aria-label={t('bookFormSerialStatus')}
+                  style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
+                >
+                  {([
+                    { value: 'serial' as const, label: t('bookStatusSerial') },
+                    { value: 'completed' as const, label: t('bookStatusCompleted') },
+                    { value: 'paused' as const, label: t('bookStatusPaused') },
+                  ]).map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={serialStatus === option.value}
+                      style={{ ...button, ...(serialStatus === option.value ? pickOn : {}) }}
+                      onClick={() => setSerialStatus(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <span style={hint}>{t('bookFormSerialStatusHint')}</span>
+              </div>
+
+              <div style={field}>
+                <span style={label}>{t('bookFormPlannedChapters')}</span>
+                <div style={{ ...row, gap: 8 }}>
+                  <input
+                    style={{ ...input, flex: '1 1 auto', minWidth: 0, maxWidth: 150 }}
+                    inputMode="numeric"
+                    value={plannedChapters}
+                    placeholder={t('bookFormPlannedPlaceholder')}
+                    aria-label={t('bookFormPlannedChapters')}
+                    onChange={(event) => {
+                      setPlannedChapters(event.target.value)
+                      setPlannedError('')
+                    }}
+                  />
+                  <span style={hint}>{t('bookFormPlannedUnit')}</span>
+                </div>
+                <span style={hint}>{t('bookFormPlannedHint')}</span>
+                {plannedError.length > 0 ? (
+                  <span style={errorText} role="alert">
+                    {plannedError}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
             <div style={field}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                 <span style={label}>{t('bookFormSummary')}</span>
@@ -677,18 +776,24 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
                   placeholder={t('bookFormAiNote')}
                   onChange={(event) => setNote(event.target.value)}
                 />
-                <button
-                  style={primary}
-                  disabled={!imageReady || ai === 'waiting' || coverBusy}
-                  title={imageReady ? undefined : t('bookFormAiNoModel')}
-                  onClick={() => void runAi()}
+                <span
+                  style={{ display: 'inline-flex', flex: '0 0 auto' }}
+                  {...(!imageReady
+                    ? tip.tip({ label: t('bookFormAiNoModel'), multiline: true })
+                    : {})}
                 >
-                  {ai === 'waiting'
-                    ? t('bookFormAiBusy')
-                    : ai === 'done'
-                      ? t('bookFormAiRetry')
-                      : t('bookFormAi')}
-                </button>
+                  <button
+                    style={{ ...primary, ...(!imageReady ? { pointerEvents: 'none' } : {}) }}
+                    disabled={!imageReady || ai === 'waiting' || coverBusy}
+                    onClick={() => void runAi()}
+                  >
+                    {ai === 'waiting'
+                      ? t('bookFormAiBusy')
+                      : ai === 'done'
+                        ? t('bookFormAiRetry')
+                        : t('bookFormAi')}
+                  </button>
+                </span>
               </div>
               {!imageReady ? (
                 <span style={{ ...hint, color: 'var(--mt-warn)' }}>{t('bookFormAiNoModel')}</span>
@@ -824,6 +929,7 @@ export function BookEditor({ ctx, book, onClose, onSaved, onError }: BookEditorP
             </>
           )}
         </div>
+        {tip.node}
       </div>
     </div>
   )

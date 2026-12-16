@@ -8,16 +8,20 @@
 import * as React from 'react'
 import type {
   BookListEntry,
+  BookSerialStatus,
   BrokenBook,
   GuideStartResult,
   MotaiState,
   RecentChapter,
+  ShelfModuleId,
+  ShelfWriting,
 } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
-import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
+import { useLocaleId, useTranslate, type ClientContext, type Translate } from '../ctx'
 import { defaultCover } from '../cover'
 import { useDismissOnOutside } from '../dismiss'
+import { useDayHoverTip, useHoverTip } from '../hover-tip'
 import {
   button,
   hint,
@@ -187,6 +191,20 @@ const cardMeta: React.CSSProperties = {
   color: 'var(--mt-text-3)',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
+/** 待处理卡底部的动作：和 demo 一样用强调色的文字入口。 */
+const triageGoStyle: React.CSSProperties = {
+  alignSelf: 'flex-start',
+  marginTop: 'auto',
+  padding: 0,
+  border: 'none',
+  background: 'transparent',
+  color: 'var(--mt-accent)',
+  font: 'inherit',
+  fontSize: uiFont(11),
+  lineHeight: 1.5,
+  cursor: 'pointer',
   whiteSpace: 'nowrap',
 }
 /** The card's secondary action: a quiet text link, not a second primary button. */
@@ -361,7 +379,307 @@ const SHELF_CSS = `
 .motai-book .motai-more { opacity: 0; transition: opacity .12s ease; }
 .motai-book:hover .motai-more, .motai-book .motai-more:focus-visible { opacity: 1; }
 .motai-book:hover { border-color: var(--mt-line-2); }
+/* 书卡封面上的连载状态角标，以及底部的章节进度。 */
+.motai-book-badge { position: absolute; top: 10px; left: 10px; z-index: 2; padding: 2px 8px; border-radius: 999px; background: rgba(20, 18, 15, .35); border: 1px solid rgba(255, 255, 255, .24); color: #fff; font-size: calc(var(--mt-ui-size, 14px) * .66); line-height: 1.7; letter-spacing: .06em; backdrop-filter: blur(3px); pointer-events: none; }
+/* 右上角的 ⋯（悬停才出现）在左、待定稿角标在最右，两者并排不互相遮挡；角标是封面上的固定暖色，和 demo 一样不随主题漂移。 */
+.motai-book-actions { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; align-items: flex-start; gap: 6px; }
+.motai-book-drafts { padding: 2px 6px; border-radius: 4px; background: #fbf1dc; border: 1px solid #ebd9b4; color: #96681d; font-size: calc(var(--mt-ui-size, 14px) * .66); font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.motai-book-progress { display: flex; align-items: center; gap: 7px; margin-top: 1px; }
+.motai-book-progress .track { flex: 1 1 auto; height: 3px; border-radius: 99px; background: var(--mt-surface-3); overflow: hidden; }
+.motai-book-progress .track i { display: block; height: 100%; border-radius: 99px; background: var(--mt-accent); opacity: .8; }
+.motai-book-progress .label { font-size: calc(var(--mt-ui-size, 14px) * .66); color: var(--mt-text-3); white-space: nowrap; }
+
+/* 今日写作三卡：今日字数 / 连续写作 / 待处理 */
+.motai-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.motai-stat { display: flex; flex-direction: column; gap: 8px; min-height: 104px; padding: 13px 15px 12px; border: 1px solid var(--mt-line); border-radius: 11px; background: var(--mt-surface); box-shadow: var(--mt-shadow); }
+.motai-stat-eyebrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--mt-text-3); font-size: calc(var(--mt-ui-size, 14px) * .75); letter-spacing: .06em; line-height: 1.4; }
+.motai-stat-big { font-family: var(--mt-serif); font-size: calc(var(--mt-ui-size, 14px) * 1.8); font-weight: 600; line-height: 1.1; color: var(--mt-text); font-variant-numeric: tabular-nums; }
+.motai-stat-big small { font-family: var(--mt-ui-font, var(--mt-sans)); font-size: calc(var(--mt-ui-size, 14px) * .8); font-weight: 400; color: var(--mt-text-3); margin-left: 5px; }
+.motai-stat-sub, .motai-stat-foot { font-size: calc(var(--mt-ui-size, 14px) * .76); line-height: 1.5; color: var(--mt-text-3); }
+.motai-stat-sub b, .motai-stat-foot b { font-weight: 500; color: var(--mt-text-2); }
+.motai-stat-foot { margin-top: auto; padding-top: 6px; }
+/* 没设目标时今日卡只留纯事实：今天 n 字 · 昨天 n 字，不给数字加目标口吻。 */
+.motai-stat-fact { justify-content: center; }
+.motai-today-fact { margin: 0; font-size: calc(var(--mt-ui-size, 14px) * .88); line-height: 1.7; color: var(--mt-text-2); font-variant-numeric: tabular-nums; }
+.motai-stat-bar { height: 4px; border-radius: 99px; background: var(--mt-surface-3); overflow: hidden; }
+.motai-stat-bar i { display: block; height: 100%; border-radius: 99px; background: var(--mt-accent); }
+.motai-streak { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; position: relative; margin-top: 2px; }
+.motai-streak::before { content: ""; position: absolute; left: 7%; right: 7%; top: 6px; height: 1px; background: var(--mt-line); }
+.motai-streak-day { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: calc(var(--mt-ui-size, 14px) * .6); line-height: 1; color: var(--mt-text-3); font-variant-numeric: tabular-nums; }
+.motai-streak-day b { font-weight: 400; }
+.motai-streak-day em { font-style: normal; font-size: calc(var(--mt-ui-size, 14px) * .58); }
+.motai-streak-day i { display: block; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--mt-line-2); background: var(--mt-surface); }
+.motai-streak-day.on i { background: var(--mt-accent); border-color: var(--mt-accent); }
+.motai-streak-day.now { color: var(--mt-accent); font-weight: 600; }
+.motai-streak-day.now em { font-weight: 600; }
+
+/* 写作活跃度：书卡下方整行的一年热力图 */
+.motai-activity { padding: 13px 16px 14px; border: 1px solid var(--mt-line); border-radius: 12px; background: var(--mt-surface); box-shadow: var(--mt-shadow); }
+.motai-act-head { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+.motai-act-head h2 { margin: 0; font-family: var(--mt-serif); font-size: calc(var(--mt-ui-size, 14px) * .95); font-weight: 600; letter-spacing: .05em; color: var(--mt-text); }
+.motai-act-hint { font-size: calc(var(--mt-ui-size, 14px) * .72); color: var(--mt-text-3); }
+.motai-act-key { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font-size: calc(var(--mt-ui-size, 14px) * .65); color: var(--mt-text-3); }
+.motai-act-key i { display: block; width: 9px; height: 9px; border-radius: 2px; }
+.motai-act-body { display: flex; align-items: flex-start; gap: 22px; margin-top: 12px; }
+.motai-act-map { position: relative; flex: 1 1 420px; min-width: 0; padding-top: 13px; }
+.motai-act-months { position: absolute; left: 0; top: 0; height: 12px; font-size: calc(var(--mt-ui-size, 14px) * .61); color: var(--mt-text-3); white-space: nowrap; }
+.motai-act-months span { position: absolute; top: 0; line-height: 12px; }
+.motai-act-grid { display: flex; gap: 6px; align-items: flex-start; }
+.motai-act-wd { display: grid; gap: 3px; width: 11px; flex: 0 0 auto; font-size: calc(var(--mt-ui-size, 14px) * .56); color: var(--mt-text-3); text-align: right; }
+.motai-act-wd span { display: flex; align-items: center; justify-content: flex-end; line-height: 1; }
+.motai-act-cells { display: grid; grid-auto-flow: column; gap: 3px; }
+.motai-act-cells i { display: block; border-radius: 2px; }
+.motai-act-cells i:hover { box-shadow: 0 0 0 1.5px var(--mt-accent); }
+.motai-act-stats { flex: 0 0 auto; margin-left: auto; display: grid; grid-template-columns: auto; gap: 9px; padding-top: 3px; }
+.motai-act-stats div { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.motai-act-stats b { font-family: var(--mt-serif); font-size: calc(var(--mt-ui-size, 14px) * 1.14); font-weight: 600; line-height: 1; color: var(--mt-text); font-variant-numeric: tabular-nums; }
+.motai-act-stats span { font-size: calc(var(--mt-ui-size, 14px) * .72); color: var(--mt-text-3); }
+.motai-act-empty { margin: 12px 0 0; font-size: calc(var(--mt-ui-size, 14px) * .78); line-height: 1.7; color: var(--mt-text-3); }
+.motai-week-goal { display: flex; flex-direction: column; gap: 5px; padding-top: 10px; border-top: 1px solid var(--mt-line); font-size: calc(var(--mt-ui-size, 14px) * .72); color: var(--mt-text-3); }
+.motai-week-goal .line { display: flex; justify-content: space-between; gap: 8px; }
+.motai-week-goal .track { height: 3px; border-radius: 99px; background: var(--mt-surface-3); overflow: hidden; }
+.motai-week-goal .track i { display: block; height: 100%; border-radius: 99px; background: var(--mt-line-3); }
+@media (max-width: 760px) {
+  .motai-act-body { flex-direction: column; gap: 14px; }
+  .motai-act-map { flex: 0 0 auto; width: 100%; }
+  .motai-act-stats { grid-template-columns: repeat(3, auto); margin-left: 0; gap: 8px 22px; }
+}
 `
+
+/** Heat-map tones: zero stays neutral, the rest are the accent mixed into the surface. */
+const HEAT_TONES = [
+  'var(--mt-surface-3)',
+  'color-mix(in srgb, var(--mt-accent) 18%, var(--mt-surface))',
+  'color-mix(in srgb, var(--mt-accent) 38%, var(--mt-surface))',
+  'color-mix(in srgb, var(--mt-accent) 62%, var(--mt-surface))',
+  'var(--mt-accent)',
+]
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** 1,240 — thousands separators for anything the author reads as a word count. */
+function groupDigits(value: number): string {
+  if (!Number.isFinite(value)) return '0'
+  return Math.round(value).toLocaleString('en-US')
+}
+
+/** 30.2 万 / 30.2w — compact totals only, day counts stay exact. */
+function compactWords(value: number, locale: 'zh' | 'en'): string {
+  if (value >= 10000) return locale === 'en' ? formatCount(value) : `${(value / 10000).toFixed(1)} 万`
+  return groupDigits(value)
+}
+
+/** Which of the five tones a day's net words fall into. */
+function heatLevel(words: number): number {
+  if (words <= 0) return 0
+  if (words < 600) return 1
+  if (words < 1500) return 2
+  if (words < 2500) return 3
+  return 4
+}
+
+function localIsoDay(date: Date): string {
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getDate()}`.padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/** Badge text for a book's serial state. */
+function serialLabel(status: BookSerialStatus, t: Translate): string {
+  if (status === 'completed') return t('bookStatusCompleted')
+  if (status === 'paused') return t('bookStatusPaused')
+  return t('bookStatusSerial')
+}
+
+/**
+ * Chapter progress at the bottom of a card.
+ *
+ * The denominator is the author's own plan, never a default. Without one (and
+ * while the book is not completed) only the count written so far is shown, with
+ * no bar: there is nothing to measure against.
+ */
+function chapterProgress(
+  book: BookListEntry,
+  t: Translate,
+): { label: string; pct: number | null } {
+  const chapters = Math.max(0, book.chapterCount)
+  const planned = book.plannedChapters ?? 0
+  if (book.serialStatus === 'completed') {
+    return { label: t('shelfProgressDone').replace('{n}', groupDigits(chapters)), pct: 100 }
+  }
+  if (planned > 0) {
+    return {
+      label: t('shelfProgressChapters')
+        .replace('{n}', groupDigits(chapters))
+        .replace('{total}', groupDigits(planned)),
+      pct: Math.min(100, Math.round((chapters / planned) * 100)),
+    }
+  }
+  return { label: t('shelfProgressWritten').replace('{n}', groupDigits(chapters)), pct: null }
+}
+
+/**
+ * The year map below the books.
+ *
+ * Built entirely from `state.writing` (which the Host derives from the daily word
+ * ledger) — this component never invents a number. Width is measured from the pane:
+ * cells stay between 7 and 15 px, and when a full year would squeeze them under
+ * 7 px the map falls back to the last nine months, half year, or one quarter (the
+ * right-hand numbers then describe that shorter range).
+ */
+function ActivityMap({ ctx, writing }: { ctx: ClientContext; writing: ShelfWriting }): React.ReactElement {
+  const t = useTranslate(ctx)
+  const locale = useLocaleId(ctx)
+  const mapRef = React.useRef<HTMLDivElement | null>(null)
+  const [cell, setCell] = React.useState(12)
+  const [weeks, setWeeks] = React.useState(53)
+  /** Immediate dark hover card shared with the streak dots. */
+  const dayTip = useDayHoverTip(t, locale)
+
+  React.useLayoutEffect(() => {
+    const element = mapRef.current
+    if (element === null) return
+    const measure = (): void => {
+      const width = element.clientWidth
+      if (width <= 0) return
+      const gap = 3
+      const available = Math.max(120, width - 17)
+      let nextWeeks = 53
+      let size = (available - gap * 52) / 53
+      if (size < 7) {
+        for (const candidate of [39, 26, 13]) {
+          const next = (available - gap * (candidate - 1)) / candidate
+          nextWeeks = candidate
+          size = next
+          if (next >= 7) break
+        }
+      }
+      // Half-pixel steps keep the columns even; 3 px is the floor on a very narrow pane.
+      setCell(Math.max(3, Math.min(15, Math.floor(size * 2) / 2)))
+      setWeeks(nextWeeks)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  const total = writing.year.days.length
+  const count = Math.min(total, weeks * 7)
+  const start = total - count
+  const days = writing.year.days.slice(start)
+  const words = writing.year.words.slice(start)
+  const todayIso = localIsoDay(new Date())
+  const pitch = cell + 3
+  // Rows are Monday-first, so the marked rows are Mon / Wed / Fri / Sun.
+  const wd = cell >= 9 ? (locale === 'en' ? ['M', '', 'W', '', 'F', '', 'S'] : ['一', '', '三', '', '五', '', '日']) : null
+
+  // Month labels above the columns: first column of each month, thinned so they never collide.
+  const groups: Array<{ month: number; start: number; end: number }> = []
+  for (let col = 0; col < count / 7; col += 1) {
+    const iso = days[col * 7]
+    if (iso === undefined) continue
+    const month = new Date(`${iso}T00:00:00`).getMonth()
+    if (Number.isNaN(month)) continue
+    const last = groups[groups.length - 1]
+    if (last && last.month === month) last.end = col
+    else groups.push({ month, start: col, end: col })
+  }
+  const minSpan = pitch < 8 ? 4 : 3
+  const labels: Array<{ month: number; left: number; col: number }> = []
+  for (let i = 0; i < groups.length; i += 1) {
+    const group = groups[i]
+    const isLast = i === groups.length - 1
+    if (group.end - group.start < 2 && !isLast) continue
+    if (labels.length === 0 && group.end - group.start < 4) continue
+    if (labels.length > 0 && group.start - labels[labels.length - 1].col < minSpan) continue
+    const left = Math.round(pitch * group.start)
+    if (left > (count / 7) * pitch - 24) continue
+    labels.push({ month: group.month, left, col: group.start })
+  }
+  const avgPerWritingDay = writing.writtenDays > 0 ? Math.round(writing.yearWords / writing.writtenDays) : 0
+  const empty = writing.since === null
+
+  return (
+    <section className="motai-activity" aria-label={t('shelfActivityTitle')}>
+      <div className="motai-act-head">
+        <h2>{t('shelfActivityTitle')}</h2>
+        <span className="motai-act-hint">{t('shelfActivityHint')}</span>
+        <span className="motai-act-key" aria-hidden="true">
+          {t('shelfHeatLess')}
+          {HEAT_TONES.map((tone, index) => (
+            <i key={index} style={{ background: tone }} />
+          ))}
+          {t('shelfHeatMore')}
+        </span>
+      </div>
+      <div className="motai-act-body">
+        <div className="motai-act-map" ref={mapRef}>
+          <div className="motai-act-months" aria-hidden="true" style={{ marginLeft: wd ? 17 : 0 }}>
+            {labels.map((label) => (
+              <span key={`${label.month}-${label.col}`} style={{ left: label.left }}>
+                {locale === 'en' ? MONTH_ABBR[label.month] : `${label.month + 1} 月`}
+              </span>
+            ))}
+          </div>
+          <div className="motai-act-grid">
+            {wd === null ? null : (
+              <div
+                className="motai-act-wd"
+                aria-hidden="true"
+                style={{ gridTemplateRows: `repeat(7, ${cell}px)` }}
+              >
+                {wd.map((name, index) => (
+                  <span key={index}>{name}</span>
+                ))}
+              </div>
+            )}
+            <div
+              className="motai-act-cells"
+              role="img"
+              aria-label={`${t('shelfActivityTitle')} · ${writing.writtenDays} ${t('shelfActDays')}`}
+              style={{ gridTemplateRows: `repeat(7, ${cell}px)`, gridAutoColumns: `${cell}px` }}
+              {...dayTip.handlers}
+            >
+              {days.map((iso, index) => {
+                const n = words[index] ?? 0
+                const future = iso > todayIso
+                // A day before the ledger starts did not record zero — it has no
+                // record at all. Say that, instead of reporting "didn't write".
+                const known = writing.since !== null && iso >= writing.since
+                return (
+                  <i
+                    key={iso}
+                    data-day={future ? undefined : iso}
+                    data-words={future ? undefined : String(n)}
+                    data-known={known ? '1' : '0'}
+                    style={{ background: future ? 'transparent' : HEAT_TONES[heatLevel(n)] }}
+                  />
+                )
+              })}
+            </div>
+          </div>
+        </div>
+        <div className="motai-act-stats">
+          <div>
+            <b>{groupDigits(writing.writtenDays)}</b>
+            <span>{t('shelfActDays')}</span>
+          </div>
+          <div>
+            <b>{compactWords(writing.yearWords, locale)}</b>
+            <span>{t('shelfActTotal')}</span>
+          </div>
+          <div>
+            <b>{groupDigits(avgPerWritingDay)}</b>
+            <span>{t('shelfActAvg')}</span>
+          </div>
+        </div>
+      </div>
+      {empty ? <p className="motai-act-empty">{t('shelfActivityEmpty')}</p> : null}
+      {dayTip.node}
+    </section>
+  )
+}
 
 function updatedLabel(iso: string, locale: 'zh' | 'en'): string {
   const time = new Date(iso).getTime()
@@ -468,14 +786,41 @@ export function Shelf({
   const recent: RecentChapter[] = state?.recent ?? []
   const latest = recent[0]
   const latestBook = latest ? books.find((book) => book.id === latest.bookId) : undefined
-  const days = state?.activity.days ?? []
-  const counts = state?.activity.counts ?? []
-  const weekTotal = counts.reduce((sum, count) => sum + count, 0)
-  const peak = Math.max(1, ...counts)
   const weekday = (day: string): string => {
     const names = locale === 'en' ? ['S', 'M', 'T', 'W', 'T', 'F', 'S'] : ['日', '一', '二', '三', '四', '五', '六']
     return names[new Date(`${day}T00:00:00`).getDay()] ?? ''
   }
+  /** Shared cards: day facts on calendar cells, light label+hint elsewhere. */
+  const streakTip = useDayHoverTip(t, locale)
+  const tip = useHoverTip()
+
+  // —— 写作卡片的数据：全部来自 Host 从每日字数账本推导的 state.writing ——
+  const writing = state?.writing
+  const triage = state?.triage
+  const settings = state?.settings
+  const show = (id: ShelfModuleId): boolean => settings?.shelfModules[id] !== false
+  const dailyGoal = settings?.dailyGoal ?? 0
+  const weeklyGoal = settings?.weeklyGoal ?? 0
+  const showToday = show('today')
+  const showStreak = show('streak')
+  const showTriage = show('triage')
+  const showHero = show('hero')
+  const showActivity = show('activity')
+  const showRecent = show('recent')
+  const showWeek = show('week')
+  const showStatus = show('status')
+  const showProgress = show('progress')
+  /** 「去处理」跳到待定稿最多的那本书；其余有草稿的书在各自书卡角标上标出。 */
+  const triageGoBook = triage && triage.drafts > 0 ? triage.books[0] : undefined
+  const openTriage = (): void => {
+    if (triageGoBook !== undefined) onOpen(triageGoBook.bookId)
+  }
+  const weekWordCounts = writing?.week.words ?? []
+  const weekDayKeys = writing?.week.days ?? []
+  const weekWordSum = weekWordCounts.reduce((sum, count) => sum + count, 0)
+  const weekWordPeak = Math.max(1, ...weekWordCounts)
+  const weekGoalPct = weeklyGoal > 0 && writing ? Math.min(100, Math.round((writing.weekWords / weeklyGoal) * 100)) : 0
+  const weekSince = writing?.since ?? null
 
   const reasonLabel = (reason: BrokenBook['reason']): string =>
     reason === 'missing-meta'
@@ -579,6 +924,128 @@ export function Shelf({
         </section>
       ) : null}
 
+      {/* New: today's writing pulse, derived from the daily word ledger. */}
+      {books.length > 0 && writing && (showToday || showStreak || showTriage) ? (
+        <div className="motai-stats">
+          {showToday ? (
+            dailyGoal > 0 ? (
+              <div className="motai-stat">
+                <span className="motai-stat-eyebrow">
+                  {t('shelfTodayWords')}
+                  <span
+                    {...tip.tip({
+                      label: `${t('shelfDailyGoal')} ${groupDigits(dailyGoal)} ${t('wordsUnit')}`,
+                      hint: t('shelfGoalHint'),
+                    })}
+                  >{`· ${t('shelfDailyGoal')} ${groupDigits(dailyGoal)} ${t('wordsUnit')}`}</span>
+                </span>
+                <div className="motai-stat-big">
+                  {groupDigits(writing.today)}
+                  <small>{t('wordsUnit')}</small>
+                </div>
+                <div
+                  className="motai-stat-bar"
+                  {...tip.tip({
+                    label: `${groupDigits(writing.today)} ÷ ${groupDigits(dailyGoal)} = ${Math.round((writing.today / dailyGoal) * 100)}%`,
+                  })}
+                >
+                  <i style={{ width: `${Math.min(100, Math.round((writing.today / dailyGoal) * 100))}%` }} />
+                </div>
+                <div className="motai-stat-sub">
+                  {writing.today < dailyGoal
+                    ? t('shelfGoalLeft').replace('{n}', groupDigits(dailyGoal - writing.today))
+                    : t('shelfGoalMet')}
+                  {' · '}
+                  {t('shelfYesterday').replace('{n}', groupDigits(writing.yesterday))}
+                </div>
+                <div className="motai-stat-foot">
+                  {t('shelfThisWeek').replace('{n}', groupDigits(writing.weekWords))}
+                  {' · '}
+                  {t('shelfDailyAvg').replace(
+                    '{n}',
+                    groupDigits(Math.round(writing.weekWords / Math.max(1, writing.weekDays))),
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* No goal: no target, bar, "to go" or weekly roll-up — just what happened. */
+              <div className="motai-stat motai-stat-fact">
+                <p className="motai-today-fact">
+                  {t('shelfTodayFact').replace('{n}', groupDigits(writing.today))}
+                  {' · '}
+                  {t('shelfYesterday').replace('{n}', groupDigits(writing.yesterday))}
+                </p>
+              </div>
+            )
+          ) : null}
+          {showStreak ? (
+            <div className="motai-stat">
+              <span className="motai-stat-eyebrow">{t('shelfStreakTitle')}</span>
+              <div className="motai-stat-big">
+                {groupDigits(writing.streak)}
+                <small>{t('shelfStreakUnit')}</small>
+              </div>
+              <div className="motai-streak" {...streakTip.handlers}>
+                {writing.week.days.map((day, index) => {
+                  const count = writing.week.words[index] ?? 0
+                  const isToday = index === writing.week.days.length - 1
+                  const date = new Date(`${day}T00:00:00`)
+                  const known = writing.since !== null && day >= writing.since
+                  return (
+                    <span
+                      key={day}
+                      className={`motai-streak-day${count > 0 ? ' on' : ''}${isToday ? ' now' : ''}`}
+                      data-day={day}
+                      data-words={String(count)}
+                      data-known={known ? '1' : '0'}
+                    >
+                      <i />
+                      <b>{date.getDate()}</b>
+                      <em>{isToday ? t('shelfTodayMark') : weekday(day)}</em>
+                    </span>
+                  )
+                })}
+              </div>
+              <div className="motai-stat-foot">
+                {t('shelfStreakLongest').replace('{n}', groupDigits(writing.longest))}
+                {' · '}
+                {t('shelfStreakWeek').replace('{n}', groupDigits(writing.week.words.filter((n) => n > 0).length))}
+              </div>
+            </div>
+          ) : null}
+          {showTriage ? (
+            <div className="motai-stat">
+              <span className="motai-stat-eyebrow">{t('shelfTriageTitle')}</span>
+              <div className="motai-stat-big">
+                {groupDigits(triage?.drafts ?? 0)}
+                <small>{t('shelfTriageUnit')}</small>
+              </div>
+              <div className="motai-stat-sub">
+                {!triage || triage.drafts === 0
+                  ? t('shelfTriageNone')
+                  : `${t('shelfTriageBook')
+                      .replace('{title}', triage.books[0]?.title ?? '')
+                      .replace('{n}', groupDigits(triage.books[0]?.drafts ?? 0))}${
+                      triage.books.length > 1
+                        ? ` ${t('shelfTriageMore').replace('{n}', groupDigits(triage.books.length - 1))}`
+                        : ''
+                    }`}
+              </div>
+              {triageGoBook !== undefined ? (
+                <button
+                  type="button"
+                  className="motai-triage-go"
+                  style={triageGoStyle}
+                  onClick={openTriage}
+                >
+                  {t('shelfTriageGo')} →
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {books.length === 0 ? (
         <div className="motai-onboard" style={onboard}>
           <span style={{ ...heroTag, padding: 0 }}>{t('shelfEmptyTag')}</span>
@@ -596,7 +1063,7 @@ export function Shelf({
           </div>
           <div style={hint}>{t('shelfEmptySteps')}</div>
         </div>
-      ) : latest ? (
+      ) : latest && showHero ? (
         <div style={hero}>
           <span style={heroSpine(latest.coverColor)} />
           <div style={{ flex: '1 1 auto', minWidth: 0 }}>
@@ -612,7 +1079,11 @@ export function Shelf({
               {latest.chapterTitle}
             </div>
             {latestBook && latestBook.summary.trim().length > 0 ? (
-              <div style={heroQuote} title={latestBook.summary}>
+              <div
+                className="motai-hero-quote"
+                style={heroQuote}
+                {...tip.tip({ label: latestBook.title, hint: latestBook.summary.trim() })}
+              >
                 “{latestBook.summary.trim()}”
               </div>
             ) : null}
@@ -634,7 +1105,11 @@ export function Shelf({
         style={{ ...grid, visibility: settled ? undefined : 'hidden' }}
         hidden={books.length === 0}
       >
-        {visible.map((book) => (
+        {visible.map((book) => {
+          const progress = chapterProgress(book, t)
+          const drafts = triage?.books.find((item) => item.bookId === book.id)?.drafts ?? 0
+          const draftsLabel = t('shelfDraftsBadge').replace('{n}', groupDigits(drafts))
+          return (
           <div
             key={book.id}
             className="motai-book"
@@ -652,6 +1127,9 @@ export function Shelf({
                 alt=""
                 style={coverArt}
               />
+              {showStatus ? (
+                <span className="motai-book-badge">{serialLabel(book.serialStatus, t)}</span>
+              ) : null}
             </div>
             <h3 style={cardTitle}>{book.title}</h3>
             {book.tags.length > 0 ? (
@@ -687,28 +1165,51 @@ export function Shelf({
               </button>
             </div>
 
-            <button
-              className="motai-more"
-              style={{
-                ...button,
-                position: 'absolute',
-                top: 8,
-                right: 8,
-                background: 'rgba(255,255,255,0.16)',
-                borderColor: 'transparent',
-                color: '#fff',
-              }}
-              onClick={(event) => {
-                event.stopPropagation()
-                const next = menuFor === book.id ? null : book.id
-                setMenuFor(next)
-                if (next === null) setConfirmFor(null)
-              }}
-              aria-label={t('more')}
-              aria-expanded={menuFor === book.id}
-            >
-              ⋯
-            </button>
+            {showProgress ? (
+              <div
+                className="motai-book-progress"
+                {...(progress.pct === null
+                  ? tip.tip({ label: progress.label, hint: t('shelfProgressNoPlanHint') })
+                  : {})}
+              >
+                {progress.pct !== null ? (
+                  <div className="track">
+                    <i style={{ width: `${progress.pct}%` }} />
+                  </div>
+                ) : null}
+                <span className="label">{progress.label}</span>
+              </div>
+            ) : null}
+
+            <div className="motai-book-actions">
+              <button
+                className="motai-more"
+                style={{
+                  ...button,
+                  background: 'rgba(255,255,255,0.16)',
+                  borderColor: 'transparent',
+                  color: '#fff',
+                }}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const next = menuFor === book.id ? null : book.id
+                  setMenuFor(next)
+                  if (next === null) setConfirmFor(null)
+                }}
+                aria-label={t('more')}
+                aria-expanded={menuFor === book.id}
+              >
+                ⋯
+              </button>
+              {showTriage && drafts > 0 ? (
+                <span
+                  className="motai-book-drafts"
+                  {...tip.tip({ label: draftsLabel, hint: t('shelfDraftsBadgeHint') })}
+                >
+                  {draftsLabel}
+                </span>
+              ) : null}
+            </div>
             {menuFor === book.id ? (
               <div
                 className="motai-menu"
@@ -743,7 +1244,8 @@ export function Shelf({
               </div>
             ) : null}
           </div>
-        ))}
+          )
+        })}
 
         {books.length > 0 ? (
           <button style={newTile} onClick={() => setEditor('new')}>
@@ -752,8 +1254,11 @@ export function Shelf({
         ) : null}
       </div>
 
-      {books.length > 0 ? (
-        <div style={lower}>
+      {books.length > 0 && writing && showActivity ? <ActivityMap ctx={ctx} writing={writing} /> : null}
+
+      {books.length > 0 && (showRecent || showWeek) ? (
+        <div style={{ ...lower, ...(showRecent && showWeek ? {} : { gridTemplateColumns: 'minmax(0, 1fr)' }) }}>
+          {showRecent ? (
           <div style={panel}>
             <div style={panelHead}>
               {t('shelfRecent')}
@@ -769,7 +1274,7 @@ export function Shelf({
                   className="motai-recent-row"
                   style={recentRow}
                   onClick={() => onOpenChapter(item.bookId, item.chapterId)}
-                  title={`${item.bookTitle} · ${item.chapterTitle}`}
+                  {...tip.tip({ label: `${item.bookTitle} · ${item.chapterTitle}` })}
                 >
                   <span style={dot(item.coverColor)} />
                   <span
@@ -823,7 +1328,9 @@ export function Shelf({
               ))
             )}
           </div>
+          ) : null}
 
+          {showWeek ? (
           <div style={{ ...panel, ...week }}>
             <div
               style={{
@@ -834,40 +1341,72 @@ export function Shelf({
               }}
             >
               {t('shelfWeek')}
+              <span style={{ ...panelHint, marginLeft: 7 }}>{t('shelfWeekByWords')}</span>
             </div>
             <div style={weekBig}>
-              {weekTotal}
-              <span style={weekBigUnit}>{t('shelfWeekUnit')}</span>
+              {groupDigits(weekWordSum)}
+              <span style={weekBigUnit}>{t('wordsUnit')}</span>
             </div>
-            <div>
-              <div style={bars}>
-                {counts.map((count, index) => (
-                  <span
-                    key={days[index] ?? index}
-                    style={{
-                      flex: '1 1 auto',
-                      height: `${Math.max(6, Math.round((count / peak) * 100))}%`,
-                      borderRadius: '3px 3px 1px 1px',
-                      background:
-                        index === counts.length - 1
-                          ? 'var(--mt-accent)'
-                          : count > 0
-                            ? 'var(--mt-line-2)'
-                            : 'var(--mt-line)',
-                    }}
-                  />
-                ))}
+            {weekWordSum === 0 ? (
+              <div style={{ ...hint, padding: '4px 0 10px' }}>{t('shelfWeekEmptyWords')}</div>
+            ) : (
+              <div>
+                <div className="motai-week-bars" style={bars} {...streakTip.handlers}>
+                  {weekWordCounts.map((count, index) => (
+                    <span
+                      key={weekDayKeys[index] ?? index}
+                      data-day={weekDayKeys[index]}
+                      data-words={String(count)}
+                      data-known={
+                        weekSince !== null && (weekDayKeys[index] ?? '') >= weekSince ? '1' : '0'
+                      }
+                      style={{
+                        flex: '1 1 auto',
+                        height: `${Math.max(6, Math.round((count / weekWordPeak) * 100))}%`,
+                        borderRadius: '3px 3px 1px 1px',
+                        background:
+                          index === weekWordCounts.length - 1
+                            ? 'var(--mt-accent)'
+                            : count > 0
+                              ? 'var(--mt-line-2)'
+                              : 'var(--mt-line)',
+                      }}
+                    />
+                  ))}
+                </div>
+                <div style={{ ...barLabelRow, marginTop: 6 }}>
+                  {weekDayKeys.map((day) => (
+                    <span key={day} style={barLabel}>
+                      {weekday(day)}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <div style={{ ...barLabelRow, marginTop: 6 }}>
-                {days.map((day) => (
-                  <span key={day} style={barLabel}>
-                    {weekday(day)}
+            )}
+            {weeklyGoal > 0 && writing ? (
+              <div
+                className="motai-week-goal"
+                {...tip.tip({
+                  label: `${groupDigits(writing.weekWords)} ÷ ${groupDigits(weeklyGoal)} = ${weekGoalPct}%`,
+                })}
+              >
+                <div className="line">
+                  <span>
+                    {t('shelfWeekGoal')
+                      .replace('{n}', groupDigits(writing.weekWords))
+                      .replace('{total}', groupDigits(weeklyGoal))}
                   </span>
-                ))}
+                  <span>{t('shelfWeekGoalPct').replace('{n}', String(weekGoalPct))}</span>
+                </div>
+                <div className="track">
+                  <i style={{ width: `${weekGoalPct}%` }} />
+                </div>
               </div>
-            </div>
-            <div style={weekFoot}>{t('shelfWeekHint')}</div>
+            ) : (
+              <div style={weekFoot}>{t('shelfWeekHintWords')}</div>
+            )}
           </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -908,6 +1447,8 @@ export function Shelf({
           }}
         />
       ) : null}
+      {streakTip.node}
+      {tip.node}
     </div>
   )
 }

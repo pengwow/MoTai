@@ -125,6 +125,7 @@ function normalizeImageModelSettings(raw) {
 // src/core/book-input.ts
 var COVER_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 var BOOK_SUMMARY_MAX = 500;
+var PLANNED_CHAPTERS_MAX = 9999;
 var TITLE_CHAR = /^[\p{Script=Han}A-Za-z0-9 \uFF01\uFF0C\uFF1F\u3010\u3011\uFF1A!,\?\[\]:]$/u;
 function invalidBookTitleChars(title) {
   return [...new Set(Array.from(title).filter((char) => !TITLE_CHAR.test(char)))];
@@ -647,6 +648,117 @@ function countWords(text5) {
   const cjk = text5.match(CJK)?.length ?? 0;
   const latin = text5.replace(CJK_GLOBAL, " ").match(LATIN_WORD)?.length ?? 0;
   return cjk + latin;
+}
+
+// src/core/ledger.ts
+var DAY_RE2 = /^\d{4}-\d{2}-\d{2}$/;
+var YEAR_WEEKS = 53;
+var YEAR_DAYS = YEAR_WEEKS * 7;
+function dayKey(date) {
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+function shiftDay(base, offset) {
+  return new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+}
+function normalizeLedger(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!DAY_RE2.test(key)) continue;
+    const n = typeof value === "number" ? value : Number(value);
+    if (!Number.isFinite(n)) continue;
+    const rounded = Math.round(n);
+    if (rounded === 0) continue;
+    out[key] = rounded;
+  }
+  return out;
+}
+function addWords(ledger, day, delta) {
+  if (!DAY_RE2.test(day) || !Number.isFinite(delta)) return ledger;
+  const rounded = Math.round(delta);
+  if (rounded === 0) return ledger;
+  const next = (ledger[day] ?? 0) + rounded;
+  const out = { ...ledger };
+  if (next === 0) delete out[day];
+  else out[day] = next;
+  return out;
+}
+function dayWords(ledger, day) {
+  const n = ledger[day];
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+function dayNumber(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 864e5);
+}
+function streaks(ledger, todayKey, today) {
+  const days = Object.keys(ledger).filter((key) => dayWords(ledger, key) > 0).map(dayNumber).sort((a, b) => a - b);
+  let longest = 0;
+  let run = 0;
+  let previous = Number.NaN;
+  for (const day of days) {
+    run = day === previous + 1 ? run + 1 : 1;
+    if (run > longest) longest = run;
+    previous = day;
+  }
+  let streak = 0;
+  const first = dayWords(ledger, todayKey) > 0 ? 0 : -1;
+  for (let offset = first; offset >= -1e5; offset -= 1) {
+    if (dayWords(ledger, dayKey(shiftDay(today, offset))) > 0) streak += 1;
+    else break;
+  }
+  return { streak, longest };
+}
+function summarizeWriting(rawLedger, now) {
+  const ledger = normalizeLedger(rawLedger);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayKey = dayKey(today);
+  const weekDays = [];
+  const weekWordsByDay = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const key = dayKey(shiftDay(today, -offset));
+    weekDays.push(key);
+    weekWordsByDay.push(dayWords(ledger, key));
+  }
+  const mondayOffset = (today.getDay() + 6) % 7;
+  let weekWords = 0;
+  for (let offset = mondayOffset; offset >= 0; offset -= 1) {
+    weekWords += dayWords(ledger, dayKey(shiftDay(today, -offset)));
+  }
+  const { streak, longest } = streaks(ledger, todayKey, today);
+  const yearStart = shiftDay(today, -mondayOffset - (YEAR_WEEKS - 1) * 7);
+  const yearDays = [];
+  const yearWords = [];
+  let writtenDays = 0;
+  let yearTotal = 0;
+  for (let offset = 0; offset < YEAR_DAYS; offset += 1) {
+    const date = shiftDay(yearStart, offset);
+    const key = dayKey(date);
+    const future = date.getTime() > today.getTime();
+    const words = future ? 0 : dayWords(ledger, key);
+    yearDays.push(key);
+    yearWords.push(words);
+    if (words > 0) {
+      writtenDays += 1;
+      yearTotal += words;
+    }
+  }
+  const keys = Object.keys(ledger).filter((key) => dayWords(ledger, key) > 0).sort();
+  return {
+    today: dayWords(ledger, todayKey),
+    yesterday: dayWords(ledger, dayKey(shiftDay(today, -1))),
+    week: { days: weekDays, words: weekWordsByDay },
+    streak,
+    longest,
+    weekWords,
+    weekDays: mondayOffset + 1,
+    year: { days: yearDays, words: yearWords },
+    writtenDays,
+    yearWords: yearTotal,
+    since: keys[0] ?? null
+  };
 }
 
 // src/core/import.ts
@@ -3950,12 +4062,36 @@ var CONTEXT_DOC_ALIASES = {
 var BEATS_MAX_BYTES = 32 * 1024;
 var LORE_MAX_BYTES = 128 * 1024;
 var STATE_DOC_MAX_BYTES = 256 * 1024;
+var SHELF_MODULE_IDS = [
+  "today",
+  "streak",
+  "triage",
+  "hero",
+  "activity",
+  "recent",
+  "week",
+  "status",
+  "progress"
+];
+function normalizeShelfModules(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const out = {};
+  for (const id of SHELF_MODULE_IDS) {
+    out[id] = typeof input[id] === "boolean" ? input[id] : true;
+  }
+  return out;
+}
+var GOAL_MAX = 1e6;
 var DEFAULT_SETTINGS = {
   autosaveMs: 800,
   contextBudgetBytes: 32 * 1024,
   defaultExportFormat: "md",
   snapshotPerTurn: true,
-  defaultModel: null
+  defaultModel: null,
+  // We do not put a word target on a writer who never asked for one.
+  dailyGoal: 0,
+  weeklyGoal: 0,
+  shelfModules: normalizeShelfModules(void 0)
 };
 var AUTOSAVE_RANGE = [200, 5e3];
 var BUDGET_RANGE = [4 * 1024, 64 * 1024];
@@ -3995,7 +4131,10 @@ function normalizeSettings(raw) {
     ),
     defaultExportFormat: input.defaultExportFormat === "txt" ? "txt" : "md",
     snapshotPerTurn: typeof input.snapshotPerTurn === "boolean" ? input.snapshotPerTurn : DEFAULT_SETTINGS.snapshotPerTurn,
-    defaultModel: normalizeModelSelection(input.defaultModel)
+    defaultModel: normalizeModelSelection(input.defaultModel),
+    dailyGoal: clampInt(input.dailyGoal, 0, GOAL_MAX, DEFAULT_SETTINGS.dailyGoal),
+    weeklyGoal: clampInt(input.weeklyGoal, 0, GOAL_MAX, DEFAULT_SETTINGS.weeklyGoal),
+    shelfModules: normalizeShelfModules(input.shelfModules)
   };
 }
 var STATE_SCHEMA = "motai/1";
@@ -4031,6 +4170,30 @@ function normalizeTags(input) {
     if (tags.length >= TAG_MAX_COUNT) break;
   }
   return tags;
+}
+function normalizeSerialStatus(raw) {
+  return raw === "completed" || raw === "paused" ? raw : "serial";
+}
+function normalizePlannedChapters(raw) {
+  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(value)) return void 0;
+  const rounded = Math.round(value);
+  return rounded >= 1 ? Math.min(rounded, PLANNED_CHAPTERS_MAX) : void 0;
+}
+function parsePlannedChapters(raw) {
+  if (raw === null || raw === void 0) return void 0;
+  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(value)) throw invalid("plannedChapters must be a number or null");
+  const rounded = Math.round(value);
+  if (rounded <= 0) return void 0;
+  if (rounded > PLANNED_CHAPTERS_MAX) {
+    throw invalid(`plannedChapters cannot exceed ${PLANNED_CHAPTERS_MAX}`);
+  }
+  return rounded;
+}
+function parseSerialStatus(raw) {
+  if (raw === "serial" || raw === "completed" || raw === "paused") return raw;
+  throw invalid("serialStatus must be serial, completed or paused");
 }
 function assertBookTitle(title) {
   const bad = invalidBookTitleChars(title);
@@ -4205,6 +4368,10 @@ var MotaiService = class {
       settings: normalizeSettings(pluginState.settings),
       recent: shelf.recent,
       activity: shelf.activity,
+      // A library without a ledger (older version, or the file was lost) reads as an
+      // empty history: all zeros, never an error.
+      writing: summarizeWriting(normalizeLedger(pluginState.daily), /* @__PURE__ */ new Date()),
+      triage: shelf.triage,
       broken: shelf.broken
     };
   }
@@ -4214,10 +4381,18 @@ var MotaiService = class {
   }
   async saveSettings(patch) {
     await this.ready();
-    const saved = await this.updateState((state) => ({
-      ...state,
-      settings: normalizeSettings({ ...normalizeSettings(state.settings), ...patch })
-    }));
+    const saved = await this.updateState((state) => {
+      const current = normalizeSettings(state.settings);
+      return {
+        ...state,
+        settings: normalizeSettings({
+          ...current,
+          ...patch,
+          // Merged key by key so flipping one switch never resets the others.
+          shelfModules: normalizeShelfModules({ ...current.shelfModules, ...patch.shelfModules ?? {} })
+        })
+      };
+    });
     return normalizeSettings(saved.settings);
   }
   /**
@@ -4272,6 +4447,7 @@ var MotaiService = class {
     const perDay = new Map(days.map((day) => [day, 0]));
     const dirs = entries.filter((entry) => entry.type === "directory" && !entry.name.startsWith(".")).map((entry) => entry.name).sort();
     const brokenBooks = [];
+    const draftsByBook = [];
     const metas = /* @__PURE__ */ new Map();
     for (const dir of dirs) metas.set(dir, await this.readMeta(dir));
     const owned = new Set(dirs.filter((dir) => metas.get(dir)?.id === dir));
@@ -4295,8 +4471,16 @@ var MotaiService = class {
         chapterCount: scanned.length,
         words: Object.values(stats).reduce((sum, item) => sum + item.words, 0),
         updatedAt: meta.updatedAt,
+        serialStatus: meta.serialStatus ?? "serial",
+        ...meta.plannedChapters ? { plannedChapters: meta.plannedChapters } : {},
         order: meta.order
       });
+      let drafts = 0;
+      for (const chapter of scanned) {
+        const stat2 = stats[chapter.id];
+        if (stat2 && stat2.status === "draft" && stat2.words > 0) drafts += 1;
+      }
+      if (drafts > 0) draftsByBook.push({ bookId: meta.id, title: meta.title, drafts });
       for (const chapter of scanned) {
         const stat2 = stats[chapter.id];
         if (!stat2) continue;
@@ -4328,10 +4512,16 @@ var MotaiService = class {
         coverColor: book.coverColor,
         chapterCount: book.chapterCount,
         words: book.words,
-        updatedAt: book.updatedAt
+        updatedAt: book.updatedAt,
+        serialStatus: book.serialStatus,
+        ...book.plannedChapters ? { plannedChapters: book.plannedChapters } : {}
       })),
       recent: touched.slice(0, 12),
       activity: { days, counts: days.map((day) => perDay.get(day) ?? 0) },
+      triage: {
+        drafts: draftsByBook.reduce((sum, item) => sum + item.drafts, 0),
+        books: draftsByBook.sort((a, b) => b.drafts - a.drafts || a.title.localeCompare(b.title))
+      },
       broken: brokenBooks
     };
   }
@@ -5997,6 +6187,8 @@ ${content.content.trim()}`);
     assertBookTitle(title);
     const guide = input.guide === void 0 ? void 0 : normalizeGuide(input.guide);
     const locale = input.locale === "en" ? "en" : "zh";
+    const serialStatus = input.serialStatus === void 0 ? "serial" : parseSerialStatus(input.serialStatus);
+    const plannedChapters = parsePlannedChapters(input.plannedChapters);
     const id = newBookId();
     const dir = this.bookDir(id);
     const now = iso();
@@ -6012,6 +6204,8 @@ ${content.content.trim()}`);
         const cover = normalizeCover(input.cover);
         return cover ? { cover } : {};
       })(),
+      ...serialStatus !== "serial" ? { serialStatus } : {},
+      ...plannedChapters !== void 0 ? { plannedChapters } : {},
       coverColor: COVER_COLORS[order % COVER_COLORS.length] ?? COVER_COLORS[0],
       order,
       createdAt: now,
@@ -6169,6 +6363,16 @@ ${content.content.trim()}`);
       tags: input.tags === void 0 ? meta.tags ?? [] : normalizeTags(input.tags),
       updatedAt: iso()
     };
+    if (input.serialStatus !== void 0) {
+      const serialStatus = parseSerialStatus(input.serialStatus);
+      if (serialStatus === "serial") delete next.serialStatus;
+      else next.serialStatus = serialStatus;
+    }
+    if (input.plannedChapters !== void 0) {
+      const plannedChapters = parsePlannedChapters(input.plannedChapters);
+      if (plannedChapters === void 0) delete next.plannedChapters;
+      else next.plannedChapters = plannedChapters;
+    }
     if (cover === null) delete next.cover;
     else if (cover) next.cover = cover;
     if (!next.title) throw invalid("title is required");
@@ -7697,6 +7901,8 @@ ${content.content.trim()}`);
       if (typeof parsed.title !== "string" || typeof parsed.id !== "string") return null;
       const tags = normalizeTags(parsed.tags);
       const cover = readCoverField(parsed.cover);
+      const serialStatus = normalizeSerialStatus(parsed.serialStatus);
+      const plannedChapters = normalizePlannedChapters(parsed.plannedChapters);
       return {
         // A meta written before v2 has no field at all; an unknown value is treated
         // as v1 rather than guessed, so a hand-edited file never half-migrates.
@@ -7707,6 +7913,8 @@ ${content.content.trim()}`);
         summary: typeof parsed.summary === "string" ? parsed.summary : "",
         ...tags.length > 0 ? { tags } : {},
         ...cover ? { cover } : {},
+        ...serialStatus !== "serial" ? { serialStatus } : {},
+        ...plannedChapters !== void 0 ? { plannedChapters } : {},
         coverColor: typeof parsed.coverColor === "string" ? parsed.coverColor : COVER_COLORS[0],
         order: typeof parsed.order === "number" ? parsed.order : 0,
         createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : iso(),
@@ -7768,30 +7976,34 @@ ${content.content.trim()}`);
     });
   }
   async ensureStats(bookId, scanned) {
-    const stats = await this.readStats(bookId);
-    let dirty = false;
-    const next = {};
-    for (const chapter of scanned) {
-      const absolute2 = this.absolute(bookId, chapter.id);
-      const stat2 = await this.repo.stat(absolute2);
-      if (!stat2) continue;
-      const previous = stats[chapter.id];
-      if (previous && previous.mtimeMs === stat2.mtimeMs) {
-        next[chapter.id] = previous;
-        continue;
+    return this.withLock(`stats:${bookId}`, async () => {
+      const stats = await this.readStats(bookId);
+      let dirty = false;
+      const next = {};
+      for (const chapter of scanned) {
+        const absolute2 = this.absolute(bookId, chapter.id);
+        const stat2 = await this.repo.stat(absolute2);
+        if (!stat2) continue;
+        const previous = stats[chapter.id];
+        if (previous && previous.mtimeMs === stat2.mtimeMs) {
+          next[chapter.id] = previous;
+          continue;
+        }
+        const content = await this.repo.readText(absolute2) ?? "";
+        const words = countWords(content);
+        next[chapter.id] = {
+          words,
+          mtimeMs: stat2.mtimeMs,
+          status: "draft"
+        };
+        dirty = true;
+        if (previous) await this.recordWords(localDay(new Date(stat2.mtimeMs)), words - previous.words);
       }
-      const content = await this.repo.readText(absolute2) ?? "";
-      next[chapter.id] = {
-        words: countWords(content),
-        mtimeMs: stat2.mtimeMs,
-        status: "draft"
-      };
-      dirty = true;
-    }
-    if (dirty || Object.keys(next).length !== Object.keys(stats).length) {
-      await this.writeStats(bookId, next);
-    }
-    return next;
+      if (dirty || Object.keys(next).length !== Object.keys(stats).length) {
+        await this.writeStats(bookId, next);
+      }
+      return next;
+    });
   }
   async readStats(bookId) {
     const raw = await this.repo.readText(join3(this.libraryRoot, bookId, STATS_FILE));
@@ -7833,17 +8045,39 @@ ${content.content.trim()}`);
    * permission, so it cannot outlive the text it was given for.
    */
   async patchStats(bookId, chapterId, patch) {
-    const stats = await this.readStats(bookId);
-    const previous = stats[chapterId];
-    const moved = previous !== void 0 && previous.mtimeMs !== patch.mtimeMs;
-    const next = {
-      words: patch.words,
-      mtimeMs: patch.mtimeMs,
-      status: patch.status ?? (patch.reopenOnMtime === true && moved ? "draft" : previous?.status ?? "draft")
-    };
-    stats[chapterId] = next;
-    await this.writeStats(bookId, stats);
-    return next;
+    return this.withLock(`stats:${bookId}`, async () => {
+      const stats = await this.readStats(bookId);
+      const previous = stats[chapterId];
+      const moved = previous !== void 0 && previous.mtimeMs !== patch.mtimeMs;
+      const next = {
+        words: patch.words,
+        mtimeMs: patch.mtimeMs,
+        status: patch.status ?? (patch.reopenOnMtime === true && moved ? "draft" : previous?.status ?? "draft")
+      };
+      stats[chapterId] = next;
+      await this.writeStats(bookId, stats);
+      if (previous) await this.recordWords(localDay(new Date(patch.mtimeMs)), patch.words - previous.words);
+      return next;
+    });
+  }
+  /**
+   * Add a chapter's word change to the local day's ledger row.
+   *
+   * Deliberately swallowed: the ledger is a convenience on top of the manuscript, and
+   * a failed ledger write (read-only folder, full disk) must never fail the save that
+   * triggered it. A missing row simply means that day has no recorded words.
+   */
+  async recordWords(day, delta) {
+    if (!Number.isFinite(delta) || Math.round(delta) === 0) return;
+    try {
+      await this.updateState((state) => {
+        const current = normalizeLedger(state.daily);
+        const next = addWords(current, day, delta);
+        if (next === current) return state;
+        return { ...state, daily: next };
+      });
+    } catch {
+    }
   }
   /**
    * Beats follow their chapter. Best-effort: a missing beats file is normal, and a
@@ -8148,7 +8382,10 @@ function normalize2(parsed) {
     settings: parsed.settings && typeof parsed.settings === "object" ? parsed.settings : void 0,
     // The image model is normalized again by the service on read; here it only has
     // to survive the round trip.
-    imageModel: parsed.imageModel && typeof parsed.imageModel === "object" ? parsed.imageModel : void 0
+    imageModel: parsed.imageModel && typeof parsed.imageModel === "object" ? parsed.imageModel : void 0,
+    // Same for the daily word ledger: copied through untouched, normalized by the
+    // service. A library from before the ledger simply has no `daily` key.
+    daily: parsed.daily && typeof parsed.daily === "object" && !Array.isArray(parsed.daily) ? parsed.daily : void 0
   };
 }
 function createStatePort(repo, libraryRoot) {
@@ -8172,7 +8409,8 @@ function createStatePort(repo, libraryRoot) {
             lastBookId: state.lastBookId,
             sessions: state.sessions ?? {},
             ...state.settings ? { settings: state.settings } : {},
-            ...state.imageModel ? { imageModel: state.imageModel } : {}
+            ...state.imageModel ? { imageModel: state.imageModel } : {},
+            ...state.daily && Object.keys(state.daily).length > 0 ? { daily: state.daily } : {}
           },
           null,
           2

@@ -7,6 +7,7 @@ import type { GuideStartResult, HealthReport, MotaiState } from '../core/types'
 import { api, messageOf } from './api'
 import { appearanceStyle, readAppearance, saveAppearance, type Appearance } from './appearance'
 import { useTranslate, type ClientContext } from './ctx'
+import { useHoverTip } from './hover-tip'
 import { readMemory, remember, type PanelMemory } from './memo'
 import { button, spacer, uiFont } from './styles'
 import { MT_ROOT_CLASS, MT_THEME_CSS } from './theme'
@@ -120,6 +121,7 @@ export interface MotaiPanelProps {
 
 export function MotaiPanel({ ctx }: MotaiPanelProps) {
   const t = useTranslate(ctx)
+  const tip = useHoverTip()
   const [state, setState] = React.useState<MotaiState | null>(null)
   const [view, setView] = React.useState<View>(() => viewOf(readMemory()))
   const [error, setError] = React.useState<string | null>(null)
@@ -252,7 +254,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
         </span>
         <button
           style={ghost}
-          title={t('settingsTitle')}
+          {...tip.tip({ label: t('settingsTitle') })}
           onClick={() => show({ kind: 'settings' })}
         >
           ⚙ {t('settingsOpen')}
@@ -359,6 +361,7 @@ export function MotaiPanel({ ctx }: MotaiPanelProps) {
           />
         )}
       </div>
+      {tip.node}
     </div>
   )
 }

@@ -9,6 +9,7 @@
 /** 由 esbuild define 注入（两个 harness 都从 package.json 取），截图里的版本号不会写错。 */
 declare const __MOTAI_VERSION__: string
 import { generatedCover } from '../../src/client/cover'
+import { summarizeWriting } from '../../src/core/ledger'
 import { titleFromContent } from '../../src/core/docs'
 import { searchDocs, type SearchDoc, type SearchScope } from '../../src/core/search'
 import {
@@ -27,6 +28,7 @@ import {
 } from '../../src/core/templates'
 import type {
   BeatsContent,
+  BookListEntry,
   BookTree,
   BrokenBook,
   ChapterContent,
@@ -76,6 +78,10 @@ export const settings: MotaiSettings = {
   defaultExportFormat: 'md',
   snapshotPerTurn: true,
   defaultModel: { provider: 'p_deep', model: 'm_think' },
+  // `goals=1` in the shot's query fills both goals so the goal-aware shelf is exercised too.
+  dailyGoal: params.get('goals') === '1' ? 2000 : 0,
+  weeklyGoal: params.get('goals') === '1' ? 12000 : 0,
+  shelfModules: { today: true, streak: true, triage: true, hero: true, activity: true, recent: true, week: true, status: true, progress: true },
 }
 
 /** One routable provider, one local one, and one that failed to list. */
@@ -127,7 +133,13 @@ const book = (
   color: string,
   chapters: number,
   words: number,
-  extra: { tags?: string[]; coverUrl?: string; summary?: string } = {},
+  extra: {
+    tags?: string[]
+    coverUrl?: string
+    summary?: string
+    serialStatus?: BookListEntry['serialStatus']
+    plannedChapters?: number
+  } = {},
 ) => ({
   id,
   title,
@@ -139,6 +151,8 @@ const book = (
   chapterCount: chapters,
   words,
   updatedAt: new Date(now - 1000 * 60 * 12).toISOString(),
+  serialStatus: extra.serialStatus ?? 'serial',
+  ...(extra.plannedChapters ? { plannedChapters: extra.plannedChapters } : {}),
 })
 
 const day = (offset: number): string => {
@@ -147,6 +161,18 @@ const day = (offset: number): string => {
   const month = `${date.getMonth() + 1}`.padStart(2, '0')
   const dayOfMonth = `${date.getDate()}`.padStart(2, '0')
   return `${date.getFullYear()}-${month}-${dayOfMonth}`
+}
+
+/** Daily word ledger sample: wrote on most of the last week, skipped a day, plus some older history. */
+const seedLedger = (): Record<string, number> => {
+  const ledger: Record<string, number> = {}
+  const entries: Array<[number, number]> = [
+    [0, 1250], [1, 820], [2, 2400], [4, 1600], [5, 430], [6, 1980],
+    [8, 700], [9, 3100], [12, 1200], [15, 560], [23, 890], [30, 1500],
+    [45, 2000], [60, 1100], [90, 2200], [140, 600], [200, 1800], [260, 950], [300, 1300],
+  ]
+  for (const [offset, words] of entries) ledger[day(offset)] = words
+  return ledger
 }
 
 const recent = [
@@ -216,17 +242,28 @@ export const state: MotaiState = {
     days: [6, 5, 4, 3, 2, 1, 0].map(day),
     counts: [2, 4, 1, 3, 0, 2, 3],
   },
+  // `ledger=none`: a fresh install / old library with no daily word ledger yet.
+  writing: summarizeWriting(params.get('ledger') === 'none' ? {} : seedLedger(), new Date(now)),
+  triage: {
+    drafts: 3,
+    books: [
+      { bookId: 'b_0001', title: '长夜灯行', drafts: 2 },
+      { bookId: 'b_0002', title: '望春台', drafts: 1 },
+    ],
+  },
   books: [
     book('b_0001', '长夜灯行', '无籍客', '#6f5a76', 2, 7400, {
       tags: ['悬疑', '民国', '长篇'],
       summary: '守灯人江烬数了七年铜板，直到巷口那盏灯在第七个夜里灭了一回。',
       coverUrl: generatedCover('长夜灯行', '无籍客').url,
+      plannedChapters: 28,
     }),
     book('b_0002', '望春台', '无籍客', '#5f7a68', 18, 92000, {
       tags: ['古装', '群像'],
       coverUrl: generatedCover('望春台', '无籍客').url,
+      serialStatus: 'completed',
     }),
-    book('b_0003', '旧港的灯', '无籍客', '#8a5f4a', 0, 0, { tags: ['都市'] }),
+    book('b_0003', '旧港的灯', '无籍客', '#8a5f4a', 0, 0, { tags: ['都市'], serialStatus: 'paused' }),
   ],
 }
 
@@ -508,6 +545,7 @@ export const calls: {
   readChapter: string[]
   saveSettings: Array<Record<string, unknown>>
   createBook: Array<Record<string, unknown>>
+  updateBook: Array<Record<string, unknown>>
   startGuide: string[]
 } = {
   writeRequest: [],
@@ -540,6 +578,7 @@ export const calls: {
   readChapter: [],
   saveSettings: [],
   createBook: [],
+  updateBook: [],
   startGuide: [],
 }
 
@@ -1408,6 +1447,22 @@ const base = {
       book: { ...tree.book, id: 'b_new', title: String(input.title ?? '新书') },
       tree: liveTree(),
     }
+  },
+  updateBook: async (input: Record<string, unknown>) => {
+    calls.updateBook.push({ ...input })
+    const target = state.books.find((item) => item.id === input.bookId)
+    if (target) {
+      if (typeof input.title === 'string') target.title = input.title
+      if (typeof input.author === 'string') target.author = input.author
+      if (typeof input.summary === 'string') target.summary = input.summary
+      if (Array.isArray(input.tags)) target.tags = input.tags as string[]
+      if (input.serialStatus === 'serial' || input.serialStatus === 'completed' || input.serialStatus === 'paused') {
+        target.serialStatus = input.serialStatus
+      }
+      if (input.plannedChapters === null) delete target.plannedChapters
+      else if (typeof input.plannedChapters === 'number') target.plannedChapters = input.plannedChapters
+    }
+    return target ? { ...tree.book, ...target } : tree.book
   },
   startGuide: async (bookId: string) => {
     calls.startGuide.push(bookId)

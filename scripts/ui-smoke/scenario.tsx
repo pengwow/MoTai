@@ -319,6 +319,20 @@ const cases: Record<string, Case> = {
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
     expect('从项目页返回书架', true)
+
+    // 「待处理」底部的入口把作者送到待定稿最多的那本书。
+    const triageGo = document.querySelector<HTMLButtonElement>('.motai-triage-go')
+    expect(
+      '待处理卡底部有「去处理 →」入口',
+      triageGo !== null && (triageGo.textContent ?? '').replace(/\s+/g, ' ').trim() === '去处理 →',
+      triageGo?.textContent ?? 'missing',
+    )
+    triageGo?.click()
+    await until(
+      () => document.querySelectorAll('.cm-line').length > 3 && text().includes('← 书架'),
+      '去处理后打开书稿',
+    )
+    expect('去处理打开待定稿最多的《长夜灯行》', text().includes('长夜灯行'))
   },
 
 
@@ -361,6 +375,25 @@ const cases: Record<string, Case> = {
     await until(() => document.querySelectorAll('.pr-card[data-item]').length === 3, '三张卡')
     expect('制作面有页签行', document.querySelectorAll('[data-mode]').length === 2)
     expect('统计行写着共几镜', text().includes('共 3 镜'), text().slice(0, 120))
+
+    // 卡片与删除角标各有一张自绘卡：停在删除键上不能被整张卡的标题盖掉。
+    const makeTip = (): string => (document.querySelector('.motai-tip')?.textContent ?? '').trim()
+    const firstCard = document.querySelector<HTMLElement>('.pr-card[data-item]')
+    expect('分镜卡片不再带原生 title', document.querySelector('.pr-card[title]') === null)
+    firstCard?.querySelector<HTMLElement>('.pr-cap')?.dispatchEvent(
+      new MouseEvent('mouseover', { bubbles: true }),
+    )
+    await until(() => makeTip() === '破庙·雨', '卡片标题的悬浮说明')
+    firstCard?.querySelector<HTMLElement>('.pr-del')?.dispatchEvent(
+      new MouseEvent('mouseover', { bubbles: true }),
+    )
+    await until(() => makeTip() === '删除这一条', '卡片删除键的悬浮说明')
+    expect('停在删除键上只显示删除说明', makeTip() === '删除这一条', makeTip())
+    firstCard?.querySelector<HTMLElement>('.pr-del')?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: firstCard }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '移开删除键后说明收起')
+    expect('统计行写着共几镜（卡片悬停后还在）', text().includes('共 3 镜'))
     expect('左索引按场分组', document.querySelectorAll('.pr-jump').length >= 1)
     expect(
       '新建动作收进左索引',
@@ -401,6 +434,27 @@ const cases: Record<string, Case> = {
       text().includes('资产') && text().includes('提示词') && text().includes('出片'),
     )
     expect('派发按钮先置灰', Boolean((document.querySelector('.pr-dispatch') as HTMLButtonElement | null)?.disabled))
+    const dispatchButton = document.querySelector<HTMLButtonElement>('.pr-dispatch')
+    expect(
+      '置灰的派发按钮把悬停交给外层',
+      dispatchButton !== null && getComputedStyle(dispatchButton).pointerEvents === 'none',
+    )
+    expect(
+      '派发按钮仍然整行宽',
+      dispatchButton !== null &&
+        dispatchButton.parentElement !== null &&
+        Math.abs(
+          dispatchButton.getBoundingClientRect().width -
+            dispatchButton.parentElement.getBoundingClientRect().width,
+        ) < 1,
+      `${dispatchButton?.getBoundingClientRect().width} / ${dispatchButton?.parentElement?.getBoundingClientRect().width}`,
+    )
+    dispatchButton?.parentElement?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => makeTip().includes('派发要等执行器接入'), '置灰派发按钮的悬浮说明')
+    dispatchButton?.parentElement?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '移开派发按钮后说明收起')
 
     // 出处三种样子：原文没动过 / 原文那段被改过 / 手建的没有出处。
     document.querySelectorAll<HTMLElement>('.pr-card[data-item]')[0]?.click()
@@ -686,6 +740,21 @@ const cases: Record<string, Case> = {
     // built-in five), no 「刷新本章」 (that is state only).
     await press('研究', true)
     await until(() => byExact('＋ 新建') !== undefined, '自定义层的文档列表')
+    const railTab = Array.from(document.querySelectorAll<HTMLElement>('.motai-rail-tab')).find(
+      (node) => (node.textContent ?? '').trim() === '设定',
+    )
+    expect('右栏页签写着层名', railTab !== undefined)
+    expect('右栏页签不再留原生 title', railTab?.getAttribute('title') === null)
+    railTab?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(
+      () => (document.querySelector('.motai-tip')?.textContent ?? '').trim() === '设定',
+      '右栏页签的悬浮说明',
+    )
+    railTab?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '页签说明收起')
+
     expect('自定义层页列出它的文档', text().includes('研究'))
     expect('自定义层没有「识别」', railExact('识别') === undefined)
     expect('自定义层没有「刷新本章」', railExact('刷新本章') === undefined)
@@ -804,7 +873,13 @@ const cases: Record<string, Case> = {
     const secondCite = cites().find((node) => node.textContent === '第 2 章')
     expect('第二条锚点指向第 2 章', secondCite !== undefined)
     secondCite?.click()
-    await until(() => document.querySelector('h2[title="第一盏灯"]') !== null, '点锚点切到第 2 章')
+    await until(
+      () =>
+        Array.from(document.querySelectorAll('h2')).some(
+          (node) => (node.textContent ?? '').trim() === '第一盏灯',
+        ),
+      '点锚点切到第 2 章',
+    )
     expect('切章后资料页还开着', text().includes('情节线状态机'))
     await until(
       () =>
@@ -1972,10 +2047,14 @@ const cases: Record<string, Case> = {
       document.querySelector('.cm-content')?.getAttribute('contenteditable') ?? null
     expect('定稿章正文不可编辑', editable() === 'false', String(editable()))
     const seal = chapterSeal()
+    seal?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '定稿标的悬浮说明')
     expect(
       '章头那枚定稿标带着说明',
-      seal !== undefined && (seal.getAttribute('title') ?? '').includes('已标记完成'),
+      (document.querySelector('.motai-tip')?.textContent ?? '').includes('已标记完成'),
     )
+    seal?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    await until(() => document.querySelector('.motai-tip') === null, '移开定稿标后说明收起')
 
     // 章末小注是第二个入口：点「继续编辑」也走同一张确认框。
     const colophonAction = document.querySelector<HTMLButtonElement>('.motai-colophon-action')
@@ -2988,6 +3067,594 @@ const cases: Record<string, Case> = {
     )
   },
 
+  /**
+   * 写作目标不再常驻设置页：今日字数旁的齿轮打开弹窗，校验、保存、取消都走这里。
+   */
+  goalsDialog: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await press('设置')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '设置页')
+    const rect = (selector: string): DOMRect | null =>
+      document.querySelector(selector)?.getBoundingClientRect() ?? null
+    const shelf = rect('.motai-settings-shelf')
+    const preview = rect('.motai-settings-preview')
+    expect('示例卡在书架首页显示之上', shelf !== null && preview !== null && preview.bottom <= shelf.top + 0.5)
+    expect('写作目标默认不占一张设置卡', document.querySelector('.motai-settings-goals') === null)
+    expect('设置页默认看不到目标输入', document.querySelector('#motai-goal-daily') === null)
+    const gear = document.querySelector<HTMLButtonElement>('.motai-shelf-mod-gear')
+    expect('今日字数后面有齿轮', gear !== null && gear.getAttribute('aria-label') === '写作目标')
+    expect('只有今日字数带齿轮', document.querySelectorAll('.motai-shelf-mod-gear').length === 1)
+
+    gear?.click()
+    await until(() => document.querySelector('[role="dialog"]') !== null, '写作目标弹窗')
+    const dialog = (): HTMLElement | null => document.querySelector('[role="dialog"]')
+    expect('齿轮打开的是写作目标弹窗', (dialog()?.textContent ?? '').includes('每日目标') && (dialog()?.textContent ?? '').includes('每周目标'))
+    expect('弹窗默认聚焦每日目标', document.activeElement?.id === 'motai-goal-daily')
+
+    const savesBefore = calls.saveSettings.length
+    setInput('#motai-goal-daily', 'abc')
+    await pressDialog('保存')
+    await until(() => dialog()?.querySelector('[role="alert"]') !== null, '非法目标的提示')
+    expect(
+      '非法目标留在弹窗里提示，不写设置',
+      (dialog()?.querySelector('[role="alert"]')?.textContent ?? '').includes('目标请填 0 或正整数') &&
+        calls.saveSettings.length === savesBefore,
+    )
+
+    setInput('#motai-goal-daily', '2000')
+    setInput('#motai-goal-weekly', '12000')
+    await until(() => dialogExact('保存')?.disabled === false, '填好后可保存')
+    await pressDialog('保存')
+    await until(
+      () =>
+        calls.saveSettings.some(
+          (item) => item.dailyGoal === 2000 && item.weeklyGoal === 12000,
+        ),
+      '目标写入设置',
+    )
+    await until(() => document.querySelector('[role="dialog"]') === null, '保存后收起弹窗')
+    expect('保存后弹窗关闭', true)
+
+    // 再开一次：回填刚存的值；改了不保存就取消，下次打开仍是已保存的值。
+    gear?.click()
+    await until(() => document.querySelector('[role="dialog"]') !== null, '再次打开写作目标弹窗')
+    const dailyNow = document.querySelector<HTMLInputElement>('#motai-goal-daily')
+    expect('弹窗回填已保存的每日目标', dailyNow?.value === '2000', dailyNow?.value)
+    setInput('#motai-goal-daily', '3000')
+    await pressDialog('取消')
+    await until(() => document.querySelector('[role="dialog"]') === null, '取消关闭弹窗')
+    gear?.click()
+    await until(() => document.querySelector('[role="dialog"]') !== null, '取消后再次打开')
+    expect(
+      '取消不保存改动',
+      document.querySelector<HTMLInputElement>('#motai-goal-daily')?.value === '2000',
+      document.querySelector<HTMLInputElement>('#motai-goal-daily')?.value,
+    )
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await until(() => document.querySelector('[role="dialog"]') === null, 'Esc 关闭弹窗')
+    expect('Esc 可以关闭弹窗', true)
+
+    // 设了目标后书架才显示目标与进度。
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
+    await until(() => text().includes('目标 2,000 字'), '书架显示每日目标')
+    expect('设了目标后书架显示进度与还差多少', text().includes('还差 750 字'), text().match(/还差[^·\n]*/)?.[0])
+  },
+
+  /**
+   * 书架页第二批自绘提示：目标说明、进度算式、继续写摘要、书卡进度、最近改动、
+   * 近七日柱与本周目标，全部走公共 useHoverTip / useDayHoverTip，不留原生 title。
+   */
+  shelfTooltips: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    expect('书架页已没有浏览器原生 title', document.querySelectorAll('.motai-page [title]').length === 0)
+    const tip = (): HTMLElement | null => document.querySelector('.motai-tip')
+    const hover = (selector: string): void => {
+      const node = document.querySelector<HTMLElement>(selector)
+      node?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    }
+    const unhover = (selector: string): void => {
+      const node = document.querySelector<HTMLElement>(selector)
+      node?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    }
+
+    hover('.motai-stat-eyebrow span')
+    await until(() => tip() !== null, '目标说明自绘卡')
+    expect(
+      '目标说明立即显示目标数值与提示',
+      (tip()?.textContent ?? '').includes('目标 2,000 字') &&
+        (tip()?.textContent ?? '').includes('每日目标来自'),
+      tip()?.textContent ?? '',
+    )
+    expect(
+      '目标说明用的是公共浅色卡',
+      getComputedStyle(tip() as HTMLElement).position === 'fixed' &&
+        tip()?.getAttribute('role') === 'tooltip',
+    )
+    unhover('.motai-stat-eyebrow span')
+    await until(() => tip() === null, '目标说明收起')
+
+    hover('.motai-stat-bar')
+    await until(() => (tip()?.textContent ?? '').includes('1,250 ÷ 2,000 = 63%'), '进度算式自绘卡')
+    expect('进度条悬停显示算式而不是原生 title', true)
+    unhover('.motai-stat-bar')
+
+    hover('.motai-hero-quote')
+    await until(() => (tip()?.textContent ?? '').includes('守灯人江烬'), '继续写摘要自绘卡')
+    expect(
+      '继续写摘要显示书名和完整摘要',
+      (tip()?.textContent ?? '').includes('长夜灯行') &&
+        (tip()?.textContent ?? '').includes('守灯人江烬'),
+      tip()?.textContent ?? '',
+    )
+    unhover('.motai-hero-quote')
+
+    const unplanned = Array.from(
+      document.querySelectorAll<HTMLElement>('.motai-book-progress'),
+    ).find((node) => (node.textContent ?? '').includes('已写'))
+    unplanned?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => (tip()?.textContent ?? '').includes('未设计划章数'), '书卡进度提示自绘卡')
+    expect('没设计划章数的书卡进度给出自绘说明', true)
+    unplanned?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+
+    const recent = document.querySelector<HTMLElement>('.motai-recent-row')
+    hover('.motai-recent-row')
+    await until(() => (tip()?.textContent ?? '').includes(' · '), '最近改动自绘卡')
+    expect(
+      '最近改动显示「书名 · 章节」完整标题',
+      (tip()?.textContent ?? '').includes(' · ') && (tip()?.textContent ?? '').length > 3,
+      tip()?.textContent ?? '',
+    )
+    unhover('.motai-recent-row')
+    expect('最近改动按钮存在', recent !== undefined)
+
+    hover('.motai-week-goal')
+    await until(() => (tip()?.textContent ?? '').includes('4,470 ÷ 12,000 = 37%'), '本周目标算式自绘卡')
+    expect('本周目标悬停显示算式', true)
+    unhover('.motai-week-goal')
+    await until(() => tip() === null, '本周目标说明收起')
+
+    // 近七日的柱子复用同一张日期卡：和其他提示卡共用 .motai-tip 的样式。
+    const bar = document.querySelector<HTMLElement>('.motai-week-bars [data-day]')
+    expect('近七日柱子带日期数据', bar !== undefined)
+    bar?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(
+      () => (document.querySelector('.motai-tip-label')?.textContent ?? '').includes('年'),
+      '近七日柱子日期卡',
+    )
+    expect(
+      '近七日柱子显示日期 + 星期 · 字数',
+      /^\d{4} 年 \d{1,2} 月 \d{1,2} 日/.test(
+        document.querySelector('.motai-tip-label')?.textContent ?? '',
+      ) &&
+        (document.querySelector('.motai-tip-hint')?.textContent ?? '').includes('周') &&
+        (document.querySelector('.motai-tip-hint')?.textContent ?? '').includes('字'),
+      document.querySelector('.motai-tip')?.textContent ?? '',
+    )
+    bar?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') === null, '近七日柱子卡收起')
+  },
+
+  /**
+   * 连续写作的七个圆点：和热力图共用同一张自绘悬停卡，不再用浏览器 title。
+   */
+  streakTooltip: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    const days = (): HTMLElement[] =>
+      Array.from(document.querySelectorAll<HTMLElement>('.motai-streak-day'))
+    await until(() => days().length === 7, '连续写作七天')
+    expect('连续写作七天不带浏览器原生 title', days().every((node) => !node.hasAttribute('title')))
+    expect(
+      '连续写作圆点带日期与字数数据',
+      days().every((node) => (node.dataset.day ?? '').length === 10 && node.dataset.words !== undefined),
+    )
+    const tip = (): HTMLElement | null => document.querySelector('.motai-tip')
+    const hover = (node: HTMLElement | undefined): void => {
+      node?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    }
+    const zero = days().find((node) => node.dataset.words === '0')
+    const written = days().find((node) => Number(node.dataset.words ?? '0') > 0)
+    expect('七天里有写字与没写字的日子', zero !== undefined && written !== undefined)
+    hover(written)
+    await until(() => tip() !== null, '连续写作悬停卡')
+    const words = Number(written?.dataset.words ?? '0').toLocaleString('en-US')
+    expect(
+      '连续写作提示卡：日期 + 星期 · 字数',
+      /^\d{4} 年 \d{1,2} 月 \d{1,2} 日/.test(
+        tip()?.querySelector('.motai-tip-label')?.textContent ?? '',
+      ) &&
+        (tip()?.querySelector('.motai-tip-hint')?.textContent ?? '').includes('周') &&
+        (tip()?.querySelector('.motai-tip-hint')?.textContent ?? '').includes(`· ${words} 字`),
+      tip()?.textContent ?? '',
+    )
+    const style = getComputedStyle(tip() as HTMLElement)
+    const probe = document.createElement('span')
+    probe.style.backgroundColor = 'var(--mt-surface)'
+    probe.style.borderColor = 'var(--mt-line-2)'
+    document.querySelector('.motai-root')?.appendChild(probe)
+    const surface = getComputedStyle(probe).backgroundColor
+    const line = getComputedStyle(probe).borderTopColor
+    probe.remove()
+    expect(
+      '连续写作和其他悬停卡共用同一张主题卡片',
+      tip()?.className === 'motai-tip' &&
+        style.backgroundColor === surface &&
+        style.borderTopColor === line &&
+        style.borderTopStyle === 'solid' &&
+        style.position === 'fixed' &&
+        style.pointerEvents === 'none',
+      `${style.backgroundColor} / ${surface} / ${style.borderTopColor} / ${line}`,
+    )
+    hover(zero)
+    await until(() => (tip()?.textContent ?? '').includes('没写'), '连续写作没写字的日子')
+    expect('连续写作里没写字的日子显示没写', true)
+    zero?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    await until(() => tip() === null, '移开圆点提示卡收起')
+    expect('移开连续写作圆点提示卡立刻收起', true)
+  },
+
+  /**
+   * 活跃度热力图的悬停卡：即时出现、与其他悬停卡同一套样式、日期 + 星期与字数，移动/移开/未来格行为。
+   */
+  heatTooltip: async () => {
+    await until(() => document.querySelectorAll('.motai-act-cells i').length === 371, '整年活跃度格子')
+    // 活动卡在书架下方，先像人一样滚到视口里再悬停，位置断言才有意义。
+    document.querySelector('.motai-activity')?.scrollIntoView({ block: 'center' })
+    await new Promise((resolve) => window.setTimeout(resolve, 120))
+    const cells = Array.from(document.querySelectorAll<HTMLElement>('.motai-act-cells i'))
+    expect('热力格子不再挂浏览器原生 title', cells.every((node) => !node.hasAttribute('title')))
+    const tip = (): HTMLElement | null => document.querySelector('.motai-tip')
+    const hover = (node: HTMLElement | undefined): void => {
+      node?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    }
+    const first = cells.find((node) => Number(node.dataset.words ?? '0') > 0)
+    expect('有带字数的可悬停格子', first !== undefined)
+    hover(first)
+    await until(() => tip() !== null, '字数提示卡')
+    const firstText = tip()?.textContent ?? ''
+    const firstWords = Number(first?.dataset.words ?? '0').toLocaleString('en-US')
+    expect(
+      '提示卡两行：日期 + 星期 · 字数',
+      /^\d{4} 年 \d{1,2} 月 \d{1,2} 日/.test(
+        tip()?.querySelector('.motai-tip-label')?.textContent ?? '',
+      ) &&
+        (tip()?.querySelector('.motai-tip-hint')?.textContent ?? '').includes('周') &&
+        (tip()?.querySelector('.motai-tip-hint')?.textContent ?? '').includes(`· ${firstWords} 字`) &&
+        !firstText.includes('估算'),
+      firstText,
+    )
+    const style = getComputedStyle(tip() as HTMLElement)
+    const probe = document.createElement('span')
+    probe.style.backgroundColor = 'var(--mt-surface)'
+    probe.style.borderColor = 'var(--mt-line-2)'
+    document.querySelector('.motai-root')?.appendChild(probe)
+    const surface = getComputedStyle(probe).backgroundColor
+    const line = getComputedStyle(probe).borderTopColor
+    probe.remove()
+    expect(
+      '提示卡和其他悬停卡共用同一张主题卡片',
+      tip()?.className === 'motai-tip' &&
+        style.backgroundColor === surface &&
+        style.borderTopColor === line &&
+        style.borderTopStyle === 'solid' &&
+        style.position === 'fixed' &&
+        style.pointerEvents === 'none',
+      `${style.backgroundColor} / ${surface} / ${style.borderTopColor} / ${line}`,
+    )
+    expect(
+      '提示卡有可见边框，明暗主题下边界都清楚',
+      style.borderTopStyle === 'solid' &&
+        parseFloat(style.borderTopWidth) >= 1 &&
+        style.borderTopColor !== 'rgba(0, 0, 0, 0)',
+      `${style.borderTopStyle} / ${style.borderTopWidth} / ${style.borderTopColor}`,
+    )
+    const tipRect = (tip() as HTMLElement).getBoundingClientRect()
+    const cellRect = (first as HTMLElement).getBoundingClientRect()
+    expect(
+      '提示卡浮在格子上方或下方并留在视口内',
+      tipRect.left >= 7 &&
+        tipRect.right <= window.innerWidth - 7 &&
+        tipRect.bottom <= window.innerHeight &&
+        (tipRect.bottom <= cellRect.top + 1 || tipRect.top >= cellRect.bottom - 1),
+      `${Math.round(tipRect.left)},${Math.round(tipRect.top)}`,
+    )
+
+    const second = cells.find(
+      (node) => node !== first && Number(node.dataset.words ?? '0') > 0,
+    )
+    hover(second)
+    await until(
+      () => (tip()?.textContent ?? '').includes(Number(second?.dataset.words ?? '0').toLocaleString('en-US')),
+      '移到另一格内容跟着变',
+    )
+    expect('格子之间移动提示卡直接更新', true)
+
+    const blank = cells.find(
+      (node) => node.dataset.known === '1' && node.dataset.words === '0',
+    )
+    hover(blank)
+    await until(() => (tip()?.textContent ?? '').includes('没写'), '账本内没写的日子')
+    expect('账本开始后没写字的日子显示“没写”', true)
+
+    const future = cells.find((node) => node.dataset.day === undefined)
+    expect('未来格子没有悬停数据', future !== undefined)
+    blank?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: future ?? null }))
+    hover(future)
+    await new Promise((resolve) => window.setTimeout(resolve, 80))
+    expect('未来格子不显示提示，移过去旧提示也收起', future !== undefined && tip() === null, tip()?.textContent ?? '')
+    hover(first)
+    await until(() => tip() !== null, '再次悬停出现提示卡')
+    first?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    await until(() => tip() === null, '移开后提示卡收起')
+    expect('移开格子提示卡立刻收起', true)
+  },
+
+  /**
+   * 没有每日字数账本的新库 / 旧库：活跃度地图仍画出整年的空格子，而不是只剩一句空文案。
+   */
+  activityEmpty: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    await until(() => document.querySelector('.motai-activity') !== null, '写作活跃度卡')
+    const section = document.querySelector('.motai-activity') as HTMLElement
+    expect('空账本也显示活跃度地图', section.querySelector('.motai-act-body') !== null)
+    const cells = Array.from(section.querySelectorAll<HTMLElement>('.motai-act-cells i'))
+    expect('初始地图画出整年格子', cells.length === 371, `${cells.length}`)
+    expect(
+      '热力格子不再挂浏览器原生 title',
+      cells.every((node) => !node.hasAttribute('title')),
+    )
+    const past = cells.find((node) => node.dataset.day !== undefined)
+    expect('初始地图有可悬停的过去日子', past !== undefined)
+    past?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '空账本提示卡')
+    expect(
+      '初始格子不冒充“没写”，过去的日子标为还没有记录',
+      (document.querySelector('.motai-tip')?.textContent ?? '').includes('还没有记录') &&
+        (document.querySelector('.motai-tip-label')?.textContent ?? '').includes('年'),
+      document.querySelector('.motai-tip')?.textContent ?? '',
+    )
+    past?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') === null, '移开后提示卡收起')
+    const streakDay = document.querySelector<HTMLElement>('.motai-streak-day')
+    streakDay?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '空账本连续写作提示卡')
+    expect(
+      '空账本时连续写作圆点也标为还没有记录，而不是没写',
+      (document.querySelector('.motai-tip')?.textContent ?? '').includes('还没有记录'),
+      document.querySelector('.motai-tip')?.textContent ?? '',
+    )
+    streakDay?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    expect(
+      '初始统计是零',
+      JSON.stringify(
+        Array.from(section.querySelectorAll('.motai-act-stats b')).map((node) => (node.textContent ?? '').trim()),
+      ) === JSON.stringify(['0', '0', '0']),
+    )
+    expect(
+      '地图下方保留“不会补出以前数字”的说明',
+      (section.querySelector('.motai-act-empty')?.textContent ?? '').includes('不会补出数字'),
+    )
+  },
+
+  /**
+   * 书卡上的连载状态与章节进度：真实字段、设置开关、编辑表单的校验与保存。
+   */
+  bookStatusProgress: async () => {
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    const texts = (selector: string): string[] =>
+      Array.from(document.querySelectorAll(selector)).map((node) => (node.textContent ?? '').trim())
+    expect(
+      '有草稿的书卡右上角标出待定稿数，没有草稿的不标',
+      JSON.stringify(texts('.motai-book-drafts')) === JSON.stringify(['2 待定稿', '1 待定稿']),
+      texts('.motai-book-drafts').join(','),
+    )
+    const firstBook = document.querySelector<HTMLElement>('.motai-book')
+    const firstDrafts = firstBook?.querySelector<HTMLElement>('.motai-book-drafts')
+    const firstCover = firstBook?.querySelector<HTMLElement>('img')?.getBoundingClientRect()
+    const firstDraftsBox = firstDrafts?.getBoundingClientRect()
+    expect(
+      '待定稿角标压在封面右上角',
+      firstCover !== undefined &&
+        firstDraftsBox !== undefined &&
+        firstDraftsBox.top - firstCover.top < 30 &&
+        firstCover.right - firstDraftsBox.right < 20 &&
+        firstDraftsBox.left > firstCover.left + firstCover.width / 2 &&
+        firstDraftsBox.top >= firstCover.top,
+      `${firstDraftsBox?.top}/${firstCover?.top} · ${firstDraftsBox?.right}/${firstCover?.right}`,
+    )
+    const firstMoreBox = firstBook?.querySelector<HTMLElement>('.motai-more')?.getBoundingClientRect()
+    expect(
+      '⋯ 菜单让出位置，不压住待定稿角标',
+      firstMoreBox !== undefined &&
+        firstDraftsBox !== undefined &&
+        firstMoreBox.right <= firstDraftsBox.left + 0.5,
+      `${firstMoreBox?.right} / ${firstDraftsBox?.left}`,
+    )
+    expect('待定稿角标不带浏览器原生 title', firstDrafts?.getAttribute('title') === null)
+    firstDrafts?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(
+      () => (document.querySelector('.motai-tip')?.textContent ?? '').includes('还没标为「定稿」的章节'),
+      '待定稿角标的悬浮说明',
+    )
+    expect(
+      '待定稿角标悬停显示待定稿数与解释',
+      (document.querySelector('.motai-tip-label')?.textContent ?? '').trim() === '2 待定稿' &&
+        (document.querySelector('.motai-tip-hint')?.textContent ?? '').includes('还没标为「定稿」'),
+      document.querySelector('.motai-tip')?.textContent ?? '',
+    )
+    firstDrafts?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '移开待定稿角标后说明收起')
+    const triageGo = document.querySelector<HTMLButtonElement>('.motai-triage-go')
+    const triageCard = triageGo?.closest<HTMLElement>('.motai-stat')
+    const triageGoBox = triageGo?.getBoundingClientRect()
+    const triageCardBox = triageCard?.getBoundingClientRect()
+    const triageSubBox = triageCard?.querySelector<HTMLElement>('.motai-stat-sub')?.getBoundingClientRect()
+    expect(
+      '待处理卡有「去处理 →」入口，落在卡片底部',
+      triageGo !== undefined &&
+        triageGo !== null &&
+        triageCardBox !== undefined &&
+        triageGoBox !== undefined &&
+        triageSubBox !== undefined &&
+        triageGoBox.top >= triageSubBox.bottom &&
+        triageCardBox.bottom - triageGoBox.bottom < 24,
+      `${triageGoBox?.top}/${triageSubBox?.bottom} · ${triageGoBox?.bottom}/${triageCardBox?.bottom}`,
+    )
+    expect(
+      '封面显示连载 / 完结 / 暂停角标',
+      JSON.stringify(texts('.motai-book-badge')) === JSON.stringify(['连载', '完结', '暂停']),
+      texts('.motai-book-badge').join(','),
+    )
+    expect(
+      '书卡底部显示章节进度文案',
+      JSON.stringify(texts('.motai-book-progress .label')) ===
+        JSON.stringify(['第 2 / 28 章', '已完结 · 18 章', '已写 0 章']),
+      texts('.motai-book-progress .label').join(','),
+    )
+    const widths = Array.from(
+      document.querySelectorAll<HTMLElement>('.motai-book-progress .track i'),
+    ).map((node) => node.style.width)
+    expect(
+      '有计划的画进度条、完结满格、没计划的不画空条',
+      JSON.stringify(widths) === JSON.stringify(['7%', '100%']),
+      widths.join(','),
+    )
+
+    await press('设置')
+    await until(() => document.querySelector('.motai-settings-grid') !== null, '设置页')
+    const statusToggle = document.querySelector<HTMLInputElement>('#motai-shelf-mod-status')
+    const progressToggle = document.querySelector<HTMLInputElement>('#motai-shelf-mod-progress')
+    expect(
+      '设置页有连载状态与章节进度两个开关',
+      statusToggle?.checked === true && progressToggle?.checked === true,
+    )
+    const savedModules = (key: 'status' | 'progress' | 'triage'): boolean =>
+      calls.saveSettings.some((item) => {
+        const modules = item.shelfModules as Record<string, unknown> | undefined
+        return modules?.[key] === false
+      })
+    statusToggle?.click()
+    await until(() => savedModules('status'), '关掉连载状态')
+    await until(() => statusToggle?.disabled === false, '连载状态开关保存完成')
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架看角标开关')
+    expect(
+      '关掉连载状态后角标消失、进度仍在',
+      document.querySelectorAll('.motai-book-badge').length === 0 &&
+        document.querySelectorAll('.motai-book-progress').length === 3,
+    )
+
+    await press('设置')
+    await until(
+      () => document.querySelector<HTMLInputElement>('#motai-shelf-mod-progress')?.disabled === false,
+      '再次进入设置',
+    )
+    document.querySelector<HTMLInputElement>('#motai-shelf-mod-progress')?.click()
+    await until(() => savedModules('progress'), '关掉章节进度')
+    await until(
+      () => document.querySelector<HTMLInputElement>('#motai-shelf-mod-progress')?.disabled === false,
+      '章节进度开关保存完成',
+    )
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架看进度开关')
+    expect(
+      '两个开关都关掉后，书卡不再显示这两块',
+      document.querySelectorAll('.motai-book-badge').length === 0 &&
+        document.querySelectorAll('.motai-book-progress').length === 0 &&
+        document.querySelectorAll('.motai-book').length === 3,
+    )
+    expect(
+      '待处理还开着时，待定稿角标仍留在书卡上',
+      document.querySelectorAll('.motai-book-drafts').length === 2,
+    )
+
+    // 待定稿角标归「待处理」模块管：关掉这一块，角标也一起消失。
+    await press('设置')
+    await until(
+      () => document.querySelector<HTMLInputElement>('#motai-shelf-mod-triage')?.disabled === false,
+      '再次进入设置看待处理开关',
+    )
+    document.querySelector<HTMLInputElement>('#motai-shelf-mod-triage')?.click()
+    await until(() => savedModules('triage'), '关掉待处理')
+    await until(
+      () => document.querySelector<HTMLInputElement>('#motai-shelf-mod-triage')?.disabled === false,
+      '待处理开关保存完成',
+    )
+    await press('← 书架', true)
+    await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架看待处理开关')
+    expect(
+      '关掉待处理以后，书卡上的待定稿角标也消失',
+      document.querySelectorAll('.motai-book-drafts').length === 0,
+    )
+    expect(
+      '关掉待处理以后，「去处理」入口也一起隐藏',
+      document.querySelector('.motai-triage-go') === null,
+    )
+
+    // 编辑书稿：连载状态三选一、计划章数可空；非法计划章数被内联提示拦住。
+    ;(document.querySelector('.motai-more') as HTMLElement).click()
+    await until(() => document.querySelectorAll('.motai-menu button').length > 0, '书卡菜单')
+    const edit = Array.from(document.querySelectorAll('.motai-menu button')).find(
+      (node) => (node.textContent ?? '').trim() === '编辑',
+    ) as HTMLButtonElement | undefined
+    edit?.click()
+    await until(() => document.querySelector('[role="dialog"]') !== null, '编辑书稿弹窗')
+    const group = (): HTMLElement | null =>
+      document.querySelector('[role="group"][aria-label="连载状态"]')
+    expect(
+      '编辑书稿有连载 / 完结 / 暂停三选一',
+      group()?.querySelectorAll('button').length === 3 &&
+        group()?.querySelector('button[aria-pressed="true"]')?.textContent?.trim() === '连载',
+    )
+    const plannedInput = (): HTMLInputElement | null =>
+      document.querySelector('[role="dialog"] input[aria-label="计划章数"]')
+    expect('计划章数回填已保存的值', plannedInput()?.value === '28', plannedInput()?.value)
+
+    setInput('[role="dialog"] input[aria-label="计划章数"]', 'abc')
+    await pressDialog('保存')
+    await until(() => document.querySelector('[role="dialog"] [role="alert"]') !== null, '计划章数校验')
+    expect(
+      '非法计划章数被拦住并留在表单里',
+      (document.querySelector('[role="dialog"] [role="alert"]')?.textContent ?? '').includes(
+        '计划章数请填 1–9999',
+      ) && calls.updateBook.length === 0,
+    )
+
+    setInput('[role="dialog"] input[aria-label="计划章数"]', '30')
+    const completedButton = Array.from(group()?.querySelectorAll('button') ?? []).find(
+      (node) => (node.textContent ?? '').trim() === '完结',
+    ) as HTMLButtonElement | undefined
+    completedButton?.click()
+    await pressDialog('保存')
+    await until(() => calls.updateBook.length === 1, '保存书稿状态与计划')
+    const sent = calls.updateBook[0] ?? {}
+    expect(
+      '保存提交了状态与计划章数',
+      sent.serialStatus === 'completed' && sent.plannedChapters === 30,
+      `${String(sent.serialStatus)} / ${String(sent.plannedChapters)}`,
+    )
+    await until(() => document.querySelector('[role="dialog"]') === null, '编辑弹窗关闭')
+
+    // 再打开一次：新值已经写回（假传输与真实路由同形），说明不是只改了表单局部状态。
+    ;(document.querySelector('.motai-more') as HTMLElement).click()
+    await until(() => document.querySelectorAll('.motai-menu button').length > 0, '再次打开书卡菜单')
+    const editAgain = Array.from(document.querySelectorAll('.motai-menu button')).find(
+      (node) => (node.textContent ?? '').trim() === '编辑',
+    ) as HTMLButtonElement | undefined
+    editAgain?.click()
+    await until(() => document.querySelector('[role="dialog"]') !== null, '再次打开编辑弹窗')
+    expect(
+      '保存后再打开仍是完结与 30 章',
+      group()?.querySelector('button[aria-pressed="true"]')?.textContent?.trim() === '完结' &&
+        plannedInput()?.value === '30',
+      `${group()?.querySelector('button[aria-pressed="true"]')?.textContent?.trim()} / ${plannedInput()?.value}`,
+    )
+    await pressDialog('取消')
+    await until(() => document.querySelector('[role="dialog"]') === null, '取消编辑')
+  },
+
   /** AI cover is released for hand validation: editing a book enables the control. */
   cover: async () => {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
@@ -3294,6 +3961,20 @@ const cases: Record<string, Case> = {
     // 契约文档只能改正文：停用按钮在，但不可点。
     const turnOff = byExact('停用')
     expect('契约文档不给停用', turnOff !== undefined && turnOff.disabled)
+    expect(
+      '停用按钮置灰时把悬停交给外层',
+      turnOff !== undefined && getComputedStyle(turnOff).pointerEvents === 'none',
+    )
+    turnOff?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '停用按钮的悬浮说明')
+    expect(
+      '置灰的停用按钮也能看到原因',
+      (document.querySelector('.motai-tip')?.textContent ?? '').includes('契约文档不能停用'),
+    )
+    turnOff?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '移开停用按钮后收起')
 
     await press('编辑', true)
     await until(() => document.querySelector('.motai-doc-editor .cm-content') !== null, '编辑态')
@@ -3422,8 +4103,16 @@ const cases: Record<string, Case> = {
     await until(() => byExact('研究') !== undefined, '回列表')
     await press('研究', true)
     await until(() => byExact('＋ 新建') !== undefined, '研究层的文档列表')
-    // The tab and the document share a name, so find the row by its path title.
-    ;(document.querySelector('button[title="research/index.md"]') as HTMLElement | null)?.click()
+    // The tab and the document share a name: the row is the one in the pane,
+    // not the tab button in the rail header.
+    const researchRow = Array.from(
+      document.querySelectorAll<HTMLElement>('.motai-rail button'),
+    ).find(
+      (node) =>
+        !node.classList.contains('motai-rail-tab') && (node.textContent ?? '').trim() === '研究',
+    )
+    expect('研究层里列出它的文档', researchRow !== undefined)
+    researchRow?.click()
     await until(() => document.querySelector('.motai-doc') !== null, '研究文档的阅读页')
     await pressRail('编辑')
     await until(() => byExact('AI 生成') !== undefined, '自定义层的生成入口')
@@ -3571,6 +4260,29 @@ const cases: Record<string, Case> = {
     await openFirstBook()
     const chapterRows = (): number => document.querySelectorAll('.motai-pane-tree li').length
     expect('目录一开始展开着三章', chapterRows() === 3)
+
+    // 目录整列的拖动说明 vs. 每一章的标题：内外两层各有自绘卡，内层要压过外层。
+    const treeTip = (): string => (document.querySelector('.motai-tip')?.textContent ?? '').trim()
+    const chapters = document.querySelector<HTMLElement>('.motai-chapters')
+    expect('章节列表不再带原生 title', chapters?.getAttribute('title') === null)
+    chapters?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => treeTip() === '拖动章节可调整顺序', '章节列表的拖动说明')
+    chapters?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '拖动说明收起')
+    const chapterButton = chapters?.querySelector<HTMLElement>('.motai-row > button')
+    const chapterLabel = (
+      chapterButton?.querySelector('.motai-chapter-title')?.textContent ?? ''
+    ).trim()
+    expect('章节行按钮有标题文字', chapterLabel.length > 0)
+    chapterButton?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => treeTip() === chapterLabel, '章节行的标题说明')
+    expect('停在章节上只显示章节标题', treeTip() === chapterLabel, treeTip())
+    chapterButton?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '章节标题说明收起')
 
     const foldTree = async (): Promise<void> => {
       await until(

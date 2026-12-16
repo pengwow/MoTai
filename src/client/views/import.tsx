@@ -10,6 +10,7 @@ import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
 import { useFocusTrap } from '../focus'
+import { useHoverTip } from '../hover-tip'
 import { formatBytes, uploadBlob } from '../upload'
 import {
   button,
@@ -99,6 +100,7 @@ function titleFromFileName(name: string): string {
 export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProps) {
   const t = useTranslate(ctx)
   const locale = useLocaleId(ctx)
+  const tip = useHoverTip()
   const [file, setFile] = React.useState<{ name: string; size: number } | null>(null)
   const [uploadId, setUploadId] = React.useState<string | null>(null)
   const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(null)
@@ -374,14 +376,21 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
                     <span style={cellMuted}>{chapter.index}</span>
                     <span
                       style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      title={chapter.title}
+                      {...(chapter.title.length > 0
+                        ? tip.tip({ label: chapter.title, multiline: true })
+                        : {})}
                     >
                       {chapter.title}
                     </span>
                     <span style={cellMuted}>
                       {chapter.volume.length > 0 ? chapter.volume : '—'}
                     </span>
-                    <span style={cellMuted} title={chapter.excerpt}>
+                    <span
+                      style={cellMuted}
+                      {...(chapter.excerpt.length > 0
+                        ? tip.tip({ label: chapter.excerpt, multiline: true })
+                        : {})}
+                    >
                       {chapter.excerpt}
                     </span>
                   </div>
@@ -411,6 +420,7 @@ export function ImportDialog({ ctx, onClose, onDone, onError }: ImportDialogProp
           </button>
         </div>
       </div>
+      {tip.node}
     </div>
   )
 }

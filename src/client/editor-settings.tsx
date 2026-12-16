@@ -17,6 +17,7 @@ import {
   type Appearance,
 } from './appearance'
 import type { Translate } from './ctx'
+import { useHoverTip } from './hover-tip'
 import { uiFont } from './styles'
 
 /**
@@ -210,6 +211,7 @@ function SizeStops({
   value: Appearance
   onChange: (patch: Partial<Appearance>) => void
 }): React.ReactElement {
+  const tip = useHoverTip()
   return (
     <div className="motai-typo-sizes" role="group" aria-label={t('appearanceReadingSize')}>
       {SIZE_STOPS.map((size, index) => (
@@ -221,12 +223,13 @@ function SizeStops({
           style={{ fontSize: 12 + index * 1.15 }}
           aria-pressed={value.readingSize === size}
           aria-label={`${size}px`}
-          title={`${size}px`}
+          {...tip.tip({ label: `${size}px` })}
           onClick={() => onChange({ readingSize: size })}
         >
           Aa
         </button>
       ))}
+      {tip.node}
     </div>
   )
 }
@@ -310,6 +313,7 @@ export function EditorSettingsMenu({
   onReset: () => void
   onClose: () => void
 }): React.ReactElement {
+  const tip = useHoverTip()
   return (
     <div
       className="motai-menu motai-typo-panel"
@@ -358,7 +362,7 @@ export function EditorSettingsMenu({
               <button
                 type="button"
                 style={tinyLink}
-                title={t('sizeDefault')}
+                {...tip.tip({ label: t('sizeDefault') })}
                 onClick={() => onChange({ readingSize: DEFAULT_APPEARANCE.readingSize })}
               >
                 {t('sizeDefault')}
@@ -378,7 +382,7 @@ export function EditorSettingsMenu({
                 type="button"
                 style={{ ...chip, ...(value.readingMeasure === measure ? chipOn : {}) }}
                 aria-pressed={value.readingMeasure === measure}
-                title={`≈ ${READING_MEASURE_EM[measure]} em`}
+                {...tip.tip({ label: `≈ ${READING_MEASURE_EM[measure]} em` })}
                 onClick={() => onChange({ readingMeasure: measure })}
               >
                 {t(MEASURE_LABEL[measure])}
@@ -395,6 +399,7 @@ export function EditorSettingsMenu({
           {t('appearanceReset')}
         </button>
       </div>
+      {tip.node}
     </div>
   )
 }

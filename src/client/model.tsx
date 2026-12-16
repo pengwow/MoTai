@@ -21,6 +21,7 @@ import type { ModelCatalogView, MotaiModelChoice, MotaiModelSelection } from '..
 import { api, messageOf } from './api'
 import type { Translate } from './ctx'
 import { useDismissOnOutside } from './dismiss'
+import { useHoverTip } from './hover-tip'
 import { MT_ROOT_CLASS } from './theme'
 import { button, hint, menuItem, metaText, row, select, spacer, uiFont, uiFontCss } from './styles'
 
@@ -175,6 +176,7 @@ export function ModelMenu({
   onPick,
   onOpenSettings,
 }: ModelMenuProps) {
+  const tip = useHoverTip()
   const pick = (model: MotaiModelChoice, provider: string, effort?: string): void => {
     onPick({
       provider,
@@ -193,6 +195,7 @@ export function ModelMenu({
             {t('modelGoSettings')}
           </button>
         ) : null}
+        {tip.node}
       </div>
     )
   }
@@ -238,7 +241,7 @@ export function ModelMenu({
                       <button
                         key={effort.id}
                         data-on={value?.reasoningEffort === effort.id ? '1' : '0'}
-                        title={effort.description}
+                        {...tip.tip({ label: effort.description ?? effort.name, multiline: true })}
                         onClick={() => pick(model, group.id, effort.id)}
                       >
                         {effort.name}
@@ -277,6 +280,7 @@ export function ModelMenu({
           </button>
         ) : null}
       </div>
+      {tip.node}
     </div>
   )
 }
@@ -307,6 +311,7 @@ export function ModelCapsule({
   onError,
   onOpenSettings,
 }: ModelCapsuleProps) {
+  const tip = useHoverTip()
   const [catalog, setCatalog] = React.useState<ModelCatalogView | null>(null)
   const [open, setOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
@@ -360,7 +365,7 @@ export function ModelCapsule({
         style={custom ? capsuleOn : capsule}
         data-custom={custom ? '1' : '0'}
         disabled={disabled || busy}
-        title={t('modelCapsuleHint')}
+        {...tip.tip({ label: t('modelCapsuleHint') })}
         onClick={() => {
           setOpen((value) => !value)
           if (!open) void load()
@@ -387,6 +392,7 @@ export function ModelCapsule({
           />
         ) : null}
       </ModelPopover>
+      {tip.node}
     </div>
   )
 }

@@ -510,14 +510,24 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
                 {t('skeletonDelete')}
               </button>
             ) : (
-              <button
-                style={{ ...linkButton, color: 'var(--mt-error)' }}
-                disabled={busy || doc.tier === 'contract'}
-                title={doc.tier === 'contract' ? t('skeletonContractLocked') : undefined}
-                onClick={() => setConfirm('remove')}
+              <span
+                style={{ display: 'inline-flex' }}
+                {...(doc.tier === 'contract'
+                  ? tip.tip({ label: t('skeletonContractLocked'), multiline: true })
+                  : {})}
               >
-                {t('skeletonTurnOff')}
-              </button>
+                <button
+                  style={{
+                    ...linkButton,
+                    color: 'var(--mt-error)',
+                    ...(doc.tier === 'contract' ? { pointerEvents: 'none' } : {}),
+                  }}
+                  disabled={busy || doc.tier === 'contract'}
+                  onClick={() => setConfirm('remove')}
+                >
+                  {t('skeletonTurnOff')}
+                </button>
+              </span>
             )}
             {doc.tier !== 'custom' ? (
               <button style={linkButton} disabled={busy} onClick={() => void restore(doc.path)}>
@@ -569,23 +579,32 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
             >
               {t('skeletonCreate')}
             </button>
-            <button
-              className="motai-sk-new-layer"
-              style={button}
-              disabled={busy || listing === null || customCount >= MAX_CUSTOM_LAYERS}
-              title={
+            {(() => {
+              const layerDisabled = busy || listing === null || customCount >= MAX_CUSTOM_LAYERS
+              const layerLabel =
                 customCount >= MAX_CUSTOM_LAYERS
                   ? t('skeletonLayerLimit').replace('{n}', String(MAX_CUSTOM_LAYERS))
                   : t('skeletonLayerNewHint')
-              }
-              onClick={() => setLayerDialog('create')}
-            >
-              ＋ {t('skeletonLayerNew')}
-            </button>
+              return (
+                <span
+                  style={{ display: 'inline-flex' }}
+                  {...tip.tip({ label: layerLabel, multiline: true })}
+                >
+                  <button
+                    className="motai-sk-new-layer"
+                    style={{ ...button, ...(layerDisabled ? { pointerEvents: 'none' } : {}) }}
+                    disabled={layerDisabled}
+                    onClick={() => setLayerDialog('create')}
+                  >
+                    ＋ {t('skeletonLayerNew')}
+                  </button>
+                </span>
+              )
+            })()}
             <span style={{ flex: '0 0 26px' }} />
             <button
               style={linkButton}
-              title={t('skeletonExtractHint')}
+              {...tip.tip({ label: t('skeletonExtractHint'), multiline: true })}
               onClick={() => setExtracting(true)}
             >
               {t('skeletonExtract')}
@@ -611,15 +630,19 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
                     {group.builtin ? null : (
                       <>
                         <span style={spacer} />
-                        <button
-                          className="motai-sk-layer-actions"
-                          style={linkButton}
-                          disabled={busy}
-                          title={t('skeletonLayerSettings')}
-                          onClick={() => setLayerDialog(group.id)}
+                        <span
+                          style={{ display: 'inline-flex' }}
+                          {...tip.tip({ label: t('skeletonLayerSettings') })}
                         >
-                          ⋯
-                        </button>
+                          <button
+                            className="motai-sk-layer-actions"
+                            style={{ ...linkButton, ...(busy ? { pointerEvents: 'none' } : {}) }}
+                            disabled={busy}
+                            onClick={() => setLayerDialog(group.id)}
+                          >
+                            ⋯
+                          </button>
+                        </span>
                       </>
                     )}
                   </div>

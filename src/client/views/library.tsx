@@ -16,6 +16,7 @@ import { LIBRARY_PACKAGE_MAX_BYTES } from '../../core/types'
 import { formatCount } from '../../core/words'
 import { api, messageOf } from '../api'
 import { useTranslate, type ClientContext, type UiWorkspaceService } from '../ctx'
+import { useHoverTip } from '../hover-tip'
 import { useFocusTrap } from '../focus'
 import {
   button,
@@ -127,6 +128,7 @@ export function LibrarySection({
   // new health fields are missing. Say so instead of claiming the library is gone.
   const hostReady = health !== null && typeof health.libraryExists === 'boolean'
   const rootMissing = hostReady && !health.libraryExists
+  const tip = useHoverTip()
   const unavailable = !hostReady || rootMissing
   const bookCount = state?.books.length ?? 0
 
@@ -162,14 +164,20 @@ export function LibrarySection({
         <span style={label}>{t('settingsLibraryActions')}</span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div className="motai-lib-actions" style={wrapRow}>
-            <button
-              style={button}
-              disabled={!hostReady || dialog !== null || health?.libraryRootSource === 'env'}
-              onClick={() => setDialog('change')}
-              title={health?.libraryRootSource === 'env' ? t('settingsLibraryEnvLocked') : undefined}
+            <span
+              style={{ display: 'inline-flex' }}
+              {...(health?.libraryRootSource === 'env'
+                ? tip.tip({ label: t('settingsLibraryEnvLocked') })
+                : {})}
             >
-              {t('settingsLibraryChange')}
-            </button>
+              <button
+                style={{ ...button, ...(health?.libraryRootSource === 'env' ? { pointerEvents: 'none' } : {}) }}
+                disabled={!hostReady || dialog !== null || health?.libraryRootSource === 'env'}
+                onClick={() => setDialog('change')}
+              >
+                {t('settingsLibraryChange')}
+              </button>
+            </span>
             {rootMissing ? (
               <button style={button} disabled={dialog !== null} onClick={() => setDialog('change')}>
                 {t('settingsLibraryCreate')}
@@ -211,6 +219,7 @@ export function LibrarySection({
       {dialog === 'import' ? (
         <ImportDialog ctx={ctx} onClose={() => setDialog(null)} onRefresh={refresh} />
       ) : null}
+      {tip.node}
     </div>
   )
 }

@@ -100,6 +100,18 @@ const cases = [
   { id: 'settings', query: '' },
   // Narrow panel: the settings cards must go back to one column.
   { id: 'settingsNarrow', query: '', width: 900, height: 1000 },
+  // 写作目标收在今日字数旁的齿轮弹窗里：校验、保存、取消、Esc 与书架回显。
+  { id: 'goalsDialog', query: '' },
+  // 书卡连载状态 / 章节进度：角标、进度文案与条宽、两个设置开关、编辑表单校验。
+  { id: 'bookStatusProgress', query: '' },
+  // 没有每日字数账本：活跃度地图显示整年的初始空格与零统计。
+  { id: 'activityEmpty', query: 'ledger=none' },
+  // 活跃度热力图的自绘悬停卡（深色、两行、即时出现、随格子更新、移开收起）。
+  { id: 'heatTooltip', query: '' },
+  // 连续写作七个圆点：同一张自绘深色提示卡，日期 + 星期 · 字数 / 没写 / 还没有记录。
+  { id: 'streakTooltip', query: '' },
+  // 书架第二拨自绘提示：目标说明、进度算式、继续写摘要、书卡进度、最近改动、近七日柱与周目标。
+  { id: 'shelfTooltips', query: 'goals=1' },
   // Toolbar focus ring: theme accent for keyboard, nothing for pointer clicks.
   { id: 'focusRing', query: '' },
   // Settings → 通用: device-local type controls, editor hand-off, and reset.

@@ -30,6 +30,7 @@ import type { AnalysisLayer, PendingAnswerItem, PendingView } from '../../core/t
 import { DocEditor, DocReader, DocStyles, LineDiff } from './doc-view'
 import { LoreImportDialog } from './lore-import'
 import { useFocusTrap } from '../focus'
+import { useHoverTip } from '../hover-tip'
 import {
   button,
   column,
@@ -271,6 +272,7 @@ export function MotaiRail({
   pendingAnswerError,
   onJumpSession,
 }: RailProps) {
+  const tip = useHoverTip()
   const tabs = railTabsFor(layout, layers)
   /** A custom layer is labelled by its declaration; a built-in one by the UI language. */
   const labelOf = (id: string): string => {
@@ -307,7 +309,7 @@ export function MotaiRail({
               className="motai-rail-tab"
               data-active={tab === item.id ? '1' : '0'}
               style={tabStyle}
-              title={labelOf(item.id)}
+              {...tip.tip({ label: labelOf(item.id), multiline: true })}
               onClick={() => onTab(item.id)}
             >
               {labelOf(item.id)}
@@ -317,7 +319,7 @@ export function MotaiRail({
         <button
           className="motai-rail-collapse"
           style={railCollapse}
-          title={t('railClose')}
+          {...tip.tip({ label: t('railClose') })}
           aria-label={t('railClose')}
           onClick={onClose}
         >
@@ -376,6 +378,7 @@ export function MotaiRail({
           />
         )}
       </div>
+      {tip.node}
     </div>
   )
 }
@@ -425,6 +428,7 @@ function LoreTab({
   const [busy, setBusy] = React.useState(false)
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [importing, setImporting] = React.useState(false)
+  const tip = useHoverTip()
 
   const load = React.useCallback(async () => {
     try {
@@ -526,10 +530,14 @@ function LoreTab({
           placeholder={t('loreSearch')}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <button style={button} title={t('loreNew')} onClick={startCreate}>
+        <button style={button} {...tip.tip({ label: t('loreNew') })} onClick={startCreate}>
           ＋
         </button>
-        <button style={button} title={t('loreImport')} onClick={() => setImporting(true)}>
+        <button
+          style={button}
+          {...tip.tip({ label: t('loreImport') })}
+          onClick={() => setImporting(true)}
+        >
           ↥
         </button>
       </div>
@@ -610,7 +618,9 @@ function LoreTab({
                     key={item.path}
                     style={entry(false)}
                     onClick={() => void edit(item)}
-                    title={item.summary}
+                    {...(item.summary.length > 0
+                      ? tip.tip({ label: item.summary, multiline: true })
+                      : {})}
                   >
                     <span>{item.title}</span>
                     <span style={badge}>{item.level}</span>
@@ -636,6 +646,7 @@ function LoreTab({
           }}
         />
       ) : null}
+      {tip.node}
     </>
   )
 }
@@ -744,6 +755,7 @@ function DocsTab({
   // The hook polls the one run the Host has; for a custom layer its `layer` never
   // matches, so it reports no run and nothing below renders it.
   const analysis = useAnalysisRun(bookId, layer as AnalysisLayer, onError)
+  const tip = useHoverTip()
 
   const keyOf = (doc: BookDocRef): string => doc.slot ?? doc.path
   const dirty = draft !== saved
@@ -1357,7 +1369,7 @@ function DocsTab({
             style={linkButton}
             // The heading below already names the document, so the header carries no
             // second title; the name and the path are one hover away.
-            title={`${openDoc.title} · ${openDoc.path}`}
+            {...tip.tip({ label: `${openDoc.title} · ${openDoc.path}`, multiline: true })}
             onClick={() => {
               setEditing(false)
               setOpenDoc(null)
@@ -1371,14 +1383,18 @@ function DocsTab({
           {dirty ? <span style={hint}>{t('docUnsaved')}</span> : null}
           {editing ? (
             <>
-              <button
-                style={linkButton}
-                disabled={busy}
-                title={t('docPreviewHint')}
-                onClick={() => setEditing(false)}
+              <span
+                style={{ display: 'inline-flex' }}
+                {...tip.tip({ label: t('docPreviewHint'), multiline: true })}
               >
-                {t('docPreview')}
-              </button>
+                <button
+                  style={{ ...linkButton, ...(busy ? { pointerEvents: 'none' } : {}) }}
+                  disabled={busy}
+                  onClick={() => setEditing(false)}
+                >
+                  {t('docPreview')}
+                </button>
+              </span>
               <button
                 // A dead button that still looks pressed-red invites the click; the
                 // rest of the app has no disabled style, so this pane carries its own.
@@ -1445,6 +1461,7 @@ function DocsTab({
         )}
         {editing ? <span style={hint}>{t('docLayerEditHint')}</span> : null}
         {genDialogNode}
+        {tip.node}
       </>
     )
   }
@@ -1472,7 +1489,7 @@ function DocsTab({
       <div key={keyOf(doc)} style={{ ...entry(false), cursor: missing ? 'default' : 'pointer' }}>
         <button
           style={{ ...linkButton, flex: '1 1 auto', minWidth: 0, textAlign: 'left', color: 'inherit' }}
-          title={doc.path}
+          {...tip.tip({ label: doc.path, multiline: true })}
           onClick={() => {
             if (!missing) void open(doc)
           }}
@@ -1493,7 +1510,7 @@ function DocsTab({
         ) : (
           <button
             style={{ ...linkButton, flex: '0 0 auto' }}
-            title={t('docDelete')}
+            {...tip.tip({ label: t('docDelete') })}
             onClick={() => setPendingDelete(doc)}
           >
             ⋯
@@ -1504,6 +1521,16 @@ function DocsTab({
   }
 
   const nothingYet = docs.length === 0
+  const analysisDisabled =
+    busy || coverage === null || coverage.pending === 0 || analysis.any !== null
+  const analysisLabel =
+    analysis.any !== null && analysis.any.layer !== layer
+      ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
+      : coverage === null || coverage.total === 0
+        ? t('analysisNoChapters')
+        : coverage.pending === 0
+          ? t('analysisDone')
+          : t('analysisRunHint')
 
   return (
     <>
@@ -1518,31 +1545,37 @@ function DocsTab({
         ) : null}
         <span style={{ flex: '1 1 auto' }} />
         {onRefreshState ? (
-          <button style={button} title={t('stateRefreshHint')} onClick={onRefreshState}>
+          <button
+            style={button}
+            {...tip.tip({ label: t('stateRefreshHint'), multiline: true })}
+            onClick={onRefreshState}
+          >
             {t('stateRefresh')}
           </button>
         ) : null}
         {canAnalyze ? (
-          <button
-            style={button}
-            disabled={busy || coverage === null || coverage.pending === 0 || analysis.any !== null}
-            title={
-              analysis.any !== null && analysis.any.layer !== layer
-                  ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
-                  : coverage === null || coverage.total === 0
-                    ? t('analysisNoChapters')
-                    : coverage.pending === 0
-                      ? t('analysisDone')
-                      : t('analysisRunHint')
-              }
-            onClick={() => setAnalysisOpen(true)}
+          <span
+            style={{ display: 'inline-flex' }}
+            {...tip.tip({ label: analysisLabel, multiline: true })}
           >
-            {t('analysisRun')}
-          </button>
+            <button
+              style={{ ...button, ...(analysisDisabled ? { pointerEvents: 'none' } : {}) }}
+              disabled={analysisDisabled}
+              onClick={() => setAnalysisOpen(true)}
+            >
+              {t('analysisRun')}
+            </button>
+          </span>
         ) : null}
-        <button style={button} disabled={busy} title={t('docNewHint')} onClick={() => void create()}>
-          ＋ {t('docNew')}
-        </button>
+        <span style={{ display: 'inline-flex' }} {...tip.tip({ label: t('docNewHint'), multiline: true })}>
+          <button
+            style={{ ...button, ...(busy ? { pointerEvents: 'none' } : {}) }}
+            disabled={busy}
+            onClick={() => void create()}
+          >
+            ＋ {t('docNew')}
+          </button>
+        </span>
       </div>
 
       {pendingDelete !== null ? (
@@ -1599,6 +1632,7 @@ function DocsTab({
           onError={onError}
         />
       ) : null}
+      {tip.node}
     </>
   )
 }
@@ -1735,6 +1769,7 @@ function BeatsOverviewTab({
   const [coverage, setCoverage] = React.useState<AnalysisCoverage | null>(null)
   const [analysisOpen, setAnalysisOpen] = React.useState(false)
   const analysis = useAnalysisRun(bookId, 'beats', onError)
+  const tip = useHoverTip()
 
   const loadCoverage = React.useCallback(async (): Promise<void> => {
     try {
@@ -1794,6 +1829,15 @@ function BeatsOverviewTab({
           row.title.toLowerCase().includes(needle) || row.excerpt.toLowerCase().includes(needle),
       )
     : data.rows
+  const analysisDisabled = coverage === null || coverage.pending === 0 || analysis.any !== null
+  const analysisLabel =
+    analysis.any !== null && analysis.any.layer !== 'beats'
+      ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
+      : coverage === null || coverage.total === 0
+        ? t('analysisNoChapters')
+        : coverage.pending === 0
+          ? t('analysisDone')
+          : t('analysisRunHint')
 
   return (
     <>
@@ -1807,22 +1851,18 @@ function BeatsOverviewTab({
         <button style={button} onClick={() => void load()}>
           ↻
         </button>
-        <button
-          style={button}
-          disabled={coverage === null || coverage.pending === 0 || analysis.any !== null}
-          title={
-            analysis.any !== null && analysis.any.layer !== 'beats'
-              ? t('analysisBusyOther').replace('{layer}', t(`rail_${analysis.any.layer}`))
-              : coverage === null || coverage.total === 0
-                ? t('analysisNoChapters')
-                : coverage.pending === 0
-                  ? t('analysisDone')
-                  : t('analysisRunHint')
-          }
-          onClick={() => setAnalysisOpen(true)}
+        <span
+          style={{ display: 'inline-flex' }}
+          {...tip.tip({ label: analysisLabel, multiline: true })}
         >
-          {t('analysisRun')}
-        </button>
+          <button
+            style={{ ...button, ...(analysisDisabled ? { pointerEvents: 'none' } : {}) }}
+            disabled={analysisDisabled}
+            onClick={() => setAnalysisOpen(true)}
+          >
+            {t('analysisRun')}
+          </button>
+        </span>
       </div>
       <div style={{ ...hint, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontWeight: 600, color: 'var(--mt-text)' }}>
@@ -1850,7 +1890,7 @@ function BeatsOverviewTab({
               gap: 8,
               textAlign: 'left',
             }}
-            title={t('beatsOverviewJump')}
+            {...tip.tip({ label: t('beatsOverviewJump'), multiline: true })}
             onClick={() => onOpenChapter(row.chapterId)}
           >
             <span
@@ -1887,6 +1927,7 @@ function BeatsOverviewTab({
           onError={onError}
         />
       ) : null}
+      {tip.node}
     </>
   )
 }
@@ -1999,6 +2040,7 @@ function VersionsTab({
   const [versions, setVersions] = React.useState<SnapshotEntry[] | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [loadError, setLoadError] = React.useState<string | null>(null)
+  const tip = useHoverTip()
 
   const load = React.useCallback(async () => {
     try {
@@ -2069,7 +2111,7 @@ function VersionsTab({
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
-              title={version.subject}
+              {...tip.tip({ label: version.subject, multiline: true })}
             >
               {version.subject}
             </span>
@@ -2079,6 +2121,7 @@ function VersionsTab({
           </div>
         ))
       )}
+      {tip.node}
     </>
   )
 }

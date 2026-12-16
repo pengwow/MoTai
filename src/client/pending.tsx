@@ -15,6 +15,7 @@ import * as React from 'react'
 import type { PendingAnswerItem, PendingQuestion, PendingView, PendingViewSet } from '../core/types'
 import { api } from './api'
 import type { Translate } from './ctx'
+import { useHoverTip } from './hover-tip'
 import { button, hint, linkButton, primary, row, spacer, uiFont } from './styles'
 
 /** How often the panel asks whether a session is waiting. Matches the composer poll. */
@@ -169,6 +170,7 @@ export function PendingCard({
 }: PendingCardProps): React.ReactElement {
   const [picked, setPicked] = React.useState<Record<string, string[]>>({})
   const [custom, setCustom] = React.useState<Record<string, string>>({})
+  const tip = useHoverTip()
   const questions = view.questions
 
   const toggle = (question: PendingQuestion, label: string): void => {
@@ -233,7 +235,9 @@ export function PendingCard({
                         key={choice.label}
                         type="button"
                         style={on ? optionOn : option}
-                        title={choice.description}
+                        {...(choice.description
+                          ? tip.tip({ label: choice.description, multiline: true })
+                          : {})}
                         onClick={() => toggle(question, choice.label)}
                       >
                         {choice.label}
@@ -275,6 +279,7 @@ export function PendingCard({
           </button>
         ) : null}
       </div>
+      {tip.node}
     </div>
   )
 }

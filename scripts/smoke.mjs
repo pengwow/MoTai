@@ -799,6 +799,7 @@ await build({
     source: join(repoRoot, 'src/core/source.ts'),
     production: join(repoRoot, 'src/core/production.ts'),
     imageModel: join(repoRoot, 'src/core/image-model.ts'),
+    ledger: join(repoRoot, 'src/core/ledger.ts'),
     preset: join(repoRoot, 'src/preset/index.ts'),
   },
   outdir: bundleDir,
@@ -810,7 +811,7 @@ await build({
 })
 
 const stamp = `?t=${Date.now()}`
-const { MotaiService } = await import(pathToFileURL(join(bundleDir, 'service.js')).href + stamp)
+const { MotaiService, normalizeSettings } = await import(pathToFileURL(join(bundleDir, 'service.js')).href + stamp)
 const { nodeBookRepo } = await import(pathToFileURL(join(bundleDir, 'repo.js')).href + stamp)
 const paths = await import(pathToFileURL(join(bundleDir, 'paths.js')).href + stamp)
 const zip = await import(pathToFileURL(join(bundleDir, 'zip.js')).href + stamp)
@@ -7468,6 +7469,211 @@ const { zh, en, dict } = await import(
   `data:text/javascript;base64,${Buffer.from(i18nJs).toString('base64')}`
 )
 assert.deepEqual(Object.keys(dict).sort(), ['en', 'zh'], 'i18n: zh + en baseline')
+
+/* ----------------------------- Daily word ledger ----------------------------- */
+
+{
+  const ledger = await import(pathToFileURL(join(bundleDir, 'ledger.js')).href + stamp)
+  const { createStatePort } = await import(pathToFileURL(join(bundleDir, 'state.js')).href + stamp)
+
+  /* Pure half: a pinned Wednesday, so week boundaries and streaks are deterministic. */
+  const now = new Date(2026, 11, 16, 15, 0, 0)
+  const empty = ledger.summarizeWriting({}, now)
+  assert.equal(empty.today, 0, 'ledger: empty ledger has no words today')
+  assert.equal(empty.week.days.length, 7, 'ledger: seven rolling days')
+  assert.equal(empty.week.words.every((n) => n === 0), true, 'ledger: empty week is all zeros')
+  assert.equal(empty.year.words.length, 53 * 7, 'ledger: 53 weeks of cells')
+  assert.equal(empty.year.words.every((n) => n === 0), true, 'ledger: empty year map is zeroed')
+  assert.equal(empty.year.days[ledger.YEAR_WEEKS * 7 - 1] !== undefined, true, 'ledger: year map has day keys')
+  assert.equal(new Date(`${empty.year.days[0]}T00:00:00`).getDay(), 1, 'ledger: year map starts on a Monday')
+  assert.equal(empty.since, null, 'ledger: empty ledger has no start day')
+  assert.equal(empty.streak, 0, 'ledger: empty ledger has no streak')
+
+  const week = {
+    '2026-12-10': 0,
+    '2026-12-11': 420,
+    '2026-12-12': 780,
+    '2026-12-13': 300,
+    '2026-12-14': 3200,
+    '2026-12-15': 1860,
+    '2026-12-16': 1240,
+  }
+  const full = ledger.summarizeWriting(week, now)
+  assert.equal(full.today, 1240, 'ledger: today is today\'s row')
+  assert.equal(full.yesterday, 1860, 'ledger: yesterday is yesterday\'s row')
+  assert.deepEqual(full.week.words, [0, 420, 780, 300, 3200, 1860, 1240], 'ledger: rolling week oldest first')
+  assert.equal(full.streak, 6, 'ledger: streak counts back through the last written day')
+  assert.equal(full.longest, 6, 'ledger: longest run')
+  assert.equal(full.weekWords, 6300, 'ledger: this week is Monday..today only')
+  assert.equal(full.weekDays, 3, 'ledger: Wednesday is day 3 of the week')
+  assert.equal(full.writtenDays, 6, 'ledger: six days written in the year map')
+  assert.equal(full.yearWords, 7800, 'ledger: year total is the sum of positive days')
+  assert.equal(full.since, '2026-12-11', 'ledger: since is the first written day')
+
+  // Today still empty: the streak through yesterday stays alive instead of dropping to 0.
+  const notYet = ledger.summarizeWriting({ ...week, '2026-12-16': undefined }, now)
+  assert.equal(notYet.today, 0, 'ledger: no words today')
+  assert.equal(notYet.streak, 5, 'ledger: streak survives an empty today')
+  assert.equal(ledger.summarizeWriting({ ...week, '2026-12-16': -80 }, now).today, 0, 'ledger: negative days clamp to 0')
+  assert.equal(ledger.summarizeWriting({ ...week, '2026-12-16': -80 }, now).streak, 5, 'ledger: a cut day is not a writing day')
+
+  // Tolerates anything that is not a ledger instead of throwing.
+  assert.deepEqual(ledger.normalizeLedger(null), {}, 'ledger: null reads as empty')
+  assert.deepEqual(ledger.normalizeLedger('oops'), {}, 'ledger: string reads as empty')
+  assert.deepEqual(ledger.normalizeLedger([1, 2]), {}, 'ledger: array reads as empty')
+  assert.deepEqual(
+    ledger.normalizeLedger({ '2026-12-16': 10, 'not-a-day': 99, '2026-12-15': 'x', '2026-12-14': 0, '2026-12-13': 3.6 }),
+    { '2026-12-16': 10, '2026-12-13': 4 },
+    'ledger: malformed rows are dropped, valid ones survive',
+  )
+  const base = { '2026-12-16': 10 }
+  assert.equal(ledger.addWords(base, '2026-12-16', 0), base, 'ledger: zero delta keeps the same object')
+  assert.equal(ledger.addWords(base, '2026-12-16', -10)['2026-12-16'], undefined, 'ledger: a day back to zero drops its row')
+  assert.equal(ledger.addWords(base, '2026-12-16', 5)['2026-12-16'], 15, 'ledger: deltas add up')
+  assert.equal(base['2026-12-16'], 10, 'ledger: addWords never mutates its input')
+
+  /* Service half: real saves on a scratch library. */
+  const previousEnv = process.env.MOTAI_LIBRARY
+  const previousConfig = process.env.MOTAI_CONFIG_FILE
+  const scratch = await mkdtemp(join(tmpdir(), 'motai-ledger-'))
+  try {
+    delete process.env.MOTAI_LIBRARY
+    process.env.MOTAI_CONFIG_FILE = join(scratch, 'paths.json')
+    const root = join(scratch, 'library')
+    await mkdir(root, { recursive: true })
+    paths.writeLibraryRoot(root)
+    const service = new MotaiService(nodeBookRepo, createStatePort(nodeBookRepo, root), root)
+    const made = await service.createBook({ title: '账本试验', locale: 'zh' })
+    const bookId = made.book.id
+    const chapter = made.tree.volumes[0].chapters[0]
+    const todayKey = ledger.dayKey(new Date())
+
+    const before = await service.state()
+    assert.equal(before.writing.today, 0, 'ledger: a new empty chapter counts nothing')
+    assert.equal(before.settings.dailyGoal, 0, 'settings: daily goal defaults to 0 (no target imposed)')
+    assert.equal(before.settings.weeklyGoal, 0, 'settings: weekly goal defaults to 0')
+    assert.deepEqual(
+      before.settings.shelfModules,
+      {
+        today: true,
+        streak: true,
+        triage: true,
+        hero: true,
+        activity: true,
+        recent: true,
+        week: true,
+        status: true,
+        progress: true,
+      },
+      'settings: every shelf module is shown by default',
+    )
+
+    const first = await service.saveChapter({ bookId, chapterId: chapter.id, content: '你好世界 hello world', force: true })
+    assert.equal(first.words, 6, 'ledger: first save word count')
+    assert.equal((await service.state()).writing.today, 6, 'ledger: first save counts its words today')
+
+    const second = await service.saveChapter({ bookId, chapterId: chapter.id, content: '你好世界 hello world 再补一段', force: true })
+    assert.equal((await service.state()).writing.today, second.words, 'ledger: second save adds only the delta')
+    await service.saveChapter({ bookId, chapterId: chapter.id, content: '你好世界 hello world 再补一段', force: true })
+    assert.equal((await service.state()).writing.today, second.words, 'ledger: saving unchanged text adds nothing')
+
+    // A native editor / Agent turn bypasses saveChapter; the next scan notices the file.
+    await nodeBookRepo.writeText(join(root, bookId, chapter.id), '外部改过的正文，多写了一些字。')
+    const external = await service.readChapter(bookId, chapter.id)
+    assert.equal((await service.state()).writing.today, external.words, 'ledger: external edits count by their word delta')
+
+    // Cutting text reduces the day but never below zero.
+    const shrunk = await service.saveChapter({ bookId, chapterId: chapter.id, content: '短', force: true })
+    assert.equal(shrunk.words, 1, 'ledger: shortened text word count')
+    assert.equal((await service.state()).writing.today, 1, 'ledger: cutting words reduces the day, clamped at zero')
+
+    await writeFile(
+      join(root, '.motai', 'state.json'),
+      `${JSON.stringify({ lastBookId: null, sessions: {}, daily: { [todayKey]: 2400 } }, null, 2)}\n`,
+    )
+    assert.equal((await service.state()).writing.today, 2400, 'ledger: numbers survive a round trip through state.json')
+
+    // An older library has no daily key at all; a damaged one has garbage. Neither may fail.
+    await writeFile(join(root, '.motai', 'state.json'), `${JSON.stringify({ lastBookId: null, sessions: {} })}\n`)
+    const legacy = await service.state()
+    assert.equal(legacy.writing.today, 0, 'ledger: a library from before the ledger simply has no history')
+    assert.equal(legacy.writing.since, null, 'ledger: no history means no start day')
+    await writeFile(
+      join(root, '.motai', 'state.json'),
+      `${JSON.stringify({ lastBookId: null, sessions: {}, daily: ['oops'] })}\n`,
+    )
+    assert.equal((await service.state()).writing.today, 0, 'ledger: an array-shaped ledger reads as empty')
+    await writeFile(
+      join(root, '.motai', 'state.json'),
+      `${JSON.stringify({ lastBookId: null, sessions: {}, daily: { '2026-12-16': 'oops', bad: 3 } })}\n`,
+    )
+    assert.equal(typeof (await service.state()).writing.today, 'number', 'ledger: a damaged ledger reads as zeros')
+    await rm(join(root, '.motai', 'state.json'))
+    assert.equal((await service.state()).writing.today, 0, 'ledger: a missing state file is not an error')
+
+    // Settings: goals are the author's own numbers, 0 = no goal; switches merge key by key.
+    const goals = await service.saveSettings({ dailyGoal: 2000, weeklyGoal: 12000 })
+    assert.equal(goals.dailyGoal, 2000, 'settings: daily goal saved')
+    assert.equal(goals.weeklyGoal, 12000, 'settings: weekly goal saved')
+    assert.equal((await service.saveSettings({ dailyGoal: -5 })).dailyGoal, 0, 'settings: negative goal becomes 0')
+    assert.equal((await service.saveSettings({ weeklyGoal: 99_000_000 })).weeklyGoal, 1_000_000, 'settings: goal is bounded')
+    const hidden = await service.saveSettings({ shelfModules: { activity: false } })
+    assert.equal(hidden.shelfModules.activity, false, 'settings: one switch can be turned off')
+    assert.equal(hidden.shelfModules.today, true, 'settings: other switches keep their state')
+    const allOff = await service.saveSettings({ shelfModules: { today: false, streak: false, triage: false, hero: false, activity: false, recent: false, week: false, status: false, progress: false } })
+    assert.equal(Object.values(allOff.shelfModules).every((on) => on === false), true, 'settings: every switch can be off')
+    assert.equal((await service.state()).settings.shelfModules.today, false, 'settings: switches come back in state')
+    assert.equal(normalizeSettings({}).dailyGoal, 0, 'settings: missing goals read as 0')
+    assert.equal(normalizeSettings({ dailyGoal: 'abc' }).dailyGoal, 0, 'settings: a non-numeric goal falls back to 0')
+    assert.equal(normalizeSettings({ shelfModules: { status: false } }).shelfModules.progress, true, 'settings: new switches default on')
+
+    // —— 书卡元数据：连载状态与作者自己定的计划章数 ——
+    const listedBefore = (await service.state()).books.find((item) => item.id === bookId)
+    assert.equal(listedBefore.serialStatus, 'serial', 'book meta: missing status reads as 连载')
+    assert.equal(listedBefore.plannedChapters, undefined, 'book meta: no plan unless the author sets one')
+
+    const marked = await service.updateBook({ bookId, serialStatus: 'paused', plannedChapters: 30 })
+    assert.equal(marked.serialStatus, 'paused', 'book meta: serial status saved')
+    assert.equal(marked.plannedChapters, 30, 'book meta: planned chapters saved')
+    // Another write (title) goes through readMeta → writeMeta; the fields must survive.
+    const renamed = await service.updateBook({ bookId, title: '账本试验改名' })
+    assert.equal(renamed.serialStatus, 'paused', 'book meta: status survives unrelated updates')
+    assert.equal(renamed.plannedChapters, 30, 'book meta: plan survives unrelated updates')
+    const listed = (await service.state()).books.find((item) => item.id === bookId)
+    assert.equal(listed.serialStatus, 'paused', 'book meta: shelf lists the saved status')
+    assert.equal(listed.plannedChapters, 30, 'book meta: shelf lists the saved plan')
+
+    await service.updateBook({ bookId, serialStatus: 'completed' })
+    assert.equal((await service.state()).books.find((item) => item.id === bookId).serialStatus, 'completed', 'book meta: can move to 完结')
+    await service.updateBook({ bookId, serialStatus: 'serial', plannedChapters: null })
+    const cleared = (await service.state()).books.find((item) => item.id === bookId)
+    assert.equal(cleared.serialStatus, 'serial', 'book meta: can switch back to 连载')
+    assert.equal(cleared.plannedChapters, undefined, 'book meta: null clears the plan')
+    assert.equal('serialStatus' in JSON.parse(await nodeBookRepo.readText(join(root, bookId, 'book.json'))), false, 'book meta: default status is stored as absent')
+    assert.equal('plannedChapters' in JSON.parse(await nodeBookRepo.readText(join(root, bookId, 'book.json'))), false, 'book meta: cleared plan is removed from disk')
+    await assert.rejects(() => service.updateBook({ bookId, serialStatus: 'lost' }), 'book meta: an unknown status is refused')
+    await assert.rejects(() => service.updateBook({ bookId, plannedChapters: 100000 }), 'book meta: an absurd plan is refused')
+    await assert.rejects(() => service.updateBook({ bookId, plannedChapters: 'many' }), 'book meta: a non-numeric plan is refused')
+
+    // A hand-edited / damaged book.json must never hide the book: bad values read as defaults.
+    const metaPath = join(root, bookId, 'book.json')
+    const stored = JSON.parse(await nodeBookRepo.readText(metaPath))
+    await nodeBookRepo.writeText(metaPath, `${JSON.stringify({ ...stored, serialStatus: 'weird', plannedChapters: -7 })}\n`)
+    const tolerant = (await service.state()).books.find((item) => item.id === bookId)
+    assert.equal(tolerant.serialStatus, 'serial', 'book meta: an unknown stored status reads as 连载')
+    assert.equal(tolerant.plannedChapters, undefined, 'book meta: a damaged stored plan reads as unset')
+
+    const createdMarked = await service.createBook({ title: '带计划的新书', locale: 'zh', serialStatus: 'paused', plannedChapters: 12 })
+    assert.equal(createdMarked.book.serialStatus, 'paused', 'book meta: creation accepts a status')
+    assert.equal(createdMarked.book.plannedChapters, 12, 'book meta: creation accepts a plan')
+  } finally {
+    if (previousEnv === undefined) delete process.env.MOTAI_LIBRARY
+    else process.env.MOTAI_LIBRARY = previousEnv
+    if (previousConfig === undefined) delete process.env.MOTAI_CONFIG_FILE
+    else process.env.MOTAI_CONFIG_FILE = previousConfig
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
 
 const clientFiles = []
 for (const entry of await readdir(new URL('src/client/', here), { recursive: true })) {

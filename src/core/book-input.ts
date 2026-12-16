@@ -12,6 +12,8 @@ export const COVER_HEIGHT = 800
 export const COVER_UPLOAD_MAX_BYTES = 5 * 1024 * 1024
 /** The blurb is a shelf label, not a synopsis; 500 characters is plenty. */
 export const BOOK_SUMMARY_MAX = 500
+/** Optional chapter plan on a book card: 1..9999; unset means no plan. */
+export const PLANNED_CHAPTERS_MAX = 9999
 
 /**
  * A title may use Han characters, Latin letters, Arabic digits, spaces, and the

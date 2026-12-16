@@ -30,6 +30,9 @@ function normalize(parsed: Partial<PluginState>): PluginState {
     // to survive the round trip.
     imageModel:
       parsed.imageModel && typeof parsed.imageModel === 'object' ? parsed.imageModel : undefined,
+    // Same for the daily word ledger: copied through untouched, normalized by the
+    // service. A library from before the ledger simply has no `daily` key.
+    daily: parsed.daily && typeof parsed.daily === 'object' && !Array.isArray(parsed.daily) ? parsed.daily : undefined,
   }
 }
 
@@ -55,6 +58,7 @@ export function createStatePort(repo: BookRepo, libraryRoot: string): StatePort 
             sessions: state.sessions ?? {},
             ...(state.settings ? { settings: state.settings } : {}),
             ...(state.imageModel ? { imageModel: state.imageModel } : {}),
+            ...(state.daily && Object.keys(state.daily).length > 0 ? { daily: state.daily } : {}),
           },
           null,
           2,

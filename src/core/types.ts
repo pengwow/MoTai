@@ -265,6 +265,12 @@ export interface ImageTestResult {
   ms: number
 }
 
+/**
+ * Where a book stands in its serialisation. Missing on disk means `serial`
+ * (连载中): an old library simply keeps showing the default badge.
+ */
+export type BookSerialStatus = 'serial' | 'completed' | 'paused'
+
 export interface BookMeta {
   /** 1: `setting/…` tree; 2: the layered v2 tree (see layout.ts). Absent means 1. */
   schemaVersion: 1 | 2
@@ -276,6 +282,13 @@ export interface BookMeta {
   tags?: string[]
   /** Absent means "no artwork yet" — the shelf then draws the `coverColor` gradient. */
   cover?: BookCover
+  /** Serial state for the cover badge. Absent means `serial` (连载). */
+  serialStatus?: BookSerialStatus
+  /**
+   * Planned chapter count, written by the author. Absent/0 = no plan yet; the
+   * shelf then shows how many chapters exist without drawing a target bar.
+   */
+  plannedChapters?: number
   coverColor: string
   order: number
   createdAt: string
@@ -305,6 +318,10 @@ export interface BookListEntry {
   chapterCount: number
   words: number
   updatedAt: string
+  /** Always present in the list: a missing status reads as `serial`. */
+  serialStatus: BookSerialStatus
+  /** Absent when the author has not set a chapter plan. */
+  plannedChapters?: number
 }
 
 /**
@@ -972,6 +989,16 @@ export interface MotaiSettings {
    * otherwise overwrite. `null` means "whatever the profile default is".
    */
   defaultModel: MotaiModelSelection | null
+  /**
+   * Daily word goal, `0` = no goal. Default is 0 on purpose: MoTai does not put a
+   * target on a writer who never asked for one. The shelf shows the goal, its
+   * progress bar and "how many words to go" only while this is above 0.
+   */
+  dailyGoal: number
+  /** Weekly word goal, `0` = no goal. Only used for the shelf's week-progress line. */
+  weeklyGoal: number
+  /** Which shelf-home modules the author wants to see; missing keys mean shown. */
+  shelfModules: ShelfModules
 }
 
 /**
@@ -999,6 +1026,74 @@ export interface ShelfActivity {
   days: string[]
   counts: number[]
 }
+
+/**
+ * The daily word ledger: local calendar day (`YYYY-MM-DD`) → net words written that
+ * day. A negative value is a day the author cut more than they added; readers clamp
+ * it to zero. Absent, empty or unreadable all mean "no history yet" — the shelf
+ * must never fail because an older library never had a ledger.
+ */
+export type WordLedger = Record<string, number>
+
+/**
+ * Everything the shelf's writing cards need, derived from the word ledger.
+ *
+ * Every number here has one origin (the ledger) so "today", the streak, the seven
+ * bars and the year map can never disagree with each other.
+ */
+export interface ShelfWriting {
+  /** Today's net words, never below 0. */
+  today: number
+  /** Yesterday's net words, never below 0. */
+  yesterday: number
+  /** Rolling seven local days ending today, oldest first. */
+  week: { days: string[]; words: number[] }
+  /**
+   * Days in a row with words > 0, counting back from today. A day that has not been
+   * written yet keeps yesterday's streak alive; once today has words the run starts
+   * at today.
+   */
+  streak: number
+  /** Longest run of consecutive days with words > 0 anywhere in the ledger. */
+  longest: number
+  /** Monday through today (local calendar week). */
+  weekWords: number
+  /** Days elapsed this week, Monday = 1 … Sunday = 7. */
+  weekDays: number
+  /** 53 Monday-first week columns × 7 days, one entry per day; future days are 0. */
+  year: { days: string[]; words: number[] }
+  /** Days with words > 0 inside the year map (future days excluded). */
+  writtenDays: number
+  /** Sum of words inside the year map. */
+  yearWords: number
+  /** Earliest day the ledger holds; `null` while it is empty. */
+  since: string | null
+}
+
+/** Draft chapters still waiting for a final pass, counted from per-chapter status. */
+export interface ShelfTriage {
+  /** Chapters marked `draft` that already have words (empty new chapters do not nag). */
+  drafts: number
+  /** The books those drafts live in, most drafts first. */
+  books: Array<{ bookId: string; title: string; drafts: number }>
+}
+
+/** The blocks of the shelf home the author can switch on and off in Settings. */
+export type ShelfModuleId =
+  | 'today'
+  | 'streak'
+  | 'triage'
+  | 'hero'
+  | 'activity'
+  | 'recent'
+  | 'week'
+  /** The 连载 / 完结 / 暂停 badge on each book cover. */
+  | 'status'
+  /** The chapter-progress bar at the bottom of each book card. */
+  | 'progress'
+
+/** Unknown keys read as `true`: a library from before this setting shows everything. */
+export type ShelfModules = Record<ShelfModuleId, boolean>
 
 /**
  * A directory in the library that looks like a book but cannot be opened.
@@ -1038,6 +1133,10 @@ export interface MotaiState {
   /** Newest first, capped at 12. Empty on a fresh library. */
   recent: RecentChapter[]
   activity: ShelfActivity
+  /** Derived from the daily word ledger; all zeros when no ledger exists yet. */
+  writing: ShelfWriting
+  /** Draft chapters waiting for a final pass. */
+  triage: ShelfTriage
   /** Directories that could not be listed; empty when everything reads cleanly. */
   broken: BrokenBook[]
 }

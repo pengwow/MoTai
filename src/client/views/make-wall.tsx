@@ -12,6 +12,7 @@ import type { ProdItem, ProductionForm, StaleReport } from '../../core/types'
 import { api } from '../api'
 import { useTranslate, type ClientContext } from '../ctx'
 import { firstLine, frameOf, groupItems, shotLabel, stepsOf } from './prod-lib'
+import { useHoverTip } from '../hover-tip'
 
 export interface MakeWallProps {
   ctx: ClientContext
@@ -141,6 +142,7 @@ function Card({
   onRemove: (item: ProdItem) => void
 }): React.JSX.Element {
   const t = useTranslate(ctx)
+  const tip = useHoverTip()
   const isStale = stale?.items[item.path] === true
   const steps = stepsOf(item, form, stale)
   const frame = frameOf(stale, item.path)
@@ -160,7 +162,7 @@ function Card({
       className={`pr-card${on ? ' on' : ''}${isStale ? ' stale' : ''}`}
       data-item={item.path}
       onClick={() => onSelect(item.path)}
-      title={item.title}
+      {...tip.tip({ label: item.title, multiline: true })}
     >
       <div className={thumb}>
         {frame !== null && form.medium === 'video' && VIDEO_EXT.test(frame) ? (
@@ -180,7 +182,12 @@ function Card({
       </div>
       <button
         className="pr-del"
-        title={t('prodDeleteTip')}
+        {...tip.tip({ label: t('prodDeleteTip') })}
+        onMouseEnter={(event) => {
+          // 卡片本身也有一张说明卡：停在删除键上时只该显示这一张。
+          event.stopPropagation()
+          tip.tip({ label: t('prodDeleteTip') }).onMouseEnter(event)
+        }}
         onClick={(event) => {
           event.stopPropagation()
           onRemove(item)
@@ -196,6 +203,7 @@ function Card({
           <i key={index} className={done ? 'on' : ''} />
         ))}
       </div>
+      {tip.node}
     </div>
   )
 }
@@ -215,9 +223,10 @@ function Vacant({
   onClick: () => void
 }): React.JSX.Element {
   const cls = shape === 'image' ? ' leaf' : shape === 'text' ? ' text' : ''
+  const tip = useHoverTip()
   return (
     <div className="pr-card">
-      <button className={`pr-vacant${cls}`} onClick={onClick} title={label}>
+      <button className={`pr-vacant${cls}`} onClick={onClick} {...tip.tip({ label, multiline: true })}>
         <span className="pr-plus">＋</span>
       </button>
       <div className="pr-cap none">{cap}</div>
@@ -226,6 +235,7 @@ function Vacant({
           <i key={index} className="none" />
         ))}
       </div>
+      {tip.node}
     </div>
   )
 }

@@ -26,6 +26,7 @@ import { MakeInspector, type InspectorDraft, type SourceTarget } from './make-in
 import { MakeWall, sceneAnchor } from './make-wall'
 import { groupItems, parentOf } from './prod-lib'
 import { PROD_CSS } from './storyboard-css'
+import { useHoverTip } from '../hover-tip'
 
 export interface MakeDeskProps {
   ctx: ClientContext
@@ -44,6 +45,7 @@ export function MakeDesk({
   onOpenSource,
 }: MakeDeskProps): React.JSX.Element {
   const t = useTranslate(ctx)
+  const tip = useHoverTip()
   const memory = React.useMemo(() => readMemory(), [])
   const restored = memory.bookId === bookId ? memory.productionId : undefined
 
@@ -539,7 +541,7 @@ export function MakeDesk({
                         <button
                           className={`pr-jump${scene.dir === activeScene ? ' on' : ''}`}
                           onClick={() => jump(scene.dir)}
-                          title={scene.dir || t('prodRoot')}
+                          {...tip.tip({ label: scene.dir || t('prodRoot'), multiline: true })}
                         >
                           <span className="pr-caret">
                             {scene.dir === activeScene ? '▾' : '▸'}
@@ -553,14 +555,14 @@ export function MakeDesk({
                         </button>
                         <button
                           className="pr-add"
-                          title={t('prodNewItemHere')}
+                          {...tip.tip({ label: t('prodNewItemHere') })}
                           onClick={() => void addItem(scene.dir)}
                         >
                           ＋
                         </button>
                         <button
                           className="pr-rm"
-                          title={t('prodSceneDeleteTip')}
+                          {...tip.tip({ label: t('prodSceneDeleteTip') })}
                           onClick={() => void removeScene(scene.dir, scene.items.length)}
                         >
                           －
@@ -761,6 +763,7 @@ export function MakeDesk({
           </div>
         </div>
       ) : null}
+      {tip.node}
     </div>
   )
 }
