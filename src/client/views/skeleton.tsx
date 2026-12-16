@@ -26,6 +26,8 @@ import type {
 import { api, messageOf } from '../api'
 import { useLocaleId, useTranslate, type ClientContext } from '../ctx'
 import { useFocusTrap } from '../focus'
+import { useHoverTip } from '../hover-tip'
+import { CONTEXT_DOCS, contextOf, type ContextMode } from '../../core/context-map'
 import {
   button,
   dialogCard,
@@ -82,6 +84,12 @@ const FALLBACK_LAYERS: LayerView[] = ['world', 'cast', 'plot', 'state'].map((id)
   hint: '',
   builtin: true,
 }))
+
+const TIER_TIP_KEY: Record<SkeletonTier, string> = {
+  contract: 'skeletonTipContract',
+  optional: 'skeletonTipOptional',
+  custom: 'skeletonTipCustom',
+}
 
 const TIER_KEY: Record<SkeletonTier, string> = {
   contract: 'skeletonTierContract',
@@ -173,6 +181,9 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
   const [confirm, setConfirm] = React.useState<'reset' | 'remove' | null>(null)
   /** `null` closed, `'create'` the new-layer dialog, an id the layer's settings. */
   const [layerDialog, setLayerDialog] = React.useState<'create' | string | null>(null)
+  /** The 「说明：它怎么进写作会话」 dialog. */
+  const [help, setHelp] = React.useState(false)
+  const tip = useHoverTip()
   const [layerDelete, setLayerDelete] = React.useState<LayerView | null>(null)
 
   const loadList = React.useCallback(async (): Promise<void> => {
@@ -458,7 +469,11 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
             <span style={{ fontSize: uiFont(14), fontWeight: 600 }}>
               {shownTitle(doc.title, t('skeletonTitleToken'))}
             </span>
-            <span className={`motai-sk-tier motai-sk-tier-${doc.tier}`} style={badge(doc.tier)}>
+            <span
+              className={`motai-sk-tier motai-sk-tier-${doc.tier}`}
+              style={badge(doc.tier)}
+              {...tip.tip({ label: t(TIER_KEY[doc.tier]), hint: t(TIER_TIP_KEY[doc.tier]) })}
+            >
               {t(TIER_KEY[doc.tier])}
             </span>
             <span style={mono}>{doc.path}</span>
@@ -470,6 +485,10 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
                 ? t('skeletonTierHintOptional')
                 : t('skeletonTierHintCustom')}
             {doc.path === 'README.md' ? ` ${t('skeletonTitleTokenHint')}` : ''}
+          </span>
+          <span className="motai-sk-context" style={contextStrip}>
+            <span style={contextLabel}>{t('skeletonContextLabel')}</span>
+            <span>{contextLine(contextOf(doc.path), t)}</span>
           </span>
           {editing ? (
             <DocEditor
@@ -511,7 +530,19 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
         </div>
       ) : (
         <>
-          <span style={hint}>{t('skeletonHint')}</span>
+          <div style={{ ...hint, maxWidth: 720 }}>
+            {t('skeletonHint')}{' '}
+            <button
+              className="motai-sk-help-open"
+              style={linkButton}
+              onClick={() => setHelp(true)}
+            >
+              <span className="motai-sk-help-mark" style={helpMark}>
+                ?
+              </span>
+              {t('skeletonHelpOpen')}
+            </button>
+          </div>
 
           {/* Bulk actions sit above the list: with fourteen rows the footer copy was
               below the fold, and 「从书提取」 is the reason to open this page at all. */}
@@ -616,6 +647,10 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
                         <span
                           className={`motai-sk-tier motai-sk-tier-${entry.tier}`}
                           style={badge(entry.tier)}
+                          {...tip.tip({
+                            label: t(TIER_KEY[entry.tier]),
+                            hint: t(TIER_TIP_KEY[entry.tier]),
+                          })}
                         >
                           {t(TIER_KEY[entry.tier])}
                         </span>
@@ -726,6 +761,16 @@ export function SkeletonPage({ ctx, onBack, onError }: SkeletonPageProps) {
           onError={onError}
         />
       ) : null}
+
+      {help ? (
+        <SkeletonHelpDialog
+          ctx={ctx}
+          docs={listing?.docs ?? []}
+          onClose={() => setHelp(false)}
+        />
+      ) : null}
+
+      {tip.node}
     </div>
   )
 }
@@ -1134,3 +1179,265 @@ function LayerDialog({
     </div>
   )
 }
+
+/* ------------------------------ the help card ----------------------------- */
+
+/** 「写作时」那一行：详情页里紧跟着 tier 说明。 */
+const contextStrip: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'baseline',
+  gap: 8,
+  padding: '6px 10px',
+  borderRadius: 8,
+  background: 'var(--mt-surface-2)',
+  color: 'var(--mt-text-2)',
+  fontSize: uiFont(11.5),
+  lineHeight: 1.7,
+}
+const contextLabel: React.CSSProperties = {
+  flex: '0 0 auto',
+  color: 'var(--mt-text-3)',
+  fontSize: uiFont(10.5),
+  letterSpacing: '0.06em',
+}
+const helpMark: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 14,
+  height: 14,
+  marginRight: 5,
+  borderRadius: '50%',
+  border: '1px solid var(--mt-accent-line)',
+  color: 'var(--mt-accent)',
+  fontSize: uiFont(9.5),
+  lineHeight: 1,
+  verticalAlign: '-1px',
+}
+
+/**
+ * 「写作时」的句子：开头 / 结尾各带多少字，或者按需 / 不进。
+ * 数字来自 `core/context-map.ts`，和 host 的 prompt 预算是同一组数。
+ */
+function contextLine(
+  context: { mode: ContextMode; chars?: number },
+  t: (key: string) => string,
+): string {
+  if (context.mode === 'head' || context.mode === 'tail') {
+    const key = context.mode === 'head' ? 'skeletonContextHead' : 'skeletonContextTail'
+    return t(key).replace('{n}', String(context.chars ?? 0))
+  }
+  return context.mode === 'none' ? t('skeletonContextNone') : t('skeletonContextDemand')
+}
+
+/** The 说明 dialog: what the skeleton is, what the three tiers mean, how docs reach the prompt. */
+function SkeletonHelpDialog({
+  ctx,
+  docs,
+  onClose,
+}: {
+  ctx: ClientContext
+  /** The current listing, used only to name the documents the way the list does. */
+  docs: readonly SkeletonDocRef[]
+  onClose: () => void
+}) {
+  const t = useTranslate(ctx)
+  const trapped = useFocusTrap<HTMLDivElement>(true, onClose)
+  const titles = new Map(docs.map((entry) => [entry.path, entry.title]))
+  const nameOf = (path: string): string => {
+    const title = titles.get(path)
+    if (title !== undefined) return title
+    if (path === 'README.md') return t('skeletonHelpReadme')
+    if (path === 'chapters/_template.md') return t('skeletonHelpChapters')
+    return path
+  }
+  const entries = Object.entries(CONTEXT_DOCS).map(([path, context]) => ({ path, context }))
+  const head = entries.filter((entry) => entry.context.mode === 'head')
+  const tail = entries.filter((entry) => entry.context.mode === 'tail')
+  const demand = entries.filter((entry) => entry.context.mode === 'on-demand')
+  const none = entries.filter((entry) => entry.context.mode === 'none')
+  const rowOf = (entry: { path: string; context: { mode: string; chars?: number } }): React.ReactElement => (
+    <div key={entry.path} className="motai-sk-help-doc" style={helpDocRow}>
+      <span style={helpDocName}>{nameOf(entry.path)}</span>
+      <span style={{ ...mono, ...helpDocPath }}>{entry.path}</span>
+      {entry.path === 'world/style.md' ? (
+        <span style={{ ...helpStyleNote }}>{t('skeletonHelpStyleNote')}</span>
+      ) : null}
+      <span style={helpDocPos}>
+        {entry.context.mode === 'head'
+          ? t('skeletonHelpHead')
+          : entry.context.mode === 'tail'
+            ? t('skeletonHelpTail')
+            : ''}
+      </span>
+    </div>
+  )
+
+  return (
+    <div
+      style={dialogOverlay}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div
+        ref={trapped}
+        className="motai-sk-help"
+        style={{ ...dialogCard, width: 'min(580px, 100%)', minWidth: 0, gap: 14 }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('skeletonHelpTitle')}
+      >
+        <h2 style={dialogTitle}>{t('skeletonHelpTitle')}</h2>
+
+        <div style={helpSection}>
+          <div style={helpLabel}>{t('skeletonHelpWhat')}</div>
+          <p style={helpBody}>{t('skeletonHelpWhatBody')}</p>
+        </div>
+
+        <div style={helpSection}>
+          <div style={helpLabel}>{t('skeletonHelpTiers')}</div>
+          <div style={helpTiers}>
+            <span style={badge('contract')}>{t('skeletonTierContract')}</span>
+            <span style={helpTierText}>{t('skeletonHelpContractBody')}</span>
+            <span style={badge('optional')}>{t('skeletonTierOptional')}</span>
+            <span style={helpTierText}>{t('skeletonHelpOptionalBody')}</span>
+            <span style={badge('custom')}>{t('skeletonTierCustom')}</span>
+            <span style={helpTierText}>{t('skeletonHelpCustomBody')}</span>
+          </div>
+          <p style={helpNote}>{t('skeletonHelpTierNote')}</p>
+        </div>
+
+        <div style={helpSection}>
+          <div style={helpLabel}>{t('skeletonHelpContext')}</div>
+          <div style={helpGroupHead}>
+            <span style={helpChip('on')}>{t('skeletonHelpEvery')}</span>
+            <span style={helpNote}>{t('skeletonHelpEveryHint')}</span>
+          </div>
+          <div className="motai-sk-help-grid" style={helpGrid}>
+            <div>{head.map(rowOf)}</div>
+            <div>{tail.map(rowOf)}</div>
+          </div>
+
+          <div style={{ ...helpGroupHead, marginTop: 10 }}>
+            <span style={helpChip('demand')}>{t('skeletonHelpDemand')}</span>
+            <span style={helpNote}>{t('skeletonHelpDemandHint')}</span>
+          </div>
+          <div>{demand.map(rowOf)}</div>
+          <div style={helpDocRow}>
+            <span style={helpDocName}>{t('skeletonHelpCustomLayer')}</span>
+            <span style={helpDocPos} />
+          </div>
+
+          <div style={{ ...helpGroupHead, marginTop: 10 }}>
+            <span style={helpChip('none')}>{t('skeletonHelpNone')}</span>
+            <span style={helpNote}>{t('skeletonHelpNoneHint')}</span>
+          </div>
+          <div>{none.map(rowOf)}</div>
+        </div>
+
+        <p style={{ ...helpNote, margin: 0 }}>{t('skeletonHelpFootnote')}</p>
+
+        <div style={row}>
+          <span style={spacer} />
+          <button className="motai-sk-help-close" style={primary} onClick={onClose}>
+            {t('skeletonHelpClose')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const helpSection: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 6 }
+const helpLabel: React.CSSProperties = {
+  fontSize: uiFont(11),
+  letterSpacing: '0.14em',
+  color: 'var(--mt-text-3)',
+}
+const helpBody: React.CSSProperties = {
+  margin: 0,
+  fontSize: uiFont(12.5),
+  lineHeight: 1.8,
+  color: 'var(--mt-text-2)',
+}
+const helpNote: React.CSSProperties = {
+  margin: 0,
+  fontSize: uiFont(11.5),
+  lineHeight: 1.7,
+  color: 'var(--mt-text-3)',
+}
+const helpTiers: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'auto minmax(0, 1fr)',
+  gap: '7px 10px',
+  alignItems: 'start',
+}
+const helpTierText: React.CSSProperties = {
+  fontSize: uiFont(12.5),
+  lineHeight: 1.65,
+  color: 'var(--mt-text-2)',
+}
+const helpGroupHead: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'baseline',
+  gap: 8,
+  flexWrap: 'wrap',
+  marginBottom: 4,
+}
+// `auto-fit` so a narrow panel gets one column instead of two cramped ones.
+const helpGrid: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+  gap: '0 18px',
+}
+const helpDocRow: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'baseline',
+  gap: 6,
+  padding: '4px 0',
+  borderBottom: '1px dotted var(--mt-line)',
+  fontSize: uiFont(12),
+  minWidth: 0,
+}
+const helpDocName: React.CSSProperties = {
+  flex: '0 0 auto',
+  maxWidth: '100%',
+}
+/** The path is the one part that may be cut: a narrow panel keeps the title and position. */
+const helpDocPath: React.CSSProperties = {
+  flex: '1 1 auto',
+  minWidth: 0,
+  overflow: 'hidden',
+  whiteSpace: 'nowrap',
+  textOverflow: 'ellipsis',
+  color: 'var(--mt-text-3)',
+  fontSize: uiFont(11),
+}
+const helpDocPos: React.CSSProperties = {
+  flex: '0 0 auto',
+  marginLeft: 'auto',
+  color: 'var(--mt-text-3)',
+  fontSize: uiFont(11),
+}
+const helpStyleNote: React.CSSProperties = {
+  flex: '0 0 auto',
+  color: 'var(--mt-accent)',
+  fontSize: uiFont(11),
+}
+const helpChip = (kind: 'on' | 'demand' | 'none'): React.CSSProperties =>
+  kind === 'on'
+    ? {
+        padding: '1px 7px',
+        borderRadius: 999,
+        background: 'var(--mt-surface-2)',
+        color: 'var(--mt-text-2)',
+        fontSize: uiFont(10.5),
+      }
+    : {
+        padding: '1px 7px',
+        borderRadius: 999,
+        border: `1px ${kind === 'none' ? 'dashed' : 'solid'} var(--mt-line-2)`,
+        color: 'var(--mt-text-3)',
+        fontSize: uiFont(10.5),
+      }

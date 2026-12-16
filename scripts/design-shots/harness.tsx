@@ -119,6 +119,14 @@ if (host) {
     }, 600)
   }
 
+  // The 「说明：它怎么进写作会话」 card on the skeleton page.
+  if (params.get('view') === 'skeleton' && params.get('help') === '1') {
+    window.setTimeout(() => {
+      const open = document.querySelector<HTMLElement>('.motai-sk-help-open')
+      open?.click()
+    }, 1400)
+  }
+
   // The new-layer dialog on the skeleton page.
   if (params.get('view') === 'skeleton' && params.get('layerDialog') === '1') {
     window.setTimeout(() => {

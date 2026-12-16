@@ -3189,6 +3189,50 @@ const cases: Record<string, Case> = {
       ),
     )
 
+    // 说明入口：一份讲「它在创作里干什么、怎么进写作会话」的弹层。
+    // 徽章只有两个字，作者看不出契约和可选差在哪，也不该靠猜。
+    const helpOpen = document.querySelector<HTMLElement>('.motai-sk-help-open')
+    expect('列表上方有说明入口', helpOpen !== undefined)
+    expect('入口一句话说清讲的是什么', (helpOpen?.textContent ?? '').includes('怎么进写作会话'))
+    helpOpen?.click()
+    await until(() => document.querySelector('.motai-sk-help') !== null, '说明弹层')
+    const helpText = (): string => document.querySelector('.motai-sk-help')?.textContent ?? ''
+    expect(
+      '弹层先说它是什么、只在建书时读一次',
+      helpText().includes('它是什么') && helpText().includes('建书那一刻'),
+    )
+    expect('弹层按三个标注解释', helpText().includes('三个标注'))
+    expect(
+      '标注说的是协议按名依赖，不是进不进上下文',
+      helpText().includes('不能停用或删除') && helpText().includes('不是它进不进上下文'),
+    )
+    expect(
+      '弹层分出每轮都带 / 按需读 / 不进上下文三种去向',
+      ['每轮都带', '按需读', '不进上下文'].every((word) => helpText().includes(word)),
+    )
+    expect(
+      '可选文档也标出它每轮都带',
+      helpText().includes('文风纪律') && helpText().includes('可选 · 每轮'),
+    )
+    expect(
+      '章节模板单独列出，标着不进上下文',
+      helpText().includes('chapters/_template.md') && helpText().includes('建章时'),
+    )
+    await pressDialog('知道了')
+    await until(() => document.querySelector('.motai-sk-help') === null, '说明弹层关掉')
+    expect('关掉弹层回到列表', document.querySelector('.motai-sk-help') === null)
+
+    // 徽章本身也带一句话：hover 就知道这一档是什么约束。
+    const contractBadge = document.querySelector<HTMLElement>('.motai-sk-tier-contract')
+    contractBadge?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    await until(() => document.querySelector('.motai-tip') !== null, '契约徽章的悬浮说明')
+    const tierTip = (): string => (document.querySelector('.motai-tip')?.textContent ?? '').trim()
+    expect('契约徽章说明为什么不能停用', tierTip().includes('契约') && tierTip().includes('不能停用或删除'))
+    contractBadge?.dispatchEvent(
+      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+    )
+    await until(() => document.querySelector('.motai-tip') === null, '移开就收起说明')
+
     // 打开 README：先读渲染，再切到源码。
     const readmeRow = Array.from(document.querySelectorAll<HTMLElement>('.motai-sk-row')).find(
       (node) => (node.textContent ?? '').includes('README.md'),
@@ -3201,6 +3245,9 @@ const cases: Record<string, Case> = {
       (document.querySelector('.motai-doc')?.textContent ?? '').includes('工程导航'),
     )
     expect('文档页标着这是契约文档', text().includes('契约'))
+    const strip = (): string => document.querySelector('.motai-sk-context')?.textContent ?? ''
+    expect('文档页写明它写作时怎么进上下文', strip().includes('写作时') && strip().includes('1600'))
+    expect('并说明更远的内容按需读全文', strip().includes('motai_context read'))
 
     // 契约文档只能改正文：停用按钮在，但不可点。
     const turnOff = byExact('停用')
