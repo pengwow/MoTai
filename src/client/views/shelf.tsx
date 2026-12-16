@@ -100,7 +100,12 @@ const grid: React.CSSProperties = {
   // 300px against a ~950px pane leaves two 415px cards and 550px-tall covers:
   // a gallery, not a shelf. 220px gives three across at that width, and still
   // grows to a comfortable 250–280px when the pane is wide.
-  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+  //
+  // That 220 is the floor of one track, so it is also the knob 通用 →「书架卡片」
+  // turns (`--mt-shelf-scale`, 0.7–1.6): `auto-fill` keeps the number of tracks a
+  // function of the floor, which is why a percentage changes the size even on a
+  // shelf with two books.
+  gridTemplateColumns: 'repeat(auto-fill, minmax(calc(220px * var(--mt-shelf-scale, 1)), 1fr))',
   gap: 16,
 }
 const card: React.CSSProperties = {

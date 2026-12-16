@@ -17,6 +17,9 @@ import {
   READING_SIZE_MAX,
   READING_SIZE_MIN,
   READING_SIZE_STEP,
+  SHELF_SCALE_MAX,
+  SHELF_SCALE_MIN,
+  SHELF_SCALE_STEP,
   UI_FONTS,
   UI_FONT_STACKS,
   UI_SIZES,
@@ -45,6 +48,10 @@ const APPEARANCE_CSS = `
 .motai-appearance-seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .motai-appearance-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .motai-appearance-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
+/* 书架大小也有一根滑杆，但类名分开：.motai-appearance-range input 已经被测试
+   和示例当成「阅读字号」那根在用，多一根就会先命中它。 */
+.motai-shelf-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.motai-shelf-range input { width: min(210px, 100%); accent-color: var(--mt-accent); }
 
 `
 
@@ -206,6 +213,25 @@ export function AppearanceSection({ ctx, value, onChange }: AppearanceSectionPro
             onChange={(uiSize) => onChange({ uiSize })}
             ariaLabel={t('appearanceUiSize')}
           />
+        </div>
+
+        <div className="motai-set-field">
+          <span style={label}>{t('appearanceShelfScale')}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div className="motai-shelf-range">
+              <input
+                type="range"
+                min={SHELF_SCALE_MIN}
+                max={SHELF_SCALE_MAX}
+                step={SHELF_SCALE_STEP}
+                value={value.shelfScale}
+                onChange={(event) => onChange({ shelfScale: Number(event.currentTarget.value) })}
+                aria-label={t('appearanceShelfScale')}
+              />
+              <span style={metaText}>{value.shelfScale}%</span>
+            </div>
+            <span style={hint}>{t('appearanceShelfScaleHint')}</span>
+          </div>
         </div>
 
         <div className="motai-set-field">

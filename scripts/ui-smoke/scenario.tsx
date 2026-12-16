@@ -2330,6 +2330,11 @@ const cases: Record<string, Case> = {
    */
   appearance: async () => {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '书架')
+    /** 书架上第一本书现在多宽：卡片大小是网格给的一格，量它才知道设置有没有生效。 */
+    const shelfCard = (): number =>
+      document.querySelector<HTMLElement>('.motai-book')?.getBoundingClientRect().width ?? 0
+    const defaultCard = shelfCard()
+    expect('书架上的书本来就有固定大小', defaultCard > 100, `${defaultCard.toFixed(1)}px`)
     await press('设置')
     await until(() => text().includes('这些只影响这台机器上的墨台界面'), '通用设置')
     expect('设置页最上面是通用', byExact('恢复默认') !== undefined)
@@ -2358,6 +2363,7 @@ const cases: Record<string, Case> = {
     expect('默认正文 17.5px', cssVar('--mt-body') === '17.5px', cssVar('--mt-body'))
     expect('默认版心 34.5em', cssVar('--mt-measure') === '34.5em', cssVar('--mt-measure'))
     expect('默认行高 2.05', cssVar('--mt-lh') === '2.05', cssVar('--mt-lh'))
+    expect('默认书架大小 100%', cssVar('--mt-shelf-scale') === '1', cssVar('--mt-shelf-scale'))
 
     // 界面字号：只放大界面，正文不动。
     await pressIn('界面文字', '特大')
@@ -2393,6 +2399,17 @@ const cases: Record<string, Case> = {
       document.documentElement.scrollWidth <= window.innerWidth,
       `${document.documentElement.scrollWidth}/${window.innerWidth}`,
     )
+
+    // 书架卡片大小：一根独立滑杆，直接改根上的倍数，书架上每一格跟着这一格走。
+    expect('通用里有书架大小的滑杆', document.querySelector('.motai-shelf-range input') !== null)
+    expect(
+      '滑杆一开始停在 100%',
+      (document.querySelector('.motai-shelf-range input') as HTMLInputElement).value === '100',
+      (document.querySelector('.motai-shelf-range input') as HTMLInputElement)?.value,
+    )
+    setInput('.motai-shelf-range input', '160')
+    await until(() => cssVar('--mt-shelf-scale') === '1.6', '书架放大到 160%')
+    expect('旁边写着百分比', text().includes('160%'))
 
     // 界面字体：根元素换字体栈。
     await pressIn('界面字体', '宋体')
@@ -2561,10 +2578,17 @@ const cases: Record<string, Case> = {
     const saved = stored()
     expect('改动自动写入本地', saved.uiSize === 'xlarge' && saved.readingFont === 'kai', JSON.stringify(saved))
     expect('字号和行高也写进去', saved.readingSize === 22 && saved.readingLineHeight === 'loose' && saved.readingMeasure === 'wide')
+    expect('书架大小也写进本地', saved.shelfScale === 160, JSON.stringify(saved.shelfScale))
 
     // 阅读设置也要落到编辑器，跟预览同一个变量。
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回到书架')
+    const wideCard = shelfCard()
+    expect(
+      '书架上的书真的跟着放大',
+      wideCard > defaultCard * 1.4,
+      `${defaultCard.toFixed(1)} -> ${wideCard.toFixed(1)}`,
+    )
     await openFirstBook()
     const editorFont = getComputedStyle(document.querySelector('.cm-content') as HTMLElement)
     expect('编辑器用阅读字体', editorFont.fontFamily.includes('Kaiti'), editorFont.fontFamily)
@@ -2579,6 +2603,7 @@ const cases: Record<string, Case> = {
     await until(() => cssVar('--mt-ui-size') === '14px', '界面字号回到默认')
     expect('阅读字号回到 17.5', cssVar('--mt-body') === '17.5px', cssVar('--mt-body'))
     expect('版心回到 34.5em', cssVar('--mt-measure') === '34.5em', cssVar('--mt-measure'))
+    expect('书架大小回到 100%', cssVar('--mt-shelf-scale') === '1', cssVar('--mt-shelf-scale'))
     const reset = stored()
     expect('恢复默认也写回本地', reset.uiSize === 'standard' && reset.readingSize === 17.5 && reset.readingFont === 'song', JSON.stringify(reset))
     expect(
@@ -2588,6 +2613,11 @@ const cases: Record<string, Case> = {
     expect('恢复默认后按钮回到标准', inGroup('界面文字', '标准')?.getAttribute('aria-pressed') === 'true')
     await press('← 书架', true)
     await until(() => document.querySelectorAll('.motai-book').length === 3, '回书架')
+    expect(
+      '恢复默认后书回到原来的大小',
+      Math.abs(shelfCard() - defaultCard) < 1.5,
+      `${shelfCard().toFixed(1)} / ${defaultCard.toFixed(1)}`,
+    )
     expect('通用设置页能正常离开', true)
   },
 

@@ -1690,6 +1690,7 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
     readingSize: 20,
     readingLineHeight: 'loose',
     readingMeasure: 'wide',
+    shelfScale: 120,
   })
   assert.deepEqual(read, {
     uiFont: 'song',
@@ -1698,6 +1699,7 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
     readingSize: 20,
     readingLineHeight: 'loose',
     readingMeasure: 'wide',
+    shelfScale: 120,
     // 旧存储里没有这一项：读回来按默认开着缩进，不能变成 undefined。
     readingIndent: true,
   }, 'appearance: a valid value is read back')
@@ -1719,12 +1721,21 @@ const imageModel = await import(pathToFileURL(join(bundleDir, 'imageModel.js')).
   assert.equal(appearance.normalizeAppearance({ readingSize: 99 }).readingSize, 24, 'appearance: size clamps high')
   assert.equal(appearance.normalizeAppearance({ readingSize: 3 }).readingSize, 15, 'appearance: size clamps low')
   assert.equal(appearance.normalizeAppearance({ readingSize: 17.3 }).readingSize, 17.5, 'appearance: half-pixel step')
+  assert.equal(
+    appearance.normalizeAppearance({ shelfScale: 'big' }).shelfScale,
+    100,
+    'appearance: shelf scale falls back on a non-number',
+  )
+  assert.equal(appearance.normalizeAppearance({ shelfScale: 400 }).shelfScale, 160, 'appearance: shelf scale clamps high')
+  assert.equal(appearance.normalizeAppearance({ shelfScale: 10 }).shelfScale, 70, 'appearance: shelf scale clamps low')
+  assert.equal(appearance.normalizeAppearance({ shelfScale: 113 }).shelfScale, 115, 'appearance: shelf scale snaps to 5%')
   const vars = appearance.appearanceStyle(read)
   assert.equal(vars['--mt-ui-size'], '17px', 'appearance: UI size variable')
   assert.equal(vars['--mt-body'], '20px', 'appearance: reading size variable')
   assert.equal(vars['--mt-lh'], '2.3', 'appearance: line-height variable')
   assert.equal(vars['--mt-measure'], '40em', 'appearance: measure variable')
   assert.equal(vars['--mt-indent'], '2em', 'appearance: indent variable')
+  assert.equal(vars['--mt-shelf-scale'], '1.2', 'appearance: shelf scale variable')
   assert.ok(String(vars['--mt-ui-font']).includes('Songti'), 'appearance: UI font stack')
   assert.ok(String(vars['--mt-reading-font']).includes('Kaiti'), 'appearance: reading font stack')
   assert.deepEqual(appearance.readAppearance(), defaults, 'appearance: no storage means defaults')

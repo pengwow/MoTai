@@ -21,6 +21,14 @@ export interface Appearance {
   readingLineHeight: 'tight' | 'normal' | 'loose'
   readingMeasure: 'narrow' | 'normal' | 'wide'
   /**
+   * 书架上一本书的显示大小，百分比（70–160，默认 100）。
+   *
+   * 书架是一栏网格，卡片的宽度由「一栏至少多宽」决定，所以调它等于调每本书的
+   * 那一格：100% 时一栏 220px，缩小就多排几本，放大就少排几本。封面的 3:4 比例
+   * 跟卡片宽度走，所以只看这一项就能把整排书放大或缩小，不必再单独调图。
+   */
+  shelfScale: number
+  /**
    * 正文首行缩进。
    *
    * It only paints: the file keeps its plain paragraphs, so turning this off never
@@ -35,6 +43,11 @@ export const UI_SIZES = ['small', 'standard', 'large', 'xlarge'] as const
 export const READING_FONTS = ['song', 'hei', 'kai', 'fang'] as const
 export const READING_LINE_HEIGHTS = ['tight', 'normal', 'loose'] as const
 export const READING_MEASURES = ['narrow', 'normal', 'wide'] as const
+
+/** 书架卡片大小的百分比范围；步长 5%，够粗也够细。 */
+export const SHELF_SCALE_MIN = 70
+export const SHELF_SCALE_MAX = 160
+export const SHELF_SCALE_STEP = 5
 
 /** The panel's UI face; the brand title keeps its own `--mt-serif`. */
 export const UI_FONT_STACKS: Record<Appearance['uiFont'], string> = {
@@ -79,6 +92,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   readingSize: 17.5,
   readingLineHeight: 'normal',
   readingMeasure: 'normal',
+  shelfScale: 100,
   readingIndent: true,
 }
 
@@ -98,6 +112,13 @@ function clampReadingSize(value: unknown): number {
   return Math.round(clamped / READING_SIZE_STEP) * READING_SIZE_STEP
 }
 
+function clampShelfScale(value: unknown): number {
+  const raw =
+    typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_APPEARANCE.shelfScale
+  const clamped = Math.min(SHELF_SCALE_MAX, Math.max(SHELF_SCALE_MIN, raw))
+  return Math.round(clamped / SHELF_SCALE_STEP) * SHELF_SCALE_STEP
+}
+
 /** Accept only known enums and a bounded half-pixel reading size; everything else falls back. */
 export function normalizeAppearance(raw: unknown): Appearance {
   const source = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
@@ -114,6 +135,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
       DEFAULT_APPEARANCE.readingLineHeight,
     ),
     readingMeasure: pick(source.readingMeasure, READING_MEASURES, DEFAULT_APPEARANCE.readingMeasure),
+    shelfScale: clampShelfScale(source.shelfScale),
     readingIndent:
       typeof source.readingIndent === 'boolean' ? source.readingIndent : DEFAULT_APPEARANCE.readingIndent,
   }
@@ -163,6 +185,8 @@ export function appearanceStyle(value: Appearance): React.CSSProperties {
     '--mt-body': `${value.readingSize}px`,
     '--mt-lh': String(READING_LINE_HEIGHT_VALUE[value.readingLineHeight]),
     '--mt-measure': `${READING_MEASURE_EM[value.readingMeasure]}em`,
+    // 无量纲倍数：书架的 minmax 下限要拿它乘一个 px 值，带 % 会算不出来。
+    '--mt-shelf-scale': String(value.shelfScale / 100),
     // 0 而不是 `none`：`text-indent` 不接受 `none`，认不出的值会让缩进回到初值。
     '--mt-indent': value.readingIndent ? '2em' : '0',
   } as React.CSSProperties

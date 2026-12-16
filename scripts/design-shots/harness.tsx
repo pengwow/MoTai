@@ -49,6 +49,7 @@ const appearance = {
   ...(params.get('rsize') ? { readingSize: Number(params.get('rsize')) } : {}),
   ...(params.get('lh') ? { readingLineHeight: params.get('lh') } : {}),
   ...(params.get('measure') ? { readingMeasure: params.get('measure') } : {}),
+  ...(params.get('shelf') ? { shelfScale: Number(params.get('shelf')) } : {}),
 }
 if (Object.keys(appearance).length > 0) {
   try {

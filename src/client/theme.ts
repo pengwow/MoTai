@@ -31,6 +31,8 @@ const SHARED = `
   --mt-ui-size: 14px;
   --mt-reading-font: var(--mt-serif);
 
+  --mt-shelf-scale: 1;
+
   --mt-body: 17.5px;
   --mt-lh: 2.05;
   --mt-measure: 34.5em;
