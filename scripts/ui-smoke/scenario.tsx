@@ -268,6 +268,12 @@ const cases: Record<string, Case> = {
   /** The shelf itself: listing, the ⋯ menu, click-away, open and back. */
   shelf: async () => {
     await until(() => document.querySelectorAll('.motai-book').length === 3, '三张书卡')
+    // 网格是等面板宽度稳下来才画的（否则一进来第一帧会把一本书拉成整屏）。
+    // 卡在 DOM 里不等于看得见，所以这里等它真的露出来。
+    const bookGrid = (): HTMLElement | null =>
+      document.querySelector<HTMLElement>('.motai-book')?.parentElement ?? null
+    await until(() => bookGrid()?.style.visibility !== 'hidden', '书架网格露面')
+    expect('书架网格很快就画出来，不是一直藏着的空壳', bookGrid()?.style.visibility !== 'hidden')
     expect('书架列出 3 本书', true)
     expect('继续写卡片指向最近一章', text().includes('继续写') && text().includes('第一盏灯'))
     const coverBox = document.querySelector('.motai-book img')?.getBoundingClientRect()
@@ -2588,6 +2594,12 @@ const cases: Record<string, Case> = {
       '书架上的书真的跟着放大',
       wideCard > defaultCard * 1.4,
       `${defaultCard.toFixed(1)} -> ${wideCard.toFixed(1)}`,
+    )
+    // 单本有上限：面板再宽、档位再大，也不会把一本书拉成整屏（300px × 1.6）。
+    expect(
+      '放大到 160% 也不超过单本上限',
+      wideCard <= 300 * 1.6 + 1,
+      `${wideCard.toFixed(1)}px`,
     )
     await openFirstBook()
     const editorFont = getComputedStyle(document.querySelector('.cm-content') as HTMLElement)

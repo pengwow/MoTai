@@ -101,15 +101,19 @@ const grid: React.CSSProperties = {
   // a gallery, not a shelf. 220px gives three across at that width, and still
   // grows to a comfortable 250–280px when the pane is wide.
   //
-  // That 220 is the floor of one track, so it is also the knob 通用 →「书架卡片」
-  // turns (`--mt-shelf-scale`, 0.7–1.6): `auto-fill` keeps the number of tracks a
-  // function of the floor, which is why a percentage changes the size even on a
-  // shelf with two books.
+  // The floor is scaled by 通用 →「书架卡片」 (`--mt-shelf-scale`, 0.7–1.6), and the
+  // tracks still take `1fr`: a book's width is therefore a function of the pane
+  // width. That is fine once the layout is settled and wrong for the first frames
+  // — see `Shelf`'s `settled` guard.
   gridTemplateColumns: 'repeat(auto-fill, minmax(calc(220px * var(--mt-shelf-scale, 1)), 1fr))',
   gap: 16,
 }
 const card: React.CSSProperties = {
   position: 'relative',
+  // A pane narrower than one comfortable card (a side panel, the first frame
+  // before the page widens) would otherwise hand a single book the whole width:
+  // a 400px cover that then shrinks. The cap keeps a book looking like a book.
+  maxWidth: 'calc(300px * var(--mt-shelf-scale, 1))',
   display: 'flex',
   flexDirection: 'column',
   gap: 11,
@@ -391,6 +395,46 @@ export function Shelf({
   const [confirmFor, setConfirmFor] = React.useState<string | null>(null)
   const [importOpen, setImportOpen] = React.useState(false)
 
+  /**
+   * The grid is laid out from the pane width, so it must not be painted until that
+   * width stops moving.
+   *
+   * Entering 墨台 mounts the panel before the host has finished sizing it: the first
+   * frames can be a narrow column, and `1fr` then gives the one book it fits the
+   * whole width — the writer sees the shelf grow and then shrink back. Waiting two
+   * frames of unchanged width costs nothing when the pane is already stable, and
+   * when it is not, the grid simply appears at its final size. Height is kept
+   * (`visibility`, not `display`), so nothing jumps when it does appear.
+   */
+  const shell = React.useRef<HTMLDivElement | null>(null)
+  const [settled, setSettled] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (settled) return
+    const element = shell.current
+    if (element === null) return
+    let frame = 0
+    let previous = -1
+    let stable = 0
+    const tick = (): void => {
+      const width = element.clientWidth
+      stable = width > 0 && width === previous ? stable + 1 : 0
+      previous = width
+      if (stable >= 2) {
+        setSettled(true)
+        return
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    // 一口气收窄又放开（宿主把面板从侧栏展开到整页）会连着变很多帧：那就别再等了，
+    // 让书跟着面板一起动——一直空着比一起变宽变窄更像坏了。
+    const limit = window.setTimeout(() => setSettled(true), 140)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(limit)
+    }
+  }, [settled])
+
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
@@ -475,7 +519,7 @@ export function Shelf({
   }
 
   return (
-    <div className="motai-page" style={page}>
+    <div className="motai-page" ref={shell} style={page}>
       <style>{SHELF_CSS}</style>
       <div style={header}>
         <h1 className="motai-title" style={pageTitle}>
@@ -586,7 +630,10 @@ export function Shelf({
         </div>
       ) : null}
 
-      <div style={grid} hidden={books.length === 0}>
+      <div
+        style={{ ...grid, visibility: settled ? undefined : 'hidden' }}
+        hidden={books.length === 0}
+      >
         {visible.map((book) => (
           <div
             key={book.id}
